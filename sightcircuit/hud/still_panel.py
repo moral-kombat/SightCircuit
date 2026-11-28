@@ -62,6 +62,8 @@ MIN_SECONDS, MAX_SECONDS = 1, 180
 REPORT_KIND = "sightcircuit_still_panel"
 # The retired real-output route, refused by a name that says where the picture is shown now.
 REAL_OUTPUT_REFUSAL = "still_panel_real_output_retired_use_camera_hud_synthetic_picture"
+# A client factory that hands back anything but a validation client: refused before a packet is sent.
+CLIENT_REFUSAL = "still_panel_client_not_validation_only"
 
 
 def known_layout(layout):
@@ -177,6 +179,11 @@ def run_still_panel(image_id=DEFAULT_IMAGE_ID, *, seconds, layout=HUD_CONFIG, va
               "scope": "software counts from the bridge's report; not headset evidence",
               "physical_display_verified": False}
     client = client_factory(validation_only=True)
+    # What came back is checked, not assumed: a factory that hands back a real-output client is refused before
+    # the client is given its settings or started, and the report states what the client is.
+    if getattr(client, "validation_only", None) is not True:
+        raise ValueError(CLIENT_REFUSAL)
+    report["validation_only"] = client.validation_only
     client.set_settings(placement)  # before start: the first settings packet is already the layout's placement
     try:
         client.start()
@@ -203,10 +210,13 @@ def run_still_panel(image_id=DEFAULT_IMAGE_ID, *, seconds, layout=HUD_CONFIG, va
         bridge = report["bridge"] = client.close()
     native = bridge.get("native_report") or {}
     report["updates_acknowledged"] = native.get("frames_received")
+    # The mode the bridge reports it ran, where it says; else the one this client starts.
+    report["bridge_mode"] = native.get("mode") or ("--validate-stdin" if client.validation_only is True else "--stdin")
     if bridge.get("error") and report["status"] != "error":
         report.update(status="error", error=str(bridge["error"]))
     report["cleanup_confirmed"] = bridge.get("cleanup_confirmed") is True
     report["complete"] = (report["status"] == "completed" and report["cleanup_confirmed"] and
+                          report["bridge_mode"] == "--validate-stdin" and report["validation_only"] is True and
                           report["updates_replaced"] == 0 and
                           report["updates_submitted"] == updates == report["updates_acknowledged"])
     return report

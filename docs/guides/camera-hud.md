@@ -57,11 +57,16 @@ files the checkpoint manifest hashes:
 
 ```bash
 bash scripts/build_overlay_bridge.sh && bash scripts/build_camera_helper.sh --fake
+.venv-replay/bin/python scripts/evaluate_detectors.py --fetch > /dev/null   # the seed images, checksum-pinned
 .venv-replay/bin/python scripts/camera_hud.py --validate
 ```
 
 Expect `report_kind: camera_hud_validation`, `status: validated` and exit 0.
-The mode refuses any helper whose `--describe` record does not say
+The fetch puts the public seed images where the canary's picture part reads
+them; without
+them only that part fails, with the reason
+`seed_images_missing_run_evaluate_detectors_fetch`. The mode refuses any
+helper whose `--describe` record does not say
 `backend: fake` (`validate_requires_fake_helper`) before asking it to export
 anything, so it cannot open a camera. `--helper PATH` names another fake
 build. Validation touches no display and needs no approval, but on the Frame

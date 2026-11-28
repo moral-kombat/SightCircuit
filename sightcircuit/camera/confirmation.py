@@ -142,8 +142,12 @@ def confirm_on_terminal(limits, cameras, *, stdin=None, output=None, notices=())
     return confirm((contract.EXPORT_NOTICE, *notices), bounds, stdin=stdin, output=output)
 
 
-def confirm_synthetic_rows(seconds, hz, *, stdin=None, output=None, notice=SYNTHETIC_NOTICE):
+def confirm_synthetic_rows(seconds, hz, *, stdin=None, output=None, notice=SYNTHETIC_NOTICE, picture=None,
+                           stops=None):
     """The informed start of a synthetic run (rows, or boxes with ``notice``): its notice, its bounds and the
-    typed answer; no camera."""
-    return confirm((notice,), f"{seconds} seconds, {hz} updates a second, no camera.", stdin=stdin,
+    typed answer; no camera. ``picture`` (a seed image id) and ``stops`` (the scheduled pauses), when given,
+    are named in the bounds line: the canary's run says which picture it shows and how often it pauses."""
+    shown = "" if picture is None else f", picture {picture}"
+    paused = "" if stops is None else f", {stops} scheduled pause{'' if stops == 1 else 's'}"
+    return confirm((notice,), f"{seconds} seconds, {hz} updates a second{shown}{paused}, no camera.", stdin=stdin,
                    output=output)

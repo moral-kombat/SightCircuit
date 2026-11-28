@@ -189,6 +189,7 @@ VALIDATION_BOXES = {"seconds": 4, "stops": 1, "stop_seconds": 2.0}
 VALIDATION_TARGETS = {"seconds": 20, "dwell_seconds": 3.0, "stop_seconds": 2.0}
 # The canary's picture (item L21): the seed picture's megabyte at 5 Hz, and one stop in which it must expire.
 VALIDATION_PICTURE = {"seconds": 5, "stops": 1, "stop_seconds": 2.0}
+SEED_IMAGES_MISSING = "seed_images_missing_run_evaluate_detectors_fetch"  # Its part's reason, and the validation's.
 COMMAND_BLOCKS = {"command": COMMAND_KEYS, "scope_record": SCOPE_KEYS}
 ERROR_BLOCKS.update(COMMAND_BLOCKS)
 CAMERA_BLOCKS = {
@@ -837,7 +838,9 @@ def validate(helper=None, bridge=None):
     try:
         picture_run = run_synthetic_rows(validation_only=True, bridge=bridge, mode="validate", picture=True,
                                          **VALIDATION_PICTURE)
-    except (OSError, ValueError) as error:  # The seed image is absent or is not the manifest's: nothing launched.
+    except FileNotFoundError:  # The seed images were never fetched here: the reason says what to run.
+        picture_run = {"status": "error", "reason": SEED_IMAGES_MISSING}
+    except (OSError, ValueError) as error:  # The seed image is not the manifest's: nothing launched.
         picture_run = {"status": "error", "reason": camera_stage._identifier(str(error).split(":")[0],
                                                                              "synthetic_picture_failed")}
     shown = picture_run.get("picture") or {}
@@ -854,6 +857,8 @@ def validate(helper=None, bridge=None):
         report["status"] = "validated"
     else:
         report["reason"] = failed[0]
+        if failed[0] == "synthetic_picture_failed" and part["reason"] == SEED_IMAGES_MISSING:
+            report["reason"] = SEED_IMAGES_MISSING  # The one cause a preparation step fixes: name it.
     command["exit_code"] = 0 if report["status"] == "validated" else 1
     return finish(report, VALIDATION_BLOCKS, "validate")
 
@@ -1090,8 +1095,10 @@ def main(argv=None):
                 blocks, kind, mode = TARGETS_BLOCKS, synthetic_targets.REPORT_KIND, "synthetic_targets"
             elif args.synthetic_picture:
                 blocks, kind, mode = PICTURE_BLOCKS, synthetic_picture.REPORT_KIND, "synthetic_picture"
-                try:  # The picture is verified before anything is asked, read or launched.
-                    still_panel.seed_tile(image_id, layout=camera_stage.box_layout())
+                try:  # The picture and the whole report path are checked before anything is asked, read or launched.
+                    synthetic_picture.SyntheticPicture(
+                        ObservedFrameClient(DEFAULT_BRIDGE, validation_only=True, layout=camera_stage.box_layout()),
+                        image_id=image_id, seconds=args.seconds, stops=stops, stop_seconds=stop_seconds)
                 except (OSError, ValueError) as error:
                     parser.error(f"--image-id: {error}")
         else:
@@ -1154,7 +1161,8 @@ def main(argv=None):
                                                                   notice=confirmation.SYNTHETIC_TARGETS_NOTICE)
                 elif args.synthetic_picture:
                     refusal = confirmation.confirm_synthetic_rows(args.seconds, synthetic_rows.UPDATE_HZ,
-                                                                  notice=confirmation.SYNTHETIC_PICTURE_NOTICE)
+                                                                  notice=confirmation.SYNTHETIC_PICTURE_NOTICE,
+                                                                  picture=image_id, stops=stops)
                 else:
                     notice = confirmation.DISPLAY_NOTICE if layout is HUD_CONFIG else confirmation.BOX_DISPLAY_NOTICE
                     refusal = confirmation.confirm_on_terminal(limits, (camera_helper.LEFT_CAMERA,), notices=(notice,))

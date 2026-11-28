@@ -56,6 +56,12 @@ class NoticeTests(unittest.TestCase):
             "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks.",
             "Typing yes starts this one run; it is not an approval and creates no scope record."]
         self.assertEqual(confirmation.SYNTHETIC_PICTURE_NOTICE, " ".join(sentences))
+        shown = io.StringIO()
+        self.assertIsNone(confirmation.confirm_synthetic_rows(130, 5, stdin=hud_tests.Terminal(), output=shown,
+                                                              notice=confirmation.SYNTHETIC_PICTURE_NOTICE,
+                                                              picture="darknet-horses", stops=0))
+        self.assertEqual(shown.getvalue(), confirmation.SYNTHETIC_PICTURE_NOTICE + "\nBounds: 130 seconds, 5 updates a "
+                         "second, picture darknet-horses, 0 scheduled pauses, no camera.\nType yes to continue: ")
 
     def test_every_display_notice_carries_the_owners_sentence_directly_after_what_is_saved(self):
         # The owner's sentence of 2026-11-28, exactly, once, and right after the sentence that says what is saved.
@@ -155,11 +161,11 @@ class PictureBridgeTests(unittest.TestCase):
         self.assertEqual(times, sorted(times))
         self.assertGreater(times[8] - times[7], 2 * SECOND - 0.3 * SECOND)  # The stop between the segments.
         picture = report["picture"]
-        self.assertEqual({key: picture[key] for key in ("kind", "seed_id", "sha256", "present_labels", "fit",
-                                                        "picture_px", "tile_sha256")},
+        self.assertEqual({key: picture[key] for key in ("kind", "seed_id", "sha256", "fit", "picture_px",
+                                                        "tile_sha256")},
                          {"kind": "public_seed_fixture", "seed_id": "darknet-horses", "sha256": source["sha256"],
-                          "present_labels": ["horse"], "fit": "letterbox", "picture_px": source["picture_px"],
-                          "tile_sha256": source["tile_sha256"]})
+                          "fit": "letterbox", "picture_px": source["picture_px"], "tile_sha256": source["tile_sha256"]})
+        self.assertNotIn("present_labels", picture)  # The manifest's labels may nest alternatives: not reported.
         self.assertEqual((picture["layout_id"], picture["layout_sha256"], picture["opaque_picture"], picture["presented"],
                           picture["first_presented_ns"], picture["last_presented_ns"], picture["timebase"],
                           picture["basis"]),
@@ -169,6 +175,44 @@ class PictureBridgeTests(unittest.TestCase):
         self.assertTrue(type(anchor["monotonic_ns"]) is int and type(anchor["utc_ns"]) is int)
         self.assertGreaterEqual(anchor["monotonic_ns"], times[-1])
         self.assertTrue(set(synthetic_picture.PICTURE_KEYS) == set(picture))
+
+    def test_every_image_of_the_committed_manifest_runs_end_to_end_and_its_report_holds(self):
+        # The review of #130: ``darknet-dog``'s labels hold a nested list, which a report cannot carry, and the run
+        # lost its report after the picture had been shown. Every image of the manifest, through the command's
+        # function on the validation bridge: a complete run and a report that passes its checks.
+        import json
+        ids = [entry["id"] for entry in json.loads((ROOT / "evaluation/seed.json").read_text())["images"]]
+        self.assertIn("darknet-dog", ids)
+        for image_id in ids:
+            with self.subTest(image_id=image_id):
+                report = camera_hud.run_synthetic_rows(1, stops=0, validation_only=True, picture=True,
+                                                       image_id=image_id, mode="validate")
+                camera_stage.check_report(report, camera_hud.PICTURE_BLOCKS, camera_hud.MAX_REPORT_BYTES)
+                self.assertEqual((report["status"], report["complete"], report["picture"]["seed_id"],
+                                  report["picture"]["presented"], report["updates"]["acknowledged_presented"]),
+                                 ("completed", True, image_id, 5, 5))
+                self.assertEqual(report["picture"]["tile_sha256"],
+                                 still_panel.seed_tile(image_id, layout=PANEL)[1]["tile_sha256"])
+
+    def test_the_end_says_its_cause_the_clients_own_bound_or_the_bridges_failure(self):
+        # A client that stops taking frames because its own output bound is over (real output only; here the flag
+        # the writer sets is set by hand) and a bridge that failed with prose: each end is named.
+        for cause, expected in (("bound", "output_bound_reached"), ("bridge", "overlay_bridge_failed")):
+            driver, _ = self.driver(seconds=4, stops=0)
+            client, submit = driver.client, driver.client.submit_observed
+
+            def failing(number, *rest, cause=cause, client=client, submit=submit, **more):
+                if number == 5:
+                    if cause == "bound":
+                        client.output_bound_reached = True
+                        return False
+                    client._fail("Overlay bridge pipe closed")
+                return submit(number, *rest, **more)
+            client.submit_observed = failing
+            with self.subTest(cause=cause):
+                report = driver.run()
+                self.assertEqual((report["status"], report["reason"], report["updates"]["submitted"]),
+                                 ("error", expected, 4))
 
     def test_a_frozen_driver_s_picture_is_taken_down_by_the_bridge_s_own_expiry(self):
         # The driver stops sending for 2.5 s after update 7 (it froze, nothing asked for a stop): the bridge takes
@@ -332,7 +376,9 @@ class PictureScopeTests(hud_tests.DeviceModeCase):
                     self.assertIn(confirmation.SYNTHETIC_PICTURE_NOTICE, shown)
         # A camera run on the panel under the L-D2 record: refused by the record, unspent.
         terminal = hud_tests.Terminal()
-        with self.launches() as seen:
+        # The camera mode loads its detector before the record is read: a stand-in here, so the case needs no model.
+        with self.launches() as seen, mock.patch.object(camera_hud, "create_detector",
+                                                        return_value=camera_hud.ValidationDetector()):
             code, report, shown = hud_tests.run_main(
                 ["--camera", "--allow-camera-input", "--allow-hud-output", "--seconds", "3", "--step", "L-D4",
                  "--layout", PANEL.layout_id, "--alignment", "1,1,0,0,0", "--scope-record", l_d2,
@@ -363,6 +409,23 @@ class PictureScopeTests(hud_tests.DeviceModeCase):
             with self.subTest(arguments=arguments[0]):
                 self.assertEqual(code, 2)
                 self.assertIn(said, shown)
+        self.assertEqual(self.ledger(), [])
+        # The whole report path runs before the notice: a picture block the report would refuse at the end is
+        # refused here, before the operator is asked anything and before the record is read.
+        with mock.patch.object(synthetic_picture.SyntheticPicture, "_blocks",
+                               lambda driver, withheld: {"picture": {"seed_id": ["nested", ["labels"]]}}):
+            terminal = hud_tests.Terminal()
+            with self.launches() as seen:
+                code, report, shown = hud_tests.run_main([*base, "--seconds", "30"], terminal)
+            self.assertEqual((code, report, terminal.asked, seen), (2, None, 0, []))
+            self.assertIn("camera_hud_report_field_invalid", shown)
+        # The bounds line names the picture and the stops.
+        terminal = hud_tests.Terminal(answer="no\n")
+        code, report, shown = hud_tests.run_main([*base, "--seconds", "30", "--image-id", "darknet-dog",
+                                                  "--stops", "1"], terminal)
+        self.assertIn("Bounds: 30 seconds, 5 updates a second, picture darknet-dog, 1 scheduled pause, no camera.",
+                      shown)
+        self.assertEqual((code, report["command"]["refusal"]), (1, "confirmation_declined"))
         self.assertEqual(self.ledger(), [])
 
     def test_the_staging_tool_refuses_an_l_d2_record_for_the_strip(self):

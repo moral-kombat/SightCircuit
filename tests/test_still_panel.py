@@ -154,10 +154,51 @@ class StillPanelDriverTests(unittest.TestCase):
         imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
         self.assertFalse({name for name in imported if "source" in name.lower() or "camera" in name.lower()
                           or "mirror" in name.lower() or "gates" in name.lower()})
-        # Every client the module makes is a validation client: no call passes anything else.
+        # Every client the module asks for is a validation client: no call passes anything else.
         calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
                  and getattr(node.func, "id", "") == "client_factory"]
         self.assertEqual([ast.unparse(call) for call in calls], ["client_factory(validation_only=True)"])
+
+    def test_a_factory_that_hands_back_a_real_output_client_is_refused_before_anything_is_sent(self):
+        # The review of #130: what the factory returns is checked, not assumed. A scripted client that is not
+        # validation-only, and the real client built for real output, are refused by name before they are given
+        # settings or started; neither reaches a bridge.
+        handed = []
+
+        def scripted(validation_only):
+            handed.append(ScriptedClient(validation_only=False))
+            return handed[-1]
+        for value in (False, None, 1, "yes"):
+            def odd(validation_only, value=value):
+                handed.append(ScriptedClient(validation_only=value))
+                return handed[-1]
+            with self.subTest(validation_only=value), self.assertRaisesRegex(ValueError, f"^{still_panel.CLIENT_REFUSAL}$"):
+                still_panel.run_still_panel(seconds=1, client_factory=odd)
+        with self.assertRaisesRegex(ValueError, f"^{still_panel.CLIENT_REFUSAL}$"):
+            still_panel.run_still_panel(seconds=1, client_factory=scripted)
+        self.assertEqual([client.calls for client in handed], [[]] * len(handed))  # No settings, no start, no frame.
+        real = []
+
+        def real_output(validation_only):
+            real.append(OverlayClient(DEFAULT_BRIDGE, validation_only=False))
+            return real[-1]
+        with self.assertRaisesRegex(ValueError, f"^{still_panel.CLIENT_REFUSAL}$"):
+            still_panel.run_still_panel(seconds=1, client_factory=real_output)
+        (client,) = real
+        self.assertEqual((client.frames_sent, client.ready.is_set(), client.done.is_set()), (0, False, False))
+        self.assertIsNone(getattr(client, "process", None))
+        # The report states what the client is and what the bridge says it ran, not constants: a validation client
+        # whose bridge reports another mode is not a complete run.
+
+        class OtherMode(ScriptedClient):
+            def close(self):
+                report = super().close()
+                report["native_report"]["mode"] = "--stdin"
+                return report
+        ticking = Ticking()
+        report = still_panel.run_still_panel(seconds=1, client_factory=OtherMode, stop=ticking, clock=ticking.clock)
+        self.assertEqual((report["validation_only"], report["bridge_mode"], report["complete"]),
+                         (True, "--stdin", False))
 
     def test_bad_arguments_and_a_failed_bridge_are_refused_or_reported(self):
         for seconds in (0, 181, 1.5, True, "120"):

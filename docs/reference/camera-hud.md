@@ -845,7 +845,8 @@ no path, source or device argument. `--stops` (default 0) and
 `--seconds` is at most 170: the L-D2 record's 180 less the command's 10 for
 the bridge's start. The report kind is `camera_hud_synthetic_picture`,
 `config.row` is `public_seed_picture`, and one block is added, `picture`:
-the seed id, its SHA-256 and present labels, `fit`, `picture_px` (the
+the seed id and its SHA-256 (not the manifest's labels, whose entries may
+nest alternatives a report cannot hold), `fit`, `picture_px` (the
 picture's size in the panel), `tile_sha256`, the layout id and digest, the
 number of updates the bridge presented and the host monotonic nanoseconds of
 the first and the last (`first_presented_ns`, `last_presented_ns`) with an
@@ -855,7 +856,19 @@ is asked for step L-D2, so no other step's record runs it and an L-D2
 record runs no other mode (`scope_step_mismatch`), and `SyntheticPicture.STEP`
 is L-D2 (`synthetic_scope_not_for_this_step` for a scope asking another),
 the record unspent either way. It opens no camera, loads no detector and
-holds no presence watch. Its informed start shows `SYNTHETIC_PICTURE_NOTICE`.
+holds no presence watch. Its informed start shows `SYNTHETIC_PICTURE_NOTICE`,
+and its bounds line names the picture and the scheduled pauses. Before the
+notice the command builds the driver unstarted, which verifies the image and
+builds the report once through its checks, so nothing a finished run's
+report would refuse is displayed first. A run that ends because the
+client's own output bound is over says `output_bound_reached`; one whose
+bridge failed says the bridge's identifier or `overlay_bridge_failed`, or
+`overlay_bridge_ended`. The pacing is the rows' and is not changed here:
+each update is due one period after the last, so after a stall (a frozen
+driver, a slow host) the driver sends the overdue updates back to back
+until it has caught up or notices the bridge is gone; the writer replaces
+any it had not taken (`updates.replaced`), and the picture was down by the
+bridge's own expiry during the stall.
 `--validate` runs it for 5 s with one stop as its `synthetic_picture` part,
 which needs the fetched seed images. The still panel's own real output is
 retired (`still_panel_real_output_retired_use_camera_hud_synthetic_picture`).

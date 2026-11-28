@@ -187,6 +187,18 @@ class SyntheticRows:
             raise ValueError("synthetic_rows_tile_size_mismatch")
         return width, height, rgba
 
+    def _end_reason(self):
+        """Why the client stopped taking frames, by name, or None: its own output bound (real output only), the
+        bridge's error when the bridge gave an identifier, else that the bridge failed or ended."""
+        client = self.client
+        if getattr(client, "output_bound_reached", False) is True:
+            return "output_bound_reached"
+        if client.error:
+            return _identifier(client.error, "overlay_bridge_failed")
+        if client.done.is_set():
+            return "overlay_bridge_ended"
+        return None
+
     def _check_client(self):
         if self.client.error:
             raise RuntimeError(self.client.error)
@@ -220,7 +232,7 @@ class SyntheticRows:
                 width, height, rgba = self._tile(number)
                 observed_ns = time.monotonic_ns()
                 if not client.submit_observed(number, observed_ns, observed_ns + MAX_DISPLAY_AGE_NS, width, height, rgba):
-                    raise RuntimeError(client.error or "observed_frame_client_not_running")
+                    raise RuntimeError(self._end_reason() or "observed_frame_client_not_running")
                 self.submitted += 1
                 if self.first_frame_id is None:
                     self.first_frame_id = number
@@ -254,7 +266,7 @@ class SyntheticRows:
         except Exception as error:
             self.failure = error
             self.status = "error"
-            self.reason = _identifier(self.client.error, None) or _identifier(str(error), "synthetic_rows_failed")
+            self.reason = self._end_reason() or _identifier(str(error), "synthetic_rows_failed")
         finally:
             self.ended_ns = time.monotonic_ns()
             self.client.withdraw()  # A run that failed before the bridge started gives its scope back.

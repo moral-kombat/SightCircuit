@@ -820,6 +820,19 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual((report["status"], report["reason"], report["camera"]["ok"], report["command"]["exit_code"]),
                          ("validation_failed", "camera_path_failed", False, 1))
         self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)
+        # Seed images never fetched (item L21's review): only the picture's part fails, nothing is launched for it,
+        # and the validation's reason says what to run.
+        from sightcircuit.hud import synthetic_picture
+        missing = FileNotFoundError("still_panel_seed_image_missing: darknet-horses.jpg (run scripts/evaluate_detectors.py --fetch)")
+        with mock.patch.object(synthetic_picture, "seed_tile", side_effect=missing):
+            report = camera_hud.validate(self.helper)
+        self.assertEqual((report["status"], report["reason"], report["synthetic_picture"]["reason"],
+                          report["synthetic_picture"]["requested"], report["command"]["exit_code"]),
+                         ("validation_failed", "seed_images_missing_run_evaluate_detectors_fetch",
+                          "seed_images_missing_run_evaluate_detectors_fetch", None, 1))
+        self.assertEqual([name for name, _ in camera_hud.VALIDATION_PARTS if report[name]["ok"] is not True],
+                         ["synthetic_picture"])
+        camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
 
     def test_validate_fails_by_name_when_the_watch_does_not_end_its_run_or_a_pass_runs_without_a_watch(self):
         # The parts added with the watch are judged on the watch's own words. One validation, each of the three

@@ -20,7 +20,9 @@ The picture. One image of the committed seed manifest
 before it is decoded, letterboxed into the panel by ``still_panel.seed_tile``
 exactly as that function builds it: the picture fully opaque, the bars
 transparent. It is built once, when the driver is made, so an unknown or
-tampered image is refused before anything is launched. There is no path,
+tampered image is refused before anything is launched; and the driver then
+builds its report once, unstarted, through the report's own checks, so that
+nothing a finished run's report would refuse is displayed first. There is no path,
 source or device argument; ``directory`` is ``seed_tile``'s own, for tests.
 
 The plan. ``picture_schedule``: the synthetic rows' schedule under this
@@ -29,9 +31,10 @@ required: the canary's acceptance asks for the picture to stay up, and a
 stop shows the bridge's expiry as the other synthetic steps do. The driver
 runs under step L-D2 (``STEP``) and refuses a scope that asks for any other.
 
-The report's ``picture`` block: what was shown (the seed id, its SHA-256 and
-present labels, the picture's size in the panel, the tile's digest, the
-layout id and digest), the host monotonic nanoseconds (the bridge's
+The report's ``picture`` block: what was shown (the seed id and its SHA-256,
+the picture's size in the panel, the tile's digest, the layout id and
+digest; not the manifest's labels, whose entries may be nested lists of
+alternatives that a report cannot hold), the host monotonic nanoseconds (the bridge's
 ``presented_ns``, the clock of ``Frame.observed_ns``) of the first and the
 last update the bridge presented, and a clock anchor like the targets', so
 that a camera run's report can be tied to this one in time. The updates
@@ -51,7 +54,7 @@ __all__ = ("MAX_SECONDS", "PICTURE_KEYS", "REPORT_BLOCKS", "REPORT_KIND", "STEP"
 REPORT_KIND = "camera_hud_synthetic_picture"
 STEP = "L-D2"  # The device step the picture runs under, and no other mode.
 MAX_SECONDS = STEPS[STEP][1]  # That step's record bound (180 s).
-PICTURE_KEYS = ("kind", "seed_id", "sha256", "present_labels", "fit", "picture_px", "tile_sha256", "opaque_picture",
+PICTURE_KEYS = ("kind", "seed_id", "sha256", "fit", "picture_px", "tile_sha256", "opaque_picture",
                 "layout_id", "layout_sha256", "presented", "first_presented_ns", "last_presented_ns", "timebase",
                 "basis", "anchor")
 REPORT_BLOCKS = {**REPORT_BLOCKS, "picture": PICTURE_KEYS}
@@ -82,6 +85,7 @@ class SyntheticPicture(SyntheticRows):
         if len(self.rgba) != BOX_PANEL_CONFIG.width_px * BOX_PANEL_CONFIG.height_px * 4:
             raise ValueError("synthetic_rows_tile_size_mismatch")
         super().__init__(client, stops=stops, config=BOX_PANEL_CONFIG, **options)
+        self.report()  # The whole report path, picture block included, before ``run`` can launch anything.
 
     def _plan(self, seconds, stops, stop_seconds):
         return picture_schedule(seconds, stops, stop_seconds)
@@ -98,8 +102,7 @@ class SyntheticPicture(SyntheticRows):
         anchor = {"monotonic_ns": time.monotonic_ns(), "utc_ns": time.time_ns()}
         source = self.source
         return {"picture": {
-            "kind": source["kind"], "seed_id": source["id"], "sha256": source["sha256"],
-            "present_labels": list(source["present_labels"]), "fit": source["fit"],
+            "kind": source["kind"], "seed_id": source["id"], "sha256": source["sha256"], "fit": source["fit"],
             "picture_px": list(source["picture_px"]), "tile_sha256": source["tile_sha256"], "opaque_picture": True,
             "layout_id": self.config.layout_id, "layout_sha256": config_digest(self.config),
             "presented": len(times), "first_presented_ns": min(times) if times else None,
