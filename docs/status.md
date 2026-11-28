@@ -499,6 +499,10 @@ provenance and original uncertainty.
 
 [Full evidence](evidence/e104.md). Device report.
 
+### E105: Positions run on Frame through the guided window, the camera turn settled at 90, the looked-at region off the wearer's centre
+
+[Full evidence](evidence/e105.md). Device report.
+
 ## Maintaining the evidence
 
 The coordinator checks pending allocations before assigning an evidence ID and adds its record

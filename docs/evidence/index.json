@@ -728,6 +728,13 @@
       "file": "e104.md",
       "kind": "device_report",
       "reconstructed": false
+    },
+    {
+      "id": "E105",
+      "title": "Positions run on Frame through the guided window, the camera turn settled at 90, the looked-at region off the wearer's centre",
+      "file": "e105.md",
+      "kind": "device_report",
+      "reconstructed": false
     }
   ]
 }
