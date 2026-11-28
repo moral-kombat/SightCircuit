@@ -58,7 +58,7 @@ from ..camera.region import MIN_FRACTION, ROTATIONS, Region
 from .boxes import Alignment, turned
 from .camera_stage import HOST_CLOCK
 from .synthetic_targets import REPORT_KIND as DISPLAY_KIND
-from .synthetic_targets import TARGET_PARTS, TARGET_SIZE, TARGETS, target_fractions
+from .synthetic_targets import TARGETS, target_fractions
 
 __all__ = ("END_SECONDS", "MAX_ANCHOR_DIFFERENCE_NS", "MAX_DISPLAY_BYTES", "MAX_RECOGNITION_BYTES", "MAX_SPREAD",
            "MIDDLE_BOUND", "MIN_FRAMES", "REPORT_KIND", "SETTLE_SECONDS", "SLACK", "SPACING_BOUND", "read_report",
@@ -76,12 +76,12 @@ MIN_FRAMES = 5
 # places mixed.
 MAX_SPREAD = 0.05
 MIN_UPRIGHT_SPAN = 0.02  # The targets' upright positions on an axis spread less than this: the fit is degenerate.
-# The slack, per axis in panel fractions: how far the bottle's centre may be from the target's while the bottle sits
-# wholly inside it, as the notice asks. The bottle (7 x 22 cm at arm's length, 0.6 m) is 1.25 times as large on the
-# panel's plane (0.75 m), 0.0972 x 0.3056 of the 0.9 m panel; the target is 10/64 x 28/64 (0.156 x 0.4375). So the
-# slack is (0.15625 - 0.0972) / 2 = 0.0295 on x and (0.4375 - 0.3056) / 2 = 0.0660 on y.
-BOTTLE_ON_PANEL = (0.07 * 0.75 / 0.6 / 0.9, 0.22 * 0.75 / 0.6 / 0.9)
-SLACK = tuple((TARGET_SIZE[axis] / TARGET_PARTS - BOTTLE_ON_PANEL[axis]) / 2 for axis in (0, 1))
+# The slack, per axis in panel fractions: how far the bottle's centre is from the target's when the wearer has done
+# what the notice asks. The target is the bottle's own size at the holding distance and the wearer moves the bottle
+# nearer or farther until it just fills the box from top to bottom, so the slack is not geometry but how well a person
+# can fit an object to a box: 0.03 of the panel on each axis, uniform. An assumption, to be checked against the first
+# device run's spreads and residuals.
+SLACK = (0.03, 0.03)
 # What five matches can show (residuals cannot: with three places per axis the two end targets carry leverage 0.7,
 # so the line follows an end held off and its residual stays small). On each axis the three places (the low end, the
 # mean of the three targets that share the middle coordinate, the high end) must be evenly spaced, and the three
@@ -89,17 +89,13 @@ SLACK = tuple((TARGET_SIZE[axis] / TARGET_PARTS - BOTTLE_ON_PANEL[axis]) / 2 for
 # the two ends ((high - low) / 0.5).
 # Evenly spaced: the middle's offset from the ends' midpoint is mean(h_mid) - (h_low + h_high) / 2 for holding
 # offsets h. Each h uniform within +-slack has variance slack**2 / 3, so the offset's is slack**2 * (1/9 + 1/6) =
-# 5 slack**2 / 18, a standard deviation of 0.527 slack, plus the medians' noise. Simulated over 1,000 honest runs
-# (holding uniform anywhere inside each target, frame noise 0.004, one cycle), its 98th and 99th percentiles are
-# 1.29 and 1.38 slack on x, 1.21 and 1.32 slack on y. On x the bound is 1.32 slack (0.039, about 1.6 honest runs
-# in 100 refused): it refuses an end held 0.10 of the panel off (offset 0.040) and more. On y it is 1.5 slack
-# (0.099, about 0.3 in 100): an end held 0.20 off on y gives an offset of 0.071, at the honest 97th percentile,
-# because a 1.4 times larger camera scale with holding within +-0.036 explains it exactly; no test of five matches
-# can refuse it without refusing honest runs as often, so y's share of refusals is kept for honest runs.
-SPACING_BOUND = (round(1.32 * SLACK[0], 4), round(1.5 * SLACK[1], 4))
+# 5 slack**2 / 18, a standard deviation of 0.527 slack, plus the medians' noise; its 99th percentile, two-sided, is
+# about 1.32 slack (simulated). The bound is 1.32 slack on both axes, 0.0396: an end held 0.10 of the panel off
+# outward gives 0.0417 and is refused, as is anything larger or inward.
+SPACING_BOUND = tuple(round(1.32 * slack, 4) for slack in SLACK)
 # The middle agree: three offsets within +-slack differ by at most 2 slack; the ends' scale (itself off by up to
-# 2 slack in 0.5) and the medians' noise widen that, to at most 2.5 slack in the same 1,000 runs (2.21 on x, 2.53 on
-# y at the maximum): x 0.074, y 0.165, about 0.1 honest runs in 100 refused.
+# 2 slack in 0.5) and the medians' noise widen that to about 2.5 slack: 0.075. A middle target held 0.10 off is
+# refused.
 MIDDLE_BOUND = tuple(round(2.5 * slack, 4) for slack in SLACK)
 # A rotation a quarter turn off is called so only when the direct lines fit worse than this (root mean square, in
 # panel fractions): far beyond any honest holding.
@@ -425,8 +421,8 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
         # How far a box may land from its object, at the panel's edge (the farthest from the targets' mean): the
         # line's standard error there, sqrt(1/5 + 0.5**2 / Sxx) = 1.48 times one target's error (Sxx = 0.125 for
         # the places 0.25, 0.5 x 3, 0.75), doubled for about 95 in 100. One target's error is its holding, uniform
-        # within the slack (slack**2 / 3), and its median's own, 1.25 times the spread (as a deviation, 1.4826 times
-        # the median absolute deviation) over the root of its frames, in panel fractions.
+        # within the assumed holding precision (``SLACK``: slack**2 / 3), and its median's own, 1.25 times the spread
+        # (as a deviation, 1.4826 times the median absolute deviation) over the root of its frames, in panel fractions.
         noise = max(1.2533 * 1.4826 * matches_spread[name][index] / math.sqrt(matches_frames[name]) * fit[axis][1]
                     for name in matches)
         sigma = math.sqrt(SLACK[index] ** 2 / 3 + noise ** 2)

@@ -474,8 +474,8 @@ class GuideTests(unittest.TestCase):
         targets = guidance.plan_lines("targets")
         self.assertEqual(targets[0], "This run takes about 30 seconds. No click is needed after Start.")
         self.assertIn("centre, left, right, top and bottom", targets[1])
-        self.assertIn("Hold the bottle at arm's length so that it sits inside the box. When the box moves, move the "
-                      "bottle with it", targets[2])
+        self.assertIn("Hold the bottle inside the box, nearer or farther until it just fills the box from top to "
+                      "bottom. When the box moves, move the bottle with it", targets[2])
         self.assertEqual(guidance.start_reminder("targets", "cup"),
                          "Have the cup in your hand when you click Start, ready to hold it inside the box.")
 
