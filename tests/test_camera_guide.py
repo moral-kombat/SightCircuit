@@ -160,7 +160,17 @@ class BoundaryTests(unittest.TestCase):
                 parser.parse_args(arguments)
 
     def test_each_script_fits_the_time_it_asks_for_and_uses_only_the_vocabulary(self):
-        self.assertEqual(tuple(guidance.SCRIPTS), ("removal", "positions", "scan"))
+        self.assertEqual(tuple(guidance.SCRIPTS), ("removal", "positions", "scan", "targets"))
+        # The targets (item B4) are one instruction for the whole run, as the scan, marked in view: the headset
+        # moves the box, the window only says to follow it.
+        self.assertEqual([(step.label, step.advance, step.record_ms, step.needs_ms, step.button, step.picture)
+                          for step in guidance.TARGETS_STEPS], [("in_view", "clock", 28000, 5000, "", "centre")])
+        self.assertEqual([guidance.targets_steps(seconds)[0].record_ms for seconds in (30, 20, 10, 2)],
+                         [28000, 18000, 8000, 1000])
+        self.assertEqual(guidance.Guide("targets", 20, started_ns=0).steps, guidance.targets_steps(20))
+        self.assertIn("inside the box the headset shows", guidance.TARGETS_TEXT)
+        self.assertIn("move the {target} with it", guidance.TARGETS_TEXT)
+        self.assertEqual(command.run_limits("targets"), {"fps": 5, "max_seconds": 30, "max_frames": 150})
         # The scan (item L14) is one instruction for the whole run, with no click: the bar runs for 28 of the 30 s,
         # and for the run's own bound less two seconds when the bound is shorter.
         self.assertEqual([(step.label, step.advance, step.record_ms, step.needs_ms, step.button)
@@ -461,6 +471,13 @@ class GuideTests(unittest.TestCase):
         self.assertIn("centre, left, right, up, down", positions[1])
         self.assertEqual(guidance.start_reminder("removal"),
                          "Hold the bottle about half a metre in front of you, and keep holding it when you click Start.")
+        targets = guidance.plan_lines("targets")
+        self.assertEqual(targets[0], "This run takes about 30 seconds. No click is needed after Start.")
+        self.assertIn("centre, left, right, top and bottom", targets[1])
+        self.assertIn("Hold the bottle at arm's length so that it sits inside the box. When the box moves, move the "
+                      "bottle with it", targets[2])
+        self.assertEqual(guidance.start_reminder("targets", "cup"),
+                         "Have the cup in your hand when you click Start, ready to hold it inside the box.")
 
 
 def window_mark(index, label, monotonic_ns):
@@ -1561,6 +1578,23 @@ class WindowTests(unittest.TestCase):
         self.assertEqual({entry[3] for entry in window.run_screen_log}, {""})  # No step button was ever offered.
         self.assertEqual((self.offered(), window.instruction_label.text()), (["Stop"], guidance.TEXT_FINISHED))
 
+    def test_the_targets_script_is_one_instruction_to_follow_the_headsets_box_with_no_click(self):
+        # Item B4: the window says to hold the bottle inside the box the headset shows; it shows no box itself and
+        # knows nothing of the targets' times. One mark when the reader is ready, no button, the bar to the end.
+        window, worker = self.start("targets")
+        worker.on_event(("ready", self.now))
+        ready = self.now
+        self.advance(1000)
+        text = guidance.TARGETS_TEXT.format(target="bottle")
+        self.assertEqual([label for label, _ in worker.marks], ["in_view"])
+        self.assertTrue(0 <= worker.marks[0][1] - ready <= 50 * MS)
+        self.assertEqual(window.instruction_label.text(), text)
+        self.advance(27500)
+        self.assertEqual({entry[3] for entry in window.run_screen_log}, {""})  # No step button was ever offered.
+        self.assertEqual((self.offered(), window.instruction_label.text()), (["Stop"], guidance.TEXT_FINISHED))
+        self.assertEqual(guidance.static_texts("targets"), {text, guidance.TEXT_STARTING, guidance.TEXT_STOPPING,
+                                                             guidance.TEXT_FINISHED, guidance.TEXT_OUT_OF_TIME})
+
     def test_while_the_reader_is_active_the_run_screen_is_the_script_the_click_and_the_clock_only(self):
         window, worker = self.start()
         replay = guide("removal", started_ns=window.started_ns)
@@ -2278,7 +2312,8 @@ class CommandLineTests(unittest.TestCase):
         import types
         runs = ((["--region", "0.25,0.25,0.75,0.75", "--rotation", "90", "--detector", "yolox-nano"], "removal"),
                 (["--rotation", "180"], "positions"), ([], "positions"), ([], "scan"),
-                (["--scan-detectors", "yolox-nano", "--detector", "yolox-nano"], "scan"))
+                (["--scan-detectors", "yolox-nano", "--detector", "yolox-nano"], "scan"),
+                (["--region", "0.1,0.2,0.9,0.8", "--rotation", "270"], "targets"))
         with mock.patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}), \
                 mock.patch.dict(sys.modules, {"PySide6": sys.modules.get("PySide6") or types.ModuleType("PySide6")}):
             for extra, script in runs:
@@ -2289,11 +2324,13 @@ class CommandLineTests(unittest.TestCase):
                           ("positions", (0.0, 0.0, 1.0, 1.0), 180, "mobilenet-ssd", ()),
                           ("positions", None, 0, "mobilenet-ssd", ()),
                           ("scan", None, 0, "mobilenet-ssd", ("mobilenet-ssd", "yolox-nano")),
-                          ("scan", None, 0, "yolox-nano", ("yolox-nano",))])
+                          ("scan", None, 0, "yolox-nano", ("yolox-nano",)),
+                          ("targets", (0.1, 0.2, 0.9, 0.8), 270, "mobilenet-ssd", ())])
         self.assertEqual([(config.spec()["region"], config.spec()["rotation"], config.spec()["scan_detectors"])
                           for config in seen],
                          [([0.25, 0.25, 0.75, 0.75], 90, None), ([0.0, 0.0, 1.0, 1.0], 180, None), (None, 0, None),
-                          (None, 0, ["mobilenet-ssd", "yolox-nano"]), (None, 0, ["yolox-nano"])])
+                          (None, 0, ["mobilenet-ssd", "yolox-nano"]), (None, 0, ["yolox-nano"]),
+                          ([0.1, 0.2, 0.9, 0.8], 270, None)])
         self.assertEqual(seen[3].limits, {"fps": 5, "max_seconds": 30, "max_frames": 150})
         with mock.patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}), \
                 mock.patch.dict(sys.modules, {"PySide6": sys.modules.get("PySide6") or types.ModuleType("PySide6")}):

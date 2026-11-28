@@ -169,7 +169,7 @@ class WriterTests(ScopeCase):
 
     def test_the_steps_sources_and_bounds_are_the_work_orders(self):
         self.assertEqual(scope.STEPS, {"L-D3": ("synthetic", 120), "L-D4": ("arcturus_camera_left", 30),
-                                       "L-D5": ("arcturus_camera_left", 90)})
+                                       "L-D5": ("arcturus_camera_left", 90), "B4": ("synthetic", 120)})
         self.assertEqual(scope.USES, {"synthetic": ("hud_output",), "arcturus_camera_left": ("hud_output", "camera_input")})
         self.assertEqual((scope.RUNNER, scope.MAX_VALID_MINUTES), ("camera_hud", 240))
         self.assertEqual(self.staged("L-D3")[1]["source"], "synthetic")

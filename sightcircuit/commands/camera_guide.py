@@ -49,7 +49,7 @@ when the report does not confirm a clean shutdown the window says only that.
 No image is ever shown, saved or written: the pictures are shapes drawn by
 this file. The window never opens the overlay bridge or SteamVR.
 
-Three scripts (``--script``), each shown to the wearer before Start.
+Four scripts (``--script``), each shown to the wearer before Start.
 ``removal`` needs one click in the run: the target is held at about half a
 metre when Start is clicked (mark ``near`` as soon as the reader is ready,
 about four seconds), then moved to about a metre when the screen says so
@@ -67,8 +67,11 @@ report's ``scan`` block says, in counts and boxes over the whole frame, where
 and on which axis of the image the target was found (a turn and its opposite
 are hard to tell apart on a bottle; the positions script settles which way
 up). A detector that fails part way is dropped and named, and the other
-carries on; a scan's summary has no coverage, which would read as G7's. ``--region`` and ``--rotation`` give
-the other two scripts one fixed region (``sightcircuit.camera.region``).
+carries on; a scan's summary has no coverage, which would read as G7's. ``targets`` (item B4): one
+instruction for the whole run, the target held at arm's length inside the box the headset shows and moved
+when the box moves (``camera_hud --synthetic-targets``, run beside it); the report's per-frame target records
+and acquire times are what ``camera_hud --solve-alignment`` joins with the display's report. ``--region`` and
+``--rotation`` give the other three scripts one fixed region (``sightcircuit.camera.region``).
 Marks are ``marks.VOCABULARY``'s, recorded with source
 ``window``; the summaries are ``marks.summarize``'s. Because ``remove`` is
 clicked before the headset comes off, each removal entry also has the time
@@ -1741,12 +1744,13 @@ def build_parser():
     parser.add_argument("--script", choices=tuple(guidance.SCRIPTS),
                         help="removal: two distances, then the headset comes off (one click); positions: five places, "
                              "no click; scan: the target held still straight ahead while a fixed schedule of regions "
-                             "and rotations of the image is tried, no click")
+                             "and rotations of the image is tried, no click; targets: the target held at arm's length "
+                             "inside the box the headset shows (camera_hud --synthetic-targets), no click")
     parser.add_argument("--region", metavar="X0,Y0,X1,Y1",
-                        help="removal and positions: look only at this rectangle of the frame, given as fractions "
+                        help="removal, positions and targets: look only at this rectangle of the frame, given as fractions "
                              "(origin top left), cropped before the resize; boxes are reported over the whole frame")
     parser.add_argument("--rotation", type=int, choices=regions.ROTATIONS, default=0,
-                        help="removal and positions: turn what the detector sees by this many degrees clockwise")
+                        help="removal, positions and targets: turn what the detector sees by this many degrees clockwise")
     parser.add_argument("--scan-detectors", metavar="NAME,NAME",
                         help=f"scan: the detectors that look at every frame; default {','.join(DETECTORS)}. "
                              "--detector, which must be one of them, fills the report's usual fields")

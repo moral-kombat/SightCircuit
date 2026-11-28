@@ -307,7 +307,8 @@ class ArgumentTests(unittest.TestCase):
 
     def test_argument_refusals(self):
         cases = (
-            ((), "one of the arguments --validate --synthetic-rows --synthetic-boxes --camera is required"),
+            ((), "one of the arguments --validate --synthetic-rows --synthetic-boxes --synthetic-targets "
+                 "--solve-alignment --camera is required"),
             (("--synthetic-rows", "--synthetic-boxes", *self.DEVICE), "not allowed with"),
             (("--synthetic-boxes", "--camera", *self.DEVICE), "not allowed with"),
             (("--synthetic-boxes", *self.DEVICE[1:]), "--allow-hud-output is required"),
@@ -383,7 +384,8 @@ class ArgumentTests(unittest.TestCase):
                                     "--approve", "--yes", "--force", "--no-confirm", "--run-id"}, set())
         # Nor one that names a presence watcher or turns the watch off: a displayed camera run always holds it.
         self.assertEqual({option for option in options if "presence" in option or "watch" in option}, set())
-        self.assertLessEqual({"--validate", "--synthetic-rows", "--synthetic-boxes", "--camera", "--allow-hud-output",
+        self.assertLessEqual({"--validate", "--synthetic-rows", "--synthetic-boxes", "--synthetic-targets",
+                              "--solve-alignment", "--dwell-seconds", "--camera", "--allow-hud-output",
                               "--allow-camera-input",
                               "--scope-record", "--manifest", "--seconds", "--step", "--directions", "--names-only",
                               "--orientation", "--target-label", "--cue", "--key-marks", "--mark-labels", "--report"},
@@ -424,21 +426,26 @@ class GuideAndTemplateTests(unittest.TestCase):
     def test_every_documented_command_parses_and_names_its_opt_ins_record_and_manifest(self):
         from scripts import checkpoint_manifest
         commands = self.commands("scripts/camera_hud.py")
-        # Validate; the strip's L-D3, L-D4 and L-D5; the panel's synthetic step and its camera step.
-        self.assertEqual(len(commands), 6)
+        # Validate; the strip's L-D3, L-D4 and L-D5; the panel's synthetic step and its camera step; the panel's
+        # alignment targets (B4) and the solver, which reads two reports and launches nothing
+        # (``tests/test_synthetic_targets.py`` checks both further).
+        self.assertEqual(len(commands), 8)
         modes = []
         for arguments in commands:
             with self.subTest(arguments=arguments[:1]), contextlib.redirect_stderr(io.StringIO()):
                 args = camera_hud.build_parser().parse_args(arguments)
-                synthetic = args.synthetic_rows or args.synthetic_boxes
+                synthetic = args.synthetic_rows or args.synthetic_boxes or args.synthetic_targets
                 modes.append("validate" if args.validate else "rows" if args.synthetic_rows else
-                             "boxes" if args.synthetic_boxes else "camera" if args.layout is None else "panel")
-                if not args.validate:
+                             "boxes" if args.synthetic_boxes else "targets" if args.synthetic_targets else
+                             "solve" if args.solve_alignment else "camera" if args.layout is None else "panel")
+                if args.solve_alignment:
+                    self.assertFalse(args.allow_hud_output or args.scope_record or args.manifest or args.seconds)
+                elif not args.validate:
                     self.assertTrue(args.allow_hud_output and args.scope_record and args.manifest and args.report)
                     step = args.scope_record.stem.removeprefix("scope-").removesuffix("-panel")
                     # The panel's examples name their own record and report, so they never meet the strip's.
                     self.assertEqual((args.scope_record.stem.endswith("-panel"), args.report.stem.endswith("-panel")),
-                                     (modes[-1] in ("boxes", "panel"),) * 2)
+                                     (modes[-1] in ("boxes", "panel", "targets"),) * 2)
                     allowance = camera_hud.SYNTHETIC_ALLOWANCE_SECONDS if synthetic else 0
                     self.assertLessEqual(args.seconds + allowance, scope.STEPS[step][1])  # Within the record's bound.
                     self.assertEqual(args.step, None if synthetic else step)
@@ -457,9 +464,10 @@ class GuideAndTemplateTests(unittest.TestCase):
                                          (None, None, "head-fixed-box-panel-v1", "0.25,0.25,0.75,0.75", 90, "1,1,0,0,0"))
                 if synthetic:
                     self.assertEqual((args.layout, args.region, args.rotation, args.alignment), (None,) * 4)
+                if synthetic and not args.synthetic_targets:
                     plan = synthetic_rows.schedule(args.seconds, args.stops, args.stop_seconds)
                     self.assertGreaterEqual(sum(value for kind, value in plan if kind == "rows"), 375)  # Row G9.
-        self.assertEqual(modes, ["validate", "rows", "camera", "camera", "boxes", "panel"])
+        self.assertEqual(modes, ["validate", "rows", "camera", "camera", "boxes", "panel", "targets", "solve"])
         # No documented command names a watcher or turns the watch off: there is no such option.
         self.assertFalse([argument for arguments in commands for argument in arguments if "watch" in argument])
         # The L-D5 command can pass row G10: under an ideal run (the label up from the bridge's ready until the
@@ -532,17 +540,21 @@ class GuideAndTemplateTests(unittest.TestCase):
         from sightcircuit.camera import region as regions
         from sightcircuit.hud.contract import fixed_layout
         expected = (("L-D3", "fixed-edge-hud-v1", "rows"), ("L-D4", "fixed-edge-hud-v1", "camera"),
-                    ("L-D3", "head-fixed-box-panel-v1", "boxes"), ("L-D4", "head-fixed-box-panel-v1", "camera"))
+                    ("L-D3", "head-fixed-box-panel-v1", "boxes"), ("L-D4", "head-fixed-box-panel-v1", "camera"),
+                    ("B4", "head-fixed-box-panel-v1", "targets"))
         for rotation in (90, 270, 0, 180):
             staged = self.commands("scripts/stage_scope_record.py", ROTATION=rotation)
-            # Each run command by what it draws for: the boxes' layout is the panel by the mode itself.
-            runs = {(mode, "head-fixed-box-panel-v1" if mode == "boxes" else args.layout or "fixed-edge-hud-v1",
+            # Each run command by what it draws for: the boxes' and the targets' layout is the panel by the mode
+            # itself. The solver runs nothing and is not one of them.
+            runs = {(mode, "head-fixed-box-panel-v1" if mode in ("boxes", "targets") else args.layout or "fixed-edge-hud-v1",
                      args.step): args for args, mode in (
-                (args, "rows" if args.synthetic_rows else "boxes" if args.synthetic_boxes else "camera")
+                (args, "rows" if args.synthetic_rows else "boxes" if args.synthetic_boxes else
+                 "targets" if args.synthetic_targets else "camera")
                 for args in (camera_hud.build_parser().parse_args(arguments)
-                             for arguments in self.commands("scripts/camera_hud.py", ROTATION=rotation)[1:]))}
-            self.assertEqual(len(runs), 5)
-            self.assertEqual(len(staged), 4)
+                             for arguments in self.commands("scripts/camera_hud.py", ROTATION=rotation)[1:])
+                if not args.solve_alignment)}
+            self.assertEqual(len(runs), 6)
+            self.assertEqual(len(staged), 5)
             for arguments, (step, layout_id, mode) in zip(staged, expected):
                 with self.subTest(step=step, layout=layout_id, rotation=rotation):
                     args = stage_scope_record.build_parser().parse_args(arguments)
@@ -709,7 +721,16 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual((boxes["status"], boxes["bridge_mode"], boxes["requested"], boxes["acknowledged_presented"],
                           boxes["stops_reached"], boxes["stops_expired"], boxes["ok"]),
                          ("completed", "--validate-stdin", 10, 10, 1, 1, True))
-        self.assertEqual(report["schema_version"], 3)  # 2 since the panel's part, 3 since the watch and the boxes.
+        # The alignment targets (item B4) through the same driver: the cycle at the least dwell, its stop, the segments.
+        targets = report["synthetic_targets"]
+        self.assertEqual(set(targets), set(boxes) | {"segments", "targets_shown"})
+        self.assertEqual((targets["status"], targets["bridge_mode"], targets["requested"],
+                          targets["acknowledged_presented"], targets["stops_reached"], targets["stops_expired"],
+                          targets["segments"], targets["targets_shown"], targets["ok"]),
+                         ("completed", "--validate-stdin", 90, 90, 1, 1, 6,
+                          ["centre", "left", "right", "up", "down", "centre"], True))
+        # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets.
+        self.assertEqual(report["schema_version"], 4)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
 
     def test_validate_refuses_any_helper_that_does_not_describe_itself_as_the_fake(self):
@@ -730,9 +751,10 @@ class ValidateTests(unittest.TestCase):
                 report = camera_hud.validate(helper)
                 self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"],
                                   report["helper"]["fake"], report["camera"], report["camera_panel"],
-                                  report["presence_end"], report["synthetic_rows"], report["synthetic_boxes"]),
+                                  report["presence_end"], report["synthetic_rows"], report["synthetic_boxes"],
+                                  report["synthetic_targets"]),
                                  ("validation_failed", "validate_requires_fake_helper", 1, False, None, None, None,
-                                  None, None))
+                                  None, None, None))
                 camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
                 for called in (exported, camera, rows, watcher):
                     called.assert_not_called()
@@ -763,7 +785,7 @@ class ValidateTests(unittest.TestCase):
 
         def rows(*arguments, **options):
             report = run_rows(*arguments, **options)
-            if options.get("boxes"):
+            if options.get("boxes") or options.get("targets"):
                 report["stops"].update(expired=0)  # The panel was still up in the stop.
             return report
         with mock.patch.object(camera_hud, "run_camera", camera), mock.patch.object(camera_hud, "run_synthetic_rows", rows):
@@ -771,17 +793,20 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
                          ("validation_failed", "camera_panel_path_failed", 1))
         self.assertEqual({name: report[name]["ok"] for name in ("camera", "camera_panel", "presence_end",
-                                                                "synthetic_rows", "synthetic_boxes")},
+                                                                "synthetic_rows", "synthetic_boxes",
+                                                                "synthetic_targets")},
                          {"camera": True, "camera_panel": False, "presence_end": False, "synthetic_rows": True,
-                          "synthetic_boxes": False})
+                          "synthetic_boxes": False, "synthetic_targets": False})
         self.assertEqual((report["presence_end"]["status"], report["presence_end"]["ended_run"],
                           report["synthetic_boxes"]["status"], report["synthetic_boxes"]["stops_expired"]),
                          ("presence_ended", False, "completed", 0))
         camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
         # Each reason is its own part's: with only that part spoiled it is the one named.
-        for spoiled, reason in ((("presence_end",), "presence_path_failed"), (("synthetic_boxes",), "synthetic_boxes_failed")):
+        for spoiled, reason in ((("presence_end",), "presence_path_failed"), (("synthetic_boxes",), "synthetic_boxes_failed"),
+                                (("synthetic_targets",), "synthetic_targets_failed")):
             parts = {name: {"ok": name not in spoiled} for name in ("camera", "camera_panel", "presence_end",
-                                                                    "synthetic_rows", "synthetic_boxes")}
+                                                                    "synthetic_rows", "synthetic_boxes",
+                                                                    "synthetic_targets")}
             self.assertEqual(camera_hud.failed_parts(parts)[0], reason)
         self.assertEqual(camera_hud.failed_parts({name: {"ok": True} for name in parts}), [])
 
@@ -813,8 +838,9 @@ class ValidateTests(unittest.TestCase):
                 self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
                                  ("validation_failed", "camera_panel_path_failed", 1))
                 self.assertEqual((report["camera"]["ok"], report["camera_panel"]["ok"], report["presence_end"]["ok"],
-                                  report["synthetic_rows"]["ok"], report["synthetic_boxes"]["ok"]),
-                                 (True, False, True, True, True))
+                                  report["synthetic_rows"]["ok"], report["synthetic_boxes"]["ok"],
+                                  report["synthetic_targets"]["ok"]),
+                                 (True, False, True, True, True, True))
                 self.assertEqual(report["camera_panel"]["status"], "completed")  # The pass ran; its count failed it.
                 camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
 

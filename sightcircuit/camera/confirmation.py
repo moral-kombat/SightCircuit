@@ -59,6 +59,19 @@ SYNTHETIC_BOXES_NOTICE = (
     "nothing is detected. Nothing is saved but the report of counts and timings, printed on this terminal and written to a "
     "file only if you named --report. Stop with Ctrl-C at any passthrough change, any green input, or when the "
     "wearer asks. Typing yes starts this one run; it is not an approval and creates no scope record.")
+# The alignment targets on the panel (work-order item B4, owner decision of 2026-11-28, "Yes go with B"): what
+# the wearer will see is one plain target box at a time. Proposed to the owner with the pull request that adds it;
+# ``tests/test_synthetic_targets.py`` pins it sentence for sentence, so a change to it is a change the owner is
+# asked about.
+SYNTHETIC_TARGETS_NOTICE = (
+    "camera_hud --synthetic-targets: shows one target box at a time on a transparent panel in the middle of the "
+    "view in the headset, for the bounds shown below: centre, left, right, up, down, a few seconds each, then "
+    "again after a pause in which the panel must go blank within about a second. The wearer holds the bottle at "
+    "arm's length so that it sits inside the box, and moves it when the box moves. The boxes are drawn here and "
+    "come from no camera: no camera is opened by this command and nothing is detected. Nothing is saved but the "
+    "report of counts and timings, printed on this terminal and written to a file only if you named --report. "
+    "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes starts this "
+    "one run; it is not an approval and creates no scope record.")
 SYNTHETIC_NOTICE = (
     "camera_hud --synthetic-rows: shows a counter row on a small tile at the edge of the view in the headset, "
     "for the bounds shown below, with scheduled pauses in which the tile must go blank within about a second. "

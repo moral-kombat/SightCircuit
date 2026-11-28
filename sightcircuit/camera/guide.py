@@ -1,4 +1,4 @@
-"""The guided bounded recognition run: its three scripts, what the run screen shows, and the result in plain words.
+"""The guided bounded recognition run: its four scripts, what the run screen shows, and the result in plain words.
 
 ``camera_guide`` walks the wearer through one ``camera_recognize`` run in a
 window, so nobody needs a keyboard, a terminal bell or a count of seconds
@@ -17,7 +17,14 @@ after E100) is one instruction for the whole run, the target held still
 straight ahead at about half a metre, while the run tries a fixed schedule of
 regions and rotations of the camera image (``camera.region.scan_schedule``,
 which this module does not import: the script is only what the wearer is
-told). What will happen is shown before Start (``plan_lines``).
+told). ``targets`` (work-order item B4) is one instruction for the whole run
+too: the headset shows a plain target box at five places in turn
+(``camera_hud --synthetic-targets``, launched beside this run by the Frame
+manager), and the wearer holds the target at arm's length inside the box and
+moves it when the box moves; the run records where it is in the camera's
+picture, for ``camera_hud --solve-alignment``. This window shows nothing of
+the headset's targets and knows nothing of their times. What will happen is
+shown before Start (``plan_lines``).
 
 Two clocks. The run's time budget is counted from the Start click, which is
 before the helper begins its own bound, so the time shown is never more than
@@ -51,7 +58,7 @@ from .confirmation import OPERATOR_WINDOW
 
 MS = 1_000_000
 ADVANCE_CLICK, ADVANCE_CLOCK = "click", "clock"
-SCRIPT_REMOVAL, SCRIPT_POSITIONS, SCRIPT_SCAN = "removal", "positions", "scan"
+SCRIPT_REMOVAL, SCRIPT_POSITIONS, SCRIPT_SCAN, SCRIPT_TARGETS = "removal", "positions", "scan", "targets"
 # View states of the run screen.
 STARTING, WAITING, RECORDING, FINISHED, OUT_OF_TIME, STOPPING = (
     "starting", "waiting", "recording", "finished", "out_of_time", "stopping")
@@ -148,10 +155,24 @@ def scan_steps(max_seconds):
 
 
 SCAN_STEPS = scan_steps(30)
-SCRIPTS = {SCRIPT_REMOVAL: REMOVAL_STEPS, SCRIPT_POSITIONS: POSITION_STEPS, SCRIPT_SCAN: SCAN_STEPS}
+# The targets script (item B4): one instruction for the whole run, its bar tied to the run's bound as the scan's.
+TARGETS_TEXT = ("Hold the {target} at arm's length, inside the box the headset shows. When the box moves, move the "
+                "{target} with it")
+
+
+def targets_steps(max_seconds):
+    """The targets script's one step for a run of ``max_seconds``: marked ``in_view`` when the reader is ready."""
+    return (Step("in_view", TARGETS_TEXT, "centre", ADVANCE_CLOCK,
+                 max(1000, max_seconds * 1000 - SCAN_LAUNCH_ALLOWANCE_MS), SCAN_NEEDS_MS, "", TARGETS_TEXT),)
+
+
+TARGETS_STEPS = targets_steps(30)
+SCRIPTS = {SCRIPT_REMOVAL: REMOVAL_STEPS, SCRIPT_POSITIONS: POSITION_STEPS, SCRIPT_SCAN: SCAN_STEPS,
+           SCRIPT_TARGETS: TARGETS_STEPS}
+ONE_STEP_SCRIPTS = {SCRIPT_SCAN: scan_steps, SCRIPT_TARGETS: targets_steps}  # A bar tied to the run's bound.
 # The time bound a script asks for when the operator names none: the command's whole bound. The budget is counted
 # from the Start click, so what the helper's launch takes comes out of it before the first step.
-DEFAULT_SECONDS = {SCRIPT_REMOVAL: 30, SCRIPT_POSITIONS: 30, SCRIPT_SCAN: 30}
+DEFAULT_SECONDS = {SCRIPT_REMOVAL: 30, SCRIPT_POSITIONS: 30, SCRIPT_SCAN: 30, SCRIPT_TARGETS: 30}
 assert all(step.label in marks.VOCABULARY and step.picture in PICTURES for steps in SCRIPTS.values() for step in steps)
 TEXT_STARTING = "Starting the camera reader. Please wait"
 TEXT_STARTING_HELP = "If this does not change, click Stop and tell the Frame manager"
@@ -173,12 +194,18 @@ PLANS = {
         "This run takes about 30 seconds. No click is needed after Start.",
         "Before you click Start: hold the {target} upright, straight ahead of you, about half a metre away.",
         "Keep it there, as still as you can, until the screen says the run is over. Keep the headset on."),
+    SCRIPT_TARGETS: (
+        "This run takes about 30 seconds. No click is needed after Start.",
+        "The headset shows a box at the centre, left, right, top and bottom of your view in turn, a few seconds each.",
+        "Hold the {target} at arm's length so that it sits inside the box. When the box moves, move the {target} "
+        "with it, and hold it still until the box moves again. Keep the headset on."),
 }
 START_REMINDERS = {
     SCRIPT_REMOVAL: "Hold the {target} about half a metre in front of you, and keep holding it when you click Start.",
     SCRIPT_POSITIONS: "Have the {target} in your hand when you click Start.",
     SCRIPT_SCAN: "Hold the {target} upright, straight ahead of you, about half a metre away, and keep it there when "
                  "you click Start.",
+    SCRIPT_TARGETS: "Have the {target} in your hand when you click Start, ready to hold it inside the box.",
 }
 
 
@@ -230,7 +257,7 @@ class Guide:
             raise ValueError("scale must be above zero and at most one")
         self.script, self.max_seconds, self.target, self.scale = script, max_seconds, target, scale
         self.started_ns, self.guard_ms = started_ns, guard_ms
-        self.steps = scan_steps(max_seconds) if script == SCRIPT_SCAN else SCRIPTS[script]
+        self.steps = ONE_STEP_SCRIPTS[script](max_seconds) if script in ONE_STEP_SCRIPTS else SCRIPTS[script]
         self.ready_ns = None
         self.index = 0
         self.step_started_ns = None  # When the current step's mark was made; None while it has not begun.
