@@ -1,4 +1,4 @@
-"""Still panel for device step L-D2: one public seed image at a fixed layout's position and size, on a timer.
+"""Still panel for device step L-D2: one public seed image at a fixed layout's position and size, validation only.
 
 The step's canary shows a picture of a class absent from the room where the
 HUD tile will sit and re-submits it at 5 Hz, so that a camera recognition run
@@ -23,9 +23,18 @@ panel's transparent pixel) and the picture is fully opaque; on the box panel
 it covers the middle of the wearer's view, about 62 degrees wide, so that step
 is run seated (docs/reference/overlay.md has the command).
 There is no path, source or device argument. It never sends an expiring frame
-and never uses ``--fixed-hud``; real output is the replay panel's own path
-(``--stdin``) and needs ``allow_device_output``, which only an approved device
-step passes. The report states software facts; it is not headset evidence.
+and never uses ``--fixed-hud``.
+
+Real output is retired (owner decision of 2026-11-28, work-order item L21).
+The canary's picture covers the middle of the view, so it is shown in the
+headset only by ``camera_hud --synthetic-picture``, under a one-run scope
+record for L-D2, with its notice, deadlines and expiry, through
+``seed_tile`` below. Here ``--allow-device-output`` and
+``run_still_panel(validation_only=False)`` are refused by name
+(``REAL_OUTPUT_REFUSAL``), before any client exists, so that no command can
+put this picture in the headset outside a one-run record. What stays is
+``seed_tile`` and the validation bridge. The report states software facts;
+it is not headset evidence.
 
     python -m sightcircuit.hud.still_panel --validate --seconds 120
 """
@@ -51,6 +60,8 @@ DEFAULT_IMAGE_ID = "darknet-horses"
 UPDATE_HZ = 5
 MIN_SECONDS, MAX_SECONDS = 1, 180
 REPORT_KIND = "sightcircuit_still_panel"
+# The retired real-output route, refused by a name that says where the picture is shown now.
+REAL_OUTPUT_REFUSAL = "still_panel_real_output_retired_use_camera_hud_synthetic_picture"
 
 
 def known_layout(layout):
@@ -124,8 +135,7 @@ def seed_tile(image_id=DEFAULT_IMAGE_ID, *, directory=SEED_DOWNLOADS, layout=HUD
 
 
 def run_still_panel(image_id=DEFAULT_IMAGE_ID, *, seconds, layout=HUD_CONFIG, validation_only=True,
-                    allow_device_output=False, directory=SEED_DOWNLOADS, client_factory=OverlayClient, stop=None,
-                    clock=time.monotonic):
+                    directory=SEED_DOWNLOADS, client_factory=OverlayClient, stop=None, clock=time.monotonic):
     """Show seed image ``image_id`` at ``layout``'s placement, re-submitted ``UPDATE_HZ`` times a second; the report.
 
     ``layout`` is one of the contract's fixed layouts, the strip by default;
@@ -134,8 +144,10 @@ def run_still_panel(image_id=DEFAULT_IMAGE_ID, *, seconds, layout=HUD_CONFIG, va
     The tile is built here, by ``seed_tile``, from the image id: a caller
     cannot hand in pixels or a label for them, so what is shown is the verified
     fixture and ``camera_derived`` false is a fact about this function, not a
-    claim taken from its caller. Real output
-    (``validation_only`` false) needs ``allow_device_output``. Every update is
+    claim taken from its caller. Real output (``validation_only`` false) is
+    retired and refused by name (``REAL_OUTPUT_REFUSAL``) before any client is
+    made: ``camera_hud --synthetic-picture`` shows the picture under a one-run
+    record. Every update is
     one frame packet without a deadline; an update whose predecessor the
     writer had not yet taken is counted in ``updates_replaced`` and the run is
     then not ``complete``. ``stop`` (an event) ends the run early; the bridge
@@ -143,8 +155,8 @@ def run_still_panel(image_id=DEFAULT_IMAGE_ID, *, seconds, layout=HUD_CONFIG, va
     """
     if type(seconds) is not int or not MIN_SECONDS <= seconds <= MAX_SECONDS:
         raise ValueError("still_panel_seconds_out_of_range")
-    if not validation_only and not allow_device_output:
-        raise ValueError("still_panel_device_output_not_allowed")
+    if validation_only is not True:
+        raise ValueError(REAL_OUTPUT_REFUSAL)
     layout = known_layout(layout)
     rgba, source = seed_tile(image_id, directory=directory, layout=layout)
     if len(rgba) != layout.width_px * layout.height_px * RGBA_BYTES:
@@ -154,7 +166,7 @@ def run_still_panel(image_id=DEFAULT_IMAGE_ID, *, seconds, layout=HUD_CONFIG, va
     placement = layout_placement(layout)
     report = {"report_kind": REPORT_KIND, "schema_version": 1, "status": "error", "source": source,
               "camera_derived": False, "live_source_accepted": False, "images_saved": False,
-              "validation_only": validation_only, "bridge_mode": "--validate-stdin" if validation_only else "--stdin",
+              "validation_only": True, "bridge_mode": "--validate-stdin",
               "frames_carry_deadline": False,
               "geometry": {"layout_id": layout.layout_id, "config_sha256": config_digest(layout),
                            "width_px": layout.width_px, "height_px": layout.height_px,
@@ -164,7 +176,7 @@ def run_still_panel(image_id=DEFAULT_IMAGE_ID, *, seconds, layout=HUD_CONFIG, va
               "updates_submitted": 0, "updates_replaced": 0, "updates_acknowledged": None, "complete": False,
               "scope": "software counts from the bridge's report; not headset evidence",
               "physical_display_verified": False}
-    client = client_factory(validation_only=validation_only)
+    client = client_factory(validation_only=True)
     client.set_settings(placement)  # before start: the first settings packet is already the layout's placement
     try:
         client.start()
@@ -211,14 +223,17 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--validate", action="store_true", help="Validation bridge: no OpenVR call, nothing displayed")
     mode.add_argument("--allow-device-output", action="store_true",
-                      help="Real panel through the replay stream; only inside an approved device step")
+                      help="Retired (refused by name): the picture is shown in the headset only by camera_hud "
+                           "--synthetic-picture under a one-run scope record for L-D2")
     args = parser.parse_args(argv)
+    if args.allow_device_output:
+        parser.error(f"{REAL_OUTPUT_REFUSAL}: real output is retired; camera_hud --synthetic-picture shows this "
+                     "picture under a one-run scope record for L-D2")
     from sightcircuit.runtime.guard import stop_on_signals
 
     try:
         report = run_still_panel(args.image_id, seconds=args.seconds, layout=fixed_layout(args.layout),
-                                 validation_only=args.validate,
-                                 allow_device_output=args.allow_device_output, stop=stop_on_signals())
+                                 stop=stop_on_signals())
     except (OSError, RuntimeError, ValueError) as error:
         report = {"report_kind": REPORT_KIND, "schema_version": 1, "status": "error", "error": str(error),
                   "camera_derived": False, "complete": False}

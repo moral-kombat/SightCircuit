@@ -44,9 +44,10 @@ from sightcircuit.hud.contract import FIXED_LAYOUTS, HUD_CONFIG, fixed_layout  #
 from sightcircuit.runtime import scope  # noqa: E402
 
 PRESENCE_WATCH = {"required": True, "none": False}
-# Steps whose mode never draws on the strip: B4's alignment targets are drawn on the panel, so a B4 record for the
-# strip could never run anything and is refused here (``scope_step_layout_mismatch``) instead of being written.
-NOT_ON_THE_STRIP = ("B4",)
+# Steps whose mode never draws on the strip: B4's alignment targets and L-D2's public picture are drawn on the panel,
+# so a record of either for the strip could never run anything and is refused here (``scope_step_layout_mismatch``)
+# instead of being written.
+NOT_ON_THE_STRIP = ("B4", "L-D2")
 
 
 def numbers(text, count):

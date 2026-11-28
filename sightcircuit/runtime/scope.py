@@ -2,7 +2,7 @@
 
 Every gate in ``sightcircuit/gates.py`` is closed and this module opens none.
 The owner decided on 2026-11-16 (decision 15) that each displayed device step
-of the camera display work order (L-D3, L-D4, L-D5; and B4 since 2026-11-28) runs under one one-run
+of the camera display work order (L-D3, L-D4, L-D5; and B4 and L-D2 since 2026-11-28) runs under one one-run
 record, and that a re-run is a new approval with a new record. A record is a
 small JSON file that ties one run to that approval. It is bound to:
 
@@ -93,8 +93,10 @@ CAMERA_LEFT, SYNTHETIC = "arcturus_camera_left", "synthetic"
 HUD_OUTPUT, CAMERA_INPUT = "hud_output", "camera_input"  # The two uses, one per permission site.
 # Step -> (the source its record must name, the longest run it may bound, in seconds). L-D3 is the expiry and
 # soak step: 75 s of rows plus three stops; L-D4 the first displayed labels; L-D5 the 60-second acceptance; B4 the
-# panel's alignment targets, synthetic like L-D3 and kept apart from it by the step the run must name.
-STEPS = {"L-D3": (SYNTHETIC, 120), "L-D4": (CAMERA_LEFT, 30), "L-D5": (CAMERA_LEFT, 90), "B4": (SYNTHETIC, 120)}
+# panel's alignment targets, synthetic like L-D3 and kept apart from it by the step the run must name; L-D2 the
+# canary's public picture on the panel (owner decision of 2026-11-28), synthetic too: 130 s of updates documented.
+STEPS = {"L-D3": (SYNTHETIC, 120), "L-D4": (CAMERA_LEFT, 30), "L-D5": (CAMERA_LEFT, 90), "B4": (SYNTHETIC, 120),
+         "L-D2": (SYNTHETIC, 180)}
 USES = {SYNTHETIC: (HUD_OUTPUT,), CAMERA_LEFT: (HUD_OUTPUT, CAMERA_INPUT)}
 USE_BINARIES = {HUD_OUTPUT: manifest.BRIDGE, CAMERA_INPUT: manifest.CAMERA_HELPER}  # What each use launches.
 MAX_VALID_MINUTES = 240  # A record is written for one sitting.

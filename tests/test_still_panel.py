@@ -123,12 +123,27 @@ class StillPanelDriverTests(unittest.TestCase):
                          (False, False, False, False, False))
         self.assertEqual((report["validation_only"], report["bridge_mode"]), (True, "--validate-stdin"))
 
-    def test_real_output_needs_its_opt_in_and_uses_the_replay_stream_only(self):
-        with self.assertRaisesRegex(ValueError, "still_panel_device_output_not_allowed"):
-            self.run_scripted(1, validation_only=False)
-        report, client, _ = self.run_scripted(1, validation_only=False, allow_device_output=True)
-        self.assertEqual((client.validation_only, report["bridge_mode"], report["updates_submitted"]),
-                         (False, "--stdin", 5))
+    def test_real_output_is_retired_and_refused_by_a_name_that_points_to_the_new_mode(self):
+        # Owner decision of 2026-11-28 (item L21): the picture reaches the headset only through camera_hud
+        # --synthetic-picture under a one-run record. The function refuses real output by name before any client
+        # exists, whatever else it is given, and keeps no opt-in that could turn it back on.
+        made = []
+        factory = lambda validation_only: made.append(validation_only) or ScriptedClient(validation_only)  # noqa: E731
+        self.assertEqual(still_panel.REAL_OUTPUT_REFUSAL,
+                         "still_panel_real_output_retired_use_camera_hud_synthetic_picture")
+        for value in (False, 0, None, "yes"):
+            with self.subTest(validation_only=value), \
+                    self.assertRaisesRegex(ValueError, f"^{still_panel.REAL_OUTPUT_REFUSAL}$"):
+                still_panel.run_still_panel(seconds=1, validation_only=value, client_factory=factory)
+        with self.assertRaises(TypeError):  # The old opt-in is gone, not ignored.
+            still_panel.run_still_panel(seconds=1, validation_only=False, allow_device_output=True,
+                                        client_factory=factory)
+        self.assertEqual(made, [])
+        self.assertNotIn("allow_device_output", still_panel.run_still_panel.__kwdefaults__)
+        # The validation path is what it was: the validation bridge's mode, every update, no deadline.
+        report, client, _ = self.run_scripted(1)
+        self.assertEqual((client.validation_only, report["validation_only"], report["bridge_mode"],
+                          report["updates_submitted"]), (True, True, "--validate-stdin", 5))
         # The driver never asks for an expiring frame or the fixed-HUD bridge mode, so no gate is involved.
         source = Path(still_panel.__file__).read_text()
         tree = ast.parse(source)
@@ -139,6 +154,10 @@ class StillPanelDriverTests(unittest.TestCase):
         imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
         self.assertFalse({name for name in imported if "source" in name.lower() or "camera" in name.lower()
                           or "mirror" in name.lower() or "gates" in name.lower()})
+        # Every client the module makes is a validation client: no call passes anything else.
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                 and getattr(node.func, "id", "") == "client_factory"]
+        self.assertEqual([ast.unparse(call) for call in calls], ["client_factory(validation_only=True)"])
 
     def test_bad_arguments_and_a_failed_bridge_are_refused_or_reported(self):
         for seconds in (0, 181, 1.5, True, "120"):
@@ -244,6 +263,8 @@ class StillPanelCommandLineTests(unittest.TestCase):
                        for argument in node.args)
         self.assertEqual(flags, ["--allow-device-output", "--image-id", "--layout", "--seconds", "--validate"])
         for argv in (["--seconds", "2"], ["--validate"], ["--validate", "--allow-device-output", "--seconds", "2"],
+                     ["--allow-device-output", "--seconds", "2"],
+                     ["--allow-device-output", "--layout", "head-fixed-box-panel-v1", "--seconds", "2"],
                      ["--validate", "--seconds", "2", "--source", "mirror"],
                      ["--validate", "--seconds", "2", "/dev/video99"],
                      ["--validate", "--seconds", "2", "--layout", "unknown-layout-v1"],
@@ -253,6 +274,9 @@ class StillPanelCommandLineTests(unittest.TestCase):
                 result = subprocess.run([sys.executable, "-m", "sightcircuit.hud.still_panel", *argv], cwd=ROOT,
                                         capture_output=True, timeout=30)
                 self.assertEqual((result.returncode, result.stdout), (2, b""))
+                if argv[0] == "--allow-device-output":  # Refused by the name that points to the new mode.
+                    self.assertIn(still_panel.REAL_OUTPUT_REFUSAL.encode(), result.stderr)
+                    self.assertIn(b"camera_hud --synthetic-picture", result.stderr)
 
 
 @unittest.skipUnless(CV2, "Run scripts/setup_window.sh for OpenCV")

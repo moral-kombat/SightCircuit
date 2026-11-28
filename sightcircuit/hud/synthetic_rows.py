@@ -93,17 +93,18 @@ def counter_label(number):
     return row_label(f"count {number:04d}")
 
 
-def schedule(seconds, stops, stop_seconds):
+def schedule(seconds, stops, stop_seconds, *, max_seconds=MAX_SECONDS):
     """The run's plan: ``[("rows", updates), ("stop", seconds), ..., ("rows", updates)]``, ``stops`` stops in all.
 
     ``seconds`` is the whole run. The updates fill what the stops leave, at
     ``UPDATE_HZ``, split evenly over ``stops + 1`` segments (earlier ones
-    take the remainder). Refuses (``ValueError``) a run over ``MAX_SECONDS``,
+    take the remainder). Refuses (``ValueError``) a run over ``max_seconds``
+    (``MAX_SECONDS``, the L-D3 bound, unless a driver for another step gives its own),
     more than ``MAX_STOPS`` stops, a stop outside ``MIN_STOP_SECONDS`` to
     ``MAX_STOP_SECONDS``, and a plan whose segments would hold less than one
     second of updates each.
     """
-    if type(seconds) is not int or not 1 <= seconds <= MAX_SECONDS:
+    if type(seconds) is not int or not 1 <= seconds <= max_seconds:
         raise ValueError("synthetic_rows_seconds_out_of_range")
     if type(stops) is not int or not 0 <= stops <= MAX_STOPS:
         raise ValueError("synthetic_rows_stops_out_of_range")

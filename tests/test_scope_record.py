@@ -169,7 +169,8 @@ class WriterTests(ScopeCase):
 
     def test_the_steps_sources_and_bounds_are_the_work_orders(self):
         self.assertEqual(scope.STEPS, {"L-D3": ("synthetic", 120), "L-D4": ("arcturus_camera_left", 30),
-                                       "L-D5": ("arcturus_camera_left", 90), "B4": ("synthetic", 120)})
+                                       "L-D5": ("arcturus_camera_left", 90), "B4": ("synthetic", 120),
+                                       "L-D2": ("synthetic", 180)})
         self.assertEqual(scope.USES, {"synthetic": ("hud_output",), "arcturus_camera_left": ("hud_output", "camera_input")})
         self.assertEqual((scope.RUNNER, scope.MAX_VALID_MINUTES), ("camera_hud", 240))
         self.assertEqual(self.staged("L-D3")[1]["source"], "synthetic")
@@ -179,7 +180,7 @@ class WriterTests(ScopeCase):
         target = self.out / "refused.json"
         cases = (
             ("scope_step_unknown", dict(step="L-D1")),
-            ("scope_step_unknown", dict(step="L-D2")),
+            ("scope_step_unknown", dict(step="L-D6")),
             ("scope_approval_invalid", dict(approval="the owner said yes on the phone")),
             ("scope_approval_invalid", dict(approval="")),
             ("scope_approval_invalid", dict(approval=True)),
@@ -528,7 +529,7 @@ class RefusalTests(ScopeCase):
             with self.subTest(requested=step):
                 run = self.run_scope(self.out / "never-read.json", step=step, source=source)
                 self.assert_refused(run, "scope_step_source_mismatch")
-        for step in ("L-D1", "L-D2", "", None, 4, ["L-D4"]):
+        for step in ("L-D1", "L-D6", "", None, 4, ["L-D4"]):
             with self.subTest(requested=step):
                 run = scope.RunScope(self.staged()[0], self.path, runner="camera_hud", step=step,
                                      source=scope.CAMERA_LEFT, seconds=20)
