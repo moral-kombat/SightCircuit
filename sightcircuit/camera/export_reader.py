@@ -25,6 +25,7 @@ import re
 
 from ..errors import SightCircuitError
 from ..frame import Frame
+from ..runtime import coredump
 from . import contract
 
 READ_CHUNK = 1 << 20
@@ -39,6 +40,7 @@ REASONS = (
     "stride_too_small", "buffer_bytes_mismatch", "payload_bytes_mismatch", "sequence_not_consecutive",
     "sequence_beyond_max_frames", "camera_not_selected", "derivation_mismatch", "exported_count_mismatch",
     "frame_set_sequence_not_consecutive", "frame_set_camera_repeated", "frame_after_undecided_ready", "read_failed",
+    "core_files_not_prevented",
 )
 
 
@@ -266,6 +268,10 @@ class ExportReader:
         """Yield every packet (``Packet`` with ``kind``, ``header`` and ``payload``) until the end of the stream."""
         if self.refusal is not None or self.complete:
             raise ValueError("export_reader_finished")
+        # Before any byte of a frame is read into this process: it must be unable to leave a core file, whoever
+        # launched the producer (``run_export`` checks too, before it launches the helper).
+        if coredump.apply_or_refuse():
+            raise self._refuse(coredump.REFUSAL, "this process could leave a core file; no frame is read")
         while True:
             packet = self._read_packet()
             if packet is None:

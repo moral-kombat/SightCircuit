@@ -537,8 +537,8 @@ pipeline's.
 
 ## No core files
 
-No process that holds camera frames, or the pixels of a Frame recording or a
-private still, can leave a core file: it would be a copy of that process's
+No process that holds camera frames, or decodes an image or a recording (a
+Frame recording, a private still or any other), can leave a core file: it would be a copy of that process's
 memory, and so of pixels the consent rule forbids saving. Two settings do it.
 `RLIMIT_CORE` soft and hard 0 is inherited by every child, which cannot raise
 it again; the dumpable flag cleared with `prctl(PR_SET_DUMPABLE, 0)` is reset
@@ -546,34 +546,44 @@ by exec. The flag is the one that counts on the headset: where the core
 pattern is a pipe (systemd-coredump) the kernel does not apply the limit, but
 it never dumps a process that is not dumpable.
 
-- **The helper** sets and checks both before it connects to anything. In the
-  export mode its first stderr line, before any other record or packet, is a
-  `protection` record with `core_limit_zero` and `not_dumpable`. This is a
+- **The helper** sets and checks both before it connects to anything. Every
+  mode that connects (`--hello`, `--probe-frames`, `--export-frames`) ends
+  `core_files_not_prevented` before connecting if either fails, and says what
+  holds. In `--hello` and `--probe-frames` the `hello` record (the first after
+  the connection) carries `core_limit_zero` and `not_dumpable`. In the export
+  mode its first stderr line, before any other record or packet, is a
+  `protection` record with the same two booleans. This is a
   diagnostic line, not a contract packet field, so the contract digest does
   not change. If either is false the helper ends `core_files_not_prevented`
   without opening the reader. The camera source waits for that record when it
   reads `ready` and accepts no frame from a helper that has not said both hold
   (`helper_core_files_not_prevented`). `tools/shm_reader.cpp` sets and checks
   both too.
-- **The live sources** apply both themselves, right before they open:
-  `run_export` before the helper is launched (it is the only place that reads
-  a live helper's stream with `ExportReader`), and `mirror.capture` before
-  the device. On Linux they refuse by name (`core_files_not_prevented`) when
-  either does not hold, whatever entry point called them.
+- **The live sources** apply both themselves, right before they open, and on
+  Linux refuse by name (`core_files_not_prevented`) when either does not
+  hold, whatever entry point called them:
+  - `ExportReader`, before it reads the first byte of a stream, so a reader
+    on a helper the caller launched itself is covered too;
+  - `run_export`, before the helper is launched;
+  - `mirror.capture`, before the device is opened.
 - **The commands** call `sightcircuit.runtime.coredump.forbid_core_files()`
   first in their entry function, before any source is opened:
   - `camera_recognize`, `camera_guide`, `camera_hud`, `mirror_check`,
     `mirror_recognize`, `hud_marker_observer`, `fallback_measure` and
     `shm_capture_check`, which can hold live frames. Their workers re-enter
     the same function, and a mirror worker interpreter calls it again.
-  - `replay_window`, `evaluate_detectors`, `annotate_boxes` and
-    `replay_decode_check`, which decode Frame recordings or private stills.
+  - every command or script that can decode an image or a recording:
+    `replay_window`, `evaluate_detectors`, `annotate_boxes`,
+    `replay_decode_check`, `evaluate_mask_fill` (its `--manifest` reads
+    private stills), `hud_validation_report`, `replay_standin`, the still
+    panel and `smoke_check`. `tests/test_coredump.py` finds them by what they
+    call or reach (OpenCV's decoders, Qt's image loaders, PyAV), so a new one
+    fails the test until it makes the call.
 - **Left alone:** `recording_check` and `recording_growth_check` read MP4
-  headers only. `live_pipeline`, `evaluate_mask_fill`, the still panel and
-  `smoke_check` see only synthetic frames, public fixtures or the public seed
-  set. The status and documentation tools hold no images.
-  `tests/test_coredump.py` scans for a command that reaches a live source and
-  is not on the list.
+  headers only, and decode nothing. `live_pipeline` sees only synthetic frames:
+  `runtime.live.run_pipeline` refuses a live source. The status and
+  documentation tools hold no images. `tests/test_coredump.py` scans for a
+  command that reaches a live source or a decoder and is not covered.
 
 The report states what holds as two booleans, `core_limit_zero` and
 `not_dumpable`:
@@ -581,11 +591,12 @@ The report states what holds as two booleans, `core_limit_zero` and
 - in `camera_hud`'s `command` block;
 - at the top of `camera_recognize`'s and `camera_guide`'s reports and their
   validation reports;
-- in the mirror capture and recognition reports and in `hud_marker_observer`'s
-  report.
+- in the mirror capture and recognition reports, and in `hud_marker_observer`'s
+  and `fallback_measure`'s reports.
 
 A validation that finds either missing on Linux fails `core_files_not_prevented`,
-as a live run would refuse. Elsewhere the booleans may be false and the run
+as a live run would refuse (`fallback_measure --validate` ends `rejected`
+with that reason). Elsewhere the booleans may be false and the run
 goes on.
 
 A native abort (SIGABRT) or fault cannot be made safe by a handler and still

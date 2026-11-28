@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from sightcircuit.gates import claims  # noqa: E402
+from sightcircuit.runtime import coredump  # noqa: E402
 from sightcircuit.hud.candidate import (  # noqa: E402
     MAX_OBSERVER_REPORT_BYTES, candidate_report, observer_candidate, rejection_report)
 from sightcircuit.hud.qualification import MAX_RECORD_BYTES, MappingCandidate, parse_record  # noqa: E402
@@ -108,6 +109,7 @@ def from_observer(args):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process decodes images or recordings.
     args = parse_args(argv)
     report = check_candidate(args) if args.check_candidate else from_observer(args)
     print(json.dumps(report, indent=2, sort_keys=True))

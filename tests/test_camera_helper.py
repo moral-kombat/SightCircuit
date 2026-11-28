@@ -224,6 +224,7 @@ class CameraHelperTests(unittest.TestCase):
                 final = records[-1]
                 self.assertEqual(self.events(records), ["hello", "controls", "frame_set", "frame_set", "frame_set",
                                                         "controls", "final"])
+                self.assertEqual((records[0]["core_limit_zero"], records[0]["not_dumpable"]), (True, True))
                 self.assertEqual(final["fake_calls"], PROBE_CALLS[:3] + ["acquire"] * 3 + PROBE_CALLS[4:])
                 self.assertEqual(final["outcome"], "ok")
                 self.assertEqual(final["reason"], "ok")
@@ -263,6 +264,8 @@ class CameraHelperTests(unittest.TestCase):
         self.assertEqual(self.events(records), ["hello", "controls", "final"])
         hello, controls, final = records
         self.assertEqual(hello["camera_count"], 2)
+        # No core file: refused by name before connecting otherwise, and said in the first record after it.
+        self.assertEqual((hello["core_limit_zero"], hello["not_dumpable"]), (True, True))
         self.assertEqual(hello["offline_cal_size"], len(FAKE_OFFLINE_CAL))
         self.assertEqual(hello["offline_cal_sha256"], sha256(FAKE_OFFLINE_CAL))
         self.assertIs(hello["offline_cal_size_within_bound"], True)

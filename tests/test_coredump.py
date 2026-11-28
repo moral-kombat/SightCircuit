@@ -1,6 +1,7 @@
 """No process that can hold frames from a live source can leave a core file (``sightcircuit.runtime.coredump``)."""
 import ast
 import json
+import re
 from pathlib import Path
 import signal
 import subprocess
@@ -22,13 +23,11 @@ LIVE = frozenset((
     "sightcircuit/commands/mirror_recognize.py", "sightcircuit/commands/hud_marker_observer.py",
     "sightcircuit/commands/fallback_measure.py", "scripts/shm_capture_check.py",
 ))
-# Every command that decodes a Frame recording or a private still (``evaluation/local/``): the same call.
-DECODERS = frozenset((
-    "sightcircuit/commands/replay_window.py", "sightcircuit/commands/evaluate_detectors.py",
-    "sightcircuit/commands/annotate_boxes.py", "scripts/replay_decode_check.py",
-))
-COVERED = LIVE | DECODERS
-# Entry modules that reach a live source's module and never open one, nor decode a private image.
+# What decodes an image or a recording: OpenCV's decoders, Qt's image loaders and PyAV. A command that calls one, or
+# reaches a library module that does (the replay decoder, the evaluation and observer still loaders), makes the same
+# call; ``decoders()`` finds them, so a new one cannot be forgotten.
+DECODING = re.compile(r"cv2\.(imread|imdecode|VideoCapture)\(|QtGui\.(QImage|QPixmap|QImageReader)\(|\bav\.open\(")
+# Entry modules that reach a live source's module and never open one, nor decode an image.
 LEFT_ALONE = {
     "sightcircuit/commands/live_pipeline.py": "synthetic only: runtime.live.run_pipeline refuses a live source",
 }
@@ -75,14 +74,33 @@ def imported(path):
     return {item for item in closed if item in LIBRARY}
 
 
-def reaches_live_source(path):
+def reached(path):
     seen, pending = set(), list(imported(path))
     while pending:
         module = pending.pop()
         if module not in seen:
             seen.add(module)
             pending.extend(imported(LIBRARY[module]))
-    return bool(seen & LIVE_MODULES)
+    return seen
+
+
+def reaches_live_source(path):
+    return bool(reached(path) & LIVE_MODULES)
+
+
+def decodes(path):
+    """Whether the file, or a library module it reaches, calls a decoder of images or recordings."""
+    return bool(DECODING.search(path.read_text())) or any(DECODING.search(LIBRARY[module].read_text())
+                                                          for module in reached(path))
+
+
+def decoders():
+    """Every command or script (with its own entry function) that can decode an image or a recording."""
+    found = set()
+    for path in entry_modules():
+        if entry_function(ast.parse(path.read_text(), str(path))) is not None and decodes(path):
+            found.add(str(path.relative_to(ROOT)))
+    return found
 
 
 def entry_modules():
@@ -104,11 +122,23 @@ def entry_function(tree):
     return defined.get("main")
 
 
+# The one command that may do something before the call: it removes its last report before it imports anything of the
+# checkout (tests/test_evaluation.py pins that), and imports all of it inside the function.
+PREAMBLE_ALLOWED = {"scripts/smoke_check.py"}
+
+
 def starts_with_the_protection(path):
     function = entry_function(ast.parse(path.read_text(), str(path)))
+    preamble = str(path.relative_to(ROOT)) in PREAMBLE_ALLOWED if path.is_relative_to(ROOT) else False
     if function is None:
         return False
     body = function.body[1:] if ast.get_docstring(function) else function.body
+    # Before the call, for that command only: nothing that imports or decodes. For every other one the call is first.
+    while preamble and body and not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(body[0])) and \
+            not DECODING.search(ast.unparse(body[0])) and "forbid_core_files" not in ast.unparse(body[0]):
+        body = body[1:]
+    if body and ast.unparse(body[0]) == "from sightcircuit.runtime import coredump":
+        body = body[1:]
     call = body[0].value if body and isinstance(body[0], ast.Expr) else None
     return (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and
             call.func.attr == "forbid_core_files" and ast.unparse(call.func.value) == "coredump")
@@ -121,13 +151,22 @@ class StaticTests(unittest.TestCase):
             tree = ast.parse(path.read_text(), str(path))
             if entry_function(tree) is not None and reaches_live_source(path):
                 reaching.add(str(path.relative_to(ROOT)))
-        self.assertEqual(reaching - set(LEFT_ALONE), LIVE | (reaching & DECODERS),
+        found = decoders()
+        self.assertEqual(reaching - set(LEFT_ALONE) - found, LIVE - found,
                          "add the command to LIVE (and call coredump.forbid_core_files() first in its entry "
                          "function) or to LEFT_ALONE with the reason")
         self.assertLessEqual(set(LEFT_ALONE), reaching)
-        for name in sorted(COVERED):
+        self.assertEqual(set(LEFT_ALONE) & found, set())
+        for name in sorted(LIVE | found):
             with self.subTest(command=name):
-                self.assertTrue(starts_with_the_protection(ROOT / name))
+                self.assertTrue(starts_with_the_protection(ROOT / name), "call coredump.forbid_core_files() first")
+
+    def test_the_decoder_scan_finds_what_is_known_to_decode(self):
+        # The commands this change protects for decoding recordings or stills: the scan must see each of them.
+        known = {"sightcircuit/commands/replay_window.py", "sightcircuit/commands/evaluate_detectors.py",
+                 "sightcircuit/commands/annotate_boxes.py", "scripts/replay_decode_check.py",
+                 "scripts/evaluate_mask_fill.py", "sightcircuit/hud/still_panel.py", "scripts/smoke_check.py"}
+        self.assertLessEqual(known, decoders())
 
     def test_the_scan_sees_what_a_command_could_hide_behind(self):
         # A dynamic import, an entry function not named main, and an entry module outside commands/ and scripts/.
@@ -142,6 +181,8 @@ class StaticTests(unittest.TestCase):
             hidden.write_text("from sightcircuit.camera.export_reader import ExportReader\n\ndef main():\n    "
                               "ExportReader\n")
             self.assertTrue(reaches_live_source(hidden))
+            hidden.write_text("import cv2\n\ndef main():\n    cv2.imread('x.png')\n")
+            self.assertTrue(decodes(hidden))
 
     def test_the_mirror_worker_interpreter_forbids_core_files_itself(self):
         # The worker is a new interpreter: the dumpable flag does not survive exec, so it sets it again.
@@ -289,6 +330,39 @@ class SourceTests(unittest.TestCase):
                                               extra_args=("--fake-scenario", "unprotected"))
         self.assertEqual((report["status"], report["reason"], frames), ("error", camera_helper.HELPER_UNPROTECTED, []))
         self.assertEqual(report["diagnostics"]["protection"], {"core_limit_zero": False, "not_dumpable": False})
+
+    def test_a_reader_on_a_helper_the_caller_launched_itself_protects_the_process(self):
+        # No run_export, no main: a fresh interpreter launches the stand-in and reads its stream with ExportReader.
+        result = subprocess.run([sys.executable, "-c", INSIDE + textwrap.dedent(f"""
+            import json, subprocess, sys, tempfile
+            sys.path.insert(0, {str(ROOT)!r})
+            from tests import fake_camera_export
+            from sightcircuit.camera.export_reader import ExportReader
+            with tempfile.TemporaryDirectory() as directory:
+                helper = fake_camera_export.install(directory)
+                producer = subprocess.Popen([str(helper), "--export-frames", "--fps", "5", "--max-seconds", "2",
+                                             "--max-frames", "3", "--cameras", "0", "--parent-confirmed"],
+                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                frames = len(list(ExportReader(producer.stdout, limits={{"fps": 5, "max_seconds": 2,
+                                                                       "max_frames": 3}}).frames()))
+                producer.wait(timeout=20)
+            print(json.dumps({{"frames": frames, "inside": inside()}}))
+        """)], cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        answer = json.loads(result.stdout)
+        self.assertEqual(answer["frames"], 3)
+        self.assertEqual(answer["inside"], {"soft": "0", "hard": "0", "dumpable": 0})
+
+    def test_a_reader_refuses_by_name_before_reading_a_byte_without_the_flag(self):
+        import io
+        from unittest import mock
+        from sightcircuit.camera import fake_export
+        from sightcircuit.camera.export_reader import ExportReader, ExportRefused
+        stream = io.BytesIO(fake_export.valid_stream())
+        reader = ExportReader(stream, limits=fake_export.LIMITS)
+        with mock.patch.object(coredump, "_prctl", return_value=None), self.assertRaises(ExportRefused) as caught:
+            list(reader.frames())
+        self.assertEqual((caught.exception.reason, reader.frames_read, stream.tell()), (coredump.REFUSAL, 0, 0))
 
     def test_a_validation_without_the_flag_fails_by_name(self):
         from unittest import mock

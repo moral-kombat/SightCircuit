@@ -570,6 +570,19 @@ emit({{"event": "closed", "status": "validated_marker" if validate else "marker_
         Source.reads = reads
         return Source
 
+    def test_a_validation_in_a_process_that_could_leave_a_core_file_fails_by_name(self):
+        # As a device run would refuse: nothing is started, and the report carries both booleans.
+        from sightcircuit.runtime import coredump
+        client = MarkerClient(self.fake_bridge(), validation_only=True)
+        with patch.object(coredump, "_prctl", return_value=None):
+            report = fallback_measure.measure(None, 4, 2, threading.Event(), backend_factory=None, marker_client=client,
+                                              validation_only=True)
+        self.assertEqual((report["status"], report["reason"], report["exit_code"], report["cycles_completed"]),
+                         ("rejected", coredump.REFUSAL, 1, 0), report)
+        self.assertEqual((report["core_limit_zero"], report["not_dumpable"]), (True, False))
+        self.assertIsNone(client.process)
+        fallback_measure.validate_worker_report(report, 1)
+
     def test_confirmed_cycles_give_bounds_on_every_transition(self):
         client = MarkerClient(self.fake_bridge(), validation_only=False)
         source = self.backend()

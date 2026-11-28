@@ -123,7 +123,7 @@ def new_report(validation_only=False, *, cycles=DEFAULT_CYCLES):
                        "terminal_deadline_ns": VISIBILITY_TERMINAL_DEADLINE_NS,
                        "marker_input_poll_ns": MARKER_INPUT_POLL_NS, "last_request_margin_ns": LAST_REQUEST_MARGIN_NS,
                        "hide_cap_slack_ns": HIDE_CAP_SLACK_NS, "cycle_reserve_ns": CYCLE_RESERVE_NS},
-            **{name: {"measured": False} for name in MEASUREMENTS}}
+            **{name: {"measured": False} for name in MEASUREMENTS}, **coredump.status()}
 
 
 def frame_record(sequence, observed_ns, image):
@@ -299,6 +299,12 @@ def measure(candidate, seconds, cycles, stop, *, backend_factory, marker_client,
     capture_thread = None
     marker_started = False
     try:
+        # Before the bridge or the mirror: a run (and so its validation) refuses by name in a process that could
+        # leave a core file; the error's text is the report's reason.
+        refusal = coredump.apply_or_refuse()
+        report.update(coredump.status())  # What holds now, applied here whatever the caller did.
+        if refusal:
+            raise RuntimeError(refusal)
         marker_client.check_built()
         marker_client.start_marker(seconds, stop, allow_calibration_output=allow_calibration_output)
         marker_started = True
