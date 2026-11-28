@@ -36,7 +36,7 @@ from ..camera import contract
 from ..camera.export_reader import ExportReader, ExportRefused, frame_of
 from ..errors import SightCircuitError
 from ..pipeline import PERCENTILE_METHOD, nearest_rank
-from ..runtime import guard
+from ..runtime import coredump, guard
 from ..runtime.supervision import (ARMED_FD_VARIABLE, COOPERATIVE_GRACE_VARIABLE, SUPERVISOR_PID_VARIABLE, Grace,
                                    supervise_owned)
 
@@ -332,6 +332,9 @@ def run_export(binary, limits, cameras, *, on_frame, stop=None, extra_args=(), t
         cameras = check_cameras(cameras)
     except (SightCircuitError, ValueError) as error:
         report.update(status="error", reason=getattr(error, "reason", str(error)), error=str(error))
+        return report
+    if coredump.refusal():  # A process that cannot be kept from leaving a core file never receives a frame.
+        report.update(status="error", reason=coredump.REFUSAL, error="Core files could not be prevented")
         return report
     command = helper_command(path, limits, cameras, extra_args, confirmed=confirmed)
     digest = helper_digest(path)

@@ -38,6 +38,7 @@ from sightcircuit.hud.observation import (  # noqa: E402
 from sightcircuit.hud.scene import analyze_still  # noqa: E402
 from sightcircuit.hud.marker import STOP_GRACE_SECONDS, MarkerClient  # noqa: E402
 from sightcircuit.overlay import bridge_closed_cleanly  # noqa: E402
+from sightcircuit.runtime import coredump  # noqa: E402
 from sightcircuit.runtime.guard import stop_on_signals, supervise  # noqa: E402
 from sightcircuit.sources.mirror import capture  # noqa: E402
 from sightcircuit.sources.mirror_device import discover, select_candidate  # noqa: E402
@@ -265,6 +266,7 @@ def bounded_report(report):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--observe-calibration", action="store_true")
     parser.add_argument("--allow-mirror-observation", action="store_true")

@@ -99,9 +99,12 @@ from the window's own size.
    seconds while it was held in view"), the report's path and **Close**,
    which can be clicked after the result has been up for 3 seconds.
 
-Stop, closing the window or a signal during the run (SIGINT, SIGTERM, or the
-SIGHUP of a dropped SSH session or a closed terminal) ends the helper cleanly
-and still leaves the report. One launch is one run: a second run is a second
+Stop, closing the window or a signal during the run (SIGINT, SIGTERM, the
+SIGQUIT of Ctrl-\\, or the SIGHUP of a dropped SSH session or a closed
+terminal) ends the helper cleanly and still leaves the report. Neither of the
+command's processes can leave a core file
+([no core files](../reference/camera-helper.md#no-core-files); the report's
+`core_limit_zero` and `not_dumpable`). One launch is one run: a second run is a second
 launch, a second notice and a second Start.
 
 ### A pointer interface that cannot be worked by accident

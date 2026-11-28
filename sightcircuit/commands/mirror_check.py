@@ -7,7 +7,7 @@ import sys
 if not __package__:  # Run as a file (self-spawned worker): import the package beside this one.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from sightcircuit.runtime import output  # noqa: E402
+from sightcircuit.runtime import coredump, output  # noqa: E402
 from sightcircuit.sources.mirror import capture, launch, new_capture_report as new_report  # noqa: E402
 from sightcircuit.sources.mirror_device import discover, grayscale_png  # noqa: E402
 
@@ -33,6 +33,7 @@ def _worker(candidate, seconds, outputs, progress, stop):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--capture", action="store_true", help="Open only a verified virtual mirror; default is sysfs discovery only")
     parser.add_argument("--device", help="Explicit candidate path if several exist; no physical camera fallback")

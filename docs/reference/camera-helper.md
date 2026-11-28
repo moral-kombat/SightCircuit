@@ -535,6 +535,30 @@ and digest of the camera service's data, is among them) and the `end` packet's
 no pixel buffer and no such field reaches the source's report or the
 pipeline's.
 
+## No core files
+
+No process that holds camera frames can leave a core file, which would be a
+copy of its memory and so of the pixels the consent rule forbids saving. The
+helper sets `RLIMIT_CORE` to 0 and clears its dumpable flag itself. Every
+Python command that can hold frames from a live source (`camera_recognize`,
+`camera_guide`, `camera_hud`, the mirror commands and `shm_capture_check`)
+calls `sightcircuit.runtime.coredump.forbid_core_files()` first in its
+`main`, before any source is opened: `RLIMIT_CORE` soft and hard 0, which
+everything it launches inherits and cannot raise again (the overlay bridge
+and presence watcher hold no pixels in any case), and
+`prctl(PR_SET_DUMPABLE, 0)`. A mirror worker interpreter calls it again, as
+exec resets the dumpable flag. The report says what holds, as two booleans:
+`core_limit_zero` and `not_dumpable` (in `camera_hud`'s `command` block, at
+the top of `camera_recognize`'s and `camera_guide`'s reports and their
+validation reports, and in the mirror capture block). On Linux, if either does
+not hold, the camera source refuses to launch the helper and the mirror source
+to open the device (`core_files_not_prevented`); elsewhere the booleans are
+false and the run goes on. A native abort (SIGABRT) or fault cannot be made
+safe by a handler and still ends the process; these two settings are what keep
+it from leaving a core file. `tests/test_coredump.py` checks the settings from
+inside a validation run, that an abort leaves no core file, and that every
+command which can open a live source makes the call.
+
 ## Build
 
 ```bash

@@ -47,6 +47,7 @@ from sightcircuit.hud.marker import MarkerClient, validate_visibility_evidence  
 from sightcircuit.hud.observation import locate_copies, native_bgr  # noqa: E402
 from sightcircuit.overlay import (  # noqa: E402
     BRIDGE_INPUT_POLL_NS, VISIBILITY_TERMINAL_DEADLINE_NS, bridge_closed_cleanly)
+from sightcircuit.runtime import coredump  # noqa: E402
 from sightcircuit.runtime.guard import stop_on_signals, supervise  # noqa: E402
 from sightcircuit.runtime.manifest import verify_manifest  # noqa: E402
 from sightcircuit.sources.mirror import capture  # noqa: E402
@@ -534,6 +535,7 @@ def validate_worker_report(report, returncode):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--measure-fallback", action="store_true", help="the device run (its own approval)")
     parser.add_argument("--allow-mirror-observation", action="store_true")

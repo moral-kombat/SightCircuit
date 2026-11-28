@@ -17,7 +17,7 @@ library is loaded at import time).
 
 Stop on a signal, the one convention for both sides of a bounded run: a
 launcher runs inside ``sigterm_cancels()``, where SIGTERM raises
-``StopRequested`` as Ctrl+C raises ``KeyboardInterrupt`` (together
+``StopRequested`` (as does SIGQUIT) as Ctrl+C raises ``KeyboardInterrupt`` (together
 ``CANCELLATION``), and ``cancelled(report, error)`` records either as a
 ``cancelled`` report with exit 128 + signal. A worker calls
 ``stop_on_signals()`` once: SIGINT and SIGTERM then set its stop event, so its
@@ -54,28 +54,31 @@ GUARDIAN_STARTUP_SECONDS = 8  # The guardian's own start-up and teardown, beyond
 
 
 class StopRequested(BaseException):
-    """SIGTERM on a launcher's main thread, raised by ``stop_on_signal``."""
+    """SIGTERM or SIGQUIT on a launcher's main thread, raised by ``stop_on_signal``."""
 
     def __init__(self, number):
         self.number = number
 
 
 def stop_on_signal(number, _frame):
-    """Signal handler that turns SIGTERM into a catchable cancellation."""
+    """Signal handler that turns SIGTERM or SIGQUIT into a catchable cancellation."""
     raise StopRequested(number)
 
 
 CANCELLATION = (KeyboardInterrupt, StopRequested)
+# SIGQUIT (Ctrl-\\) is a SIGTERM here: by default it would end the process with a core dump and no report.
+STOP_REQUEST_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGQUIT") if hasattr(signal, name))
 
 
 @contextlib.contextmanager
 def sigterm_cancels():
-    """Within the block SIGTERM raises ``StopRequested``; the previous handler is restored afterwards."""
-    previous = signal.signal(signal.SIGTERM, stop_on_signal)
+    """Within the block SIGTERM and SIGQUIT raise ``StopRequested``; the previous handlers are restored afterwards."""
+    previous = {number: signal.signal(number, stop_on_signal) for number in STOP_REQUEST_SIGNALS}
     try:
         yield
     finally:
-        signal.signal(signal.SIGTERM, previous)
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def signal_number(error):
@@ -113,7 +116,7 @@ def cleanup_budget(default):
 
 @contextlib.contextmanager
 def cancellation():
-    """Record SIGINT, SIGTERM and SIGHUP for the block (``RECORD_AND_POLL``); yields the recorded numbers, first first."""
+    """Record SIGINT, SIGTERM, SIGHUP and SIGQUIT for the block (``RECORD_AND_POLL``); yields the recorded numbers."""
     with Signals(RECORD_AND_POLL) as handlers:
         yield handlers.recorded
 
