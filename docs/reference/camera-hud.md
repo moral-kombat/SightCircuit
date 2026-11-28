@@ -837,6 +837,9 @@ duplicate key); a file that is not is refused by name
 (`display_report_too_large`, `recognition_report_not_json`, ...). Its report
 (`camera_hud_alignment_solution`) holds the join's constants, per target the
 frames used, the median upright centre, the spread and the residual, the fit,
+per axis the `checks` (the places' spacing and the middle targets' agreement, judged against `SPACING_BOUND`
+and `MIDDLE_BOUND`, derived from the slack) and a `landing_estimate`, `for_scope_record` (false for a refusal
+and for `rehearsal_solved`, the status of a solve of validation reports),
 the footprint (upright, and as a raw region string with `inside_frame`), and
 for the footprint clipped to the frame (`clipped`) and for `--region`
 (`given`) the region string and the alignment string in the forms

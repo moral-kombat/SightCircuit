@@ -573,7 +573,10 @@ alignment is found by matching, not by nudging a live box. The headset
 shows a plain target box, drawn here and derived from no camera, at five
 places of the panel in turn: centre, left, right, up, down, each for
 `--dwell-seconds` (4 by default, 3 to 10: 3 s is the least the solver's
-margins can join), then a stop of `--stop-seconds`
+margins can join, five frames per target per cycle, exactly the solver's
+minimum; in the reviewers' simulation, with one cycle seen by the camera,
+5% of frames missing the bottle leaves 97 of 200 runs solvable and 10% leaves 41, where a dwell of
+4 s or two cycles leaves 200 of 200, so use 4), then a stop of `--stop-seconds`
 in which the panel must go blank by the bridge's own expiry, and round
 again until the run's bound. The target is 10/64 by 28/64 of the panel
 (80 × 224 pixels), upright: a bottle of about 7 × 22 cm at arm's length
@@ -684,21 +687,32 @@ panel's footprint in the upright picture and as a region of the raw frame
 (the region for which the alignment is neutral, `1,1,0,0,0`), whether it
 lies inside the frame, the alignment for the footprint clipped to the frame
 and for `--region`, in the form `--alignment` takes on both commands, and
-each target's residual in panel fractions. It refuses by name a target
-with too few frames, a spread over the bound, a residual over a third of
-the target's width (0.052 of the panel) on either axis, a degenerate or
+each target's residual in panel fractions, reported and not judged (with
+three places per axis the end targets carry most of the line, so a residual
+cannot show an end held off). It refuses by name a target with too few
+frames, a spread over the bound, on either axis places that are not evenly
+spaced (the middle's offset from the ends' midpoint over 0.039 on x or 0.099
+on y) or middle targets that disagree (over 0.074 on x or 0.165 on y), all
+derived from the slack a bottle has inside its target (0.0295 on x, 0.066 on
+y) so that about 2 honest runs in 100 are refused, a degenerate or
 mirrored fit, a rotation that looks a quarter or a half turn off, a region
 too small and numbers outside the alignment's limits. It reads both inputs
 as files from a device: a report that did not end as a run of its kind
 should (the display `completed` and `complete`, the camera run
 `recognized`), a report of a validation run (unless
 `--accept-validation-reports`, for tests and rehearsals; the solution says
-`validation_only` either way), a segment whose box is not the target's own,
+`validation_only` either way, and such a solve's status is
+`rehearsal_solved` with `for_scope_record: false`), a segment whose box is not the target's own,
 whose times are malformed, out of order or overlapping, and two reports
 whose clock anchors (a monotonic time with the wall-clock time read with it)
 differ in offset by more than 2 s, so not from one boot, are each refused by
 name. The solution names both input files by SHA-256 and size, so the
-numbers that go into a scope record name the reports they came from. It
+numbers that go into a scope record name the reports they came from, and
+reports per axis a `landing_estimate`: about how far (95 in 100) a box may
+land from its object at the panel's edge, from the slack and the spread. A
+target held off at an end by up to about 0.3 of the panel on y (0.09 on x)
+can look like honest holding with another camera scale, and is not refused;
+the estimate and the residuals show it. It
 writes nothing but the report it prints (and `--report`).
 Whether a wearer can hold a bottle inside a drawn target, and how far the
 numbers hold at other distances (parallax), is not known from the cloud.

@@ -36,7 +36,8 @@ formula solved for its numbers). It is given for the footprint clipped to
 the frame and for a region named with ``region``.
 
 Refusals, by name: a target with fewer than ``MIN_FRAMES`` frames, a spread
-over ``MAX_SPREAD``, a residual over ``MAX_RESIDUAL``, a rotation that looks
+over ``MAX_SPREAD``, places not evenly spaced (``SPACING_BOUND``) or middle
+targets that disagree (``MIDDLE_BOUND``) on an axis, a rotation that looks
 a quarter or a half turn off, a degenerate or mirrored fit, a region too
 small for ``Region`` and numbers outside ``Alignment``'s limits. Both inputs
 are files from a device: their sizes are bounded, they are parsed
@@ -59,8 +60,9 @@ from .camera_stage import HOST_CLOCK
 from .synthetic_targets import REPORT_KIND as DISPLAY_KIND
 from .synthetic_targets import TARGET_PARTS, TARGET_SIZE, TARGETS, target_fractions
 
-__all__ = ("END_SECONDS", "MAX_ANCHOR_DIFFERENCE_NS", "MAX_DISPLAY_BYTES", "MAX_RECOGNITION_BYTES", "MAX_RESIDUAL",
-           "MAX_SPREAD", "MIN_FRAMES", "REPORT_KIND", "SETTLE_SECONDS", "read_report", "solve")
+__all__ = ("END_SECONDS", "MAX_ANCHOR_DIFFERENCE_NS", "MAX_DISPLAY_BYTES", "MAX_RECOGNITION_BYTES", "MAX_SPREAD",
+           "MIDDLE_BOUND", "MIN_FRAMES", "REPORT_KIND", "SETTLE_SECONDS", "SLACK", "SPACING_BOUND", "read_report",
+           "solve")
 
 REPORT_KIND = "camera_hud_alignment_solution"
 RECOGNITION_KIND, TARGETS_SCRIPT = "camera_recognition", "targets"  # ``camera_recognize``'s kind, the guide's script.
@@ -74,10 +76,34 @@ MIN_FRAMES = 5
 # places mixed.
 MAX_SPREAD = 0.05
 MIN_UPRIGHT_SPAN = 0.02  # The targets' upright positions on an axis spread less than this: the fit is degenerate.
-# A target's residual, on either axis, in panel fractions: a third of the target's width (10/64 of the panel, 0.156).
-# A bottle held where the line says, give or take that, still sits inside the target with room to spare; more, and
-# the line does not describe where the wearer held it.
-MAX_RESIDUAL = TARGET_SIZE[0] / TARGET_PARTS / 3
+# The slack, per axis in panel fractions: how far the bottle's centre may be from the target's while the bottle sits
+# wholly inside it, as the notice asks. The bottle (7 x 22 cm at arm's length, 0.6 m) is 1.25 times as large on the
+# panel's plane (0.75 m), 0.0972 x 0.3056 of the 0.9 m panel; the target is 10/64 x 28/64 (0.156 x 0.4375). So the
+# slack is (0.15625 - 0.0972) / 2 = 0.0295 on x and (0.4375 - 0.3056) / 2 = 0.0660 on y.
+BOTTLE_ON_PANEL = (0.07 * 0.75 / 0.6 / 0.9, 0.22 * 0.75 / 0.6 / 0.9)
+SLACK = tuple((TARGET_SIZE[axis] / TARGET_PARTS - BOTTLE_ON_PANEL[axis]) / 2 for axis in (0, 1))
+# What five matches can show (residuals cannot: with three places per axis the two end targets carry leverage 0.7,
+# so the line follows an end held off and its residual stays small). On each axis the three places (the low end, the
+# mean of the three targets that share the middle coordinate, the high end) must be evenly spaced, and the three
+# middle targets must agree with each other; both are measured in panel fractions, the camera's scale taken from
+# the two ends ((high - low) / 0.5).
+# Evenly spaced: the middle's offset from the ends' midpoint is mean(h_mid) - (h_low + h_high) / 2 for holding
+# offsets h. Each h uniform within +-slack has variance slack**2 / 3, so the offset's is slack**2 * (1/9 + 1/6) =
+# 5 slack**2 / 18, a standard deviation of 0.527 slack, plus the medians' noise. Simulated over 1,000 honest runs
+# (holding uniform anywhere inside each target, frame noise 0.004, one cycle), its 98th and 99th percentiles are
+# 1.29 and 1.38 slack on x, 1.21 and 1.32 slack on y. On x the bound is 1.32 slack (0.039, about 1.6 honest runs
+# in 100 refused): it refuses an end held 0.10 of the panel off (offset 0.040) and more. On y it is 1.5 slack
+# (0.099, about 0.3 in 100): an end held 0.20 off on y gives an offset of 0.071, at the honest 97th percentile,
+# because a 1.4 times larger camera scale with holding within +-0.036 explains it exactly; no test of five matches
+# can refuse it without refusing honest runs as often, so y's share of refusals is kept for honest runs.
+SPACING_BOUND = (round(1.32 * SLACK[0], 4), round(1.5 * SLACK[1], 4))
+# The middle agree: three offsets within +-slack differ by at most 2 slack; the ends' scale (itself off by up to
+# 2 slack in 0.5) and the medians' noise widen that, to at most 2.5 slack in the same 1,000 runs (2.21 on x, 2.53 on
+# y at the maximum): x 0.074, y 0.165, about 0.1 honest runs in 100 refused.
+MIDDLE_BOUND = tuple(round(2.5 * slack, 4) for slack in SLACK)
+# A rotation a quarter turn off is called so only when the direct lines fit worse than this (root mean square, in
+# panel fractions): far beyond any honest holding.
+ROTATION_MIN_DIRECT_RMS = 0.05
 # The two reports' clock anchors (each a monotonic time and the wall-clock time read with it): their offsets differ
 # by the realtime clock's corrections between the runs, milliseconds within one sitting, and by the time between the
 # boots across a reboot, which is far more than this.
@@ -315,9 +341,11 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
                        "recognition_time": "observed_ns_host_monotonic_at_acquire",
                        "settle_seconds": settle_seconds, "end_seconds": end_seconds, "min_frames": min_frames,
                        "max_spread": max_spread, "spread": "median_absolute_deviation_upright_fraction",
-                       "max_residual": round(MAX_RESIDUAL, 6),
+                       "slack": [round(value, 4) for value in SLACK], "spacing_bound": list(SPACING_BOUND),
+                       "middle_bound": list(MIDDLE_BOUND),
                        "max_clock_offset_difference_ms": MAX_ANCHOR_DIFFERENCE_NS / 1e6},
-              "targets": [], "fit": None, "footprint": None, "clipped": None, "given": None}
+              "targets": [], "fit": None, "checks": None, "landing_estimate": None, "footprint": None, "clipped": None,
+              "given": None, "for_scope_record": False}
     refusals = result["refusals"]
     try:
         segments, shown = display_segments(display, accept_validation=accept_validation)
@@ -332,7 +360,7 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
     if difference > MAX_ANCHOR_DIFFERENCE_NS:
         refusals.append("reports_not_from_one_boot")
         return result
-    matches = {}
+    matches, matches_spread, matches_frames = {}, {}, {}
     for name, centre in TARGETS:
         windows = [(first + int(settle_seconds * 1e9), last - int(end_seconds * 1e9))
                    for target, first, last in segments if target == name]
@@ -350,6 +378,7 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
             if max(spread) > max_spread:
                 refusals.append(f"target_{name}_spread_too_large")
             matches[name] = (centre, median)
+            matches_spread[name], matches_frames[name] = spread, len(used)
         result["targets"].append(entry)
     if len(matches) < len(TARGETS):
         return result
@@ -357,7 +386,7 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
     direct = max(_rms([(median[index], centre[index]) for centre, median in matches.values()]) for index in (0, 1))
     crossed = max(_rms([(median[1 - index], centre[index]) for centre, median in matches.values()])
                   for index in (0, 1))
-    if direct > MAX_RESIDUAL and crossed * ROTATION_EVIDENCE < direct:
+    if direct > ROTATION_MIN_DIRECT_RMS and crossed * ROTATION_EVIDENCE < direct:
         refusals.append("rotation_looks_a_quarter_turn_off")
         return result
     fit, spans = {}, {}
@@ -378,8 +407,30 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
         centre, median = matches[entry["target"]]
         entry["residual"] = {axis: round(fit[axis][0] + fit[axis][1] * median[index] - centre[index], 6)
                              for axis, index in (("x", 0), ("y", 1))}
-        if max(abs(value) for value in entry["residual"].values()) > MAX_RESIDUAL:
-            refusals.append(f"target_{entry['target']}_residual_too_large")
+    # What the five matches can show, per axis: the places evenly spaced, the middle targets agreeing.
+    result["checks"], result["landing_estimate"] = {}, {}
+    for axis, index in (("x", 0), ("y", 1)):
+        low = next(name for name, centre in TARGETS if centre[index] == 0.25)
+        high = next(name for name, centre in TARGETS if centre[index] == 0.75)
+        middle = [matches[name][1][index] for name, centre in TARGETS if centre[index] == 0.5]
+        ends = matches[low][1][index], matches[high][1][index]
+        scale = (ends[1] - ends[0]) / 0.5  # Upright fraction per panel fraction, from the ends.
+        spacing = (statistics.fmean(middle) - (ends[0] + ends[1]) / 2) / scale
+        agreement = (max(middle) - min(middle)) / scale
+        result["checks"][axis] = {"spacing": round(spacing, 6), "middle_agreement": round(agreement, 6)}
+        if abs(spacing) > SPACING_BOUND[index]:
+            refusals.append(f"targets_{axis}_not_evenly_spaced")
+        if agreement > MIDDLE_BOUND[index]:
+            refusals.append(f"middle_targets_{axis}_disagree")
+        # How far a box may land from its object, at the panel's edge (the farthest from the targets' mean): the
+        # line's standard error there, sqrt(1/5 + 0.5**2 / Sxx) = 1.48 times one target's error (Sxx = 0.125 for
+        # the places 0.25, 0.5 x 3, 0.75), doubled for about 95 in 100. One target's error is its holding, uniform
+        # within the slack (slack**2 / 3), and its median's own, 1.25 times the spread (as a deviation, 1.4826 times
+        # the median absolute deviation) over the root of its frames, in panel fractions.
+        noise = max(1.2533 * 1.4826 * matches_spread[name][index] / math.sqrt(matches_frames[name]) * fit[axis][1]
+                    for name in matches)
+        sigma = math.sqrt(SLACK[index] ** 2 / 3 + noise ** 2)
+        result["landing_estimate"][axis] = round(2 * sigma * math.sqrt(1 / 5 + 0.25 / 0.125), 4)
     (ax, bx), (ay, by) = fit["x"], fit["y"]
     upright = (-ax / bx, -ay / by, (1 - ax) / bx, (1 - ay) / by)
     footprint = raw_region(upright, rotation)
@@ -400,5 +451,9 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
                            "numbers": numbers, "refusal": refusal}
         if refusal is not None:
             refusals.append(f"given_{refusal}")
-    result["status"] = "solved" if not refusals else "refused"
+    rehearsal = bool(shown["validation_only"] or seen["validation_only"])
+    # A solve of validation reports is a rehearsal: its strings stay, so the rehearsal can go on, but its own status
+    # and ``for_scope_record`` say that its numbers are not for a scope record.
+    result["status"] = "refused" if refusals else "rehearsal_solved" if rehearsal else "solved"
+    result["for_scope_record"] = result["status"] == "solved"
     return result

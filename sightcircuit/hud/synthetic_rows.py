@@ -231,7 +231,15 @@ class SyntheticRows:
                 return
 
     def run(self, stop=None):
-        """Run once; returns ``report()``. Real output is refused before the bridge is launched."""
+        """Run once; returns ``report()``. Real output is refused before the bridge is launched.
+
+        Two refusals are raised, not reported, because no run happened:
+        a scope for another step than the driver's (``STEP_REFUSAL``, before
+        the record is read) and the output gate's (``client.check_start``).
+        Both withdraw the client's scope first, so nothing can start under it
+        later. ``camera_hud.run_synthetic_rows`` turns either into a refused
+        report; a direct caller gets the name in the ``ValueError``.
+        """
         if self._ran:
             raise ValueError("synthetic_rows_already_run")
         self._ran = True
