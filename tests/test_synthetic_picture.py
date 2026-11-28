@@ -197,7 +197,8 @@ class PictureBridgeTests(unittest.TestCase):
     def test_the_end_says_its_cause_the_clients_own_bound_or_the_bridges_failure(self):
         # A client that stops taking frames because its own output bound is over (real output only; here the flag
         # the writer sets is set by hand) and a bridge that failed with prose: each end is named.
-        for cause, expected in (("bound", "output_bound_reached"), ("bridge", "overlay_bridge_failed")):
+        # The bound refuses update 5 itself; the bridge's failure is seen at the check before update 6.
+        for cause, expected, submitted in (("bound", "output_bound_reached", 4), ("bridge", "overlay_bridge_failed", 5)):
             driver, _ = self.driver(seconds=4, stops=0)
             client, submit = driver.client, driver.client.submit_observed
 
@@ -212,7 +213,7 @@ class PictureBridgeTests(unittest.TestCase):
             with self.subTest(cause=cause):
                 report = driver.run()
                 self.assertEqual((report["status"], report["reason"], report["updates"]["submitted"]),
-                                 ("error", expected, 4))
+                                 ("error", expected, submitted))
 
     def test_a_frozen_driver_s_picture_is_taken_down_by_the_bridge_s_own_expiry(self):
         # The driver stops sending for 2.5 s after update 7 (it froze, nothing asked for a stop): the bridge takes
