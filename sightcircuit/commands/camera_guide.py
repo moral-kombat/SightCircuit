@@ -757,6 +757,56 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
         area.setWidget(widget)
         return area
 
+    class WholeArea(QtWidgets.QScrollArea):
+        """A scroll area that asks its layout for the whole height of its text at the width it is given.
+
+        A vertical box layout gives an item that has a height for its width at least that height, so the text in
+        it is never cut and never scrolls, whatever the font's metrics; the page's other rows give way instead.
+        """
+
+        def hasHeightForWidth(self):
+            return True
+
+        def heightForWidth(self, width):
+            margins = self.contentsMargins()
+            inner = max(1, width - margins.left() - margins.right())
+            return self.widget().heightForWidth(inner) + margins.top() + margins.bottom()
+
+        def minimumSizeHint(self):
+            hint = super().minimumSizeHint()
+            return QtCore.QSize(hint.width(), self.heightForWidth(max(self.width(), hint.width())))
+
+        def sizeHint(self):
+            hint = super().sizeHint()
+            return QtCore.QSize(hint.width(), self.heightForWidth(max(self.width(), hint.width())))
+
+    def whole(widget):
+        area = WholeArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # No scroll bar either: the layout gives the area the text's whole height at the area's width, and a bar
+        # would narrow the text and so lengthen it (a bar that then never goes away).
+        area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        policy = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Minimum)
+        policy.setHeightForWidth(True)  # What a layout reads before it asks heightForWidth.
+        area.setSizePolicy(policy)
+        area.setWidget(widget)
+        return area
+
+    def stacked(*widgets):
+        """The widgets one under another at the top of a scroll area that takes the room the page has left."""
+        holder = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(holder)
+        layout.setContentsMargins(0, 0, 0, 0)
+        for widget in widgets:
+            layout.addWidget(widget)
+        layout.addStretch(1)
+        area = scrolling(holder)
+        area.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Expanding)
+        area.setMinimumHeight(1)  # Set, so its scroll bar's hint is no floor: the rows above it come first.
+        return area, layout
+
     class Page(QtWidgets.QWidget):
         """One screen: its content, then two bands for its buttons, of which it uses one each time it is shown."""
 
@@ -857,7 +907,11 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                        [self.next_button])
             # The notice.
             self.notice_label = label(export_notice_body(), "small", align=left_top)
-            self.notice_area = scrolling(self.notice_label)
+            # The notice is the consent text: its area always takes the notice's whole height at the page's width,
+            # so it is read whole without scrolling whatever the font (on the Frame, scan at 1600x900 needed 35 px
+            # more than a fixed share gave it). The rows under it that are not the consent text sit in their own
+            # scrolling area, which gives way when the page is short; Start and the line above it never move.
+            self.notice_area = whole(self.notice_label)
             self.bounds_label = label(guidance.bounds_line(config.limits, config.camera), "small")
             self.target_label = label(f"Looking for: {config.target}. Guide: {config.script}.", "small")
             self.path_label = label(f"The report will be saved to: {config.report_path}", "small")
@@ -867,8 +921,9 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             self.start_button, self.cancel_button = button(TEXT_START, "go"), button(TEXT_CANCEL)
             self.start_button.clicked.connect(self.guarded(self.start_run))
             self.cancel_button.clicked.connect(self.guarded(lambda: self.decline(guidance.ENDED_CANCEL)))
-            self._page(PHASE_NOTICE, [label("Please read", "title"), (self.notice_area, 1), self.bounds_label,
-                                      self.target_label, self.path_label, self.start_note, self.reminder_label,
+            self.details_area, self.details_layout = stacked(self.bounds_label, self.target_label, self.path_label,
+                                                             self.start_note, self.reminder_label)
+            self._page(PHASE_NOTICE, [label("Please read", "title"), self.notice_area, (self.details_area, 1),
                                       self.dwell_label], [self.start_button, self.cancel_button])
             # The run.
             self.step_label = label("", "small", wrap=False, align=Qt.AlignmentFlag.AlignLeft)
@@ -933,11 +988,11 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             self.picture.setMinimumHeight(unit * 5)
             for phase, shown in self.pages.items():
                 shown.content.setContentsMargins(unit * 2, unit, unit * 2, unit)
-                # The notice page has the most rows, and the notice is the consent text: it must be readable
-                # whole, without scrolling. Its rows sit a third of a unit apart instead of half, which gives
-                # the notice the room of one more line (the notice grew by a clause on 2026-11-25).
+                # The notice page has the most rows; they sit a third of a unit apart instead of half. The notice
+                # is whole however they are spaced (``whole``): the spacing only leaves the rows under it more room.
                 shown.content.setSpacing(unit // 3 if phase == PHASE_NOTICE else unit // 2)
                 shown.row_layout.setSpacing(unit * 2)
+            self.details_layout.setSpacing(unit // 3)
             self.setStyleSheet(
                 f"QWidget {{ background: #10151b; color: #f4f6f8; font-size: {unit}px; }}"
                 f"QLabel#title {{ font-size: {int(unit * 1.5)}px; font-weight: bold; }}"

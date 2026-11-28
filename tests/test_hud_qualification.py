@@ -186,6 +186,50 @@ class QualificationRecordTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertEqual(json.loads(stdout.getvalue())["reason"], "hud_input_json_nesting_exceeded")
 
+    def test_nesting_bound_is_the_modules_own_not_the_parsers_recursion_limit(self):
+        import sys
+        from sightcircuit.hud.qualification import MAX_RECORD_DEPTH, parse_record
+        self.assertLess(MAX_RECORD_DEPTH * 10, sys.getrecursionlimit())  # Far below any interpreter's limit.
+        at_bound = "[" * MAX_RECORD_DEPTH + "0" + "]" * MAX_RECORD_DEPTH
+        self.assertEqual(parse_record(at_bound.encode()), json.loads(at_bound))
+        past = "[" * (MAX_RECORD_DEPTH + 1) + "0" + "]" * (MAX_RECORD_DEPTH + 1)
+        with patch("sightcircuit.hud.qualification.json.loads") as loads:  # Refused before the parser runs.
+            with self.assertRaisesRegex(ValueError, "^hud_input_json_nesting_exceeded$"):
+                parse_record(past.encode())
+            loads.assert_not_called()
+        objects = '{"a":' * (MAX_RECORD_DEPTH + 1) + "0" + "}" * (MAX_RECORD_DEPTH + 1)
+        with self.assertRaisesRegex(ValueError, "^hud_input_json_nesting_exceeded$"):
+            parse_record(objects)
+        quoted = json.dumps({"note": "[{" * 100 + '\\" [ {'})  # Brackets inside strings do not nest.
+        self.assertEqual(parse_record(quoted), json.loads(quoted))
+        # The scan is one pass, whatever the text: malformed input at the size bound is answered at once. (A
+        # pattern search for whole strings took over a minute on the first two of these.)
+        import time
+        from sightcircuit.hud.qualification import MAX_RECORD_BYTES, json_nesting_exceeds
+        malformed = {"unterminated escapes": '"' + '\\"' * (MAX_RECORD_BYTES // 2),
+                     "quote and backslash": '"\\' * (MAX_RECORD_BYTES // 2), "lone quotes": '"' * MAX_RECORD_BYTES}
+        for name, text in malformed.items():
+            with self.subTest(malformed=name):
+                started = time.perf_counter()
+                self.assertIs(json_nesting_exceeds(text[:MAX_RECORD_BYTES]), False)
+                self.assertLess(time.perf_counter() - started, 5.0)  # Milliseconds here; minutes if quadratic.
+        # A backslash escapes one character only, a quote after an escaped backslash ends the string, and an
+        # unterminated string hides the brackets after it (json refuses that text afterwards).
+        deep = "[" * (MAX_RECORD_DEPTH + 1)
+        self.assertIs(json_nesting_exceeds('"\\\\"' + deep), True)
+        self.assertIs(json_nesting_exceeds('"\\"' + deep), False)
+        self.assertIs(json_nesting_exceeds('"a\\"b"' + deep), True)
+        self.assertIs(json_nesting_exceeds('["' + deep), False)
+        self.assertIs(json_nesting_exceeds("[]" * 1000 + "[" * MAX_RECORD_DEPTH), False)  # Closed ones do not count.
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"nested.json"
+            path.write_text(past)
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                code = main(["--check-candidate", str(path), "--current-context", str(path), "--now-ns", "101"])
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(stdout.getvalue())["reason"], "hud_input_json_nesting_exceeded")
+
 
 class ValidationLedgerTests(unittest.TestCase):
     def setUp(self):

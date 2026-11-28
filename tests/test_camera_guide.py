@@ -2045,6 +2045,47 @@ class WindowTests(unittest.TestCase):
                     self.assertEqual(self.offered(), ["Cancel", "Start"])
                     window.hide()
 
+    def test_the_whole_export_notice_is_visible_without_scrolling_with_the_text_enlarged(self):
+        # The page's fit must not hang on font metrics (on the Frame, scan at 1600x900 needed 35 px of scrolling):
+        # with every text size the window sets made larger, by 2 pt and by a quarter, nothing else changed, the
+        # notice is still read whole without scrolling, with the hold line and Start on the page under it.
+        import re
+        enlarged = (("+2pt", lambda px, dpi: px + round(2 * dpi / 72)), ("x1.25", lambda px, dpi: round(px * 1.25)))
+        for name, grow in enlarged:
+            for size in ((1920, 1080), (1600, 900), (1366, 768), (1280, 800)):
+                for script in guidance.SCRIPTS:
+                    for held in (False, True):
+                        with self.subTest(font=name, size=size, script=script, held=held):
+                            self.now = T0
+                            options = {}
+                            if held:
+                                options["hold_start"] = Path(self.directory.name) / f"go-{name}-{script}-{size[0]}"
+                            window = self.window(script, size=size, **options)
+                            dpi = window.logicalDpiY()
+                            window.setStyleSheet(re.sub(r"font-size: (\d+)px",
+                                                        lambda m: f"font-size: {grow(int(m.group(1)), dpi)}px",
+                                                        window.styleSheet()))
+                            self.press("Colour, stable")
+                            self.press("Next")
+                            self.app.processEvents()
+                            area, notice = window.notice_area, window.notice_label
+                            self.assertEqual((window.width(), window.height()), size)
+                            self.assertEqual(area.verticalScrollBar().maximum(), 0)
+                            self.assertLessEqual(notice.heightForWidth(area.viewport().width()),
+                                                 area.viewport().height())
+                            self.assertLessEqual(notice.height(), area.viewport().height())
+                            start = self.buttons()["Start"]
+                            line = window.dwell_label
+                            self.assertTrue(line.isVisible() and start.isVisible())
+                            line_bottom = line.mapTo(window, line.rect().bottomLeft()).y()
+                            start_top = start.mapTo(window, start.rect().topLeft()).y()
+                            start_bottom = start.mapTo(window, start.rect().bottomLeft()).y()
+                            notice_bottom = area.mapTo(window, area.rect().bottomLeft()).y()
+                            self.assertLess(notice_bottom, line.mapTo(window, line.rect().topLeft()).y())
+                            self.assertLess(line_bottom, start_top)
+                            self.assertLess(start_bottom, size[1])
+                            window.hide()
+
     def test_cancel_under_a_hold_leaves_the_usual_report_with_the_hold_in_it(self):
         window = self.held()
         self.press("Cancel")
