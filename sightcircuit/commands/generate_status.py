@@ -176,9 +176,11 @@ def render_progress(data: dict) -> str:
         lines.append(f"| {name} | {row['state']} | {evidence} |")
     lines.extend([
         "", "The fixed edge HUD has offline validation, and since 2026-11-16 the",
-        "Arcturus SDK camera is the display's input in place of the mirror. The",
-        "presence stop, coexistence without feedback, physical expiry and the",
-        "60-second headset acceptance run remain separate gates (rows G7 to G10).",
+        "Arcturus SDK camera is the display's input in place of the mirror; since",
+        "2026-11-24 boxes on a head-fixed panel are the phase's display. The",
+        "presence stop is met in a run without display (row G7, 2026-11-28).",
+        "Coexistence without feedback, physical expiry and the 60-second headset",
+        "acceptance run remain separate gates (rows G8 to G10).",
         "World-locked labels, the capture-provider track, depth and splats stay",
         "deferred.", PROGRESS_END,
     ])
