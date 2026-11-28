@@ -20,7 +20,7 @@ Nothing tonight counts toward rows G8 to G10. Every gate stays closed. The conse
 
 ## Pinned revision
 
-`main` at `abd0ef2083f0d1cd77261d9b2c5fa74b48d3cf5a`. CI on this commit was still running when this card was written; I will tell you when it is green. Part 0 may start now. No camera or display run before I confirm CI.
+`main` at `abd0ef2083f0d1cd77261d9b2c5fa74b48d3cf5a`. CI on this commit is green on both x86_64 and ARM64 (build and test jobs; checked by the coordinator on 2026-11-28, evening). Main may move past this commit tonight; stay on this one.
 
 The helper, the bridge, the presence watcher and the shm reader sources all changed since `4aad81a` (the helper now clears its dumpable flag and refuses to open the reader otherwise; every process handles Ctrl-\ like a normal stop). All binaries must be rebuilt.
 
