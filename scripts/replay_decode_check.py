@@ -14,6 +14,7 @@ if not __package__:  # Run as a file: import this checkout's packages without in
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sightcircuit.runtime.guard import supervise  # noqa: E402
+from sightcircuit.runtime import coredump  # noqa: E402
 from sightcircuit.sources.recording import RecordingError, latest_recording  # noqa: E402
 
 DECODE_SECONDS = 45
@@ -119,6 +120,7 @@ def run_worker(path, video_stream, frame_limit):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process decodes recordings or private stills.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", nargs="?", help="File path; defaults to latest Arcturus stereo recording")
     parser.add_argument("--video-stream", type=int, default=0, help="Zero-based video-track ordinal; no left/right assumption")

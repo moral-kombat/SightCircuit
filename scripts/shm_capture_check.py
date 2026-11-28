@@ -12,6 +12,7 @@ import time
 if not __package__:  # Run as a file: import this checkout's packages without installation.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from sightcircuit.runtime import coredump  # noqa: E402
 from sightcircuit.runtime.output import publish_new  # noqa: E402
 from sightcircuit.sources.mirror_device import grayscale_png  # noqa: E402
 
@@ -31,7 +32,8 @@ def new_report():
             "read_attempted": False, "cleanup_ok": True,
             "writer_ordering_verified": False, "camera_frame_integrity_verified": False,
             "source_identity": "unverified", "producer_started": False,
-            "scope": "Existing luma publications only; timestamps describe observation, not camera exposure"}
+            "scope": "Existing luma publications only; timestamps describe observation, not camera exposure",
+            **coredump.status()}
 
 
 def inspect_source(source):
@@ -139,6 +141,7 @@ def _stop_signal(number, _frame):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--read", action="store_true", help="Read an existing producer file; default only inspects metadata")
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
@@ -152,11 +155,15 @@ def main(argv=None):
         parser.error("--preview requires --read")
     source = args.source.expanduser().absolute()
     report = new_report()
-    old_term = signal.signal(signal.SIGTERM, _stop_signal)
+    # SIGQUIT (Ctrl-\\, which reaches the reader in the same foreground group) is a stop like SIGTERM: the reader
+    # ends, the temporary preview directory is removed and the report is printed.
+    previous = {number: signal.signal(number, _stop_signal) for number in (signal.SIGTERM, signal.SIGQUIT)}
     try:
         discovery = inspect_source(source)
         report.update(status="discovery_only", source=discovery, exit_code=0)
-        if args.read:
+        if args.read and coredump.apply_or_refuse():  # No frame is read by a process that could leave a core file.
+            report.update(status="error", reason=coredump.REFUSAL, exit_code=1)
+        elif args.read:
             with tempfile.TemporaryDirectory(prefix="sightcircuit-shm-") as temporary:
                 pgm = Path(temporary) / "preview.pgm" if args.preview else None
                 if args.preview:
@@ -178,7 +185,8 @@ def main(argv=None):
         number = error.number if isinstance(error, StopRequested) else signal.SIGINT
         report.update(status="cancelled", reason="signal", signal=number, exit_code=128 + number)
     finally:
-        signal.signal(signal.SIGTERM, old_term)
+        for number, handler in previous.items():
+            signal.signal(number, handler)
     print(json.dumps(report, indent=2))
     return report["exit_code"]
 

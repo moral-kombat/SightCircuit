@@ -255,6 +255,42 @@ class ShmNativeTests(ShmTestCase):
                 process.kill()
                 process.communicate(timeout=2)
 
+    def test_a_terminals_sigquit_to_the_group_is_a_cancelled_run_with_no_temporary_preview_left(self):
+        # Ctrl-\\ reaches the command and the reader (one foreground group): both stop, nothing is left in TMPDIR.
+        source, _ = self.producer()
+        temporary = self.root / "tmp"
+        temporary.mkdir()
+        ready = self.root / "reader-ready-quit"
+        program = ("from pathlib import Path\nfrom scripts import shm_capture_check as c\n"
+                   "class ReadyPopen(c.subprocess.Popen):\n"
+                   " def communicate(self, *args, **kwargs):\n"
+                   f"  Path({str(ready)!r}).write_text(str(self.pid))\n"
+                   "  return super().communicate(*args, **kwargs)\n"
+                   "c.subprocess.Popen = ReadyPopen\nraise SystemExit(c.main())\n")
+        process = subprocess.Popen([sys.executable, "-c", program, "--read", "--source", str(source), "--seconds", "6",
+                                    "--preview", str(self.root / "quit.png")],
+                                   cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                   env=dict(os.environ, TMPDIR=str(temporary)), start_new_session=True)
+        try:
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline and not ready.exists():
+                time.sleep(0.01)
+            self.assertTrue(ready.exists(), "native reader was not started")
+            time.sleep(0.5)
+            os.killpg(process.pid, signal.SIGQUIT)
+            output, error = process.communicate(timeout=5)
+            report = json.loads(output)
+            self.assertEqual((process.returncode, report["status"], report["signal"]), (131, "cancelled", 3),
+                             (output, error))
+            self.assertEqual(list(temporary.iterdir()), [])
+            self.assertFalse((self.root / "quit.png").exists())
+            if sys.platform.startswith("linux"):
+                self.assertEqual((report["core_limit_zero"], report["not_dumpable"]), (True, True))
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()

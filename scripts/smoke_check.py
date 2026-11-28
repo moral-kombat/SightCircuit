@@ -45,6 +45,9 @@ def main() -> None:
     RESULTS.mkdir(parents=True, exist_ok=True)
     report_path = RESULTS / "readiness.json"
     report_path.unlink(missing_ok=True)
+    # The first import from sightcircuit, once the last report is gone: before any decoder is loaded or called.
+    from sightcircuit.runtime import coredump
+    coredump.forbid_core_files()  # This process decodes images and a video.
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     os.environ.setdefault("XDG_CACHE_HOME", str(ROOT / ".cache"))
     Path(os.environ["XDG_CACHE_HOME"]).mkdir(parents=True, exist_ok=True)

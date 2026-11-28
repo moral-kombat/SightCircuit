@@ -249,6 +249,7 @@ sigset_t stop_signals() {
     sigaddset(&set, SIGINT);
     sigaddset(&set, SIGTERM);
     sigaddset(&set, SIGHUP);
+    sigaddset(&set, SIGQUIT);  // Ctrl-\ or a direct SIGQUIT: a stop like SIGTERM, never a default (core) exit.
     return set;
 }
 const char* signal_name(int signal) {
@@ -256,6 +257,7 @@ const char* signal_name(int signal) {
         case SIGINT: return "SIGINT";
         case SIGTERM: return "SIGTERM";
         case SIGHUP: return "SIGHUP";
+        case SIGQUIT: return "SIGQUIT";
         default: return "signal";
     }
 }
@@ -299,6 +301,9 @@ void write_fd(int fd, const std::string& text) {
 // Set once --export-frames is parsed: stdout then carries packets only, so
 // records go to stderr as JSON lines and plain notes are wrapped as JSON.
 bool g_export_mode = false;
+// Whether this process can leave no core file (set first thing in main, before anything connects).
+bool g_core_limit_zero = false;
+bool g_not_dumpable = false;
 JsonObject record(const char* event);
 void note(const std::string& text) {
     if (g_export_mode) {
@@ -1020,7 +1025,8 @@ private:
         object.unsigned_integer("protocol_version", hello.protocol_version)
             .unsigned_integer("camera_count", hello.camera_count).str("offline_cal_source", hello.offline_cal_source)
             .unsigned_integer("offline_cal_size", hello.offline_cal_size)
-            .boolean("offline_cal_size_within_bound", hello.offline_cal_size_within_bound);
+            .boolean("offline_cal_size_within_bound", hello.offline_cal_size_within_bound)
+            .boolean("core_limit_zero", g_core_limit_zero).boolean("not_dumpable", g_not_dumpable);
         if (hello.offline_cal_sha256.empty()) object.null("offline_cal_sha256");
         else object.str("offline_cal_sha256", hello.offline_cal_sha256);
         emit(object);
@@ -1830,10 +1836,15 @@ int main(int argc, char** argv) {
     // A parent that closed the protocol pipe must not end the helper by SIGPIPE before its
     // final record: the write then fails with EPIPE, which emit() records and the exit code shows.
     std::signal(SIGPIPE, SIG_IGN);
+    // No core file: this process holds the raw frames. Both are set before anything is connected, and checked:
+    // the limit (which a piped core pattern ignores) and the dumpable flag (which the kernel always honours).
     rlimit no_core{};
     no_core.rlim_cur = 0;
     no_core.rlim_max = 0;
-    ::setrlimit(RLIMIT_CORE, &no_core);
+    rlimit core_now{};
+    g_core_limit_zero = ::setrlimit(RLIMIT_CORE, &no_core) == 0 && ::getrlimit(RLIMIT_CORE, &core_now) == 0 &&
+                                 core_now.rlim_cur == 0 && core_now.rlim_max == 0;
+    g_not_dumpable = ::prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0 && ::prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) == 0;
 
     const Options options = parse_arguments(argc, argv);
     if (options.help) {
@@ -1850,6 +1861,18 @@ int main(int argc, char** argv) {
     Session session(options, *backend);
 
     std::string reason;
+    // Every mode that connects to the camera service refuses by name, before it connects, when it could leave a
+    // core file. It says what holds: exporting, in a stderr diagnostic before any record or packet (outside the
+    // export contract); in --hello and --probe-frames, in the hello record, the first after the connection.
+    if (options.mode == Options::export_frames) {
+        emit(record("protection").boolean("core_limit_zero", g_core_limit_zero).boolean("not_dumpable", g_not_dumpable));
+    }
+    if (options.mode == Options::hello || options.mode == Options::probe || options.mode == Options::export_frames) {
+        if (!g_core_limit_zero || !g_not_dumpable) {
+            note("sightcircuit-camera-helper: refused: core_files_not_prevented (no frame is read by a process that could leave a core file)");
+            return session.refuse("core_files_not_prevented");
+        }
+    }
     if (options.mode == Options::export_frames) {
         // Pixels leave only through a pipe or socket to the parent: never a file, never a terminal.
         struct stat protocol_stat{};

@@ -50,6 +50,7 @@ from ..hud.validation import ValidationSink
 from ..pipeline import Pipeline, report_fields
 from ..sources.mirror import MirrorSource, capture
 from ..sources.polled import PolledSource
+from . import coredump
 from .guard import cleanup_budget
 from .synthetic import fixture_candidate
 
@@ -289,7 +290,8 @@ def new_mirror_report():
             "inference_p95_budget_ms": LIVE_INFERENCE_P95_BUDGET_MS, "inference_p95_within_budget": None,
             "physical_camera_identity": "unverified", "camera_timestamps_available": False,
             "confidence_is_calibrated_probability": False,
-            "scope": "Composited mirror recognition; source identity, camera freshness and display feedback unverified"}
+            "scope": "Composited mirror recognition; source identity, camera freshness and display feedback unverified",
+            **coredump.status()}
 
 
 def mirror_last_result(processed):

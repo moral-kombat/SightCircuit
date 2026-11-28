@@ -66,8 +66,8 @@ record the run is refused whatever was typed.
 
 Supervision and stops. The helper runs under the supervision primitive
 (``CameraHelperSource.drive``, on the main thread). In both device modes,
-from the typed ``yes`` until the report is printed, SIGINT, SIGTERM and
-SIGHUP are recorded and never raised (``guard.cancellation``, the
+from the typed ``yes`` until the report is printed, SIGINT, SIGTERM, SIGHUP
+and SIGQUIT are recorded and never raised (``guard.cancellation``, the
 primitive's record-and-poll policy): the run stops at the next poll, its
 teardown finishes, and the report is the run's own, ``cancelled``, however
 many signals arrive; the previous handlers are restored afterwards. A
@@ -121,7 +121,7 @@ from sightcircuit.hud.camera_stage import CAMERA_INPUT_REFUSAL, CameraHudStage
 from sightcircuit.hud.contract import BRIDGE_READY_WAIT_SECONDS, FIXED_LAYOUTS, HUD_CONFIG, fixed_layout
 from sightcircuit.observed_frames import FIXED_HUD_REFUSAL, LAYOUT_REFUSAL, ObservedFrameClient
 from sightcircuit.overlay import DEFAULT_BRIDGE
-from sightcircuit.runtime import guard, manifest, scope
+from sightcircuit.runtime import coredump, guard, manifest, scope
 from sightcircuit.sources import camera_helper
 from sightcircuit.sources.camera_helper import CameraHelperSource
 
@@ -159,7 +159,8 @@ VALIDATION_ROWS = {"seconds": 6, "stops": 1, "stop_seconds": 2.0}
 VALIDATION_HELPER_ARGS = ("--fake-scenario", "export_nv12", "--pixel-path", "cpu_linear")
 CAMERA_DATA_STATEMENT = "labels_and_display_intervals_are_camera_data"
 COMMAND_KEYS = ("name", "mode", "exit_code", "confirmation", "refusal", "seconds_requested", "fps_requested",
-                "max_frames_requested", "stops_requested", "detector", "report_saved_by_operator", "camera_data")
+                "max_frames_requested", "stops_requested", "detector", "report_saved_by_operator", "camera_data",
+                *coredump.FIELDS)
 SCOPE_KEYS = ("status", "refusal", "consumed", "requested_runner", "requested_step", "requested_source",
               "requested_layout", "step", "source", "run_id", "revision", "manifest_sha256", "deadline_utc",
               "max_seconds", "approval", "hud_config_id", "hud_config_sha256", "region", "rotation", "alignment",
@@ -252,7 +253,7 @@ def pinned(path):
 
 def command_block(mode, **fields):
     block = dict.fromkeys(COMMAND_KEYS)
-    block.update(name=RUNNER, mode=mode, exit_code=1, report_saved_by_operator=False, **fields)
+    block.update(name=RUNNER, mode=mode, exit_code=1, report_saved_by_operator=False, **coredump.status(), **fields)
     return block
 
 
@@ -684,6 +685,9 @@ def validate(helper=None, bridge=None):
               **gates.claims(), "validation_only": True, "images_saved": False, "pixels_in_report": False,
               "camera_opened": False, "command": command, "helper": None, "camera": None, "camera_panel": None,
               "presence_end": None, "synthetic_rows": None, "synthetic_boxes": None, "synthetic_targets": None}
+    if not coredump.holds(command):  # A live run here would refuse: so does its validation, by name.
+        report["reason"] = command["refusal"] = coredump.REFUSAL
+        return finish(report, VALIDATION_BLOCKS, "validate")
     described = describe_helper(helper)
     fake = described is not None and described.get("backend") == "fake" and described.get("sdk_release") is None
     report["helper"] = {"backend": camera_stage._identifier((described or {}).get("backend"), None), "fake": fake,
@@ -960,6 +964,7 @@ def parse_alignment(text):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.threshold is not None and (not math.isfinite(args.threshold) or not 0 <= args.threshold <= 1):

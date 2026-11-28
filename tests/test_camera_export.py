@@ -588,7 +588,8 @@ class CameraExportTests(unittest.TestCase):
         self.assertEqual(self.final(records)["outcome_counts"]["unavailable"], end["counts"]["acquire_failures"])
 
     def test_stop_signals_end_cleanly_with_the_end_packet_last(self):
-        cases = [(signal.SIGTERM, "cpu_linear"), (signal.SIGINT, "cpu_linear")]
+        # SIGQUIT too: a direct SIGQUIT is a stop, never the default exit with a core dump.
+        cases = [(signal.SIGTERM, "cpu_linear"), (signal.SIGINT, "cpu_linear"), (signal.SIGQUIT, "cpu_linear")]
         if software_vulkan_present():
             cases.append((signal.SIGTERM, "gpu_convert"))  # the driver's threads must inherit the blocked mask
         for stop, pixel_path in cases:
@@ -610,6 +611,18 @@ class CameraExportTests(unittest.TestCase):
                 self.assertEqual((final["reason"], final["stop_signal"]), ("stop_signal", stop.name))
                 self.assertIs(final["cleanup_ok"], True)
                 self.assertEqual(final["fake_calls"][-3:], ["set_reader:false", "control_state", "disconnect"])
+
+    def test_the_protection_record_comes_before_anything_else_and_says_both_hold(self):
+        # The helper holds the raw frames: no core limit and not dumpable, said before any other record or packet.
+        for confirmed in (False, True):
+            with self.subTest(parent_confirmed=confirmed):
+                code, packets, records = (self.export_parent_confirmed("export_nv12", max_frames=1) if confirmed
+                                          else self.export("export_nv12", max_frames=1))
+                self.assertEqual(code, 0)
+                self.assertTrue(packets)
+                self.assertEqual(records[0]["event"], "protection", records[:2])
+                self.assertEqual((records[0]["core_limit_zero"], records[0]["not_dumpable"]), (True, True))
+                self.assertEqual([record["event"] for record in records].count("protection"), 1)
 
     def test_the_watchdog_ends_a_hung_acquire_with_an_end_packet(self):
         for pixel_path, undecided in (("cpu_linear", False), ("auto", True)):
@@ -942,7 +955,7 @@ class CameraExportTests(unittest.TestCase):
         code, out, records = self.finish(process)
         self.assertEqual(code, 0)
         self.assertEqual([record["event"] for record in records if record["event"] != "note"],
-                         ["hello", "controls", "controls", "final"])
+                         ["protection", "hello", "controls", "controls", "final"])
         self.assertNotIn("acquisition_format", json.dumps(records))
         # --help in the export mode is a JSON line too, and writes no packet.
         process = self.start(["--export-frames", "--help"], tty=False)

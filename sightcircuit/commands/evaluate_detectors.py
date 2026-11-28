@@ -20,6 +20,7 @@ from sightcircuit import assets, detection, evaluation
 from sightcircuit.convert import MAX_PROCESSING_SIDE, to_bgr
 from sightcircuit.detection import DETECTORS, POC_THRESHOLD, create_detector, describe
 from sightcircuit.errors import SightCircuitError
+from sightcircuit.runtime import coredump
 from sightcircuit.frame import Frame
 from sightcircuit.sources.mirror_device import grayscale_sample, validate_format
 
@@ -234,6 +235,7 @@ def print_expectation(path, result):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process decodes recordings or private stills.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, action="append",
                         help="Evaluation manifest; repeatable. Default: evaluation/seed.json")

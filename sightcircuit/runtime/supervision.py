@@ -33,8 +33,9 @@ supervisor follow (architecture decision D4). It offers:
   sub-second joins of the earlier supervisors are gone (``Grace.report`` is a
   reserve for an orphaned pipe after the tree is gone, never the verdict).
 - **Both signal modes with the inherited-ignore policy as a parameter.**
-  ``RECORD_AND_POLL`` (the guard's: record the first signal, override an
-  inherited ignore so a launcher can always be cancelled) and
+  ``RECORD_AND_POLL`` (the guard's: record the first of SIGINT, SIGTERM,
+  SIGHUP and SIGQUIT, override an inherited ignore so a launcher can always
+  be cancelled) and
   ``RAISE_ON_SIGNAL`` (the agent runner's: raise, and leave a signal the
   process was started with ignored, as ``nohup`` ignores SIGHUP, ignored).
 - **Progress streaming.** A worker may write newline-delimited JSON events
@@ -120,7 +121,10 @@ class SignalPolicy:
             raise ValueError("unsupported_signal_policy")
 
 
-RECORD_AND_POLL = SignalPolicy(RECORD, OVERRIDE)
+# The guard's signals: SIGQUIT (Ctrl-\\) too, which would otherwise kill the run with a core dump and no teardown.
+# The agent runner's ``RAISE_ON_SIGNAL`` keeps the default three.
+GUARD_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, name))
+RECORD_AND_POLL = SignalPolicy(RECORD, OVERRIDE, GUARD_SIGNALS)
 RAISE_ON_SIGNAL = SignalPolicy(RAISE, HONOUR)
 
 

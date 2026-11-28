@@ -41,7 +41,7 @@ from ..context import SOURCE_FIELDS
 from ..errors import SightCircuitError
 from ..frame import Frame
 from ..hud.contract import SESSION_TOKENS
-from ..runtime import guard, output
+from ..runtime import coredump, guard, output
 from ..runtime.supervision import (  # noqa: F401 - load_function is the worker bootstrap's import
     Grace, emit_event, enter_worker, function_reference, load_function, supervise_owned,
 )
@@ -65,7 +65,7 @@ def new_capture_report():
             "maximum_reads_per_second": 10, "cleanup_ok": True,
             "sample_change_proves_live_camera": False,
             "scope": "Composited mirror only; live passthrough, camera identity and image freshness require device observations",
-            "physical_camera_identity": "unverified", "camera_timestamps_available": False}
+            "physical_camera_identity": "unverified", "camera_timestamps_available": False, **coredump.status()}
 
 
 def capture(candidate, seconds, stop, progress=lambda report: None, want_preview=False,
@@ -85,6 +85,9 @@ def capture(candidate, seconds, stop, progress=lambda report: None, want_preview
     try:
         if stop.is_set() or (deadline is not None and time.monotonic() >= deadline):
             report["status"] = "cancelled" if stop.is_set() else "deadline_expired"
+            return report, None
+        if coredump.apply_or_refuse():  # A process that cannot be kept from leaving a core file never reads a frame.
+            report.update(status="error", reason=coredump.REFUSAL)
             return report, None
         backend = (backend_factory or NativeMirror)(candidate)
         report["device_open_attempted"] = True
@@ -227,6 +230,7 @@ def run_worker(worker, payload):
     one against the other. A worker whose supervisor is already gone does not
     start (exit 1, no result).
     """
+    coredump.forbid_core_files()  # This interpreter holds the frames; the dumpable flag does not survive exec.
     if not enter_worker():
         return 1
     stop = guard.stop_on_signals()

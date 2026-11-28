@@ -85,8 +85,8 @@ class RunExportTests(unittest.TestCase):
         self.assertEqual([frame.metadata["frame_set_sequence"] for frame in frames], [1, 1, 2, 2, 3])
         self.assertEqual((report["stream"]["ready"]["confirmation"], report["stream"]["end"]["confirmation"]),
                          ("parent", "parent"))
-        self.assertEqual(report["diagnostics"]["line_count"], 2)
-        self.assertEqual([line["event"] for line in report["diagnostics"]["lines"]], ["ready", "final"])
+        self.assertEqual(report["diagnostics"]["line_count"], 3)  # The protection record comes first, as the helper's.
+        self.assertEqual([line["event"] for line in report["diagnostics"]["lines"]], ["protection", "ready", "final"])
         self.assertEqual(report["diagnostics"]["non_json_lines"], 0)
         self.assertFalse(report["pixels_in_report"])
         self.assertNotIn(repr(frames[0].pixels[:12])[2:-1], json.dumps(report))

@@ -21,6 +21,8 @@ seconds in the past, ``undecided`` writes a ready with pixel path
 two frames with that contract end reason (``after_end:<reason>`` then writes one
 more frame packet), ``right_camera`` and
 ``both_cameras`` export camera 1 or both whatever ``--cameras`` asked for, and
+``unprotected`` says in its ``protection`` line that it could leave a core file (every other
+scenario applies ``coredump.forbid_core_files`` and says what holds, before any packet, as the helper does),
 ``hello_noise`` adds diagnostic lines shaped like the helper's hello
 record (calibration digest and size, and an invented intrinsics entry) that no
 source report may repeat. Four options shape how the stand-in leaves, so a
@@ -51,6 +53,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from sightcircuit.camera import fake_export  # noqa: E402
+from sightcircuit.runtime import coredump  # noqa: E402
 
 EXIT_CANCELLED, EXIT_REFUSED, EXIT_INVALID_ARGUMENTS = 130, 5, 64
 SHEBANG_INSTALL = "#!{python}\nimport sys\nsys.path.insert(0, {root!r})\nfrom tests.fake_camera_export import main\nsys.exit(main())\n"
@@ -81,7 +84,7 @@ class Stopper:
     the default disposition, interpreter shutdown included. A ``deaf``
     stopper blocks them and never looks, so only SIGKILL ends it.
     """
-    STOPS = {signal.SIGTERM, signal.SIGINT}
+    STOPS = {signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT}  # The helper's stop signals.
 
     def __init__(self, deaf=False):
         self.signal = None
@@ -160,6 +163,10 @@ def main(argv=None):
         note("final", reason="invalid_arguments", exit_code=EXIT_INVALID_ARGUMENTS)
         return EXIT_INVALID_ARGUMENTS
     scenario = args.fake_scenario
+    # As the helper: no core file, said on stderr before any record or packet (``silent_exit`` writes nothing at all).
+    if scenario != "silent_exit":
+        note("protection", **(dict.fromkeys(coredump.FIELDS, False) if scenario == "unprotected"
+                              else coredump.forbid_core_files()))
     # As the helper, stop signals are collected, never delivered to the default disposition; the deaf scenario ignores
     # them. The mask changes this process: run as a program only (the tests exec the installed file).
     stopper = Stopper(deaf=scenario == "hang_deaf")

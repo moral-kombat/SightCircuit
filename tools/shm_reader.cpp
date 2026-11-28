@@ -205,9 +205,12 @@ int main(int argc, char** argv) {
     try {
         rlimit core{0, 0};
         if (setrlimit(RLIMIT_CORE, &core) != 0) throw std::runtime_error("core_limit_failed");
+        // The flag too: a piped core pattern ignores the limit, never a process that is not dumpable.
+        if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0 || prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) != 0)
+            throw std::runtime_error("core_files_not_prevented");
         const pid_t parent = getppid();
         if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent) throw std::runtime_error("parent_lifetime_changed");
-        std::signal(SIGINT, stop); std::signal(SIGTERM, stop);
+        std::signal(SIGINT, stop); std::signal(SIGTERM, stop); std::signal(SIGQUIT, stop);  // Ctrl-\\ is a stop too.
         run(options, source, result, last);
     } catch (const std::exception& error) { result.status = "error"; result.reason = error.what(); result.code = 1; }
     result.cleanup = source.close();

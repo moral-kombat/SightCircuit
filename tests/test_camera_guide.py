@@ -2159,8 +2159,9 @@ class RunWindowTests(unittest.TestCase):
             self.addCleanup(signal.signal, number, signal.getsignal(number))
 
     def test_a_signal_before_start_closes_the_window_launches_nothing_and_leaves_the_report(self):
-        self.assertEqual(command.SIGNALS, (signal.SIGINT, signal.SIGTERM, signal.SIGHUP))
-        for number in command.SIGNALS:  # SIGHUP is what a dropped SSH session or a closed terminal sends.
+        self.assertEqual(command.SIGNALS, (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT))
+        # SIGHUP is what a dropped SSH session or a closed terminal sends; SIGQUIT is Ctrl-\\, whose default dumps core.
+        for number in command.SIGNALS:
             with self.subTest(signal=number):
                 config = command.Config("removal", "/nonexistent/helper", Path(self.directory.name) / f"{number}.json",
                                         command.run_limits("removal"))

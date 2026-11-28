@@ -16,7 +16,7 @@
 //   end        the last line: "reason" is stop_signal, max_seconds, runtime_quit or parent_gone
 // A failure before ready is one "error" line and exit 1; a failed connect carries VR_Init's numeric error code
 // ("init_error_code") beside its symbol. SDK chatter goes to stderr (the bridge's stdout
-// isolation). SIGTERM or SIGINT ends the watch cleanly (exit 0); the parent's death does too. A loop step that
+// isolation). SIGTERM, SIGINT or SIGQUIT ends the watch cleanly (exit 0); the parent's death does too. A loop step that
 // blocks for 5 s is ended by SIGALRM's default action, which the parent sees as a watcher that died.
 #include <openvr.h>
 #include "json/json.h"
@@ -114,6 +114,7 @@ int watch(int seconds) {
     Output output;
     std::signal(SIGINT, stop_signal);
     std::signal(SIGTERM, stop_signal);
+    std::signal(SIGQUIT, stop_signal);  // A direct SIGQUIT is a stop like SIGTERM, not a default (core) exit.
     std::signal(SIGPIPE, SIG_IGN);
     const auto parent = getppid();
     if (prctl(PR_SET_PDEATHSIG, SIGTERM) != 0 || getppid() != parent || parent == 1) {

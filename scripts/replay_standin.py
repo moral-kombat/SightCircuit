@@ -12,9 +12,11 @@ import sys
 if not __package__:  # Run as a file: import this checkout's packages without installation.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sightcircuit.sources.standin import STANDIN, write_standin  # noqa: E402
+from sightcircuit.runtime import coredump  # noqa: E402
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process decodes images or recordings.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New .mp4 path; an existing file is refused")
     parser.add_argument("--side", type=int, default=STANDIN["side"], help="Square frame side; default 2464")

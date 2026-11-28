@@ -239,8 +239,13 @@ operator presses Ctrl-C. The command takes the tile down, stops the helper
 and reports `cancelled`, with reason `signal`, exit 130 and the run's own
 report: everything shown up to that point, the scope block and the cleanup
 verdicts. Further presses change nothing; from the typed `yes` to the
-printed report every signal is recorded and none interrupts the teardown or
-the saving of the report. A terminal sends Ctrl-C to the bridge as well, so
+printed report every stop signal (SIGINT, SIGTERM, SIGHUP, or the SIGQUIT of
+Ctrl-\\, which then exits 131) is recorded and none interrupts the teardown or
+the saving of the report; SIGKILL and a native crash are not signals the
+command can answer, and the run then ends with no report and
+[no core file](../reference/camera-helper.md#no-core-files) (the report's
+`command.core_limit_zero` and `command.not_dumpable`). A terminal sends Ctrl-C
+(and Ctrl-\\) to the bridge as well, so
 the bridge may retire by itself before the command has asked it to; that is
 still a cancelled run with a clean bridge (`end.bridge_left_on_signal`), not
 a failure. Then follow the recovery procedure if it is needed. A cancelled
