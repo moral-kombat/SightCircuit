@@ -10,7 +10,6 @@ never 0.
 from dataclasses import dataclass
 import json
 import math
-import re
 
 from ..gates import HARDWARE_MAPPING, LIVE_HUD_OUTPUT, claims
 from .contract import (CANDIDATE_PROVENANCE, CANDIDATE_SCHEMA_VERSION, CANDIDATE_SCHEMA_VERSIONS, HUD_CONFIG,
@@ -83,23 +82,31 @@ def _reject_constant(name):
     raise ValueError("hud_input_json_nonfinite_number")
 
 
-_JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"', re.DOTALL)
-_JSON_BRACKET = re.compile(r"[\[\]{}]")
-
-
 def json_nesting_exceeds(text, limit=MAX_RECORD_DEPTH):
     """Whether JSON ``text`` opens more than ``limit`` containers at once, outside strings; nothing is decoded.
 
     A scan of the text, not of a parsed value, so the answer is the same whatever the parser's own recursion
-    does with the input. Malformed text may count wrongly here; ``json`` refuses it afterwards either way.
+    does with the input. One pass over the characters with two flags (inside a string, after a backslash), so
+    its time is linear in the text whatever the text is: a pattern search for whole strings takes a minute on
+    128 kB of unterminated escapes. Malformed text may count wrongly here; ``json`` refuses it afterwards
+    either way.
     """
-    depth = 0
-    for match in _JSON_BRACKET.finditer(_JSON_STRING.sub('""', text)):
-        if match.group() in "[{":
+    depth, in_string, escaped = 0, False, False
+    for character in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+        elif character == '"':
+            in_string = True
+        elif character in "[{":
             depth += 1
             if depth > limit:
                 return True
-        else:
+        elif character in "]}":
             depth -= 1
     return False
 

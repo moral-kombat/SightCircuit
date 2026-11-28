@@ -202,6 +202,25 @@ class QualificationRecordTests(unittest.TestCase):
             parse_record(objects)
         quoted = json.dumps({"note": "[{" * 100 + '\\" [ {'})  # Brackets inside strings do not nest.
         self.assertEqual(parse_record(quoted), json.loads(quoted))
+        # The scan is one pass, whatever the text: malformed input at the size bound is answered at once. (A
+        # pattern search for whole strings took over a minute on the first two of these.)
+        import time
+        from sightcircuit.hud.qualification import MAX_RECORD_BYTES, json_nesting_exceeds
+        malformed = {"unterminated escapes": '"' + '\\"' * (MAX_RECORD_BYTES // 2),
+                     "quote and backslash": '"\\' * (MAX_RECORD_BYTES // 2), "lone quotes": '"' * MAX_RECORD_BYTES}
+        for name, text in malformed.items():
+            with self.subTest(malformed=name):
+                started = time.perf_counter()
+                self.assertIs(json_nesting_exceeds(text[:MAX_RECORD_BYTES]), False)
+                self.assertLess(time.perf_counter() - started, 5.0)  # Milliseconds here; minutes if quadratic.
+        # A backslash escapes one character only, a quote after an escaped backslash ends the string, and an
+        # unterminated string hides the brackets after it (json refuses that text afterwards).
+        deep = "[" * (MAX_RECORD_DEPTH + 1)
+        self.assertIs(json_nesting_exceeds('"\\\\"' + deep), True)
+        self.assertIs(json_nesting_exceeds('"\\"' + deep), False)
+        self.assertIs(json_nesting_exceeds('"a\\"b"' + deep), True)
+        self.assertIs(json_nesting_exceeds('["' + deep), False)
+        self.assertIs(json_nesting_exceeds("[]" * 1000 + "[" * MAX_RECORD_DEPTH), False)  # Closed ones do not count.
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/"nested.json"
             path.write_text(past)
