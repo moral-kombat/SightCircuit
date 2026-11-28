@@ -562,6 +562,91 @@ head-fixed-box-panel-v1`, the `view` block (the region, the rotation and
 where the region lay in the frame), the `boxes` block (what was selected,
 drawn and sent) and `presence_watch.armed: true`.
 
+### The alignment targets (step B4, nothing camera-derived displayed)
+
+The owner's decision of 2026-11-28 ("Yes go with B"): the panel's
+alignment is found by matching, not by nudging a live box. The headset
+shows a plain target box, drawn here and derived from no camera, at five
+places of the panel in turn: centre, left, right, up, down, each for
+`--dwell-seconds` (4 by default, 2 to 10), then a stop of `--stop-seconds`
+in which the panel must go blank by the bridge's own expiry, and round
+again until the run's bound. The target is 10/64 by 28/64 of the panel
+(80 × 224 pixels), upright: a bottle of about 7 × 22 cm at arm's length
+fits inside it with room on every side. The wearer holds the bottle at
+arm's length inside the target and moves it when the target moves. A camera
+run without display, `camera_guide --script targets`, runs beside it and
+records where the bottle is in the camera's picture. Afterwards
+`--solve-alignment` computes the numbers from the two reports. Nothing
+camera-derived is displayed in this step, and the step holds no presence
+watch on its display, which shows nothing from a camera.
+
+The step has its own record, `B4`, staged for the panel; it is synthetic
+like L-D3 and never serves L-D3's modes, nor an L-D3 record the targets
+(`scope_step_mismatch`, the record unspent):
+
+```bash
+.venv-replay/bin/python scripts/checkpoint_manifest.py \
+  --verify artifacts/camera-hud/checkpoint-manifest.json &&
+.venv-replay/bin/python scripts/stage_scope_record.py --step B4 \
+  --layout head-fixed-box-panel-v1 \
+  --approval OWNER-APPROVAL-IDENTIFIER --valid-minutes 60 \
+  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --out artifacts/camera-hud/scope-B4-panel.json
+```
+
+The display, two whole cycles with one stop between them:
+
+```bash
+.venv-replay/bin/python scripts/camera_hud.py --synthetic-targets --allow-hud-output \
+  --scope-record artifacts/camera-hud/scope-B4-panel.json \
+  --manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --seconds 46 --dwell-seconds 4 --stop-seconds 3 \
+  --report artifacts/camera-hud/b4-targets-panel.json
+```
+
+The camera beside it, in the guided window ([camera guide](camera-guide.md)),
+launched by the Frame manager once the display has said `ready`; its 30
+seconds then fall inside the display's 46, so at least one whole cycle is
+recorded:
+
+```bash
+.venv-replay/bin/python scripts/camera_guide.py --allow-camera-input \
+  --helper artifacts/camera-helper/sightcircuit-camera-helper \
+  --script targets --target-label bottle --seconds 30 \
+  --report artifacts/camera/guide-targets-01.json
+```
+
+And afterwards, offline, the solver. `--rotation` is the quarter turn the
+camera run that will use the alignment gives its region, and `--region`
+that region; both are parameters, as in the L-D4 commands above:
+
+```bash
+.venv-replay/bin/python scripts/camera_hud.py --solve-alignment \
+  artifacts/camera-hud/b4-targets-panel.json artifacts/camera/guide-targets-01.json \
+  --region 0.25,0.25,0.75,0.75 --rotation 90
+```
+
+The solver joins the two reports on the host monotonic clock: a camera
+frame counts for a target when its acquire time (`observed_ns`, the only
+per-frame time the recognition report holds) lies within the target's
+presented interval (the bridge's `presented_ns` of its first and last
+update) less 1.5 s at the start, for the arm to move and steady, and 0.25 s
+at the end. Per target it gives the frames used (at least 5), the median
+of the bottle's centre turned by the rotation into the upright picture, and
+the spread (the median absolute deviation, at most 0.05 of the picture on
+each axis). From the five matches it fits, per axis by least squares, panel
+position as a straight line of upright camera position, and prints the
+panel's footprint in the upright picture and as a region of the raw frame
+(the region for which the alignment is neutral, `1,1,0,0,0`), whether it
+lies inside the frame, the alignment for the footprint clipped to the frame
+and for `--region`, in the form `--alignment` takes on both commands, and
+each target's residual in panel fractions. It refuses by name a target
+with too few frames, a spread over the bound, a degenerate or mirrored fit,
+a region too small and numbers outside the alignment's limits; it judges
+nothing else and writes nothing but the report it prints (and `--report`).
+Whether a wearer can hold a bottle inside a drawn target, and how far the
+numbers hold at other distances (parallax), is not known from the cloud.
+
 ## The report
 
 The report goes to stdout. It is written to a file only where the operator

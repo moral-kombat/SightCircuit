@@ -365,8 +365,8 @@ operator commands are unchanged.
 
 | Field | Bound to |
 | --- | --- |
-| `step` | `L-D3`, `L-D4` or `L-D5` |
-| `source` | `synthetic` for L-D3 (the camera is never opened), `arcturus_camera_left` for L-D4 and L-D5; the step fixes it |
+| `step` | `L-D3`, `L-D4`, `L-D5` or `B4` (the panel's alignment targets) |
+| `source` | `synthetic` for L-D3 and B4 (the camera is never opened), `arcturus_camera_left` for L-D4 and L-D5; the step fixes it |
 | `runner` | `camera_hud`, the only runner a record may name. The caller declares its own name, so this field keeps a record written for another runner from being accepted by a caller that names itself truthfully; it cannot identify the calling program |
 | `hud_config_id`, `hud_config_sha256` | the layout the run may show: the id of one of the contract's fixed layouts (`fixed-edge-hud-v1`, `head-fixed-box-panel-v1`) and the digest of that layout's fields as this checkout computes it. The run's own layout must be the same, by id and by digest |
 | `region`, `rotation` | the view the detector is given: four fractions of the native frame `[x0, y0, x1, y1]` and the clockwise quarter turn (0, 90, 180, 270), by the rules of the [region of view](../guides/camera-recognize.md#a-region-of-view). A camera step's record always states both (the whole frame, unturned, is `[0.0, 0.0, 1.0, 1.0]` and `0`); the synthetic step has no frame and states `null` for both |
@@ -376,7 +376,7 @@ operator commands are unchanged.
 | `manifest_sha256` | the SHA-256 of the [checkpoint manifest](hud-development.md#checkpoint-manifest-identity-and-verification) file, which must be of schema version 4 and carry the `camera_hud` group, and so pins the camera helper, the presence watcher, the bridge, the models, every module, the inference runtime's version and the camera HUD's scripts, and records each fixed layout's digest |
 | `run_id` | 32 random hexadecimal characters; single-use through the ledger |
 | `created_utc`, `deadline_utc` | absolute UTC times; the deadline is at most 240 minutes after creation, and the whole run must fit before it |
-| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3, 30 s for L-D4, 90 s for L-D5 |
+| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 30 s for L-D4, 90 s for L-D5 |
 | `approval` | a reference to the owner's approval: an identifier of at most 64 characters, never free text |
 | `statement` | the fixed sentence that the record is a procedural control, opens no gate and is not an approval |
 
@@ -797,6 +797,43 @@ the panel; a record for the strip never runs it, nor the reverse
 (`scope_layout_mismatch`, the record unspent). It opens no camera, loads no
 detector and holds no presence watch: nothing it shows came from a camera.
 Its informed start shows `SYNTHETIC_BOXES_NOTICE`.
+
+**`--synthetic-targets`** (work-order item B4) runs the same driver with
+`SyntheticTargets` (`sightcircuit/hud/synthetic_targets.py`): one plain
+target box at a time on the panel, `centre`, `left`, `right`, `up`, `down`,
+each for `--dwell-seconds` (4 by default, 2 to 10), only whole segments,
+at least one whole cycle, and a stop of `--stop-seconds` after each whole
+cycle that more segments follow; it takes no `--stops`. Deadlines, expiry,
+the end and the report are the boxes'; the report kind is
+`camera_hud_synthetic_targets`, `config.row` is `alignment_targets`, and one
+block is added, `segments`: per shown segment the target, its
+`box_fraction` (`x0`, `y0`, `x1`, `y1` of the panel), the updates, how many
+the bridge presented, and the host monotonic nanoseconds of the first and
+last (`first_presented_ns`, `last_presented_ns`: the bridge's
+`presented_ns`, on the clock of `Frame.observed_ns`), at most 60 entries.
+It runs under a B4 record that names the panel: the scope is asked for step
+B4, so an L-D3 record never runs it and a B4 record never runs
+`--synthetic-rows` or `--synthetic-boxes`, which ask for L-D3
+(`scope_step_mismatch`, the record unspent). It opens no camera, loads no
+detector and holds no presence watch. Its informed start shows
+`SYNTHETIC_TARGETS_NOTICE`.
+
+**`--solve-alignment DISPLAY_REPORT RECOGNITION_REPORT`** is offline and
+launches nothing: `alignment_solver.solve` on a `--synthetic-targets` report
+and the `camera_guide --script targets` report made beside it, with
+`--rotation` (default 0) and an optional `--region`, and no other option but
+`--report`. Each file is read with `O_NOFOLLOW`, must be a regular file of at
+most 1 MiB (display) or 16 MiB (recognition) and strict JSON (no NaN, no
+duplicate key); a file that is not is refused by name
+(`display_report_too_large`, `recognition_report_not_json`, ...). Its report
+(`camera_hud_alignment_solution`) holds the join's constants, per target the
+frames used, the median upright centre, the spread and the residual, the fit,
+the footprint (upright, and as a raw region string with `inside_frame`), and
+for the footprint clipped to the frame (`clipped`) and for `--region`
+(`given`) the region string and the alignment string in the forms
+`--region` and `--alignment` take, with `status` `solved` or `refused` and
+the `refusals` by name. Exit 0 when solved, 1 otherwise. The [guide](../guides/camera-hud.md#the-alignment-targets-step-b4-nothing-camera-derived-displayed)
+has the constants and why.
 
 **`--camera`** runs `run_camera`: `CameraHelperSource` on the left camera,
 the chosen detector, `CameraHudStage` and an `ObservedFrameClient` in real

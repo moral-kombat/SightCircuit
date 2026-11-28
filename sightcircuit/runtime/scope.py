@@ -92,8 +92,9 @@ RUNNER = "camera_hud"  # The only runner a record may name.
 CAMERA_LEFT, SYNTHETIC = "arcturus_camera_left", "synthetic"
 HUD_OUTPUT, CAMERA_INPUT = "hud_output", "camera_input"  # The two uses, one per permission site.
 # Step -> (the source its record must name, the longest run it may bound, in seconds). L-D3 is the expiry and
-# soak step: 75 s of rows plus three stops; L-D4 the first displayed labels; L-D5 the 60-second acceptance.
-STEPS = {"L-D3": (SYNTHETIC, 120), "L-D4": (CAMERA_LEFT, 30), "L-D5": (CAMERA_LEFT, 90)}
+# soak step: 75 s of rows plus three stops; L-D4 the first displayed labels; L-D5 the 60-second acceptance; B4 the
+# panel's alignment targets, synthetic like L-D3 and kept apart from it by the step the run must name.
+STEPS = {"L-D3": (SYNTHETIC, 120), "L-D4": (CAMERA_LEFT, 30), "L-D5": (CAMERA_LEFT, 90), "B4": (SYNTHETIC, 120)}
 USES = {SYNTHETIC: (HUD_OUTPUT,), CAMERA_LEFT: (HUD_OUTPUT, CAMERA_INPUT)}
 USE_BINARIES = {HUD_OUTPUT: manifest.BRIDGE, CAMERA_INPUT: manifest.CAMERA_HELPER}  # What each use launches.
 MAX_VALID_MINUTES = 240  # A record is written for one sitting.

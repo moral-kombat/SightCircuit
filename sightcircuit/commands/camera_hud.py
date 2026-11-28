@@ -1,6 +1,6 @@
 """The camera HUD: object names from the left SDK camera on the fixed HUD tile, bounded and gated.
 
-The fifteenth command (work-order item L9). Three modes, exactly one per run:
+The fifteenth command (work-order item L9). Six modes, exactly one per run:
 
 ``--validate`` runs the whole path with nothing real in it: the camera
 helper's fake build as the producer (refused unless ``--describe`` says
@@ -14,6 +14,20 @@ times a second into the bridge's ``--fixed-hud`` mode for ``--seconds``, with
 ``--stops`` scheduled stops in which no frame and no hide request is sent
 (the client's keepalive writes one show request per stop, which the bridge
 answers ``no_image``), so the bridge's own expiry is observed. The camera is never opened and no detector is loaded.
+
+``--synthetic-boxes`` is the panel's synthetic step under an L-D3 record that
+names the panel: the orientation scene through the same driver.
+``--synthetic-targets`` is step B4 (owner decision of 2026-11-28): one plain
+target box at a time on the panel, centre, left, right, up and down, each for
+``--dwell-seconds``, through the same driver under a record for B4, which
+never serves the other synthetic modes nor they it. The wearer holds the
+bottle inside each target while ``camera_guide --script targets`` records,
+without display, where it is in the camera's picture.
+``--solve-alignment DISPLAY_REPORT RECOGNITION_REPORT`` is offline: it joins
+the two reports on the host monotonic clock and prints the panel's footprint
+in the camera's frame and the alignment numbers (``hud/alignment_solver.py``),
+for the footprint and for ``--region`` with ``--rotation``. It launches
+nothing and needs no record.
 
 ``--camera`` is the driver of steps L-D4 and L-D5: the left camera through
 ``CameraHudStage`` (detector, rows or boxes, tile, one observed frame per
@@ -100,7 +114,7 @@ from sightcircuit.camera import region as regions
 from sightcircuit.detection import DEFAULT_DETECTOR, DETECTORS, POC_THRESHOLD, class_names, create_detector
 from sightcircuit.errors import SightCircuitError
 from sightcircuit.frame import Detection, DetectionResult
-from sightcircuit.hud import camera_stage, synthetic_boxes, synthetic_rows
+from sightcircuit.hud import alignment_solver, camera_stage, synthetic_boxes, synthetic_rows, synthetic_targets
 from sightcircuit.hud.boxes import ALIGNMENT_FIELDS, Alignment
 from sightcircuit.hud.camera import ORIENTATIONS
 from sightcircuit.hud.camera_stage import CAMERA_INPUT_REFUSAL, CameraHudStage
@@ -116,7 +130,10 @@ VALIDATION_KIND = "camera_hud_validation"
 MAX_SECONDS = 90  # The camera mode's bound (the export contract's); a record's step bounds it further.
 MAX_FPS, DEFAULT_FPS = 10, 5
 CAMERA_STEPS = tuple(step for step, (source, _) in scope.STEPS.items() if source == scope.CAMERA_LEFT)
-SYNTHETIC_STEP = next(step for step, (source, _) in scope.STEPS.items() if source == scope.SYNTHETIC)
+# The synthetic steps by name: the rows and the boxes run under L-D3, the alignment targets under B4. Each mode asks
+# its scope for its own step, and a record names one step, so a record for one never runs the other.
+SYNTHETIC_STEP, TARGETS_STEP = "L-D3", "B4"
+assert all(scope.STEPS[step][0] == scope.SYNTHETIC for step in (SYNTHETIC_STEP, TARGETS_STEP))
 # The synthetic rows' scope and client bound: the schedule's seconds plus this, for the bridge's start (its
 # connect budget) and the last update's answer. The client ends real output itself when the sum is over, so
 # ``--seconds`` plus this must fit the record's bound.
@@ -171,6 +188,7 @@ CAMERA_BLOCKS = {
                  "anchor_at_report", "wall_clock_step_ns"),
 }
 SYNTHETIC_BLOCKS = {**synthetic_rows.REPORT_BLOCKS, **COMMAND_BLOCKS}
+TARGETS_BLOCKS = {**synthetic_targets.REPORT_BLOCKS, **COMMAND_BLOCKS}
 SYNTHETIC_PART = ("status", "reason", "bridge_mode", "requested", "acknowledged_presented", "stops_reached",
                   "stops_expired", "stops_within_bound", "bridge_cleanup_ok", "complete", "ok")
 VALIDATION_BLOCKS = {
@@ -528,22 +546,31 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
 # ---- the synthetic rows ---------------------------------------------------------------------------------------------
 
 def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, bridge=None, confirmed=False,
-                       validation_only=False, client_env=None, stop=None, mode="synthetic_rows", boxes=False):
+                       validation_only=False, client_env=None, stop=None, mode="synthetic_rows", boxes=False,
+                       targets=False, dwell_seconds=synthetic_targets.DWELL_SECONDS):
     """One bounded run of counter rows with scheduled stops; returns the report. The camera is never opened.
 
     With ``boxes`` the same driver draws the orientation scene on the box
     panel (``synthetic_boxes``): the client names that layout and a device
-    run's record must name it too. No presence watch is held by either: a
-    synthetic run shows nothing that came from a camera.
+    run's record must name it too. With ``targets`` it draws the alignment
+    targets on the panel (``synthetic_targets``), each for ``dwell_seconds``,
+    with a stop after each whole cycle (``stops`` is not used). No presence
+    watch is held by any: a synthetic run shows nothing that came from a camera.
     """
     bridge = (DEFAULT_BRIDGE if validation_only else pinned(manifest.BRIDGE)) if bridge is None else bridge
     command = command_block(mode, confirmation=confirmation.OPERATOR_TERMINAL if confirmed else None,
                             seconds_requested=seconds, fps_requested=synthetic_rows.UPDATE_HZ, stops_requested=stops)
     client = ObservedFrameClient(bridge, validation_only=validation_only, env=client_env, scope=run_scope,
                                  max_output_seconds=None if validation_only else output_bound(run_scope),
-                                 layout=camera_stage.box_layout() if boxes else None)
-    driver = (synthetic_boxes.SyntheticBoxes if boxes else synthetic_rows.SyntheticRows)(
-        client, seconds=seconds, stops=stops, stop_seconds=stop_seconds)
+                                 layout=camera_stage.box_layout() if boxes or targets else None)
+    if targets:
+        driver = synthetic_targets.SyntheticTargets(client, seconds=seconds, dwell_seconds=dwell_seconds,
+                                                    stop_seconds=stop_seconds)
+        command["stops_requested"] = driver.stops
+    else:
+        driver = (synthetic_boxes.SyntheticBoxes if boxes else synthetic_rows.SyntheticRows)(
+            client, seconds=seconds, stops=stops, stop_seconds=stop_seconds)
+    blocks = {**driver.BLOCKS, **COMMAND_BLOCKS}
     status = None
     if not bridge_usable(bridge):
         status, command["refusal"] = ("error", "overlay_bridge_missing"), "overlay_bridge_missing"
@@ -576,7 +603,29 @@ def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, br
     if recorded and report["status"] == "stopped":  # A signal stopped it: say so, as the camera mode does.
         report.update(status="cancelled", reason="signal")
         command["exit_code"] = 128 + recorded[0]
-    return finish(report, SYNTHETIC_BLOCKS, mode, run_scope=run_scope, cleanup=cleanup)
+    return finish(report, blocks, mode, run_scope=run_scope, cleanup=cleanup)
+
+
+# ---- the alignment from a targets run -------------------------------------------------------------------------------
+
+def solve_alignment(display_path, recognition_path, *, rotation=0, region=None):
+    """``alignment_solver.solve`` on two report files, with this command's block; offline, nothing is launched."""
+    command = command_block("solve_alignment")
+    inputs = {}
+    for name, path, limit in (("display", display_path, alignment_solver.MAX_DISPLAY_BYTES),
+                              ("recognition", recognition_path, alignment_solver.MAX_RECOGNITION_BYTES)):
+        try:
+            inputs[name] = alignment_solver.read_report(path, limit)
+        except alignment_solver.SolveRefused as refusal:
+            inputs[name] = {"report_kind": None}
+            command["refusal"] = command["refusal"] or f"{name}_report_{refusal}"
+    report = alignment_solver.solve(inputs["display"], inputs["recognition"], rotation=rotation, region=region)
+    if command["refusal"] is not None:
+        report.update(status="refused", refusals=[command["refusal"]], targets=[])
+    command["exit_code"] = 0 if report["status"] == "solved" else 1
+    report.update(gates.claims())
+    report["command"] = command
+    return report
 
 
 # ---- the validate mode ----------------------------------------------------------------------------------------------
@@ -804,6 +853,12 @@ def build_parser():
     modes.add_argument("--synthetic-boxes", action="store_true",
                        help="The panel's synthetic step: five named boxes at 5 Hz on the box panel with scheduled "
                             "stops; no camera")
+    modes.add_argument("--synthetic-targets", action="store_true",
+                       help="Step B4: one alignment target at a time on the box panel (centre, left, right, up, "
+                            "down), a stop after each cycle; no camera")
+    modes.add_argument("--solve-alignment", nargs=2, type=Path, metavar=("DISPLAY_REPORT", "RECOGNITION_REPORT"),
+                       help="Offline: the panel's alignment from a --synthetic-targets report and the camera_guide "
+                            "--script targets report made beside it; nothing is launched")
     modes.add_argument("--camera", action="store_true",
                        help="Device steps L-D4 and L-D5: names from the left camera on the fixed HUD, at most 90 s")
     parser.add_argument("--allow-hud-output", action="store_true",
@@ -826,6 +881,10 @@ def build_parser():
                         help="--synthetic-rows: scheduled stops in which no frame is sent (default 3)")
     parser.add_argument("--stop-seconds", type=float, metavar="SECONDS",
                         help="--synthetic-rows: the length of each stop (default 3)")
+    parser.add_argument("--dwell-seconds", type=float, metavar="SECONDS",
+                        help=f"--synthetic-targets: how long each target is shown (default "
+                             f"{synthetic_targets.DWELL_SECONDS:g}, {synthetic_targets.DWELL_LIMITS[0]:g} to "
+                             f"{synthetic_targets.DWELL_LIMITS[1]:g})")
     rows = parser.add_mutually_exclusive_group()
     rows.add_argument("--directions", dest="directions", action="store_const", const=True, default=None,
                       help="--camera: rows carry the coarse arrow from the box position (owner decision 3)")
@@ -886,12 +945,27 @@ def main(argv=None):
                    or args.cue or args.key_marks or args.mark_labels or args.step or args.fps is not None
                    or args.detector is not None or args.threshold is not None or args.layout is not None
                    or args.region is not None or args.rotation is not None or args.alignment is not None)
-    rows_only = args.stops is not None or args.stop_seconds is not None
+    rows_only = args.stops is not None or args.stop_seconds is not None or args.dwell_seconds is not None
     device_only = args.allow_hud_output or args.scope_record or args.manifest or args.seconds
     if args.report is not None:  # Before anything else: a path that cannot be written never costs a run.
         refusal = report_path_refusal(args.report)
         if refusal is not None:
             parser.error(refusal)
+    if args.solve_alignment is not None:
+        not_view = (args.allow_camera_input, args.directions is not None, args.orientation, args.target_label, args.cue,
+                    args.key_marks, args.mark_labels, args.step, args.fps is not None, args.detector is not None,
+                    args.threshold is not None, args.layout is not None, args.alignment is not None, args.helper)
+        if any(not_view) or rows_only or device_only:
+            parser.error("--solve-alignment reads two reports and takes only --region, --rotation and --report")
+        try:
+            region = None if args.region is None else regions.parse_region(args.region)
+            if region is not None:
+                regions.Region(*region, rotation=0 if args.rotation is None else args.rotation)
+        except ValueError as error:
+            parser.error(f"--region: {error}")
+        report = solve_alignment(*args.solve_alignment, rotation=0 if args.rotation is None else args.rotation,
+                                 region=region)
+        return emit(args, report, True)
     if args.validate:
         if camera_only or rows_only or device_only:
             parser.error("--validate takes no run arguments")
@@ -904,27 +978,40 @@ def main(argv=None):
             parser.error("--allow-hud-output is required for a device mode (or use --validate)")
         if args.scope_record is None or args.manifest is None or args.seconds is None:
             parser.error("--scope-record, --manifest and --seconds are required for a device mode")
-        synthetic = "--synthetic-rows" if args.synthetic_rows else "--synthetic-boxes" if args.synthetic_boxes else None
+        synthetic = ("--synthetic-rows" if args.synthetic_rows else "--synthetic-boxes" if args.synthetic_boxes else
+                     "--synthetic-targets" if args.synthetic_targets else None)
         if synthetic:
             if camera_only:
                 parser.error(f"{synthetic} never opens the camera and takes no camera arguments")
             if not 1 <= args.seconds <= MAX_SYNTHETIC_SECONDS:
                 parser.error(f"--seconds must be 1..{MAX_SYNTHETIC_SECONDS} for {synthetic}: its record allows "
                              f"{synthetic_rows.MAX_SECONDS} s and {SYNTHETIC_ALLOWANCE_SECONDS} s are the bridge's start")
+            if args.synthetic_targets and args.stops is not None:
+                parser.error("--synthetic-targets takes no --stops: a stop follows each whole cycle of targets")
+            if not args.synthetic_targets and args.dwell_seconds is not None:
+                parser.error("--dwell-seconds belongs to --synthetic-targets")
             stops = 3 if args.stops is None else args.stops
+            dwell_seconds = synthetic_targets.DWELL_SECONDS if args.dwell_seconds is None else args.dwell_seconds
             if args.synthetic_boxes and stops < 1:
                 # The centre box counts only after the first stop: without one a frozen picture looks live.
                 parser.error(f"{synthetic_boxes.STOPS_REFUSAL}: --synthetic-boxes needs --stops 1 or more; the "
                              "counter that tells a live picture from a frozen one starts after the first stop")
             stop_seconds = 3.0 if args.stop_seconds is None else args.stop_seconds
             try:
-                synthetic_rows.schedule(args.seconds, stops, stop_seconds)
+                if args.synthetic_targets:
+                    synthetic_targets.targets_schedule(args.seconds, dwell_seconds, stop_seconds)
+                else:
+                    synthetic_rows.schedule(args.seconds, stops, stop_seconds)
             except ValueError as error:
                 parser.error(str(error))
             blocks, kind, mode = SYNTHETIC_BLOCKS, synthetic_rows.REPORT_KIND, "synthetic_rows"
             if args.synthetic_boxes:
                 kind, mode = synthetic_boxes.REPORT_KIND, "synthetic_boxes"
+            elif args.synthetic_targets:
+                blocks, kind, mode = TARGETS_BLOCKS, synthetic_targets.REPORT_KIND, "synthetic_targets"
         else:
+            if args.dwell_seconds is not None:
+                parser.error("--dwell-seconds belongs to --synthetic-targets")
             if rows_only:
                 parser.error("--stops and --stop-seconds belong to --synthetic-rows and --synthetic-boxes")
             if not args.allow_camera_input:
@@ -976,6 +1063,9 @@ def main(argv=None):
                 elif args.synthetic_boxes:
                     refusal = confirmation.confirm_synthetic_rows(args.seconds, synthetic_rows.UPDATE_HZ,
                                                                   notice=confirmation.SYNTHETIC_BOXES_NOTICE)
+                elif args.synthetic_targets:
+                    refusal = confirmation.confirm_synthetic_rows(args.seconds, synthetic_rows.UPDATE_HZ,
+                                                                  notice=confirmation.SYNTHETIC_TARGETS_NOTICE)
                 else:
                     notice = confirmation.DISPLAY_NOTICE if layout is HUD_CONFIG else confirmation.BOX_DISPLAY_NOTICE
                     refusal = confirmation.confirm_on_terminal(limits, (camera_helper.LEFT_CAMERA,), notices=(notice,))
@@ -992,14 +1082,17 @@ def main(argv=None):
             with guard.cancellation() as recorded:
                 if synthetic:
                     # The boxes' record names the panel, the rows' the strip: a record for one never runs the other.
-                    run_scope = scope.RunScope(args.scope_record, args.manifest, runner=RUNNER, step=SYNTHETIC_STEP,
+                    # The targets ask for their own step: an L-D3 record never runs them, nor a B4 record the others.
+                    panel = args.synthetic_boxes or args.synthetic_targets
+                    run_scope = scope.RunScope(args.scope_record, args.manifest, runner=RUNNER,
+                                               step=TARGETS_STEP if args.synthetic_targets else SYNTHETIC_STEP,
                                                source=scope.SYNTHETIC,
                                                seconds=args.seconds + SYNTHETIC_ALLOWANCE_SECONDS,
-                                               **({"hud_config": camera_stage.box_layout()} if args.synthetic_boxes
-                                                  else {}))
+                                               **({"hud_config": camera_stage.box_layout()} if panel else {}))
                     report = run_synthetic_rows(args.seconds, stops=stops, stop_seconds=stop_seconds,
                                                 run_scope=run_scope, confirmed=True, stop=RecordedStop(recorded),
-                                                boxes=args.synthetic_boxes, mode=mode)
+                                                boxes=args.synthetic_boxes, targets=args.synthetic_targets,
+                                                dwell_seconds=dwell_seconds, mode=mode)
                 else:
                     # The scope is asked for exactly what the stage is built from; each is compared with the
                     # record before anything is launched (the scope's steps 1 and 3, which consume nothing).

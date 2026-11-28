@@ -140,6 +140,7 @@ class SyntheticRows:
     # The layout the driver draws for, its report's kind and the name of its picture: a subclass that draws
     # another picture on another fixed layout (``synthetic_boxes``) changes these and ``_tile``, nothing else.
     LAYOUT, KIND, PICTURE = HUD_CONFIG, REPORT_KIND, "names_only_counter"
+    BLOCKS = REPORT_BLOCKS  # A subclass whose report has a block of its own (``synthetic_targets``) adds it here.
 
     def __init__(self, client, *, seconds, stops=3, stop_seconds=3.0, config=HUD_CONFIG,
                  hide_called_within_ms=HIDE_CALLED_WITHIN_MS, hide_returned_allowance_ms=HIDE_RETURNED_ALLOWANCE_MS):
@@ -152,9 +153,10 @@ class SyntheticRows:
         self.hide_returned_allowance_ms = float(hide_returned_allowance_ms)
         if config != self.LAYOUT:
             raise ValueError("synthetic_rows_config_not_fixed")
-        self.plan = schedule(seconds, stops, stop_seconds)
+        self.plan = self._plan(seconds, stops, stop_seconds)
         self.client, self.config = client, config
-        self.seconds, self.stops, self.stop_seconds = seconds, stops, float(stop_seconds)
+        self.seconds, self.stop_seconds = seconds, float(stop_seconds)
+        self.stops = sum(1 for kind, _ in self.plan if kind == "stop")
         self.requested = sum(value for kind, value in self.plan if kind == "rows")
         self.status, self.reason, self.failure = "not_run", None, None
         self.submitted = 0
@@ -164,6 +166,14 @@ class SyntheticRows:
         self._bridge_report = None
         self.bridge_left_on_stop = False
         self._ran = False
+
+    def _plan(self, seconds, stops, stop_seconds):
+        """The run's plan; ``schedule``'s, unless a subclass lays its segments out otherwise."""
+        return schedule(seconds, stops, stop_seconds)
+
+    def _blocks(self, withheld):
+        """The report's blocks beyond ``REPORT_BLOCKS``: none here."""
+        return {}
 
     def _tile(self, number):
         rows = (HudRow(counter_label(number), 1.0, NO_DIRECTION),)
@@ -357,5 +367,6 @@ class SyntheticRows:
             "bridge": bridge_block,
             "cleanup": {"bridge_ok": bridge_ok, "ok": bridge_ok},
         }
+        report.update(self._blocks(withheld))
         report["fields_withheld"] = withheld[0]
-        return check_report(report, REPORT_BLOCKS)
+        return check_report(report, self.BLOCKS)
