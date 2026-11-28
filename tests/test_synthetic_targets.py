@@ -45,21 +45,24 @@ class TargetPlanTests(unittest.TestCase):
         self.assertEqual(synthetic_targets.TARGETS, (("centre", (0.5, 0.5)), ("left", (0.25, 0.5)), ("right", (0.75, 0.5)),
                                                      ("up", (0.5, 0.25)), ("down", (0.5, 0.75))))
         self.assertEqual((synthetic_targets.TARGET_SIZE, synthetic_targets.DWELL_SECONDS, synthetic_targets.DWELL_LIMITS),
-                         ((10, 28), 4.0, (3.0, 10.0)))
+                         ((7, 20), 4.0, (3.0, 10.0)))
         boxes = {name: synthetic_targets.target_box(name) for name, _ in synthetic_targets.TARGETS}
-        self.assertEqual(boxes["centre"], (216, 144, 296, 368))
+        self.assertEqual(boxes["centre"], (228, 176, 284, 336))
         for name, centre in synthetic_targets.TARGETS:
             x0, y0, x1, y1 = boxes[name]
             self.assertEqual(((x0 + x1) / 2 / 512, (y0 + y1) / 2 / 512), centre)
-            self.assertEqual((x1 - x0, y1 - y0), (80, 224))  # Taller than wide, the same for all.
-            self.assertTrue(0 < x0 and x1 < 512 and 0 < y0 and y1 < 512)  # Every side inside the panel.
-        # The geometry the size is justified by: a 7 x 22 cm bottle at 0.6 m on a 0.9 m panel at 0.75 m, and at
-        # the panel's own distance, fits with room on every side.
-        for distance in (0.6, 0.75):
-            grow = PANEL.distance_m / distance
-            width, height = 0.07 * grow / PANEL.panel_width_m, 0.22 * grow / PANEL.panel_width_m
-            self.assertLess(width * 1.2, 80 / 512)
-            self.assertLess(height * 1.2, 224 / 512)
+            self.assertEqual((x1 - x0, y1 - y0), (56, 160))  # Taller than wide, the same for all.
+            # Every side inside the panel, with room above for the name plate (glyphs, padding and casing).
+            plate = 8 * PANEL.name_scale + 2 * PANEL.name_pad_px + 2 * PANEL.casing_px + PANEL.outline_px
+            self.assertTrue(0 < x0 and x1 < 512 and plate < y0 and y1 < 512)
+        # The geometry the size is justified by: the target is the bottle's own size at the holding distance. A
+        # 22 cm bottle fills its height on the panel's plane (0.9 m wide at 0.75 m) at 0.59 m, arm's length; a 7 cm
+        # bottle there is 0.099 of the panel wide, inside the 7/64 (0.109).
+        distance = 0.22 * PANEL.distance_m / (PANEL.panel_width_m * 20 / 64)
+        self.assertAlmostEqual(distance, 0.587, places=3)
+        self.assertAlmostEqual(0.07 * PANEL.distance_m / distance / PANEL.panel_width_m, 0.0994, places=4)
+        self.assertLess(0.0994, 7 / 64)
+        self.assertGreater(0.0994, 6 / 64)  # And the next whole sixty-fourth down would not hold it.
 
     def test_the_schedule_cycles_whole_segments_with_a_stop_after_each_whole_cycle(self):
         plan, names = synthetic_targets.targets_schedule(46, 4.0, 3.0)
@@ -91,7 +94,8 @@ class TargetPlanTests(unittest.TestCase):
             "camera_hud --synthetic-targets: shows one target box at a time on a transparent panel in the middle of "
             "the view in the headset, for the bounds shown below: centre, left, right, up, down, a few seconds each, "
             "then again after a pause in which the panel must go blank within about a second.",
-            "The wearer holds the bottle at arm's length so that it sits inside the box, and moves it when the box "
+            "The wearer holds the bottle in the box, nearer or farther until it just fills the box from top to bottom, "
+            "and moves it when the box "
             "moves.",
             "The boxes are drawn here and come from no camera: no camera is opened by this command and nothing is "
             "detected.",
@@ -240,6 +244,18 @@ class TargetsScopeTests(hud_tests.DeviceModeCase):
         self.assertIn(PANEL.layout_id, argv)
         self.assertEqual((report["status"], report["updates"]["submitted"]), ("error", 0))
 
+    def test_a_direct_run_under_another_steps_scope_raises_the_name_with_nothing_read_or_launched(self):
+        # ``SyntheticTargets.run`` raises its refusal (as it raises the gate's); ``run_synthetic_rows`` reports it.
+        from sightcircuit.observed_frames import ObservedFrameClient
+        path, _ = self.staged("L-D3", hud_config=PANEL)
+        run_scope = self.scope_for(path, "L-D3", PANEL)
+        client = ObservedFrameClient(camera_hud.pinned(scope.manifest.BRIDGE), validation_only=False, scope=run_scope,
+                                     max_output_seconds=30, layout=PANEL)
+        driver = synthetic_targets.SyntheticTargets(client, seconds=27)
+        with self.launches() as seen, self.assertRaisesRegex(ValueError, "^synthetic_scope_not_for_this_step$"):
+            driver.run()
+        self.assertEqual((seen, run_scope.record, run_scope.consumed, self.ledger()), ([], None, False, []))
+
     def test_through_the_command_line_each_record_runs_only_its_own_step(self):
         # ``main`` asks each mode's own step; a B4 record against the boxes or the rows, and an L-D3 record against
         # the targets, are refused by the record, by name, the record unspent. (Were ``main`` to take the step from
@@ -309,7 +325,9 @@ def raw_point(panel, footprint, rotation):
 class Pair:
     """A display report and a recognition report made with a known footprint, on one host clock."""
 
-    def __init__(self, footprint, rotation, *, dwell=4.0, cycles=2, noise=0.0, seed=7, start_ns=500 * SECOND):
+    def __init__(self, footprint, rotation, *, dwell=4.0, cycles=2, noise=0.0, seed=7, start_ns=500 * SECOND,
+                 bias=None):
+        """``bias``: target -> (x, y) in panel fractions, where the wearer holds the bottle off the target's centre."""
         self.footprint, self.rotation = footprint, rotation
         rng = random.Random(seed)
         events, frames, at = [], [], start_ns
@@ -324,6 +342,8 @@ class Pair:
                            "updates": int(dwell * 5), "presented": int(dwell * 5), "first_presented_ns": first,
                            "last_presented_ns": last})
             centre = dict(synthetic_targets.TARGETS)[name]
+            offset = (bias or {}).get(name, (0.0, 0.0))
+            centre = (centre[0] + offset[0], centre[1] + offset[1])
             previous = dict(synthetic_targets.TARGETS)[names[index - 1]] if index else (0.5, 0.5)
             for step in range(int(dwell * 5)):
                 observed = first + step * SECOND // 5 + 40_000_000
@@ -500,15 +520,14 @@ class SolverTests(unittest.TestCase):
     def test_a_fit_that_does_not_describe_the_data_and_malformed_segments_are_refused(self):
         pair = Pair((0.2, 0.15, 0.8, 0.75), 0, cycles=1)
         self.assertEqual(solver.solve(pair.display, pair.recognition)["status"], "solved")
-        self.assertAlmostEqual(solver.MAX_RESIDUAL, 10 / 64 / 3)  # A third of the target's width.
-        # The probe: the bottle 0.15 of the frame off in x during ``up`` only.
+        # The probe: the bottle 0.15 of the frame off in x during ``up`` only (a middle target on x).
         off = copy.deepcopy(pair)
         for index in off.frames_of("up"):
             frame = off.recognition["detections"][index]
             frame["target"]["centre_fraction"][0] = round(frame["target"]["centre_fraction"][0] + 0.15, 4)
         solved = solver.solve(off.display, off.recognition)
         self.assertEqual(solved["status"], "refused")
-        self.assertIn("target_up_residual_too_large", solved["refusals"])
+        self.assertIn("middle_targets_x_disagree", solved["refusals"])
         # Two targets given the same presented interval; a segment out of order; overlapping ones.
         events = pair.display["segments"]["events"]
 
@@ -525,10 +544,11 @@ class SolverTests(unittest.TestCase):
             with self.subTest(change=change.__name__):
                 self.assertEqual(self.display_refusal(pair, change), ["display_report_segments_out_of_order"])
         # A box that is not the solver's own: half the panel, x0 > x1, a corner moved, a key missing or added.
+        own = synthetic_targets.target_fractions("centre")
         boxes = ({"x0": 0.25, "y0": 0.25, "x1": 0.75, "y1": 0.75},
-                 {"x0": 0.578125, "y0": 0.28125, "x1": 0.421875, "y1": 0.71875},
-                 dict(synthetic_targets.target_fractions("centre"), x0=0.421875 + 0.001),
-                 {"x0": 0.421875, "y0": 0.28125, "x1": 0.578125},
+                 dict(own, x0=own["x1"], x1=own["x0"]),
+                 dict(own, x0=own["x0"] + 0.001),
+                 {"x0": own["x0"], "y0": own["y0"], "x1": own["x1"]},
                  dict(synthetic_targets.target_fractions("centre"), z=0.5))
         for box in boxes:
             with self.subTest(box=box):
@@ -582,7 +602,10 @@ class SolverTests(unittest.TestCase):
                                          guide={"script": "targets", "validation_only": True})}
         solved = solver.solve(rehearsal["display"], rehearsal["recognition"], rotation=90, accept_validation=True)
         self.assertEqual((solved["status"], solved["accept_validation"], solved["inputs"]["display"]["validation_only"],
-                          solved["inputs"]["recognition"]["validation_only"]), ("solved", True, True, True))
+                          solved["inputs"]["recognition"]["validation_only"], solved["for_scope_record"]),
+                         ("rehearsal_solved", True, True, True, False))
+        self.assertTrue(solved["clipped"]["alignment"])  # The strings stay: the rehearsal can go on.
+        self.assertIs(solver.solve(pair.display, pair.recognition, rotation=90)["for_scope_record"], True)
         # Two boots: the anchors' offsets differ by far more than the bound.
         rebooted = copy.deepcopy(pair.recognition)
         rebooted["timebase"]["anchor"]["utc_ns"] += 3 * SECOND
@@ -668,8 +691,8 @@ class SolverTests(unittest.TestCase):
             self.assertEqual((code, report["refusals"]), (1, ["display_report_validation_only"]))
             code, report, _ = hud_tests.run_main(["--solve-alignment", rehearsal, recognition, "--rotation", "270",
                                                   "--accept-validation-reports"])
-            self.assertEqual((code, report["status"], report["inputs"]["display"]["validation_only"]),
-                             (0, "solved", True))
+            self.assertEqual((code, report["status"], report["inputs"]["display"]["validation_only"],
+                              report["for_scope_record"]), (0, "rehearsal_solved", True, False))
             self.assertEqual({name: report[name] for name in gates.claims()}, hud_tests.ALL_CLOSED)
             cases = (("large.json", "x" * (solver.MAX_DISPLAY_BYTES + 1), "display_report_too_large"),
                      ("nan.json", '{"report_kind": NaN}', "display_report_not_json"),
@@ -697,6 +720,73 @@ class SolverTests(unittest.TestCase):
                     self.assertEqual((code, report), (2, None))
                     self.assertIn(said, shown)
         self.assertTrue(math.isclose(solver.SETTLE_SECONDS, 1.5) and solver.MIN_FRAMES == 5 and solver.MAX_SPREAD == 0.05)
+
+
+FOOTPRINT = (0.30, 0.25, 0.72, 0.80)  # The reviewers' probe footprint: unequal scales on the two axes.
+
+
+def held(seed, spread):
+    """Where an honest wearer holds the bottle off each target's centre: ``spread`` is "inside" (uniform anywhere
+    the bottle sits wholly inside the target) or a standard deviation in panel fractions."""
+    rng = random.Random(seed)
+    if spread == "inside":
+        return {name: tuple(rng.uniform(-slack, slack) for slack in solver.SLACK) for name, _ in synthetic_targets.TARGETS}
+    return {name: (rng.gauss(0, spread), rng.gauss(0, spread)) for name, _ in synthetic_targets.TARGETS}
+
+
+@unittest.skipUnless(hud_tests.NUMPY_CV2, "Needs NumPy and OpenCV")
+class BoundsAcceptanceTests(unittest.TestCase):
+    """The acceptance of the bounds: honest holding is rarely refused, a target held off at an end is refused."""
+
+    def test_the_bounds_are_derived_from_the_slack(self):
+        # The assumed holding precision (to be checked against the first device run), and on both axes the bounds
+        # derived for it: spacing 1.32 slack, middle agreement 2.5 slack.
+        self.assertEqual(solver.SLACK, (0.03, 0.03))
+        self.assertEqual((solver.SPACING_BOUND, solver.MIDDLE_BOUND), ((0.0396, 0.0396), (0.075, 0.075)))
+
+    def test_holding_within_the_assumed_precision_is_refused_in_about_three_runs_in_a_hundred(self):
+        # 200 seeded runs, one cycle, frame noise 0.004, each target held off uniformly within +-0.03 on both axes.
+        # 7 of 200 were refused when the bounds were set (29 of 1,000 over a longer run: about 3 in 100, a little
+        # over the 2 in 100 asked, because a bound low enough to refuse an end held 0.10 off, 0.0417, sits at the
+        # honest 98th to 99th percentile on each axis, 0.039 to 0.041); the bound asserted is 10 of 200.
+        refused = []
+        for seed in range(200):
+            pair = Pair(FOOTPRINT, 90, noise=0.004, seed=seed, bias=held(seed, "inside"), cycles=1)
+            solved = solver.solve(pair.display, pair.recognition, rotation=90)
+            if solved["status"] != "solved":
+                refused.append(solved["refusals"])
+        self.assertLessEqual(len(refused), 10, refused)
+        # Holding with a standard deviation of 0.01 of the panel on each axis: at most 2 of 200.
+        refused = [seed for seed in range(200) if solver.solve(
+            *(lambda pair: (pair.display, pair.recognition))(
+                Pair(FOOTPRINT, 90, noise=0.004, seed=seed, bias=held(seed, 0.01), cycles=1)),
+            rotation=90)["status"] != "solved"]
+        self.assertLessEqual(len(refused), 2, refused)
+
+    def test_every_probe_and_any_one_target_held_a_tenth_off_is_refused(self):
+        probes = [("right", (0.15, 0.0)), ("right", (0.17, 0.0)), ("down", (0.0, 0.20)), ("left", (-0.10, 0.0))]
+        probes += [(name, offset) for name, _ in synthetic_targets.TARGETS
+                   for offset in ((0.10, 0.0), (-0.10, 0.0), (0.0, 0.10), (0.0, -0.10))]
+        for name, offset in probes:
+            pair = Pair(FOOTPRINT, 90, noise=0.002, bias={name: offset}, cycles=1)
+            solved = solver.solve(pair.display, pair.recognition, rotation=90)
+            with self.subTest(target=name, offset=offset):
+                self.assertEqual(solved["status"], "refused")
+                self.assertTrue(set(solved["refusals"]) <= {f"targets_{axis}_not_evenly_spaced" for axis in "xy"}
+                                | {f"middle_targets_{axis}_disagree" for axis in "xy"}, solved["refusals"])
+
+    def test_the_landing_estimate_is_reported_from_the_slack_and_the_spread(self):
+        pair = Pair(FOOTPRINT, 90, noise=0.004, cycles=1)
+        solved = solver.solve(pair.display, pair.recognition, rotation=90)
+        estimate = solved["landing_estimate"]
+        # At least the slack's share: 2 * slack / sqrt(3) * sqrt(1/5 + 0.25 / 0.125), and more with the spread.
+        for index, axis in enumerate("xy"):
+            floor = 2 * solver.SLACK[index] / math.sqrt(3) * math.sqrt(0.2 + 2)
+            self.assertGreaterEqual(estimate[axis], round(floor, 4))
+            self.assertLess(estimate[axis], floor * 1.2)
+        noisy = Pair(FOOTPRINT, 90, noise=0.02, cycles=1)
+        louder = solver.solve(noisy.display, noisy.recognition, rotation=90, max_spread=1.0)["landing_estimate"]
+        self.assertGreater(louder["x"], estimate["x"])
 
 
 @unittest.skipUnless(RUNNABLE, NEEDS)

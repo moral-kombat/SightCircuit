@@ -276,8 +276,8 @@ by matching, not by nudging a live box. `camera_hud --synthetic-targets`
 (`sightcircuit/hud/synthetic_targets.py`) shows one plain target at a time,
 drawn by `draw_boxes` and derived from no camera, at the panel fractions
 `(0.5, 0.5)`, `(0.25, 0.5)`, `(0.75, 0.5)`, `(0.5, 0.25)` and `(0.5, 0.75)`
-(`centre`, `left`, `right`, `up`, `down`), each `TARGET_SIZE` = 10/64 by
-28/64 of the panel; `camera_guide --script targets` records the bottle held
+(`centre`, `left`, `right`, `up`, `down`), each `TARGET_SIZE` = 7/64 by
+20/64 of the panel, the bottle's own size at 0.59 m; `camera_guide --script targets` records the bottle held
 inside each one; `camera_hud --solve-alignment`
 (`sightcircuit/hud/alignment_solver.py`) joins the two reports on the host
 monotonic clock and fits, per axis, panel position as a straight line

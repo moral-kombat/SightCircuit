@@ -630,7 +630,9 @@ def solve_alignment(display_path, recognition_path, *, rotation=0, region=None, 
                                     accept_validation=accept_validation, inputs=files)
     if command["refusal"] is not None:
         report.update(status="refused", refusals=[command["refusal"]], targets=[])
-    command["exit_code"] = 0 if report["status"] == "solved" else 1
+    # A rehearsal (validation reports, ``--accept-validation-reports``) ends 0 as a solve does; its status and
+    # ``for_scope_record`` say its numbers are not for a scope record.
+    command["exit_code"] = 0 if report["status"] in ("solved", "rehearsal_solved") else 1
     report.update(gates.claims())
     report["command"] = command
     return report

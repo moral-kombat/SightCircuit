@@ -3,8 +3,8 @@
 The owner's decision of 2026-11-28 ("Yes go with B"): the box panel's
 alignment is found by matching, not by nudging a live box. The headset shows
 a plain target box, written here and derived from no camera, at five known
-places of the panel in turn; the wearer holds the bottle at arm's length so
-that it sits inside the target, and a camera run without display
+places of the panel in turn; the wearer holds the bottle so that it just
+fills the target from top to bottom, and a camera run without display
 (``camera_guide --script targets``) records where the bottle is in the
 camera's picture. ``alignment_solver`` computes the alignment from the two
 reports afterwards. Nothing camera-derived is displayed in this step.
@@ -30,15 +30,18 @@ The picture. One box, ``TARGET_SIZE`` of the panel, centred on the target's
 place, named by its place (``centre``, ``left``, ...), drawn by the
 contract's own renderer (``box_render.draw_boxes``).
 
-The size. The panel is 0.9 m wide at 0.75 m (``BoxPanelConfig``). A bottle
-of about 7 by 22 cm held at arm's length, taken as 0.6 m, appears on the
-panel's plane 0.75 / 0.6 = 1.25 times as large: 8.75 by 27.5 cm, or 0.097
-by 0.306 of the panel. The target is 10/64 by 28/64 (0.156 by 0.4375, 80 by
-224 pixels): about 1.6 and 1.4 times that, so the bottle fits with room on
-every side, at the up and down places too (their targets span 0.031 to
-0.469 and 0.531 to 0.969 of the panel's height), and it still fits if the
-arm holds the bottle as far as the panel (0.078 by 0.293). Sixty-fourths
-keep every edge on a whole pixel of the 512-pixel panel.
+The size. The target is the bottle's own size at the holding distance, and
+the wearer moves the bottle nearer or farther until it just fills the box
+from top to bottom (owner's coordinator, 2026-11-28), which also fixes the
+distance and so the parallax. The panel is 0.9 m wide at 0.75 m
+(``BoxPanelConfig``). The target is 20/64 of the panel high (0.3125, 160
+pixels): a 22 cm bottle fills it on the panel's plane at
+0.22 * 0.75 / (0.9 * 0.3125) = 0.59 m, arm's length. A 7 cm bottle at that
+distance is 0.07 * 0.75 / (0.59 * 0.9) = 0.099 of the panel wide, 6.4/64,
+so the target is 7/64 wide (0.109, 56 pixels). The up and down targets span
+0.094 to 0.406 and 0.594 to 0.906 of the panel's height, leaving room for
+the name above each. Sixty-fourths keep every edge on a whole pixel of the
+512-pixel panel.
 
 The report's ``segments`` block, for the solver: per shown segment the
 target's name, its box in panel fractions and the host monotonic
@@ -67,7 +70,7 @@ STOPS_REFUSAL = "synthetic_targets_need_a_stop"
 TARGETS = (("centre", (0.5, 0.5)), ("left", (0.25, 0.5)), ("right", (0.75, 0.5)), ("up", (0.5, 0.25)),
            ("down", (0.5, 0.75)))
 TARGET_PARTS = 64
-TARGET_SIZE = (10, 28)  # Width and height in sixty-fourths of the panel: upright, bottle-shaped (see above).
+TARGET_SIZE = (7, 20)  # Width and height in sixty-fourths of the panel: the bottle's own size at 0.59 m (see above).
 DWELL_SECONDS = 4.0  # Long enough to move the arm (the solver's settle margin is 1.5 s) and hold it about 2 s.
 # The least the solver's default margins can join: a segment's updates span the dwell less one period (0.2 s), and
 # the join keeps that less 1.5 s at the start and 0.25 s at the end, so 3 s leaves 1.05 s, five frames at 5 Hz, the

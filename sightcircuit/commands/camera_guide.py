@@ -68,7 +68,7 @@ and on which axis of the image the target was found (a turn and its opposite
 are hard to tell apart on a bottle; the positions script settles which way
 up). A detector that fails part way is dropped and named, and the other
 carries on; a scan's summary has no coverage, which would read as G7's. ``targets`` (item B4): one
-instruction for the whole run, the target held at arm's length inside the box the headset shows and moved
+instruction for the whole run, the target held inside the box the headset shows, filling it from top to bottom, and moved
 when the box moves (``camera_hud --synthetic-targets``, run beside it); the report's per-frame target records
 and acquire times are what ``camera_hud --solve-alignment`` joins with the display's report. ``--region`` and
 ``--rotation`` give the other three scripts one fixed region (``sightcircuit.camera.region``).
@@ -1744,8 +1744,8 @@ def build_parser():
     parser.add_argument("--script", choices=tuple(guidance.SCRIPTS),
                         help="removal: two distances, then the headset comes off (one click); positions: five places, "
                              "no click; scan: the target held still straight ahead while a fixed schedule of regions "
-                             "and rotations of the image is tried, no click; targets: the target held at arm's length "
-                             "inside the box the headset shows (camera_hud --synthetic-targets), no click")
+                             "and rotations of the image is tried, no click; targets: the target held so that it "
+                             "fills the box the headset shows (camera_hud --synthetic-targets), no click")
     parser.add_argument("--region", metavar="X0,Y0,X1,Y1",
                         help="removal, positions and targets: look only at this rectangle of the frame, given as fractions "
                              "(origin top left), cropped before the resize; boxes are reported over the whole frame")
