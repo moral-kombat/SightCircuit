@@ -735,6 +735,13 @@
       "file": "e105.md",
       "kind": "device_report",
       "reconstructed": false
+    },
+    {
+      "id": "E106",
+      "title": "Removal run on Frame, the armed presence watch ended the run on SteamVR's standby signal and row G7 is met",
+      "file": "e106.md",
+      "kind": "device_report",
+      "reconstructed": false
     }
   ]
 }
