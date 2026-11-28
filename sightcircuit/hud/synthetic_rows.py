@@ -38,6 +38,7 @@ import time
 from .. import gates
 from ..observed_frames import BRIDGE_COUNTS, ObservedFrameClient
 from ..overlay import BRIDGE_INPUT_POLL_NS, CLOSE_REPORT_FIELDS, rgba_from_bgr
+from ..runtime.scope import STEPS
 from .camera_stage import (HOST_CLOCK, MAX_REPORTED_EXPIRIES, _identifier, bridge_retired_itself, check_report,
                            report_value)
 from .contract import (HUD_CONFIG, MAX_DISPLAY_AGE_MS, MAX_DISPLAY_AGE_NS, NO_DIRECTION, HudRow, config_digest,
@@ -48,7 +49,9 @@ __all__ = ("MAX_SECONDS", "REPORT_BLOCKS", "REPORT_KIND", "UPDATE_HZ", "Syntheti
 
 REPORT_KIND = "camera_hud_synthetic_rows"
 UPDATE_HZ = 5
-MAX_SECONDS = 120  # The L-D3 record's own bound (``scope.STEPS``).
+STEP = "L-D3"  # The device step the rows and the synthetic boxes run under.
+MAX_SECONDS = STEPS[STEP][1]  # That step's record bound (120 s).
+STEP_REFUSAL = "synthetic_scope_not_for_this_step"  # A scope asking another step than the driver's, before any use.
 MAX_STOPS = 8
 # A stop must outlast the tile's deadline (one second after its observation) with room to read the bridge's line.
 MIN_STOP_SECONDS, MAX_STOP_SECONDS = 2.0, 10.0
@@ -140,6 +143,8 @@ class SyntheticRows:
     # The layout the driver draws for, its report's kind and the name of its picture: a subclass that draws
     # another picture on another fixed layout (``synthetic_boxes``) changes these and ``_tile``, nothing else.
     LAYOUT, KIND, PICTURE = HUD_CONFIG, REPORT_KIND, "names_only_counter"
+    BLOCKS = REPORT_BLOCKS  # A subclass whose report has a block of its own (``synthetic_targets``) adds it here.
+    STEP = STEP  # The step a real-output run's scope must ask for; a subclass for another step names its own.
 
     def __init__(self, client, *, seconds, stops=3, stop_seconds=3.0, config=HUD_CONFIG,
                  hide_called_within_ms=HIDE_CALLED_WITHIN_MS, hide_returned_allowance_ms=HIDE_RETURNED_ALLOWANCE_MS):
@@ -152,9 +157,10 @@ class SyntheticRows:
         self.hide_returned_allowance_ms = float(hide_returned_allowance_ms)
         if config != self.LAYOUT:
             raise ValueError("synthetic_rows_config_not_fixed")
-        self.plan = schedule(seconds, stops, stop_seconds)
+        self.plan = self._plan(seconds, stops, stop_seconds)
         self.client, self.config = client, config
-        self.seconds, self.stops, self.stop_seconds = seconds, stops, float(stop_seconds)
+        self.seconds, self.stop_seconds = seconds, float(stop_seconds)
+        self.stops = sum(1 for kind, _ in self.plan if kind == "stop")
         self.requested = sum(value for kind, value in self.plan if kind == "rows")
         self.status, self.reason, self.failure = "not_run", None, None
         self.submitted = 0
@@ -164,6 +170,14 @@ class SyntheticRows:
         self._bridge_report = None
         self.bridge_left_on_stop = False
         self._ran = False
+
+    def _plan(self, seconds, stops, stop_seconds):
+        """The run's plan; ``schedule``'s, unless a subclass lays its segments out otherwise."""
+        return schedule(seconds, stops, stop_seconds)
+
+    def _blocks(self, withheld):
+        """The report's blocks beyond ``REPORT_BLOCKS``: none here."""
+        return {}
 
     def _tile(self, number):
         rows = (HudRow(counter_label(number), 1.0, NO_DIRECTION),)
@@ -221,6 +235,12 @@ class SyntheticRows:
         if self._ran:
             raise ValueError("synthetic_rows_already_run")
         self._ran = True
+        # The driver states its step: a scope that asks for another is refused here, before the record is read,
+        # anything is permitted or the bridge is launched, whatever step the caller chose.
+        run_scope = getattr(self.client, "scope", None)
+        if run_scope is not None and getattr(run_scope, "step", None) != self.STEP:
+            self.client.withdraw()
+            raise ValueError(STEP_REFUSAL)
         try:
             self.client.check_start()
         except ValueError:
@@ -357,5 +377,6 @@ class SyntheticRows:
             "bridge": bridge_block,
             "cleanup": {"bridge_ok": bridge_ok, "ok": bridge_ok},
         }
+        report.update(self._blocks(withheld))
         report["fields_withheld"] = withheld[0]
-        return check_report(report, REPORT_BLOCKS)
+        return check_report(report, self.BLOCKS)

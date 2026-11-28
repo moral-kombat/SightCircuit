@@ -564,7 +564,9 @@ class BoundaryTests(unittest.TestCase):
     def test_only_the_camera_stage_selects_boxes_and_only_its_command_builds_an_alignment(self):
         # Since item B5 the camera stage is the one caller of ``camera_boxes`` and ``boxes_report``, and the
         # ``camera_hud`` command the one module beside it that imports this one (for ``Alignment``, which it
-        # builds from the operator's five numbers). No script, source or other command reaches either.
+        # builds from the operator's five numbers). No script, source or other command reaches either. Since
+        # item B4 the offline alignment solver imports ``Alignment`` (to hold its numbers to the limits) and
+        # ``turned`` (the mapping's own quarter-turn convention); it selects no box.
         users = {}
         for path in [*(ROOT / "sightcircuit").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")]:
             name = path.relative_to(ROOT).as_posix()
@@ -575,7 +577,8 @@ class BoundaryTests(unittest.TestCase):
                 if found:
                     users[name] = found
         self.assertEqual(users, {"sightcircuit/hud/camera_stage.py": ["camera_boxes", "boxes_report", "from .boxes import"],
-                                 "sightcircuit/commands/camera_hud.py": ["hud.boxes"]})
+                                 "sightcircuit/commands/camera_hud.py": ["hud.boxes"],
+                                 "sightcircuit/hud/alignment_solver.py": ["from .boxes import"]})
         command = (ROOT / "sightcircuit/commands/camera_hud.py").read_text()
         self.assertIn("from sightcircuit.hud.boxes import ALIGNMENT_FIELDS, Alignment\n", command)
 

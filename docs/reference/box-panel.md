@@ -22,7 +22,7 @@ fake runtime of the tests and to the validation bridge, which displays
 nothing. That is a property of the repository's callers and of the
 procedure, not of the bridge binary, which takes the layout from whoever
 launches it ([who may show it](#who-may-show-it)). The wearer's
-alignment step is B4. Nothing here has
+alignment step is B4 ([finding the alignment](#finding-the-alignment-by-matching-item-b4)). Nothing here has
 displayed anything on a headset, opens a gate or reads calibration data. The
 strip (`fixed-edge-hud-v1`, [row selection](hud-runtime.md#row-selection)) is
 unchanged, byte for byte, and stays the names-only fallback.
@@ -268,6 +268,29 @@ them in item B4, and they are format metadata that may be saved and reported
 (the owner's answer 6 of 2026-11-24). They are not the SDK's calibration and
 are never derived from it; the module reads no calibration value and a test
 pins that it imports nothing that holds one.
+
+### Finding the alignment by matching (item B4)
+
+The owner's decision of 2026-11-28 ("Yes go with B"): the numbers are found
+by matching, not by nudging a live box. `camera_hud --synthetic-targets`
+(`sightcircuit/hud/synthetic_targets.py`) shows one plain target at a time,
+drawn by `draw_boxes` and derived from no camera, at the panel fractions
+`(0.5, 0.5)`, `(0.25, 0.5)`, `(0.75, 0.5)`, `(0.5, 0.25)` and `(0.5, 0.75)`
+(`centre`, `left`, `right`, `up`, `down`), each `TARGET_SIZE` = 10/64 by
+28/64 of the panel; `camera_guide --script targets` records the bottle held
+inside each one; `camera_hud --solve-alignment`
+(`sightcircuit/hud/alignment_solver.py`) joins the two reports on the host
+monotonic clock and fits, per axis, panel position as a straight line
+`a + b · u` of upright camera position `u` (the bottle's whole-frame centre
+turned by the rotation, `boxes.turned`). For a region whose upright
+rectangle spans `[g0, g1]` on an axis, step 3 above gives the numbers
+directly: `scale = b · (g1 − g0)` and `offset = a − 0.5 + b · g0 + scale / 2`,
+turn 0. Where `a + b · u` is 0 and 1 is the panel's footprint: as a region,
+its alignment is neutral. The procedure, the constants and the refusals are
+in the [camera HUD guide](../guides/camera-hud.md#the-alignment-targets-step-b4-nothing-camera-derived-displayed);
+`tests/test_synthetic_targets.py` feeds the solved numbers back through
+`camera_boxes` and checks that each bottle's box lands on its target, at
+rotations 0, 90 and 270.
 
 ### The mapping
 

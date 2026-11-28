@@ -292,7 +292,10 @@ class BoxPanelContractTests(unittest.TestCase):
                        "sightcircuit/hud/camera_stage.py",  # Since B5's second part: the stage draws the panel,
                        # and the synthetic step's driver draws its orientation scene (no camera, a record that
                        # names the panel like any other run).
-                       "sightcircuit/hud/synthetic_boxes.py"}
+                       "sightcircuit/hud/synthetic_boxes.py",
+                       # Since item B4: the alignment targets' driver draws one plain target on the panel (no
+                       # camera, a B4 record that names the panel like any other run).
+                       "sightcircuit/hud/synthetic_targets.py"}
         panel_words = ("BOX_PANEL_CONFIG", "BoxPanelConfig", "box_render", "draw_boxes", "camera_boxes", "PanelBox",
                        "head-fixed-box-panel", "box_font", "kBoxPanel", "box_scenes", "orientation_scene")
         # The panel as "the second fixed layout": the contract's list, the bridge's table and the units that read

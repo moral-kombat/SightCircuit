@@ -40,10 +40,13 @@ import sys
 if not __package__:  # Run as a file: import this checkout's packages without installation.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from sightcircuit.hud.contract import FIXED_LAYOUTS, fixed_layout  # noqa: E402
+from sightcircuit.hud.contract import FIXED_LAYOUTS, HUD_CONFIG, fixed_layout  # noqa: E402
 from sightcircuit.runtime import scope  # noqa: E402
 
 PRESENCE_WATCH = {"required": True, "none": False}
+# Steps whose mode never draws on the strip: B4's alignment targets are drawn on the panel, so a B4 record for the
+# strip could never run anything and is refused here (``scope_step_layout_mismatch``) instead of being written.
+NOT_ON_THE_STRIP = ("B4",)
 
 
 def numbers(text, count):
@@ -103,6 +106,10 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if args.step in NOT_ON_THE_STRIP and fixed_layout(args.layout) is HUD_CONFIG:
+        print(f"Scope record not written: scope_step_layout_mismatch: {args.step} is never shown on "
+              f"{HUD_CONFIG.layout_id}", file=sys.stderr)
+        return 1
     try:
         record = scope.write_record(args.out, step=args.step, approval=args.approval,
                                     checkpoint_manifest=args.checkpoint_manifest, valid_minutes=args.valid_minutes,
