@@ -721,7 +721,16 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual((boxes["status"], boxes["bridge_mode"], boxes["requested"], boxes["acknowledged_presented"],
                           boxes["stops_reached"], boxes["stops_expired"], boxes["ok"]),
                          ("completed", "--validate-stdin", 10, 10, 1, 1, True))
-        self.assertEqual(report["schema_version"], 3)  # 2 since the panel's part, 3 since the watch and the boxes.
+        # The alignment targets (item B4) through the same driver: the cycle at the least dwell, its stop, the segments.
+        targets = report["synthetic_targets"]
+        self.assertEqual(set(targets), set(boxes) | {"segments", "targets_shown"})
+        self.assertEqual((targets["status"], targets["bridge_mode"], targets["requested"],
+                          targets["acknowledged_presented"], targets["stops_reached"], targets["stops_expired"],
+                          targets["segments"], targets["targets_shown"], targets["ok"]),
+                         ("completed", "--validate-stdin", 90, 90, 1, 1, 6,
+                          ["centre", "left", "right", "up", "down", "centre"], True))
+        # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets.
+        self.assertEqual(report["schema_version"], 4)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
 
     def test_validate_refuses_any_helper_that_does_not_describe_itself_as_the_fake(self):
@@ -742,9 +751,10 @@ class ValidateTests(unittest.TestCase):
                 report = camera_hud.validate(helper)
                 self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"],
                                   report["helper"]["fake"], report["camera"], report["camera_panel"],
-                                  report["presence_end"], report["synthetic_rows"], report["synthetic_boxes"]),
+                                  report["presence_end"], report["synthetic_rows"], report["synthetic_boxes"],
+                                  report["synthetic_targets"]),
                                  ("validation_failed", "validate_requires_fake_helper", 1, False, None, None, None,
-                                  None, None))
+                                  None, None, None))
                 camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
                 for called in (exported, camera, rows, watcher):
                     called.assert_not_called()
@@ -775,7 +785,7 @@ class ValidateTests(unittest.TestCase):
 
         def rows(*arguments, **options):
             report = run_rows(*arguments, **options)
-            if options.get("boxes"):
+            if options.get("boxes") or options.get("targets"):
                 report["stops"].update(expired=0)  # The panel was still up in the stop.
             return report
         with mock.patch.object(camera_hud, "run_camera", camera), mock.patch.object(camera_hud, "run_synthetic_rows", rows):
@@ -783,17 +793,20 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
                          ("validation_failed", "camera_panel_path_failed", 1))
         self.assertEqual({name: report[name]["ok"] for name in ("camera", "camera_panel", "presence_end",
-                                                                "synthetic_rows", "synthetic_boxes")},
+                                                                "synthetic_rows", "synthetic_boxes",
+                                                                "synthetic_targets")},
                          {"camera": True, "camera_panel": False, "presence_end": False, "synthetic_rows": True,
-                          "synthetic_boxes": False})
+                          "synthetic_boxes": False, "synthetic_targets": False})
         self.assertEqual((report["presence_end"]["status"], report["presence_end"]["ended_run"],
                           report["synthetic_boxes"]["status"], report["synthetic_boxes"]["stops_expired"]),
                          ("presence_ended", False, "completed", 0))
         camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
         # Each reason is its own part's: with only that part spoiled it is the one named.
-        for spoiled, reason in ((("presence_end",), "presence_path_failed"), (("synthetic_boxes",), "synthetic_boxes_failed")):
+        for spoiled, reason in ((("presence_end",), "presence_path_failed"), (("synthetic_boxes",), "synthetic_boxes_failed"),
+                                (("synthetic_targets",), "synthetic_targets_failed")):
             parts = {name: {"ok": name not in spoiled} for name in ("camera", "camera_panel", "presence_end",
-                                                                    "synthetic_rows", "synthetic_boxes")}
+                                                                    "synthetic_rows", "synthetic_boxes",
+                                                                    "synthetic_targets")}
             self.assertEqual(camera_hud.failed_parts(parts)[0], reason)
         self.assertEqual(camera_hud.failed_parts({name: {"ok": True} for name in parts}), [])
 
@@ -825,8 +838,9 @@ class ValidateTests(unittest.TestCase):
                 self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
                                  ("validation_failed", "camera_panel_path_failed", 1))
                 self.assertEqual((report["camera"]["ok"], report["camera_panel"]["ok"], report["presence_end"]["ok"],
-                                  report["synthetic_rows"]["ok"], report["synthetic_boxes"]["ok"]),
-                                 (True, False, True, True, True))
+                                  report["synthetic_rows"]["ok"], report["synthetic_boxes"]["ok"],
+                                  report["synthetic_targets"]["ok"]),
+                                 (True, False, True, True, True, True))
                 self.assertEqual(report["camera_panel"]["status"], "completed")  # The pass ran; its count failed it.
                 camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
 

@@ -175,6 +175,9 @@ VALIDATION_REGION = regions.Region(0.25, 0.25, 0.75, 0.75, rotation=90)
 VALIDATION_PRESENCE_LIMITS = {"fps": 5, "max_seconds": 4, "max_frames": 15}
 VALIDATION_STANDBY_AFTER_DETECTIONS = 1
 VALIDATION_BOXES = {"seconds": 4, "stops": 1, "stop_seconds": 2.0}
+# The targets (item B4): the shortest plan the driver takes, a whole cycle at the least dwell, its stop and one more
+# target. A megabyte per update, as the boxes.
+VALIDATION_TARGETS = {"seconds": 20, "dwell_seconds": 3.0, "stop_seconds": 2.0}
 COMMAND_BLOCKS = {"command": COMMAND_KEYS, "scope_record": SCOPE_KEYS}
 ERROR_BLOCKS.update(COMMAND_BLOCKS)
 CAMERA_BLOCKS = {
@@ -209,6 +212,7 @@ VALIDATION_BLOCKS = {
                      "watcher_cleanup_ok", "source_cleanup_ok", "bridge_cleanup_ok", "ok"),
     "synthetic_rows": SYNTHETIC_PART,
     "synthetic_boxes": SYNTHETIC_PART,
+    "synthetic_targets": (*SYNTHETIC_PART, "segments", "targets_shown"),
 }
 
 
@@ -580,6 +584,9 @@ def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, br
         except ValueError as error:
             if str(error).startswith(REPORT_INVALID):
                 pass  # The run happened; its report is asked for again below and replaced there.
+            elif str(error) == synthetic_rows.STEP_REFUSAL:
+                # The driver's own step is not the one the scope asks for: refused before the record was read.
+                status, command["refusal"] = ("refused", str(error)), str(error)
             elif str(error) not in (FIXED_HUD_REFUSAL, LAYOUT_REFUSAL):
                 raise
             else:
@@ -608,18 +615,19 @@ def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, br
 
 # ---- the alignment from a targets run -------------------------------------------------------------------------------
 
-def solve_alignment(display_path, recognition_path, *, rotation=0, region=None):
+def solve_alignment(display_path, recognition_path, *, rotation=0, region=None, accept_validation=False):
     """``alignment_solver.solve`` on two report files, with this command's block; offline, nothing is launched."""
     command = command_block("solve_alignment")
-    inputs = {}
+    reports, files = {}, {}
     for name, path, limit in (("display", display_path, alignment_solver.MAX_DISPLAY_BYTES),
                               ("recognition", recognition_path, alignment_solver.MAX_RECOGNITION_BYTES)):
         try:
-            inputs[name] = alignment_solver.read_report(path, limit)
+            reports[name], files[name] = alignment_solver.read_report(path, limit)
         except alignment_solver.SolveRefused as refusal:
-            inputs[name] = {"report_kind": None}
+            reports[name] = {"report_kind": None}
             command["refusal"] = command["refusal"] or f"{name}_report_{refusal}"
-    report = alignment_solver.solve(inputs["display"], inputs["recognition"], rotation=rotation, region=region)
+    report = alignment_solver.solve(reports["display"], reports["recognition"], rotation=rotation, region=region,
+                                    accept_validation=accept_validation, inputs=files)
     if command["refusal"] is not None:
         report.update(status="refused", refusals=[command["refusal"]], targets=[])
     command["exit_code"] = 0 if report["status"] == "solved" else 1
@@ -648,7 +656,7 @@ def _positive(value):
 # The validation's parts in the report's order, each with the reason the validation gives when it did not pass.
 VALIDATION_PARTS = (("camera", "camera_path_failed"), ("camera_panel", "camera_panel_path_failed"),
                     ("presence_end", "presence_path_failed"), ("synthetic_rows", "synthetic_rows_failed"),
-                    ("synthetic_boxes", "synthetic_boxes_failed"))
+                    ("synthetic_boxes", "synthetic_boxes_failed"), ("synthetic_targets", "synthetic_targets_failed"))
 
 
 def failed_parts(report):
@@ -670,10 +678,10 @@ def validate(helper=None, bridge=None):
     helper = Path(guard.ROOT) / FAKE_HELPER if helper is None else helper
     bridge = DEFAULT_BRIDGE if bridge is None else bridge
     command = command_block("validate", detector=ValidationDetector.name)
-    report = {"report_kind": VALIDATION_KIND, "schema_version": 3, "status": "validation_failed", "reason": None,
+    report = {"report_kind": VALIDATION_KIND, "schema_version": 4, "status": "validation_failed", "reason": None,
               **gates.claims(), "validation_only": True, "images_saved": False, "pixels_in_report": False,
               "camera_opened": False, "command": command, "helper": None, "camera": None, "camera_panel": None,
-              "presence_end": None, "synthetic_rows": None, "synthetic_boxes": None}
+              "presence_end": None, "synthetic_rows": None, "synthetic_boxes": None, "synthetic_targets": None}
     described = describe_helper(helper)
     fake = described is not None and described.get("backend") == "fake" and described.get("sdk_release") is None
     report["helper"] = {"backend": camera_stage._identifier((described or {}).get("backend"), None), "fake": fake,
@@ -793,6 +801,16 @@ def validate(helper=None, bridge=None):
     report["synthetic_boxes"] = synthetic_part(
         run_synthetic_rows(validation_only=True, bridge=bridge, mode="validate", boxes=True, **VALIDATION_BOXES),
         VALIDATION_BOXES)
+    # The alignment targets (item B4) through the same driver: the cycle, its stop and the segments block.
+    targets_run = run_synthetic_rows(validation_only=True, bridge=bridge, mode="validate", targets=True,
+                                     **VALIDATION_TARGETS)
+    plan, names = synthetic_targets.targets_schedule(**VALIDATION_TARGETS)
+    events = (targets_run.get("segments") or {}).get("events") or []
+    part = synthetic_part(targets_run, {"stops": sum(kind == "stop" for kind, _ in plan)})
+    part.update(segments=len(events), targets_shown=[event.get("target") for event in events][:8])
+    part["ok"] = (part["ok"] and part["targets_shown"] == names[:8] and len(events) == len(names)
+                  and all(event.get("presented") == event.get("updates") for event in events))
+    report["synthetic_targets"] = part
     failed = failed_parts(report)
     if not failed:
         report["status"] = "validated"
@@ -904,6 +922,9 @@ def build_parser():
     parser.add_argument("--alignment", metavar="SX,SY,OX,OY,TURN",
                         help="--camera on the box panel, required there: the wearer's alignment, the project's own "
                              "five numbers (neutral is 1,1,0,0,0); the record must name the same")
+    parser.add_argument("--accept-validation-reports", action="store_true",
+                        help="--solve-alignment, for tests and rehearsals only: solve reports of validation runs "
+                             "(nothing displayed, no camera); the solution says so either way")
     parser.add_argument("--detector", choices=DETECTORS, help=f"--camera: the model (default {DEFAULT_DETECTOR})")
     parser.add_argument("--threshold", type=float, help=f"--camera: the detection threshold (default {POC_THRESHOLD})")
     parser.add_argument("--target-label", metavar="CLASS",
@@ -956,7 +977,8 @@ def main(argv=None):
                     args.key_marks, args.mark_labels, args.step, args.fps is not None, args.detector is not None,
                     args.threshold is not None, args.layout is not None, args.alignment is not None, args.helper)
         if any(not_view) or rows_only or device_only:
-            parser.error("--solve-alignment reads two reports and takes only --region, --rotation and --report")
+            parser.error("--solve-alignment reads two reports and takes only --region, --rotation, "
+                         "--accept-validation-reports and --report")
         try:
             region = None if args.region is None else regions.parse_region(args.region)
             if region is not None:
@@ -964,8 +986,10 @@ def main(argv=None):
         except ValueError as error:
             parser.error(f"--region: {error}")
         report = solve_alignment(*args.solve_alignment, rotation=0 if args.rotation is None else args.rotation,
-                                 region=region)
+                                 region=region, accept_validation=args.accept_validation_reports)
         return emit(args, report, True)
+    if args.accept_validation_reports:
+        parser.error("--accept-validation-reports belongs to --solve-alignment")
     if args.validate:
         if camera_only or rows_only or device_only:
             parser.error("--validate takes no run arguments")

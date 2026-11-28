@@ -430,7 +430,7 @@ verifies everything, in order, and stops at the first refusal, which
 | 3 | The request against the record, field by field: the same step and source; the same layout by id and digest; the same region, rotation, alignment and presence-watch requirement, compared exactly, number for number; a duration within the record's | `scope_step_mismatch`, `scope_source_mismatch`, `scope_layout_mismatch`, `scope_region_mismatch`, `scope_rotation_mismatch`, `scope_alignment_mismatch`, `scope_presence_watch_mismatch`, `scope_duration_over_record` |
 | 4 | The clock: the record was not created more than 60 s in the future, the deadline has not passed, it is not more than 240 minutes ahead, and the run would end before it | `scope_record_from_the_future`, `scope_record_expired`, `scope_deadline_too_far`, `scope_run_would_pass_deadline` |
 | 5 | The revision: the checkout's commit is the record's | `scope_revision_mismatch` |
-| 6 | The manifest: the file's digest is the record's; it is of schema version 4; it carries the `camera_hud` group with a digest for the helper and for the presence watcher, for all three steps; the digest it recorded for the record's layout is the record's; and `verify_manifest` reports `verified` (clean tree, every pinned file, binary, model and package as recorded) | `scope_manifest_digest_mismatch`, `scope_manifest_schema_unsupported`, `scope_manifest_lacks_camera_group`, `scope_manifest_layout_mismatch`, `scope_manifest_not_verified` |
+| 6 | The manifest: the file's digest is the record's; it is of schema version 4; it carries the `camera_hud` group with a digest for the helper and for the presence watcher, for every step; the digest it recorded for the record's layout is the record's; and `verify_manifest` reports `verified` (clean tree, every pinned file, binary, model and package as recorded) | `scope_manifest_digest_mismatch`, `scope_manifest_schema_unsupported`, `scope_manifest_lacks_camera_group`, `scope_manifest_layout_mismatch`, `scope_manifest_not_verified` |
 | 7 | The run id: unused, and marked used now by creating `artifacts/scope-ledger/<run_id>.json` exclusively | `scope_run_id_used`, `scope_ledger_unavailable` |
 
 Only then is the scope granted, for its source's uses: real HUD output, and
@@ -727,10 +727,13 @@ is the only code that builds a `RunScope`, and it has four modes.
 scripted detector and the validation bridge, once for the strip from the
 whole frame and once for the box panel through a region turned a quarter
 (`camera_panel` in its report), a third time with a watch that ends the run
-(`presence_end`), then the synthetic rows and the synthetic boxes on the
-validation bridge with one stop each (`synthetic_rows`, `synthetic_boxes`).
-The report's schema version is 3 since the watch's and the boxes' parts
-were added (2 since the panel's). The presence watcher needs a running
+(`presence_end`), then the synthetic rows, the synthetic boxes and the
+alignment targets on the validation bridge with one stop each
+(`synthetic_rows`, `synthetic_boxes`, `synthetic_targets`; the targets' part
+also needs every planned segment sent and presented, in the cycle's order,
+else `synthetic_targets_failed`). The report's schema version is 4 since the
+targets' part (3 since the watch's and the boxes' parts, 2 since the
+panel's). The presence watcher needs a running
 SteamVR, which a validation has not, so the camera passes hold their watch
 on a stand-in (`sightcircuit/camera/presence_standin.py`): the watcher's
 protocol spoken by a process that asks nothing of anyone, with one scripted
@@ -801,20 +804,26 @@ Its informed start shows `SYNTHETIC_BOXES_NOTICE`.
 **`--synthetic-targets`** (work-order item B4) runs the same driver with
 `SyntheticTargets` (`sightcircuit/hud/synthetic_targets.py`): one plain
 target box at a time on the panel, `centre`, `left`, `right`, `up`, `down`,
-each for `--dwell-seconds` (4 by default, 2 to 10), only whole segments,
+each for `--dwell-seconds` (4 by default, 3 to 10), only whole segments,
 at least one whole cycle, and a stop of `--stop-seconds` after each whole
-cycle that more segments follow; it takes no `--stops`. Deadlines, expiry,
+cycle that more segments follow; it takes no `--stops`, and a plan with no
+stop is refused before the record is read (`synthetic_targets_need_a_stop`). Deadlines, expiry,
 the end and the report are the boxes'; the report kind is
 `camera_hud_synthetic_targets`, `config.row` is `alignment_targets`, and one
-block is added, `segments`: per shown segment the target, its
-`box_fraction` (`x0`, `y0`, `x1`, `y1` of the panel), the updates, how many
-the bridge presented, and the host monotonic nanoseconds of the first and
-last (`first_presented_ns`, `last_presented_ns`: the bridge's
-`presented_ns`, on the clock of `Frame.observed_ns`), at most 60 entries.
+block is added, `segments`: per segment that was sent the target, its
+`box_fraction` (`x0`, `y0`, `x1`, `y1` of the panel), the updates planned
+and sent, how many the bridge presented, and the host monotonic nanoseconds
+of the first and last (`first_presented_ns`, `last_presented_ns`: the
+bridge's `presented_ns`, on the clock of `Frame.observed_ns`), at most 40
+entries; `count` (segments sent), `planned`, and `anchor`, one monotonic
+time with the wall-clock time read with it, timing metadata only.
 It runs under a B4 record that names the panel: the scope is asked for step
 B4, so an L-D3 record never runs it and a B4 record never runs
 `--synthetic-rows` or `--synthetic-boxes`, which ask for L-D3
-(`scope_step_mismatch`, the record unspent). It opens no camera, loads no
+(`scope_step_mismatch`, the record unspent). Each driver also states its own
+step (`SyntheticRows.STEP`, L-D3; `SyntheticTargets.STEP`, B4) and refuses
+a scope that asks for another before anything is read, permitted or
+launched (`synthetic_scope_not_for_this_step`), whoever builds it. It opens no camera, loads no
 detector and holds no presence watch. Its informed start shows
 `SYNTHETIC_TARGETS_NOTICE`.
 
@@ -822,7 +831,7 @@ detector and holds no presence watch. Its informed start shows
 launches nothing: `alignment_solver.solve` on a `--synthetic-targets` report
 and the `camera_guide --script targets` report made beside it, with
 `--rotation` (default 0) and an optional `--region`, and no other option but
-`--report`. Each file is read with `O_NOFOLLOW`, must be a regular file of at
+`--accept-validation-reports` (tests and rehearsals only) and `--report`. Each file is read with `O_NOFOLLOW`, must be a regular file of at
 most 1 MiB (display) or 16 MiB (recognition) and strict JSON (no NaN, no
 duplicate key); a file that is not is refused by name
 (`display_report_too_large`, `recognition_report_not_json`, ...). Its report
@@ -831,8 +840,9 @@ frames used, the median upright centre, the spread and the residual, the fit,
 the footprint (upright, and as a raw region string with `inside_frame`), and
 for the footprint clipped to the frame (`clipped`) and for `--region`
 (`given`) the region string and the alignment string in the forms
-`--region` and `--alignment` take, with `status` `solved` or `refused` and
-the `refusals` by name. Exit 0 when solved, 1 otherwise. The [guide](../guides/camera-hud.md#the-alignment-targets-step-b4-nothing-camera-derived-displayed)
+`--region` and `--alignment` take, `inputs` (each file's SHA-256, size and
+`validation_only`) and the two anchors' offset difference, with `status`
+`solved` or `refused` and the `refusals` by name. Exit 0 when solved, 1 otherwise. The [guide](../guides/camera-hud.md#the-alignment-targets-step-b4-nothing-camera-derived-displayed)
 has the constants and why.
 
 **`--camera`** runs `run_camera`: `CameraHelperSource` on the left camera,

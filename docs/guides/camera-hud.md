@@ -2,11 +2,13 @@
 
 `camera_hud` is the fifteenth command (work-order item L9 of the
 [camera display work order](../live-capture.md#camera-display-work-order-adopted-2026-11-16)).
-It drives the three displayed device steps: L-D3 (a synthetic picture, no
+It drives the four displayed device steps: L-D3 (a synthetic picture, no
 camera), L-D4 (first displayed camera labels) and L-D5 (the 60-second
 acceptance, row G10), each on one of the bridge's two fixed layouts: the
 strip of names at the edge of the view, or the
-[box panel](#the-same-steps-on-the-box-panel) in the middle of it.
+[box panel](#the-same-steps-on-the-box-panel) in the middle of it; and B4,
+the box panel's [alignment targets](#the-alignment-targets-step-b4-nothing-camera-derived-displayed),
+with the offline solver that turns a targets run into the alignment.
 
 **This guide is a procedure, not an approval.** Nothing in it authorises a
 device run. Each step needs the owner's explicit approval, staged by the Frame
@@ -35,9 +37,11 @@ configuration value or typed answer opens a gate or creates a record.
 
 | Mode | What it does | Record needed |
 | --- | --- | --- |
-| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher; a run that the watch ends; then the synthetic rows and the synthetic boxes on the validation bridge with one stop each. Nothing is displayed and no camera exists. This is what CI runs | none |
+| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher; a run that the watch ends; then the synthetic rows, the synthetic boxes and the alignment targets on the validation bridge with one stop each. Nothing is displayed and no camera exists. This is what CI runs | none |
 | `--synthetic-rows` | Step L-D3: one row, `count NNNN`, five times a second on the bridge's `--fixed-hud` mode, with scheduled stops in which no frame and no hide request is sent (the client's keepalive writes one show request per stop, which the bridge answers `no_image`) so that the bridge's own expiry is observed. The camera is never opened and no detector is loaded | source `synthetic`, step L-D3 |
 | `--synthetic-boxes` | Step L-D3 on the box panel: five named boxes (the orientation scene) five times a second, with the same scheduled stops. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D3, naming the panel |
+| `--synthetic-targets` | Step B4 on the box panel: one plain target at a time (centre, left, right, up, down) five times a second, a stop after each whole cycle; at least one stop. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step B4, naming the panel |
+| `--solve-alignment` | Offline: the alignment from a `--synthetic-targets` report and the `camera_guide --script targets` report made beside it. Launches nothing | none |
 | `--camera` | Steps L-D4 and L-D5: the left camera through the stage (detector, rows or boxes, one observed frame per result), at most 90 s, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4 or L-D5, presence watch required |
 
 A device mode has no option to name another bridge, helper, watcher, camera
@@ -104,7 +108,7 @@ All of this is preparation. None of it opens the camera or shows anything.
    ```
 
    `--camera-hud` makes the manifest carry the camera HUD's group, which a
-   scope record requires for all three steps; a missing helper or watcher is
+   scope record requires for every step; a missing helper or watcher is
    then reported as a problem. `--write` never overwrites; move an earlier
    manifest aside first. A manifest written before schema version 4 does
    not verify and no record can be staged against it: write a new one.
@@ -129,7 +133,7 @@ the approval by an identifier; it is not the approval.
 `stage_scope_record.py` is not an operator command and `camera_hud` cannot
 write a record. The record is bound to the commit, the manifest's digest, a
 single-use run id, an absolute UTC deadline (the whole run must end before
-it), a duration bound (at most 120 s for L-D3, 30 s for L-D4, 90 s for L-D5),
+it), a duration bound (at most 120 s for L-D3 and B4, 30 s for L-D4, 90 s for L-D5),
 the source, the step, and since its schema version 2 exactly what the run
 shows and through which view: the layout (`--layout`, which has no default),
 and for a camera step the region and rotation, the alignment where the
@@ -568,7 +572,8 @@ The owner's decision of 2026-11-28 ("Yes go with B"): the panel's
 alignment is found by matching, not by nudging a live box. The headset
 shows a plain target box, drawn here and derived from no camera, at five
 places of the panel in turn: centre, left, right, up, down, each for
-`--dwell-seconds` (4 by default, 2 to 10), then a stop of `--stop-seconds`
+`--dwell-seconds` (4 by default, 3 to 10: 3 s is the least the solver's
+margins can join), then a stop of `--stop-seconds`
 in which the panel must go blank by the bridge's own expiry, and round
 again until the run's bound. The target is 10/64 by 28/64 of the panel
 (80 × 224 pixels), upright: a bottle of about 7 × 22 cm at arm's length
@@ -580,9 +585,13 @@ records where the bottle is in the camera's picture. Afterwards
 camera-derived is displayed in this step, and the step holds no presence
 watch on its display, which shows nothing from a camera.
 
-The step has its own record, `B4`, staged for the panel; it is synthetic
-like L-D3 and never serves L-D3's modes, nor an L-D3 record the targets
-(`scope_step_mismatch`, the record unspent):
+The step has its own record, `B4`, staged for the panel (the staging tool
+refuses B4 for the strip, `scope_step_layout_mismatch`). It is synthetic
+like L-D3 and never serves L-D3's modes, nor an L-D3 record the targets:
+each synthetic driver states the step it runs under and refuses a scope that
+asks for another (`synthetic_scope_not_for_this_step`), and the record
+refuses a run of another step (`scope_step_mismatch`), the record unspent
+either way:
 
 ```bash
 .venv-replay/bin/python scripts/checkpoint_manifest.py \
@@ -594,36 +603,71 @@ like L-D3 and never serves L-D3's modes, nor an L-D3 record the targets
   --out artifacts/camera-hud/scope-B4-panel.json
 ```
 
-The display, two whole cycles with one stop between them:
+The run is for a wearer alone in the headset and an operator at the terminal
+who cannot hear them. Nothing in it depends on a spoken cue:
 
-```bash
-.venv-replay/bin/python scripts/camera_hud.py --synthetic-targets --allow-hud-output \
-  --scope-record artifacts/camera-hud/scope-B4-panel.json \
-  --manifest artifacts/camera-hud/checkpoint-manifest.json \
-  --seconds 46 --dwell-seconds 4 --stop-seconds 3 \
-  --report artifacts/camera-hud/b4-targets-panel.json
-```
+1. The operator opens the guided window ([camera guide](camera-guide.md))
+   with the start hold. The camera run turns its region by 90 degrees, the
+   left camera's upright turn since [E105](../evidence/e105.md) (unturned,
+   nothing is found), and looks at the region the coordinator names for the
+   step; the worked example below, `0.07,0.33,0.93,0.97`, holds the five
+   likely bottle places of E105 and E106. Both are parameters of the
+   example, not findings:
 
-The camera beside it, in the guided window ([camera guide](camera-guide.md)),
-launched by the Frame manager once the display has said `ready`; its 30
-seconds then fall inside the display's 46, so at least one whole cycle is
-recorded:
+   ```bash
+   REGION=0.07,0.33,0.93,0.97
+   .venv-replay/bin/python scripts/camera_guide.py --allow-camera-input \
+     --helper artifacts/camera-helper/sightcircuit-camera-helper \
+     --script targets --target-label bottle --seconds 30 \
+     --region "$REGION" --rotation 90 \
+     --report artifacts/camera/guide-targets-01.json \
+     --hold-start artifacts/camera/guide-targets-01.go
+   ```
 
-```bash
-.venv-replay/bin/python scripts/camera_guide.py --allow-camera-input \
-  --helper artifacts/camera-helper/sightcircuit-camera-helper \
-  --script targets --target-label bottle --seconds 30 \
-  --report artifacts/camera/guide-targets-01.json
-```
+   The wearer goes through the window's screens; on the notice screen Start
+   is shown but off ("Start is off until the Frame manager says go").
+2. The operator starts the display, 110 seconds (the B4 record's 120 less
+   the command's 10 for the bridge's start), and types `yes` at its prompt:
+
+   ```bash
+   .venv-replay/bin/python scripts/camera_hud.py --synthetic-targets --allow-hud-output \
+     --scope-record artifacts/camera-hud/scope-B4-panel.json \
+     --manifest artifacts/camera-hud/checkpoint-manifest.json \
+     --seconds 110 --dwell-seconds 4 --stop-seconds 3 \
+     --report artifacts/camera-hud/b4-targets-panel.json
+   ```
+
+3. Once the display's process is past its prompt (the typed `yes` was
+   accepted and the terminal shows no question), the operator releases the
+   window's Start:
+
+   ```bash
+   touch artifacts/camera/guide-targets-01.go
+   ```
+
+4. The wearer clicks Start when a target is visible in the headset, then
+   holds the bottle at arm's length inside each target in turn.
+
+The margins. The 110 seconds are 24 targets of 4 s in five cycles with four
+3-second stops; a cycle and its stop are 23 s. The camera run is 30 s from
+the Start click; with its reader ready within 4 s it records at least 26 s,
+more than one whole cycle (23 s) and a target's whole settled window (2.05 s),
+so every target's settled frames are recorded at least once, and twice for
+most. Start may be clicked any time from the first visible target until
+about 75 s into the display (110 s less the camera's 30 s and a few
+seconds of margin), which leaves the wearer more than a minute after the release.
+A Start clicked later records a run that outlasts the targets: the solver
+then counts what it has and refuses a target with too few frames by name.
 
 And afterwards, offline, the solver. `--rotation` is the quarter turn the
 camera run that will use the alignment gives its region, and `--region`
-that region; both are parameters, as in the L-D4 commands above:
+that region; both are the step's parameters, as above:
 
 ```bash
+REGION=0.07,0.33,0.93,0.97
 .venv-replay/bin/python scripts/camera_hud.py --solve-alignment \
   artifacts/camera-hud/b4-targets-panel.json artifacts/camera/guide-targets-01.json \
-  --region 0.25,0.25,0.75,0.75 --rotation 90
+  --region "$REGION" --rotation 90
 ```
 
 The solver joins the two reports on the host monotonic clock: a camera
@@ -641,9 +685,21 @@ panel's footprint in the upright picture and as a region of the raw frame
 lies inside the frame, the alignment for the footprint clipped to the frame
 and for `--region`, in the form `--alignment` takes on both commands, and
 each target's residual in panel fractions. It refuses by name a target
-with too few frames, a spread over the bound, a degenerate or mirrored fit,
-a region too small and numbers outside the alignment's limits; it judges
-nothing else and writes nothing but the report it prints (and `--report`).
+with too few frames, a spread over the bound, a residual over a third of
+the target's width (0.052 of the panel) on either axis, a degenerate or
+mirrored fit, a rotation that looks a quarter or a half turn off, a region
+too small and numbers outside the alignment's limits. It reads both inputs
+as files from a device: a report that did not end as a run of its kind
+should (the display `completed` and `complete`, the camera run
+`recognized`), a report of a validation run (unless
+`--accept-validation-reports`, for tests and rehearsals; the solution says
+`validation_only` either way), a segment whose box is not the target's own,
+whose times are malformed, out of order or overlapping, and two reports
+whose clock anchors (a monotonic time with the wall-clock time read with it)
+differ in offset by more than 2 s, so not from one boot, are each refused by
+name. The solution names both input files by SHA-256 and size, so the
+numbers that go into a scope record name the reports they came from. It
+writes nothing but the report it prints (and `--report`).
 Whether a wearer can hold a bottle inside a drawn target, and how far the
 numbers hold at other distances (parallax), is not known from the cloud.
 

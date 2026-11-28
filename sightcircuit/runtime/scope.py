@@ -2,7 +2,7 @@
 
 Every gate in ``sightcircuit/gates.py`` is closed and this module opens none.
 The owner decided on 2026-11-16 (decision 15) that each displayed device step
-of the camera display work order (L-D3, L-D4, L-D5) runs under one one-run
+of the camera display work order (L-D3, L-D4, L-D5; and B4 since 2026-11-28) runs under one one-run
 record, and that a re-run is a new approval with a new record. A record is a
 small JSON file that ties one run to that approval. It is bound to:
 

@@ -7,6 +7,9 @@ bottle in the camera's picture beside it, and ``camera_hud
 --solve-alignment`` computes the numbers from the two reports. Nothing here
 reaches a device.
 """
+import contextlib
+import copy
+import io
 import json
 import math
 from pathlib import Path
@@ -29,6 +32,7 @@ if hud_tests.NUMPY_CV2:
     from sightcircuit.hud import camera_stage, synthetic_targets
     from sightcircuit.hud.boxes import Alignment, camera_boxes, turned
     from sightcircuit.hud.contract import BOX_PANEL_CONFIG as PANEL
+    from sightcircuit.hud.contract import HUD_CONFIG as STRIP
 SECOND = 1_000_000_000
 NATIVE, SPACE = (2464, 2464), (960, 960)  # The Frame's camera image and its whole-frame box space.
 
@@ -41,7 +45,7 @@ class TargetPlanTests(unittest.TestCase):
         self.assertEqual(synthetic_targets.TARGETS, (("centre", (0.5, 0.5)), ("left", (0.25, 0.5)), ("right", (0.75, 0.5)),
                                                      ("up", (0.5, 0.25)), ("down", (0.5, 0.75))))
         self.assertEqual((synthetic_targets.TARGET_SIZE, synthetic_targets.DWELL_SECONDS, synthetic_targets.DWELL_LIMITS),
-                         ((10, 28), 4.0, (2.0, 10.0)))
+                         ((10, 28), 4.0, (3.0, 10.0)))
         boxes = {name: synthetic_targets.target_box(name) for name, _ in synthetic_targets.TARGETS}
         self.assertEqual(boxes["centre"], (216, 144, 296, 368))
         for name, centre in synthetic_targets.TARGETS:
@@ -61,18 +65,26 @@ class TargetPlanTests(unittest.TestCase):
         plan, names = synthetic_targets.targets_schedule(46, 4.0, 3.0)
         self.assertEqual(names, ["centre", "left", "right", "up", "down"] * 2)
         self.assertEqual(plan, [("rows", 20)] * 5 + [("stop", 3.0)] + [("rows", 20)] * 5)
-        plan, names = synthetic_targets.targets_schedule(16, 2.0, 2.0)
-        self.assertEqual((names, plan), (["centre", "left", "right", "up", "down", "centre", "left"],
-                                         [("rows", 10)] * 5 + [("stop", 2.0)] + [("rows", 10)] * 2))
-        self.assertEqual(synthetic_targets.targets_schedule(20, 4.0, 3.0)[0], [("rows", 20)] * 5)  # No stop at the end.
+        plan, names = synthetic_targets.targets_schedule(20, 3.0, 2.0)
+        self.assertEqual((names, plan), (["centre", "left", "right", "up", "down", "centre"],
+                                         [("rows", 15)] * 5 + [("stop", 2.0)] + [("rows", 15)]))
+        plan, names = synthetic_targets.targets_schedule(110, 4.0, 3.0)  # The guide's run: five cycles, four stops.
+        self.assertEqual((len(names), sum(kind == "stop" for kind, _ in plan)), (24, 4))
+        self.assertEqual((synthetic_targets.STEP, synthetic_targets.MAX_SECONDS), ("B4", scope.STEPS["B4"][1]))
         for arguments, reason in (((19, 4.0, 3.0), "synthetic_targets_need_one_cycle"),
+                                  ((20, 4.0, 3.0), "synthetic_targets_need_a_stop"),  # One cycle, no stop.
+                                  ((26, 4.0, 3.0), "synthetic_targets_need_a_stop"),
                                   ((121, 4.0, 3.0), "synthetic_targets_seconds_out_of_range"),
-                                  ((60, 1.5, 3.0), "synthetic_targets_dwell_out_of_range"),
+                                  ((60, 2.0, 3.0), "synthetic_targets_dwell_out_of_range"),  # Cannot be joined.
+                                  ((60, 2.9, 3.0), "synthetic_targets_dwell_out_of_range"),
                                   ((60, 10.5, 3.0), "synthetic_targets_dwell_out_of_range"),
                                   ((60, 4.0, 1.0), "synthetic_targets_stop_seconds_out_of_range"),
                                   ((60, True, 3.0), "synthetic_targets_dwell_out_of_range")):
             with self.subTest(arguments=arguments), self.assertRaisesRegex(ValueError, reason):
                 synthetic_targets.targets_schedule(*arguments)
+        # The least dwell is the least the solver's default margins can join: five frames at 5 Hz.
+        span = synthetic_targets.DWELL_LIMITS[0] - 1 / 5 - solver.SETTLE_SECONDS - solver.END_SECONDS
+        self.assertGreaterEqual(round(span * 5) + 1, solver.MIN_FRAMES)
 
     def test_the_notice_is_pinned_sentence_for_sentence(self):
         sentences = [
@@ -95,8 +107,8 @@ class TargetsBridgeTests(unittest.TestCase):
     """The targets through the validation bridge, end to end: nothing is displayed."""
 
     def test_the_cycle_the_segments_times_a_megabyte_per_update_and_the_expiry_in_the_stop(self):
-        report = camera_hud.run_synthetic_rows(16, stop_seconds=2.0, validation_only=True, targets=True,
-                                               dwell_seconds=2.0, mode="validate")
+        report = camera_hud.run_synthetic_rows(20, stop_seconds=2.0, validation_only=True, targets=True,
+                                               dwell_seconds=3.0, mode="validate")
         camera_stage.check_report(report, camera_hud.TARGETS_BLOCKS, camera_hud.MAX_REPORT_BYTES)
         self.assertEqual((report["report_kind"], report["status"], report["reason"], report["complete"],
                           report["validation_only"], report["camera_opened"], report["camera_derived"],
@@ -106,42 +118,42 @@ class TargetsBridgeTests(unittest.TestCase):
         self.assertEqual({name: report[name] for name in gates.claims()}, hud_tests.ALL_CLOSED)
         updates, stops = report["updates"], report["stops"]
         self.assertEqual((updates["requested"], updates["submitted"], updates["acknowledged_presented"],
-                          updates["replaced"], updates["acknowledged_refused"]), (70, 70, 70, 0, 0))
+                          updates["replaced"], updates["acknowledged_refused"]), (90, 90, 90, 0, 0))
         # The stop after the first whole cycle: the panel went down by the bridge's own expiry, as the boxes'.
         self.assertEqual((stops["requested"], stops["reached"], stops["expired"]), (1, 1, 1))
         event, = stops["events"]
         self.assertEqual((event["last_frame_id"], event["expired"], event["deadline_after_observation_ms"]),
-                         (50, True, 1000.0))
+                         (75, True, 1000.0))
         self.assertEqual(report["frame_expired"]["count"], 1)
         # One megabyte per update: the bridge validated a panel of 512 x 512 RGBA for each.
         final = report["bridge"]["final_report"]
         self.assertEqual((final["validation_layout"]["config_id"], final["validation_layout"]["width"],
                           final["validation_layout"]["height"], final["observed_frames_received"]),
-                         (PANEL.layout_id, 512, 512, 70))
-        self.assertEqual(report["bridge"]["lines"].get("frame_presented"), 70)
+                         (PANEL.layout_id, 512, 512, 90))
+        self.assertEqual(report["bridge"]["lines"].get("frame_presented"), 90)
         segments = report["segments"]
-        self.assertEqual((segments["count"], segments["dwell_seconds"], segments["timebase"], segments["basis"]),
-                         (7, 2.0, camera_stage.HOST_CLOCK, "bridge_presented_ns"))
+        self.assertEqual((segments["count"], segments["planned"], segments["dwell_seconds"], segments["timebase"],
+                          segments["basis"]), (6, 6, 3.0, camera_stage.HOST_CLOCK, "bridge_presented_ns"))
+        anchor = segments["anchor"]  # One monotonic time and the wall clock read with it.
+        self.assertTrue(type(anchor["monotonic_ns"]) is int and type(anchor["utc_ns"]) is int)
         self.assertEqual([entry["target"] for entry in segments["events"]],
-                         ["centre", "left", "right", "up", "down", "centre", "left"])
+                         ["centre", "left", "right", "up", "down", "centre"])
         previous = 0
         for entry in segments["events"]:
-            self.assertEqual((entry["updates"], entry["presented"], entry["label"]), (10, 10, entry["target"]))
-            box = entry["box_fraction"]
-            x0, y0, x1, y1 = synthetic_targets.target_box(entry["target"])
-            self.assertEqual(box, {"x0": x0 / 512, "y0": y0 / 512, "x1": x1 / 512, "y1": y1 / 512})
-            # In order, each about its dwell long: ten updates at 5 Hz are 1.8 s from first to last.
+            self.assertEqual((entry["planned_updates"], entry["updates"], entry["presented"], entry["label"]),
+                             (15, 15, 15, entry["target"]))
+            self.assertEqual(entry["box_fraction"], synthetic_targets.target_fractions(entry["target"]))
+            # In order, each about its dwell long: fifteen updates at 5 Hz are 2.8 s from first to last.
             self.assertLess(previous, entry["first_presented_ns"])
             self.assertLess(entry["first_presented_ns"], entry["last_presented_ns"])
-            self.assertAlmostEqual((entry["last_presented_ns"] - entry["first_presented_ns"]) / SECOND, 1.8, delta=0.3)
+            self.assertAlmostEqual((entry["last_presented_ns"] - entry["first_presented_ns"]) / SECOND, 2.8, delta=0.3)
             previous = entry["last_presented_ns"]
         gap = segments["events"][5]["first_presented_ns"] - segments["events"][4]["last_presented_ns"]
         self.assertAlmostEqual(gap / SECOND, 2.2, delta=0.3)  # The stop between the cycles.
         # The tile the driver hands over is the panel's, a megabyte, and the target is its only box.
         from sightcircuit.observed_frames import ObservedFrameClient
-        driver = synthetic_targets.SyntheticTargets(ObservedFrameClient("/nonexistent", layout=PANEL), seconds=10,
-                                                    dwell_seconds=2.0)
-        width, height, rgba = driver._tile(11)
+        driver = synthetic_targets.SyntheticTargets(ObservedFrameClient("/nonexistent", layout=PANEL), seconds=27)
+        width, height, rgba = driver._tile(21)
         self.assertEqual((width, height, len(rgba)), (512, 512, 1_048_576))
         import numpy
         image = numpy.frombuffer(rgba, dtype=numpy.uint8).reshape(512, 512, 4)
@@ -150,55 +162,77 @@ class TargetsBridgeTests(unittest.TestCase):
         self.assertGreaterEqual(drawn[:, 1].min(), x0 - PANEL.casing_px - PANEL.outline_px)
         self.assertLessEqual(drawn[:, 1].max(), x1 + PANEL.name_max_px)  # The name plate may reach right of it.
         with self.assertRaisesRegex(ValueError, "synthetic_targets_client_layout_mismatch"):
-            synthetic_targets.SyntheticTargets(ObservedFrameClient("/nonexistent"), seconds=10, dwell_seconds=2.0)
+            synthetic_targets.SyntheticTargets(ObservedFrameClient("/nonexistent"), seconds=27)
         with self.assertRaisesRegex(ValueError, "synthetic_targets_stops_follow_the_cycle"):
-            synthetic_targets.SyntheticTargets(ObservedFrameClient("/nonexistent", layout=PANEL), seconds=10, stops=2)
+            synthetic_targets.SyntheticTargets(ObservedFrameClient("/nonexistent", layout=PANEL), seconds=27, stops=2)
+
+    def test_after_an_early_stop_the_segments_are_what_was_sent(self):
+        import threading
+        stop = threading.Event()
+        timer = threading.Timer(4.0, stop.set)
+        timer.start()
+        try:
+            report = camera_hud.run_synthetic_rows(20, stop_seconds=2.0, validation_only=True, targets=True,
+                                                   dwell_seconds=3.0, mode="validate", stop=stop)
+        finally:
+            timer.cancel()
+        segments, updates = report["segments"], report["updates"]
+        self.assertEqual((report["status"], segments["planned"]), ("stopped", 6))
+        self.assertEqual(segments["count"], len(segments["events"]))
+        self.assertLess(segments["count"], 6)
+        self.assertEqual(sum(entry["updates"] for entry in segments["events"]), updates["submitted"])
+        last = segments["events"][-1]
+        self.assertLessEqual(last["updates"], last["planned_updates"])
+        self.assertEqual(sum(entry["presented"] for entry in segments["events"]), updates["acknowledged_presented"])
 
 
 @unittest.skipUnless(RUNNABLE, NEEDS)
 class TargetsScopeTests(hud_tests.DeviceModeCase):
     """The B4 record runs the targets and nothing else; an L-D3 record never runs the targets."""
 
-    def targets_scope(self, path, step="B4", seconds=20, layout=None):
+    def scope_for(self, path, step, layout=None, seconds=30):
         return scope.RunScope(path, self.path, runner="camera_hud", step=step, source=scope.SYNTHETIC, seconds=seconds,
-                              hud_config=PANEL if layout is None else layout)
+                              hud_config=STRIP if layout is None else layout)
 
     def test_the_b4_record_is_accepted_for_the_targets_and_refused_for_the_other_synthetic_modes_and_the_reverse(self):
         b4, b4_record = self.staged("B4", hud_config=PANEL)
         self.assertEqual((b4_record["step"], b4_record["source"], b4_record["hud_config_id"], b4_record["max_seconds"],
                           b4_record["region"], b4_record["alignment"], b4_record["presence_watch"]),
                          ("B4", "synthetic", PANEL.layout_id, 120, None, None, False))
-        # Refused, each by name and before any launch, the record unspent.
-        crossings = (
-            ("the B4 record for the synthetic boxes", dict(boxes=True, mode="synthetic_boxes"),
-             scope.RunScope(b4, self.path, runner="camera_hud", step="L-D3", source=scope.SYNTHETIC, seconds=18,
-                            hud_config=PANEL), "camera_hud_synthetic_boxes"),
-            ("the B4 record for the synthetic rows", {},
-             scope.RunScope(b4, self.path, runner="camera_hud", step="L-D3", source=scope.SYNTHETIC, seconds=18),
-             "camera_hud_synthetic_rows"),
-            ("the panel's L-D3 record for the targets", dict(targets=True, dwell_seconds=2.0, mode="synthetic_targets"),
-             self.targets_scope(self.staged("L-D3", hud_config=PANEL)[0]), "camera_hud_synthetic_targets"),
-            ("the strip's L-D3 record for the targets", dict(targets=True, dwell_seconds=2.0, mode="synthetic_targets"),
-             self.targets_scope(self.staged("L-D3")[0]), "camera_hud_synthetic_targets"),
-        )
-        for name, options, run_scope, kind in crossings:
-            with self.subTest(case=name), self.launches() as seen:
-                report = camera_hud.run_synthetic_rows(10, stops=1, stop_seconds=2.0, run_scope=run_scope,
-                                                       confirmed=True, **options)
-                blocks = camera_hud.TARGETS_BLOCKS if options.get("targets") else camera_hud.SYNTHETIC_BLOCKS
-                self.assertEqual((report["report_kind"], report["status"], report["command"]["refusal"]),
-                                 (kind, "refused", "scope_step_mismatch"))
-                self.assertIn(report["reason"], ("fixed_hud_output_not_approved", "fixed_hud_layout_not_approved"))
-                self.assertEqual((seen, run_scope.consumed, report["scope_record"]["consumed"],
-                                  report["updates"]["submitted"]), ([], False, False, 0))
-                camera_stage.check_report(report, blocks, camera_hud.MAX_REPORT_BYTES)
+        targets = dict(targets=True, dwell_seconds=3.0, mode="synthetic_targets")
+        boxes = dict(boxes=True, mode="synthetic_boxes")
+        # Refused by the record: a scope that asks the driver's own step of another step's record.
+        by_record = (
+            ("the B4 record for the synthetic boxes", boxes, self.scope_for(b4, "L-D3", PANEL)),
+            ("the B4 record for the synthetic rows", {}, self.scope_for(b4, "L-D3")),
+            ("the panel's L-D3 record for the targets", targets,
+             self.scope_for(self.staged("L-D3", hud_config=PANEL)[0], "B4", PANEL)),
+            ("the strip's L-D3 record for the targets", targets, self.scope_for(self.staged("L-D3")[0], "B4", PANEL)))
+        # Refused by the driver: a scope that asks another step than the driver's, whatever its record says. These
+        # are the direct calls a caller other than ``main`` could make.
+        by_driver = (
+            ("the boxes asked under B4 with the B4 panel record", boxes, self.scope_for(b4, "B4", PANEL)),
+            ("the rows asked under B4 with a B4 strip record", {}, self.scope_for(self.staged("B4")[0], "B4")),
+            ("the targets asked under L-D3 with the L-D3 panel record", targets,
+             self.scope_for(self.staged("L-D3", hud_config=PANEL)[0], "L-D3", PANEL)))
+        for cases, refusal in ((by_record, "scope_step_mismatch"), (by_driver, "synthetic_scope_not_for_this_step")):
+            for name, options, run_scope in cases:
+                with self.subTest(case=name), self.launches() as seen:
+                    report = camera_hud.run_synthetic_rows(20, stops=1, stop_seconds=2.0, run_scope=run_scope,
+                                                           confirmed=True, **options)
+                    blocks = camera_hud.TARGETS_BLOCKS if options.get("targets") else camera_hud.SYNTHETIC_BLOCKS
+                    self.assertEqual((report["status"], report["command"]["refusal"]), ("refused", refusal))
+                    self.assertEqual((seen, run_scope.consumed, report["scope_record"]["consumed"],
+                                      report["updates"]["submitted"]), ([], False, False, 0))
+                    if refusal == "synthetic_scope_not_for_this_step":  # Refused before the record was read.
+                        self.assertIsNone(run_scope.record)
+                    camera_stage.check_report(report, blocks, camera_hud.MAX_REPORT_BYTES)
         self.assertEqual(self.ledger(), [])
         # Accepted: the B4 record verifies for the targets and is spent, and the bridge is launched for the panel
         # (the launch is stopped here: nothing reaches a runtime).
-        run_scope = self.targets_scope(b4)
+        run_scope = self.scope_for(b4, "B4", PANEL)
         with self.launches(stop="launch_stopped_by_test") as seen:
-            report = camera_hud.run_synthetic_rows(10, run_scope=run_scope, confirmed=True, targets=True,
-                                                   dwell_seconds=2.0, mode="synthetic_targets")
+            report = camera_hud.run_synthetic_rows(20, stop_seconds=2.0, run_scope=run_scope, confirmed=True, **targets)
         self.assertEqual((report["scope_record"]["status"], report["scope_record"]["step"], run_scope.consumed,
                           len(self.ledger())), ("revoked", "B4", True, 1))  # Granted, spent, and given back at the end.
         (argv, _), = seen
@@ -206,31 +240,56 @@ class TargetsScopeTests(hud_tests.DeviceModeCase):
         self.assertIn(PANEL.layout_id, argv)
         self.assertEqual((report["status"], report["updates"]["submitted"]), ("error", 0))
 
-    def test_through_the_command_line_an_l_d3_record_does_not_run_the_targets(self):
-        record, _ = self.staged("L-D3", hud_config=PANEL)
-        arguments = ["--synthetic-targets", "--allow-hud-output", "--scope-record", record, "--manifest", self.path,
-                     "--seconds", "20", "--dwell-seconds", "2"]
-        terminal = hud_tests.Terminal()
-        with self.launches() as seen:
-            code, report, shown = hud_tests.run_main(arguments, terminal)
-        self.assertEqual((code, terminal.asked, seen, report["report_kind"], report["command"]["mode"],
-                          report["command"]["refusal"], report["scope_record"]["requested_step"],
-                          report["scope_record"]["consumed"]),
-                         (1, 1, [], "camera_hud_synthetic_targets", "synthetic_targets", "scope_step_mismatch", "B4", False))
-        self.assertIn(confirmation.SYNTHETIC_TARGETS_NOTICE, shown)
-        self.assertEqual(self.ledger(), [])
-        # What the command line refuses before it asks anything.
-        for extra, said in ((["--stops", "1"], "takes no --stops"), (["--dwell-seconds", "1"], "dwell_out_of_range"),
-                            (["--layout", PANEL.layout_id], "takes no camera arguments")):
+    def test_through_the_command_line_each_record_runs_only_its_own_step(self):
+        # ``main`` asks each mode's own step; a B4 record against the boxes or the rows, and an L-D3 record against
+        # the targets, are refused by the record, by name, the record unspent. (Were ``main`` to take the step from
+        # the record, the drivers would refuse instead, under another name, and this test would fail.)
+        b4, _ = self.staged("B4", hud_config=PANEL)
+        l_d3, _ = self.staged("L-D3", hud_config=PANEL)
+        cases = ((["--synthetic-targets", "--dwell-seconds", "3"], l_d3, "camera_hud_synthetic_targets", "B4"),
+                 (["--synthetic-boxes", "--stops", "1", "--stop-seconds", "2"], b4, "camera_hud_synthetic_boxes", "L-D3"),
+                 (["--synthetic-rows", "--stops", "1", "--stop-seconds", "2"], b4, "camera_hud_synthetic_rows", "L-D3"))
+        for mode, record, kind, step in cases:
             terminal = hud_tests.Terminal()
-            code, report, shown = hud_tests.run_main([*arguments, *extra], terminal)
+            arguments = [*mode, "--allow-hud-output", "--scope-record", record, "--manifest", self.path,
+                         "--seconds", "30"]
+            with self.subTest(mode=mode[0]), self.launches() as seen:
+                code, report, shown = hud_tests.run_main(arguments, terminal)
+                self.assertEqual((code, terminal.asked, seen, report["report_kind"], report["command"]["refusal"],
+                                  report["scope_record"]["requested_step"], report["scope_record"]["consumed"]),
+                                 (1, 1, [], kind, "scope_step_mismatch", step, False))
+        self.assertIn(confirmation.SYNTHETIC_TARGETS_NOTICE, hud_tests.run_main(
+            [*cases[0][0], "--allow-hud-output", "--scope-record", l_d3, "--manifest", self.path, "--seconds", "30"],
+            hud_tests.Terminal())[2])
+        self.assertEqual(self.ledger(), [])
+        # What the command line refuses before it asks anything, the record unread.
+        base = ["--synthetic-targets", "--allow-hud-output", "--scope-record", b4, "--manifest", self.path]
+        for extra, said in ((["--seconds", "30", "--stops", "1"], "takes no --stops"),
+                            (["--seconds", "30", "--dwell-seconds", "2"], "dwell_out_of_range"),
+                            (["--seconds", "26"], "synthetic_targets_need_a_stop"),
+                            (["--seconds", "30", "--layout", PANEL.layout_id], "takes no camera arguments"),
+                            (["--seconds", "30", "--accept-validation-reports"], "belongs to --solve-alignment")):
+            terminal = hud_tests.Terminal()
+            code, report, shown = hud_tests.run_main([*base, *extra], terminal)
             with self.subTest(extra=extra):
                 self.assertEqual((code, report, terminal.asked), (2, None, 0))
                 self.assertIn(said, shown)
-        code, _, shown = hud_tests.run_main(["--synthetic-boxes", "--allow-hud-output", "--scope-record", record,
+        code, _, shown = hud_tests.run_main(["--synthetic-boxes", "--allow-hud-output", "--scope-record", l_d3,
                                              "--manifest", self.path, "--seconds", "20", "--dwell-seconds", "4"])
         self.assertEqual(code, 2)
         self.assertIn("--dwell-seconds belongs to --synthetic-targets", shown)
+        self.assertEqual(self.ledger(), [])
+
+    def test_the_staging_tool_refuses_a_b4_record_for_the_strip(self):
+        from scripts import stage_scope_record
+        out = self.out / "scope-B4-strip.json"
+        error = io.StringIO()
+        with contextlib.redirect_stderr(error):
+            code = stage_scope_record.main(["--step", "B4", "--layout", STRIP.layout_id, "--approval", "A-1",
+                                            "--valid-minutes", "10", "--checkpoint-manifest", str(self.path),
+                                            "--out", str(out)])
+        self.assertEqual((code, out.exists()), (1, False))
+        self.assertIn("scope_step_layout_mismatch", error.getvalue())
 
 
 # ---- the solver ------------------------------------------------------------------------------------------------------
@@ -274,10 +333,18 @@ class Pair:
                 x, y = x + rng.gauss(0, noise), y + rng.gauss(0, noise)
                 frames.append(self.frame(observed, (x, y)))
             at += int(dwell * SECOND)
-        self.display = {"report_kind": "camera_hud_synthetic_targets",
-                        "segments": {"count": len(events), "dwell_seconds": dwell, "timebase": "host_clock_monotonic",
-                                     "basis": "bridge_presented_ns", "events": events}}
-        self.recognition = {"report_kind": "camera_recognition", "guide": {"script": "targets"}, "detections": frames}
+        # Both runs on one boot: their anchors' offsets differ by a few milliseconds of clock correction.
+        boot = 1_790_000_000 * SECOND
+        self.display = {"report_kind": "camera_hud_synthetic_targets", "status": "completed", "complete": True,
+                        "validation_only": False,
+                        "segments": {"count": len(events), "planned": len(events), "dwell_seconds": dwell,
+                                     "timebase": "host_clock_monotonic", "basis": "bridge_presented_ns",
+                                     "anchor": {"monotonic_ns": at, "utc_ns": boot + at},
+                                     "events": events}}
+        self.recognition = {"report_kind": "camera_recognition", "status": "recognized",
+                            "guide": {"script": "targets", "validation_only": False},
+                            "timebase": {"anchor": {"monotonic_ns": start_ns, "utc_ns": boot + start_ns + 3_000_000}},
+                            "detections": frames}
 
     @staticmethod
     def frame(observed, point, present=True):
@@ -388,7 +455,8 @@ class SolverTests(unittest.TestCase):
         self.assertEqual({entry["frames_used"] for entry in unsettled["targets"]}, {36 + 2 * 28})
         # Counted, the margin's frames are the majority: every median is the previous target's, and the fit
         # runs backwards on both axes.
-        self.assertEqual((unsettled["status"], unsettled["refusals"]), ("refused", ["fit_x_mirrored", "fit_y_mirrored"]))
+        self.assertEqual((unsettled["status"], unsettled["refusals"]), ("refused", ["fit_x_mirrored", "fit_y_mirrored",
+                                                                       "rotation_looks_a_half_turn_off"]))
         self.assertLess(max(abs(entry["residual"][axis]) for entry in settled["targets"] for axis in "xy"), 0.002)
         self.assertEqual((settled["join"]["settle_seconds"], settled["join"]["end_seconds"],
                           settled["join"]["min_frames"], settled["join"]["max_spread"]), (1.5, 0.25, 5, 0.05))
@@ -414,7 +482,7 @@ class SolverTests(unittest.TestCase):
         self.assertIsNone(solved["clipped"]["refusal"])
         late = dict(pair.display, report_kind="camera_hud_synthetic_boxes")
         self.assertEqual(solver.solve(late, pair.recognition)["refusals"], ["display_report_kind_invalid"])
-        scan = dict(pair.recognition, guide={"script": "scan"})
+        scan = dict(pair.recognition, guide={"script": "scan", "validation_only": False})
         self.assertEqual(solver.solve(pair.display, scan)["refusals"], ["recognition_report_not_targets"])
         for broken in ({"observed_ns": -1, "target": {"present": False}},
                        {"observed_ns": 5, "target": {"present": True, "centre_fraction": [0.5, 1.5]}},
@@ -423,13 +491,158 @@ class SolverTests(unittest.TestCase):
             bad = dict(pair.recognition, detections=[*frames, broken])
             with self.subTest(frame=broken):
                 self.assertEqual(solver.solve(pair.display, bad)["refusals"], ["recognition_report_frame_invalid"])
+
+    def display_refusal(self, pair, change):
+        display = copy.deepcopy(pair.display)
+        change(display["segments"]["events"], display)
+        return solver.solve(display, pair.recognition)["refusals"]
+
+    def test_a_fit_that_does_not_describe_the_data_and_malformed_segments_are_refused(self):
+        pair = Pair((0.2, 0.15, 0.8, 0.75), 0, cycles=1)
+        self.assertEqual(solver.solve(pair.display, pair.recognition)["status"], "solved")
+        self.assertAlmostEqual(solver.MAX_RESIDUAL, 10 / 64 / 3)  # A third of the target's width.
+        # The probe: the bottle 0.15 of the frame off in x during ``up`` only.
+        off = copy.deepcopy(pair)
+        for index in off.frames_of("up"):
+            frame = off.recognition["detections"][index]
+            frame["target"]["centre_fraction"][0] = round(frame["target"]["centre_fraction"][0] + 0.15, 4)
+        solved = solver.solve(off.display, off.recognition)
+        self.assertEqual(solved["status"], "refused")
+        self.assertIn("target_up_residual_too_large", solved["refusals"])
+        # Two targets given the same presented interval; a segment out of order; overlapping ones.
         events = pair.display["segments"]["events"]
-        moved = json.loads(json.dumps(pair.display))
-        moved["segments"]["events"][1]["box_fraction"]["x0"] += 0.1
-        self.assertIn("target_left_not_where_named", solver.solve(moved, pair.recognition)["refusals"])
-        reversed_times = json.loads(json.dumps(pair.display))
-        reversed_times["segments"]["events"][0]["first_presented_ns"] = events[0]["last_presented_ns"] + 1
-        self.assertEqual(solver.solve(reversed_times, pair.recognition)["refusals"], ["display_report_segment_invalid"])
+
+        def same(found, _):
+            found[1]["first_presented_ns"], found[1]["last_presented_ns"] = (
+                events[0]["first_presented_ns"], events[0]["last_presented_ns"])
+
+        def swapped(found, _):
+            found[0], found[1] = found[1], found[0]
+
+        def overlapping(found, _):
+            found[1]["first_presented_ns"] = found[0]["last_presented_ns"]
+        for change in (same, swapped, overlapping):
+            with self.subTest(change=change.__name__):
+                self.assertEqual(self.display_refusal(pair, change), ["display_report_segments_out_of_order"])
+        # A box that is not the solver's own: half the panel, x0 > x1, a corner moved, a key missing or added.
+        boxes = ({"x0": 0.25, "y0": 0.25, "x1": 0.75, "y1": 0.75},
+                 {"x0": 0.578125, "y0": 0.28125, "x1": 0.421875, "y1": 0.71875},
+                 dict(synthetic_targets.target_fractions("centre"), x0=0.421875 + 0.001),
+                 {"x0": 0.421875, "y0": 0.28125, "x1": 0.578125},
+                 dict(synthetic_targets.target_fractions("centre"), z=0.5))
+        for box in boxes:
+            with self.subTest(box=box):
+                self.assertEqual(self.display_refusal(pair, lambda found, _, box=box: found[0].update(box_fraction=box)),
+                                 ["display_report_segment_box_not_the_targets"])
+        # Malformed presentation times: only null means never presented.
+        for value in (-1, 1.5, True, "1", [], 2 ** 63, 1e999, {}):
+            for key in ("first_presented_ns", "last_presented_ns"):
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(self.display_refusal(pair, lambda found, _, key=key, value=value:
+                                                          found[2].update({key: value})),
+                                     ["display_report_segment_time_invalid"])
+
+        def reversed_times(found, _):
+            found[0].update(first_presented_ns=found[0]["last_presented_ns"] + 1)
+        self.assertEqual(self.display_refusal(pair, reversed_times), ["display_report_segment_time_invalid"])
+        # Null for both is a segment never presented: with the second cycle's, the target still solves.
+        two = Pair((0.2, 0.15, 0.8, 0.75), 0, cycles=2)
+        never = copy.deepcopy(two.display)
+        never["segments"]["events"][2].update(first_presented_ns=None, last_presented_ns=None)
+        solved = solver.solve(never, two.recognition)
+        self.assertEqual(solved["status"], "solved")
+        self.assertEqual(next(entry for entry in solved["targets"] if entry["target"] == "right")["segments"], 1)
+
+    def test_provenance_ended_runs_one_boot_validation_said_and_refused_unless_accepted(self):
+        pair = Pair((0.2, 0.15, 0.8, 0.75), 90)
+        solved = solver.solve(pair.display, pair.recognition, rotation=90,
+                              inputs={"display": {"sha256": "a" * 64, "bytes": 10},
+                                      "recognition": {"sha256": "b" * 64, "bytes": 20}})
+        self.assertEqual((solved["status"], solved["inputs"]["display"], solved["inputs"]["recognition"]["bytes"],
+                          solved["clock_offset_difference_ms"]),
+                         ("solved", {"sha256": "a" * 64, "bytes": 10, "validation_only": False}, 20, 3.0))
+        cases = (
+            ("display", {"validation_only": True}, "display_report_validation_only"),
+            ("display", {"status": "error"}, "display_report_not_complete"),
+            ("display", {"status": "stopped"}, "display_report_not_complete"),
+            ("display", {"complete": False}, "display_report_not_complete"),
+            ("recognition", {"status": "error"}, "recognition_report_not_recognized"),
+            ("recognition", {"status": "cancelled"}, "recognition_report_not_recognized"),
+            ("recognition", {"guide": {"script": "targets", "validation_only": True}},
+             "recognition_report_validation_only"))
+        for side, change, refusal in cases:
+            reports = {"display": copy.deepcopy(pair.display), "recognition": copy.deepcopy(pair.recognition)}
+            reports[side].update(change)
+            with self.subTest(side=side, change=change):
+                self.assertEqual(solver.solve(reports["display"], reports["recognition"], rotation=90)["refusals"],
+                                 [refusal])
+        # Validation runs are solved only when asked, and the solution says so.
+        rehearsal = {"display": dict(copy.deepcopy(pair.display), validation_only=True),
+                     "recognition": dict(copy.deepcopy(pair.recognition),
+                                         guide={"script": "targets", "validation_only": True})}
+        solved = solver.solve(rehearsal["display"], rehearsal["recognition"], rotation=90, accept_validation=True)
+        self.assertEqual((solved["status"], solved["accept_validation"], solved["inputs"]["display"]["validation_only"],
+                          solved["inputs"]["recognition"]["validation_only"]), ("solved", True, True, True))
+        # Two boots: the anchors' offsets differ by far more than the bound.
+        rebooted = copy.deepcopy(pair.recognition)
+        rebooted["timebase"]["anchor"]["utc_ns"] += 3 * SECOND
+        solved = solver.solve(pair.display, rebooted, rotation=90)
+        self.assertEqual((solved["refusals"], solved["clock_offset_difference_ms"]), (["reports_not_from_one_boot"], 3003.0))
+        rebooted["timebase"]["anchor"]["utc_ns"] -= 3 * SECOND - int(1.9 * SECOND)  # 1.9 s off: within the bound.
+        self.assertEqual(solver.solve(pair.display, rebooted, rotation=90)["status"], "solved")
+
+    def test_a_rotation_a_quarter_or_a_half_turn_off_is_said_and_the_numbers_are_rounded(self):
+        for made, given in ((90, 0), (90, 180), (270, 0), (0, 90), (0, 270)):
+            pair = Pair((0.2, 0.15, 0.8, 0.75), made)
+            solved = solver.solve(pair.display, pair.recognition, rotation=given)
+            with self.subTest(made=made, given=given):
+                self.assertEqual(solved["refusals"], ["rotation_looks_a_quarter_turn_off"])
+        for made, given in ((90, 270), (0, 180)):
+            pair = Pair((0.2, 0.15, 0.8, 0.75), made)
+            solved = solver.solve(pair.display, pair.recognition, rotation=given)
+            with self.subTest(made=made, given=given):
+                self.assertEqual(solved["refusals"], ["fit_x_mirrored", "fit_y_mirrored", "rotation_looks_a_half_turn_off"])
+        # Numbers outside the limits are reported rounded, as on every other path.
+        tiny = Pair((0.45, 0.4, 0.55, 0.6), 0, cycles=1)
+        solved = solver.solve(tiny.display, tiny.recognition, region=(0.0, 0.0, 1.0, 1.0))
+        self.assertTrue(all(value == round(value, 6) for value in solved["given"]["numbers"].values()))
+
+    def test_every_field_the_solver_reads_mistyped_is_a_named_refusal_never_an_exception(self):
+        pair = Pair((0.2, 0.15, 0.8, 0.75), 0, cycles=1)
+        paths = (("display", ("report_kind",)), ("display", ("status",)), ("display", ("complete",)),
+                 ("display", ("validation_only",)), ("display", ("segments",)), ("display", ("segments", "timebase")),
+                 ("display", ("segments", "events")), ("display", ("segments", "anchor")),
+                 ("display", ("segments", "anchor", "monotonic_ns")), ("display", ("segments", "anchor", "utc_ns")),
+                 ("display", ("segments", "events", 0)), ("display", ("segments", "events", 0, "target")),
+                 ("display", ("segments", "events", 0, "box_fraction")),
+                 ("display", ("segments", "events", 0, "box_fraction", "x0")),
+                 ("display", ("segments", "events", 0, "box_fraction", "y1")),
+                 ("display", ("segments", "events", 0, "first_presented_ns")),
+                 ("display", ("segments", "events", 0, "last_presented_ns")),
+                 ("recognition", ("report_kind",)), ("recognition", ("status",)), ("recognition", ("guide",)),
+                 ("recognition", ("guide", "script")), ("recognition", ("guide", "validation_only")),
+                 ("recognition", ("timebase",)), ("recognition", ("timebase", "anchor")),
+                 ("recognition", ("timebase", "anchor", "monotonic_ns")),
+                 ("recognition", ("timebase", "anchor", "utc_ns")), ("recognition", ("detections",)),
+                 ("recognition", ("detections", 3)), ("recognition", ("detections", 3, "observed_ns")),
+                 ("recognition", ("detections", 3, "target")), ("recognition", ("detections", 3, "target", "present")),
+                 ("recognition", ("detections", 12, "target", "centre_fraction")),
+                 ("recognition", ("detections", 12, "target", "centre_fraction", 0)))
+        wrong = ([], {}, ["centre"], {"centre": 1}, "x", 1.5, -1, True, None, 2 ** 64, float("nan"))
+        for side, path in paths:
+            for value in wrong:
+                reports = {"display": copy.deepcopy(pair.display), "recognition": copy.deepcopy(pair.recognition)}
+                holder = reports[side]
+                for key in path[:-1]:
+                    holder = holder[key]
+                if holder[path[-1]] == value and type(holder[path[-1]]) is type(value):
+                    continue  # Not a change.
+                holder[path[-1]] = value
+                with self.subTest(side=side, path=path, value=value):
+                    solved = solver.solve(reports["display"], reports["recognition"])
+                    self.assertEqual(solved["status"], "refused")
+                    self.assertTrue(solved["refusals"] and all(isinstance(name, str) for name in solved["refusals"]))
+
 
     def test_the_command_reads_both_files_defensively_and_prints_the_solution(self):
         pair = Pair((0.2, 0.15, 0.8, 0.75), 270)
@@ -444,6 +657,19 @@ class SolverTests(unittest.TestCase):
                               report["command"]["report_saved_by_operator"], report["given"]["rotation"]),
                              (0, "solved", "solve_alignment", 0, True, 270))
             self.assertEqual(json.loads((folder / "out.json").read_text())["clipped"], report["clipped"])
+            import hashlib
+            self.assertEqual(report["inputs"]["display"], {"sha256": hashlib.sha256(display.read_bytes()).hexdigest(),
+                                                           "bytes": display.stat().st_size, "validation_only": False})
+            self.assertEqual(report["inputs"]["recognition"]["sha256"],
+                             hashlib.sha256(recognition.read_bytes()).hexdigest())
+            rehearsal = folder / "rehearsal.json"
+            rehearsal.write_text(json.dumps(dict(pair.display, validation_only=True)))
+            code, report, _ = hud_tests.run_main(["--solve-alignment", rehearsal, recognition, "--rotation", "270"])
+            self.assertEqual((code, report["refusals"]), (1, ["display_report_validation_only"]))
+            code, report, _ = hud_tests.run_main(["--solve-alignment", rehearsal, recognition, "--rotation", "270",
+                                                  "--accept-validation-reports"])
+            self.assertEqual((code, report["status"], report["inputs"]["display"]["validation_only"]),
+                             (0, "solved", True))
             self.assertEqual({name: report[name] for name in gates.claims()}, hud_tests.ALL_CLOSED)
             cases = (("large.json", "x" * (solver.MAX_DISPLAY_BYTES + 1), "display_report_too_large"),
                      ("nan.json", '{"report_kind": NaN}', "display_report_not_json"),
@@ -498,11 +724,25 @@ class DocumentedCommandTests(unittest.TestCase):
         self.assertLessEqual(display.seconds + camera_hud.SYNTHETIC_ALLOWANCE_SECONDS, scope.STEPS["B4"][1])
         plan, names = synthetic_targets.targets_schedule(display.seconds, display.dwell_seconds or 4.0,
                                                          display.stop_seconds or 3.0)
-        self.assertGreaterEqual(len(names), 10)  # Two whole cycles.
-        self.assertEqual((guide.script, guide.target_label, guide.allow_camera_input), ("targets", "bottle", True))
-        self.assertGreaterEqual(guide.seconds or 30, 25)
+        # The guide's margins: 110 s, five cycles of 23 s with four stops; a camera run of 30 s from Start whose
+        # reader is ready within 4 s records one whole cycle and a target's whole settled window.
+        self.assertEqual((display.seconds, display.dwell_seconds, display.stop_seconds), (110, 4.0, 3.0))
+        self.assertEqual((len(names), sum(kind == "stop" for kind, _ in plan)), (24, 4))
+        cycle = 5 * display.dwell_seconds + display.stop_seconds
+        settled = display.dwell_seconds - 0.2 - solver.SETTLE_SECONDS - solver.END_SECONDS
+        self.assertGreaterEqual(guide.seconds - 4, cycle + settled)
+        self.assertEqual((guide.script, guide.target_label, guide.allow_camera_input, guide.seconds, guide.rotation,
+                          guide.region), ("targets", "bottle", True, 30, 90, "0.07,0.33,0.93,0.97"))
+        self.assertEqual(guide.hold_start.name, guide.report.with_suffix(".go").name)  # The release file.
         self.assertEqual(solve.solve_alignment, [display.report, guide.report])
-        self.assertEqual((solve.region, solve.rotation), ("0.25,0.25,0.75,0.75", 90))
+        self.assertEqual((solve.region, solve.rotation, solve.accept_validation_reports),
+                         ("0.07,0.33,0.93,0.97", 90, False))
+        # The documented region parses for both commands, and its rectangle holds the five likely bottle places.
+        regions.Region(*regions.parse_region(guide.region), rotation=guide.rotation)
+        # The operator's release names the window's hold file.
+        import re
+        released = re.findall(r"^\s*touch (\S+)$", hud_tests.GuideAndTemplateTests.GUIDE.read_text(), re.M)
+        self.assertIn(str(guide.hold_start), released)
 
 
 if __name__ == "__main__":
