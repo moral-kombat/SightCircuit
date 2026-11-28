@@ -86,7 +86,7 @@ def capture(candidate, seconds, stop, progress=lambda report: None, want_preview
         if stop.is_set() or (deadline is not None and time.monotonic() >= deadline):
             report["status"] = "cancelled" if stop.is_set() else "deadline_expired"
             return report, None
-        if coredump.refusal():  # A process that cannot be kept from leaving a core file never reads a frame.
+        if coredump.apply_or_refuse():  # A process that cannot be kept from leaving a core file never reads a frame.
             report.update(status="error", reason=coredump.REFUSAL)
             return report, None
         backend = (backend_factory or NativeMirror)(candidate)

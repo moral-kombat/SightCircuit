@@ -87,7 +87,8 @@ def new_report(validation_only=False, *, record_session_tokens=False):
             "camera_freshness_verified": False,
             "session_tokens": unrecorded_session_tokens(SESSION_TOKENS_NOT_REPORTED if record_session_tokens
                                                         else SESSION_TOKENS_NOT_REQUESTED),
-            "scope": "Empirical visible-copy bounds only; unknown composition cannot qualify production masking"}
+            "scope": "Empirical visible-copy bounds only; unknown composition cannot qualify production masking",
+            **coredump.status()}
 
 
 def observe(candidate, seconds, stop, *, backend_factory, marker_client, config=ObserverConfig(),

@@ -1454,6 +1454,9 @@ def validate(helper=None):
               **gates.claims(), "validation_only": True, "images_saved": False,
               "pixels_in_report": False, "camera_opened": False, "display_started": False, "helper": None,
               "flows": {}, "start_hold_flows": {}, "exit_code": 1, **coredump.status()}
+    if not coredump.holds(report):  # A live run here would refuse: so does its validation, by name.
+        report["reason"] = coredump.REFUSAL
+        return report
     described = describe_helper(helper)
     fake = described is not None and described.get("backend") == "fake" and described.get("sdk_release") is None
     report["helper"] = {"fake": fake, "backend": "fake" if fake else "withheld"}

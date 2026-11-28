@@ -249,6 +249,7 @@ sigset_t stop_signals() {
     sigaddset(&set, SIGINT);
     sigaddset(&set, SIGTERM);
     sigaddset(&set, SIGHUP);
+    sigaddset(&set, SIGQUIT);  // Ctrl-\ or a direct SIGQUIT: a stop like SIGTERM, never a default (core) exit.
     return set;
 }
 const char* signal_name(int signal) {
@@ -256,6 +257,7 @@ const char* signal_name(int signal) {
         case SIGINT: return "SIGINT";
         case SIGTERM: return "SIGTERM";
         case SIGHUP: return "SIGHUP";
+        case SIGQUIT: return "SIGQUIT";
         default: return "signal";
     }
 }
@@ -1830,10 +1832,15 @@ int main(int argc, char** argv) {
     // A parent that closed the protocol pipe must not end the helper by SIGPIPE before its
     // final record: the write then fails with EPIPE, which emit() records and the exit code shows.
     std::signal(SIGPIPE, SIG_IGN);
+    // No core file: this process holds the raw frames. Both are set before anything is connected, and checked:
+    // the limit (which a piped core pattern ignores) and the dumpable flag (which the kernel always honours).
     rlimit no_core{};
     no_core.rlim_cur = 0;
     no_core.rlim_max = 0;
-    ::setrlimit(RLIMIT_CORE, &no_core);
+    rlimit core_now{};
+    const bool core_limit_zero = ::setrlimit(RLIMIT_CORE, &no_core) == 0 && ::getrlimit(RLIMIT_CORE, &core_now) == 0 &&
+                                 core_now.rlim_cur == 0 && core_now.rlim_max == 0;
+    const bool not_dumpable = ::prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0 && ::prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) == 0;
 
     const Options options = parse_arguments(argc, argv);
     if (options.help) {
@@ -1851,6 +1858,13 @@ int main(int argc, char** argv) {
 
     std::string reason;
     if (options.mode == Options::export_frames) {
+        // Said before any other record and before any packet: a diagnostic line, outside the export contract.
+        write_fd(STDERR_FILENO, record("protection").boolean("core_limit_zero", core_limit_zero)
+                                    .boolean("not_dumpable", not_dumpable).done() + "\n");
+        if (!core_limit_zero || !not_dumpable) {
+            note("sightcircuit-camera-helper: refused: core_files_not_prevented (no frame is read by a process that could leave a core file)");
+            return session.refuse("core_files_not_prevented");
+        }
         // Pixels leave only through a pipe or socket to the parent: never a file, never a terminal.
         struct stat protocol_stat{};
         if (::fstat(lifecycle::protocol_fd, &protocol_stat) != 0 ||

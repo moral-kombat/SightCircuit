@@ -45,6 +45,10 @@ LAUNCH_MARGIN_SECONDS = 10  # Connect, handshake and the end packet, beyond the 
 JOIN_SECONDS = 5.0  # For the reader and diagnostics threads after the helper is gone.
 MAX_DIAGNOSTIC_LINES = 256
 MAX_DIAGNOSTIC_LINE_BYTES = 8192
+# The helper's ``protection`` record (stderr, before any packet) is awaited this long once ``ready`` is read; a helper
+# that has not said both protections hold by then is stopped before its first frame is accepted.
+PROTECTION_WAIT_SECONDS = 2.0
+HELPER_UNPROTECTED = "helper_core_files_not_prevented"
 MAX_HELPER_BYTES = 256 * 1024 * 1024  # Largest binary hashed for the report.
 EXEC_FAILED_EXIT = 127
 TREE_EXCEPTION = "artifacts"  # The one ignored directory of the checkout a helper may live in.
@@ -165,6 +169,8 @@ class Diagnostics(threading.Thread):
         self.bytes = 0
         self.dropped_lines = self.non_json_lines = self.oversize_lines = 0
         self.error = None
+        self.protection = None  # The helper's ``protection`` record: its two booleans, the first such line only.
+        self.protection_seen = threading.Event()
 
     def run(self):
         pending = bytearray()
@@ -208,6 +214,9 @@ class Diagnostics(threading.Thread):
             message = json.loads(line.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             message = None
+        if isinstance(message, dict) and message.get("event") == "protection" and self.protection is None:
+            self.protection = {name: message.get(name) is True for name in coredump.FIELDS}
+            self.protection_seen.set()
         if not isinstance(message, dict):
             self.non_json_lines += 1
         elif len(self.lines) < MAX_DIAGNOSTIC_LINES:
@@ -218,16 +227,23 @@ class Diagnostics(threading.Thread):
     def report(self):
         return {"lines": list(self.lines), "line_count": len(self.lines), "dropped_lines": self.dropped_lines,
                 "non_json_lines": self.non_json_lines, "oversize_lines": self.oversize_lines, "bytes": self.bytes,
-                "read_error": self.error, "finished": not self.is_alive()}
+                "read_error": self.error, "finished": not self.is_alive(), "protection": self.protection}
+
+    def protected(self, timeout=PROTECTION_WAIT_SECONDS):
+        """Whether the helper said, before its first packet, that it can leave no core file (both booleans true)."""
+        self.protection_seen.wait(timeout)
+        return self.protection is not None and all(self.protection.values())
 
 
 class FrameReader(threading.Thread):
     """Reads the frames pipe with ``ExportReader``; a refusal sets ``stop`` and the pipe is drained until the helper is gone."""
 
-    def __init__(self, fd, limits, on_frame, stop, on_end=None, on_ready=None):
+    def __init__(self, fd, limits, on_frame, stop, on_end=None, on_ready=None, protected=None):
         super().__init__(name="camera-helper-frames", daemon=True)
         self.fd, self.limits, self.on_frame, self.stop = fd, limits, on_frame, stop
         self.on_end, self.on_ready = on_end, on_ready
+        self.protected = protected  # Asked at ``ready``: False stops the helper before a frame is accepted.
+        self.unprotected = False
         self.reader = ExportReader(fd, limits=limits)
         self.frames = 0
         self.error = None
@@ -245,6 +261,10 @@ class FrameReader(threading.Thread):
                         self.first_frame_monotonic = time.monotonic()
                     self.on_frame(frame_of(packet, self.reader.ready))
                 elif packet.kind == contract.KIND_READY:
+                    if self.protected is not None and not self.protected():
+                        self.unprotected = True
+                        self.stop.set()
+                        break
                     if self.on_ready is not None:
                         self.on_ready(packet.header)
                 else:
@@ -276,7 +296,7 @@ class FrameReader(threading.Thread):
     def report(self):
         report = self.reader.report()
         report.update(frames_delivered=self.frames, handler_error=self.error, finished=not self.is_alive(),
-                      end_received_monotonic_ns=self.end_received_monotonic_ns)
+                      end_received_monotonic_ns=self.end_received_monotonic_ns, helper_unprotected=self.unprotected)
         return report
 
 
@@ -333,7 +353,7 @@ def run_export(binary, limits, cameras, *, on_frame, stop=None, extra_args=(), t
     except (SightCircuitError, ValueError) as error:
         report.update(status="error", reason=getattr(error, "reason", str(error)), error=str(error))
         return report
-    if coredump.refusal():  # A process that cannot be kept from leaving a core file never receives a frame.
+    if coredump.apply_or_refuse():  # A process that cannot be kept from leaving a core file never receives a frame.
         report.update(status="error", reason=coredump.REFUSAL, error="Core files could not be prevented")
         return report
     command = helper_command(path, limits, cameras, extra_args, confirmed=confirmed)
@@ -348,8 +368,8 @@ def run_export(binary, limits, cameras, *, on_frame, stop=None, extra_args=(), t
     stop = threading.Event() if stop is None else stop
     frames_read, frames_write = os.pipe()
     diagnostics_read, diagnostics_write = os.pipe()
-    reader = FrameReader(frames_read, limits, on_frame, stop, on_end, on_ready)
     diagnostics = Diagnostics(diagnostics_read)
+    reader = FrameReader(frames_read, limits, on_frame, stop, on_end, on_ready, protected=diagnostics.protected)
     reader.start()
     diagnostics.start()
     started = time.monotonic()
@@ -378,8 +398,13 @@ def finish_report(report, supervised, reader, diagnostics):
     exit_code = supervised.get("helper_exit_code")
     refusal = stream["refusal"]
     truncated = refusal is not None and refusal["reason"] in EXIT_BEFORE_END  # The helper left mid-stream.
+    unprotected = stream["helper_unprotected"] or (logged["protection"] is not None and
+                                                   not all(logged["protection"].values()))
     if not stream["finished"] or not logged["finished"]:
         report.update(status="error", reason="helper_streams_still_open", cleanup_ok=False)
+    elif unprotected:  # The helper could have left a core file: no frame of it was accepted.
+        report.update(status="error", reason=HELPER_UNPROTECTED,
+                      error="The helper did not say that it can leave no core file")
     elif stream["handler_error"] is not None:
         report.update(status="error", reason="frame_handler_failed", error=stream["handler_error"])
     elif outcome == "cancelled":  # A stream the stop cut short is the cancellation's consequence.

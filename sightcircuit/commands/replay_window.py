@@ -17,6 +17,7 @@ from sightcircuit.detection import DEFAULT_DETECTOR, DETECTORS, POC_THRESHOLD, c
 from sightcircuit.gates import LIVE_IMAGE_INPUT
 from sightcircuit.pipeline import LatestResultSink, Pipeline, report_fields
 from sightcircuit.sources.replay import ReplaySource
+from sightcircuit.runtime import coredump
 from sightcircuit.sources.recording import RecordingError, latest_recording
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -149,6 +150,7 @@ def check_display_libraries(QtCore):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process decodes recordings or private stills.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", nargs="?", help="Defaults to newest Arcturus stereo recording")
     parser.add_argument("--video-stream", type=int, default=0, help="Video-track ordinal; no left/right assumption")

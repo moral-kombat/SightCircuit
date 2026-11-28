@@ -155,11 +155,13 @@ def main(argv=None):
         parser.error("--preview requires --read")
     source = args.source.expanduser().absolute()
     report = new_report()
-    old_term = signal.signal(signal.SIGTERM, _stop_signal)
+    # SIGQUIT (Ctrl-\\, which reaches the reader in the same foreground group) is a stop like SIGTERM: the reader
+    # ends, the temporary preview directory is removed and the report is printed.
+    previous = {number: signal.signal(number, _stop_signal) for number in (signal.SIGTERM, signal.SIGQUIT)}
     try:
         discovery = inspect_source(source)
         report.update(status="discovery_only", source=discovery, exit_code=0)
-        if args.read and coredump.refusal():  # No frame is read by a process that could leave a core file.
+        if args.read and coredump.apply_or_refuse():  # No frame is read by a process that could leave a core file.
             report.update(status="error", reason=coredump.REFUSAL, exit_code=1)
         elif args.read:
             with tempfile.TemporaryDirectory(prefix="sightcircuit-shm-") as temporary:
@@ -183,7 +185,8 @@ def main(argv=None):
         number = error.number if isinstance(error, StopRequested) else signal.SIGINT
         report.update(status="cancelled", reason="signal", signal=number, exit_code=128 + number)
     finally:
-        signal.signal(signal.SIGTERM, old_term)
+        for number, handler in previous.items():
+            signal.signal(number, handler)
     print(json.dumps(report, indent=2))
     return report["exit_code"]
 

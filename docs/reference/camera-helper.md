@@ -81,7 +81,7 @@ its last component (links in earlier components are followed, and the opened
 directory's owner and mode decide), judged by its descriptor, and the lock is
 created relative to that descriptor), then print a notice on the terminal and read a typed `yes` from standard
 input, which must be a terminal; nothing skips the confirmation. Stop signals
-(`SIGINT`, `SIGTERM`, `SIGHUP`) are blocked around SDK calls and collected
+(`SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`) are blocked around SDK calls and collected
 between them, so a cancellation always ends with the reader disabled, the end
 control state read and the session closed (`outcome: cancelled`, exit 130). A
 SIGALRM watchdog, armed per SDK call for twice the connect timeout plus the
@@ -537,27 +537,63 @@ pipeline's.
 
 ## No core files
 
-No process that holds camera frames can leave a core file, which would be a
-copy of its memory and so of the pixels the consent rule forbids saving. The
-helper sets `RLIMIT_CORE` to 0 and clears its dumpable flag itself. Every
-Python command that can hold frames from a live source (`camera_recognize`,
-`camera_guide`, `camera_hud`, the mirror commands and `shm_capture_check`)
-calls `sightcircuit.runtime.coredump.forbid_core_files()` first in its
-`main`, before any source is opened: `RLIMIT_CORE` soft and hard 0, which
-everything it launches inherits and cannot raise again (the overlay bridge
-and presence watcher hold no pixels in any case), and
-`prctl(PR_SET_DUMPABLE, 0)`. A mirror worker interpreter calls it again, as
-exec resets the dumpable flag. The report says what holds, as two booleans:
-`core_limit_zero` and `not_dumpable` (in `camera_hud`'s `command` block, at
-the top of `camera_recognize`'s and `camera_guide`'s reports and their
-validation reports, and in the mirror capture block). On Linux, if either does
-not hold, the camera source refuses to launch the helper and the mirror source
-to open the device (`core_files_not_prevented`); elsewhere the booleans are
-false and the run goes on. A native abort (SIGABRT) or fault cannot be made
-safe by a handler and still ends the process; these two settings are what keep
-it from leaving a core file. `tests/test_coredump.py` checks the settings from
-inside a validation run, that an abort leaves no core file, and that every
-command which can open a live source makes the call.
+No process that holds camera frames, or the pixels of a Frame recording or a
+private still, can leave a core file: it would be a copy of that process's
+memory, and so of pixels the consent rule forbids saving. Two settings do it.
+`RLIMIT_CORE` soft and hard 0 is inherited by every child, which cannot raise
+it again; the dumpable flag cleared with `prctl(PR_SET_DUMPABLE, 0)` is reset
+by exec. The flag is the one that counts on the headset: where the core
+pattern is a pipe (systemd-coredump) the kernel does not apply the limit, but
+it never dumps a process that is not dumpable.
+
+- **The helper** sets and checks both before it connects to anything. In the
+  export mode its first stderr line, before any other record or packet, is a
+  `protection` record with `core_limit_zero` and `not_dumpable`. This is a
+  diagnostic line, not a contract packet field, so the contract digest does
+  not change. If either is false the helper ends `core_files_not_prevented`
+  without opening the reader. The camera source waits for that record when it
+  reads `ready` and accepts no frame from a helper that has not said both hold
+  (`helper_core_files_not_prevented`). `tools/shm_reader.cpp` sets and checks
+  both too.
+- **The live sources** apply both themselves, right before they open:
+  `run_export` before the helper is launched (it is the only place that reads
+  a live helper's stream with `ExportReader`), and `mirror.capture` before
+  the device. On Linux they refuse by name (`core_files_not_prevented`) when
+  either does not hold, whatever entry point called them.
+- **The commands** call `sightcircuit.runtime.coredump.forbid_core_files()`
+  first in their entry function, before any source is opened:
+  - `camera_recognize`, `camera_guide`, `camera_hud`, `mirror_check`,
+    `mirror_recognize`, `hud_marker_observer`, `fallback_measure` and
+    `shm_capture_check`, which can hold live frames. Their workers re-enter
+    the same function, and a mirror worker interpreter calls it again.
+  - `replay_window`, `evaluate_detectors`, `annotate_boxes` and
+    `replay_decode_check`, which decode Frame recordings or private stills.
+- **Left alone:** `recording_check` and `recording_growth_check` read MP4
+  headers only. `live_pipeline`, `evaluate_mask_fill`, the still panel and
+  `smoke_check` see only synthetic frames, public fixtures or the public seed
+  set. The status and documentation tools hold no images.
+  `tests/test_coredump.py` scans for a command that reaches a live source and
+  is not on the list.
+
+The report states what holds as two booleans, `core_limit_zero` and
+`not_dumpable`:
+
+- in `camera_hud`'s `command` block;
+- at the top of `camera_recognize`'s and `camera_guide`'s reports and their
+  validation reports;
+- in the mirror capture and recognition reports and in `hud_marker_observer`'s
+  report.
+
+A validation that finds either missing on Linux fails `core_files_not_prevented`,
+as a live run would refuse. Elsewhere the booleans may be false and the run
+goes on.
+
+A native abort (SIGABRT) or fault cannot be made safe by a handler and still
+ends the process; these settings are what keep it from leaving a core file.
+`tests/test_coredump_abort.py` shows it: a control process writes a core file
+and a protected one does not. That proof needs an interpreter whose hard limit
+is not yet 0, so CI runs it alone before the suite, with the core pattern
+pointed at a temporary directory.
 
 ## Build
 

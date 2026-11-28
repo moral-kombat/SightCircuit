@@ -683,6 +683,9 @@ def validate(helper=None, bridge=None):
               **gates.claims(), "validation_only": True, "images_saved": False, "pixels_in_report": False,
               "camera_opened": False, "command": command, "helper": None, "camera": None, "camera_panel": None,
               "presence_end": None, "synthetic_rows": None, "synthetic_boxes": None, "synthetic_targets": None}
+    if not coredump.holds(command):  # A live run here would refuse: so does its validation, by name.
+        report["reason"] = command["refusal"] = coredump.REFUSAL
+        return finish(report, VALIDATION_BLOCKS, "validate")
     described = describe_helper(helper)
     fake = described is not None and described.get("backend") == "fake" and described.get("sdk_release") is None
     report["helper"] = {"backend": camera_stage._identifier((described or {}).get("backend"), None), "fake": fake,

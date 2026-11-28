@@ -6,15 +6,19 @@ and the memory of a process that receives exported frames holds pixels; the
 headset collects core files (systemd-coredump). So every command that can
 hold frames from a live source calls ``forbid_core_files()`` first thing in
 its ``main``, before any source is opened (``tests/test_coredump.py`` holds
-the list and finds a command that forgets it), and the two live sources
-refuse to start in a process where it was called and did not take
-(``refusal``).
+the list and finds a command that forgets it). The live sources do not rely
+on that: right before a source opens they apply it again themselves
+(``apply_or_refuse``) and refuse, on Linux, when it does not hold, so no
+entry point, harness or future command can hold a frame unprotected.
 
 What it does, on Linux: ``RLIMIT_CORE`` soft and hard to 0, which every child
 inherits and an unprivileged child cannot raise again, and
 ``prctl(PR_SET_DUMPABLE, 0)`` through ``ctypes``, which the kernel resets on
-``execve`` (a launched program is covered by the inherited limit, and the
-camera helper sets both for itself). Elsewhere: the limit where the
+``execve`` (a launched program keeps the inherited limit; the camera helper
+and the shared-memory reader set both for themselves and the helper says so
+before its first packet). The flag matters most: where the core pattern is a
+pipe (systemd-coredump) the kernel does not apply the limit, but it never
+dumps a process that is not dumpable. Elsewhere: the limit where the
 ``resource`` module has it (macOS), nothing on Windows (no ``resource``, no
 ``prctl``); the run goes on and the report's booleans say what holds.
 
@@ -33,7 +37,6 @@ except ImportError:  # Windows: no rlimits.
 PR_GET_DUMPABLE, PR_SET_DUMPABLE = 3, 4  # <linux/prctl.h>
 REFUSAL = "core_files_not_prevented"
 FIELDS = ("core_limit_zero", "not_dumpable")
-_attempted = False
 
 
 def _prctl():
@@ -65,11 +68,9 @@ def forbid_core_files():
     """Make this process unable to leave a core file; returns ``status()`` afterwards, for the report.
 
     Never raises: a step the platform does not have, or that fails, is left
-    out, and the returned booleans say so (on Linux ``refusal`` then stops a
+    out, and the returned booleans say so (on Linux ``apply_or_refuse`` then stops a
     live source from starting).
     """
-    global _attempted
-    _attempted = True
     if resource is not None and hasattr(resource, "RLIMIT_CORE"):
         try:
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -81,8 +82,14 @@ def forbid_core_files():
     return status()
 
 
-def refusal():
-    """``REFUSAL`` on Linux when ``forbid_core_files`` was called in this process and either part does not hold."""
-    if _attempted and sys.platform.startswith("linux") and not all(status().values()):
-        return REFUSAL
-    return None
+def holds(protection):
+    """Whether a status (``status()`` or a report's two booleans) is enough here: both true on Linux; anything elsewhere."""
+    return not sys.platform.startswith("linux") or all(protection.get(name) is True for name in FIELDS)
+
+
+def apply_or_refuse():
+    """Apply ``forbid_core_files`` now; ``REFUSAL`` on Linux when either part does not hold, else None.
+
+    The live sources call it right before they open, whatever the caller did.
+    """
+    return None if holds(forbid_core_files()) else REFUSAL
