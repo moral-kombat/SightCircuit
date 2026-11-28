@@ -187,6 +187,24 @@ fixed in the cloud (#76) and unverified on Turnip; offline review follow-up 2
 (the bridge's six-second connection budget) needs its device check, now on the
 helper-plus-bridge path.
 
+Candidate, not scheduled (the owner, 2026-11-28: "Yes note it as a
+candidate"): N3, a smaller camera export. The camera service delivers both
+colour cameras as a set, 2464 by 2464 each, 60 sets a second
+([E97](evidence/e097.md), [E102](evidence/e102.md)). The helper releases
+every set and converts only the left image of one set in twelve (5 a second),
+so the right camera costs no conversion today and there is nothing to save by
+"using one camera". What is moved is large all the same: each exported frame
+is the whole image in BGR3, about 18 MB, so about 91 MB a second, of which
+`region.prepare` keeps the centre half and resizes it to at most 960 pixels.
+Cropping to the region and downscaling inside the helper's conversion step
+would cut the exported data by four times or more. The time budget as measured
+does not need it ([E103](evidence/e103.md): input age p95 24.8 ms and one
+detector's inference p95 27.6 to 35.4 ms, against 200 ms). It is the first
+thing to build if the displayed runs' step timings, the 400 ms
+capture-to-display bound or the worn headset's temperature call for it. It
+changes the export contract, so the helper is rebuilt and the change
+independently reviewed; nothing more would be saved or shown than today.
+
 #### Camera display decisions (answered 2026-11-16)
 
 The owner took every recommended answer ("Yes, take all (Recommended)"),
