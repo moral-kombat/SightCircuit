@@ -66,9 +66,9 @@ SYNTHETIC_BOXES_NOTICE = (
 SYNTHETIC_TARGETS_NOTICE = (
     "camera_hud --synthetic-targets: shows one target box at a time on a transparent panel in the middle of the "
     "view in the headset, for the bounds shown below: centre, left, right, up, down, a few seconds each, then "
-    "again after a pause in which the panel must go blank within about a second. The wearer holds the bottle at "
-    "arm's length so that it sits inside the box, and moves it when the box moves. The boxes are drawn here and "
-    "come from no camera: no camera is opened by this command and nothing is detected. Nothing is saved but the "
+    "again after a pause in which the panel must go blank within about a second. The wearer holds the bottle in "
+    "the box, nearer or farther until it just fills the box from top to bottom, and moves it when the box moves. "
+    "The boxes are drawn here and come from no camera: no camera is opened by this command and nothing is detected. Nothing is saved but the "
     "report of counts and timings, printed on this terminal and written to a file only if you named --report. "
     "The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes starts this "
     "one run; it is not an approval and creates no scope record.")

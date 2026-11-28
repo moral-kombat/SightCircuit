@@ -38,6 +38,7 @@ from sightcircuit.hud.observation import (  # noqa: E402
 from sightcircuit.hud.scene import analyze_still  # noqa: E402
 from sightcircuit.hud.marker import STOP_GRACE_SECONDS, MarkerClient  # noqa: E402
 from sightcircuit.overlay import bridge_closed_cleanly  # noqa: E402
+from sightcircuit.runtime import coredump  # noqa: E402
 from sightcircuit.runtime.guard import stop_on_signals, supervise  # noqa: E402
 from sightcircuit.sources.mirror import capture  # noqa: E402
 from sightcircuit.sources.mirror_device import discover, select_candidate  # noqa: E402
@@ -86,7 +87,8 @@ def new_report(validation_only=False, *, record_session_tokens=False):
             "camera_freshness_verified": False,
             "session_tokens": unrecorded_session_tokens(SESSION_TOKENS_NOT_REPORTED if record_session_tokens
                                                         else SESSION_TOKENS_NOT_REQUESTED),
-            "scope": "Empirical visible-copy bounds only; unknown composition cannot qualify production masking"}
+            "scope": "Empirical visible-copy bounds only; unknown composition cannot qualify production masking",
+            **coredump.status()}
 
 
 def observe(candidate, seconds, stop, *, backend_factory, marker_client, config=ObserverConfig(),
@@ -265,6 +267,7 @@ def bounded_report(report):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--observe-calibration", action="store_true")
     parser.add_argument("--allow-mirror-observation", action="store_true")

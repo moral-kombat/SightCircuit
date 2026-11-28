@@ -17,6 +17,7 @@ import sys
 if not __package__:  # Run as a file: import this checkout's packages without installation.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sightcircuit import mask_fill_evaluation as fills
+from sightcircuit.runtime import coredump
 from sightcircuit.detection import DETECTORS, create_detector, describe
 from sightcircuit.errors import SightCircuitError
 
@@ -66,6 +67,7 @@ def print_summary(rows):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process decodes images or recordings.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--detector", choices=DETECTORS, action="append", help="Repeatable; default: all")
     parser.add_argument("--fill", choices=fills.FILLS, action="append", help="Repeatable; default: all")

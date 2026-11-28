@@ -149,6 +149,22 @@ class NoSkipLists(unittest.TestCase):
             with self.subTest(module=module):
                 self.assertTrue((ROOT / module).is_file(), f"{module} is pinned in check-jobs.yml but absent")
 
+    def test_the_core_file_abort_proof_runs_alone_before_the_suite_and_cannot_skip(self):
+        # tests/test_coredump_abort.py proves nothing after any test applied the protection in the same interpreter
+        # (the hard core limit is then 0): it must run first, alone, with a core pattern it can see and an unlimited
+        # limit, and be named on a no-skip run so that a skip fails the job.
+        native = (WORKFLOWS / "check-jobs.yml").read_text().split("\n  replay:\n", 1)[0]
+        steps = re.split(r"(?m)^      - ", native)
+        index = next((number for number, step in enumerate(steps) if "tests/test_coredump_abort.py" in step), None)
+        self.assertIsNotNone(index, "the step that runs tests/test_coredump_abort.py alone is gone")
+        step = steps[index]
+        self.assertIn("sudo sysctl -w kernel.core_pattern=", step)
+        self.assertIn("ulimit -c unlimited", step)
+        self.assertRegex(step, r"python3 scripts/run_tests_no_skips\.py tests/test_coredump_abort\.py\s*$")
+        self.assertNotIn("--all", step)
+        suite = next(number for number, step in enumerate(steps) if "run_tests_no_skips.py --all" in step)
+        self.assertLess(index, suite, "the abort proof must run before the suite")
+
 
 if __name__ == "__main__":
     unittest.main()

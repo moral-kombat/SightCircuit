@@ -93,9 +93,11 @@ typed stays in its input queue, as before), the helper is launched with the
 same arguments, and the status and exit code are what they were; the report
 only gains the times.
 
-Ctrl+C or SIGTERM cancels: the primitive sends the helper SIGTERM, which the
-helper collects between SDK calls and answers with an `end` packet of reason
-`stop_signal`; the command exits 128 + signal.
+Ctrl+C, Ctrl-\\ (SIGQUIT) or SIGTERM cancels: the primitive sends the helper
+SIGTERM, which the helper collects between SDK calls and answers with an `end`
+packet of reason `stop_signal`; the command exits 128 + signal. The command
+cannot leave a core file ([no core files](../reference/camera-helper.md#no-core-files);
+the report's `core_limit_zero` and `not_dumpable`).
 
 ## Run it
 

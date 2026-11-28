@@ -99,9 +99,12 @@ from the window's own size.
    seconds while it was held in view"), the report's path and **Close**,
    which can be clicked after the result has been up for 3 seconds.
 
-Stop, closing the window or a signal during the run (SIGINT, SIGTERM, or the
-SIGHUP of a dropped SSH session or a closed terminal) ends the helper cleanly
-and still leaves the report. One launch is one run: a second run is a second
+Stop, closing the window or a signal during the run (SIGINT, SIGTERM, the
+SIGQUIT of Ctrl-\\, or the SIGHUP of a dropped SSH session or a closed
+terminal) ends the helper cleanly and still leaves the report. Neither of the
+command's processes can leave a core file
+([no core files](../reference/camera-helper.md#no-core-files); the report's
+`core_limit_zero` and `not_dumpable`). One launch is one run: a second run is a second
 launch, a second notice and a second Start.
 
 ### A pointer interface that cannot be worked by accident
@@ -199,8 +202,9 @@ ready, with the bar running for 28 seconds. What it is for is in
 [the scan](#the-scan-where-in-the-image-and-which-way-up) below.
 
 `--script targets` (item B4) is one instruction too, marked `in_view` when
-the reader is ready: "Hold the bottle at arm's length, inside the box the
-headset shows. When the box moves, move the bottle with it"; see
+the reader is ready: "Hold the bottle inside the box the headset shows,
+nearer or farther until it just fills the box from top to bottom. When the
+box moves, move the bottle with it"; see
 [the targets](#the-targets-the-box-panels-alignment-item-b4) below.
 
 Marks are from the [closed vocabulary](camera-recognize.md#times-marks-and-the-target-summary)
@@ -287,8 +291,9 @@ scan is for.
 ### The targets: the box panel's alignment (item B4)
 
 `--script targets` is one instruction for the whole run, as the scan, with
-no click after Start: hold the bottle at arm's length inside the box the
-headset shows, and move it when the box moves. The headset's boxes come from
+no click after Start: hold the bottle inside the box the headset shows,
+nearer or farther until it just fills the box from top to bottom, and move
+it when the box moves. The headset's boxes come from
 `camera_hud --synthetic-targets`, launched beside this run under its own B4
 record; this window shows nothing of them and knows nothing of their
 times. `--region` and `--rotation` are taken as for `positions`. The report

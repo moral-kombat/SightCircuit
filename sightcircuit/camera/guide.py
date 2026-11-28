@@ -20,8 +20,9 @@ which this module does not import: the script is only what the wearer is
 told). ``targets`` (work-order item B4) is one instruction for the whole run
 too: the headset shows a plain target box at five places in turn
 (``camera_hud --synthetic-targets``, launched beside this run by the Frame
-manager), and the wearer holds the target at arm's length inside the box and
-moves it when the box moves; the run records where it is in the camera's
+manager), and the wearer holds the target inside the box, nearer or farther
+until it just fills it from top to bottom, and moves it when the box moves;
+the run records where it is in the camera's
 picture, for ``camera_hud --solve-alignment``. This window shows nothing of
 the headset's targets and knows nothing of their times. What will happen is
 shown before Start (``plan_lines``).
@@ -156,8 +157,8 @@ def scan_steps(max_seconds):
 
 SCAN_STEPS = scan_steps(30)
 # The targets script (item B4): one instruction for the whole run, its bar tied to the run's bound as the scan's.
-TARGETS_TEXT = ("Hold the {target} at arm's length, inside the box the headset shows. When the box moves, move the "
-                "{target} with it")
+TARGETS_TEXT = ("Hold the {target} inside the box the headset shows, nearer or farther until it just fills the box "
+                "from top to bottom. When the box moves, move the {target} with it")
 
 
 def targets_steps(max_seconds):
@@ -197,8 +198,8 @@ PLANS = {
     SCRIPT_TARGETS: (
         "This run takes about 30 seconds. No click is needed after Start.",
         "The headset shows a box at the centre, left, right, top and bottom of your view in turn, a few seconds each.",
-        "Hold the {target} at arm's length so that it sits inside the box. When the box moves, move the {target} "
-        "with it, and hold it still until the box moves again. Keep the headset on."),
+        "Hold the {target} inside the box, nearer or farther until it just fills the box from top to bottom. When the "
+        "box moves, move the {target} with it, and hold it still until the box moves again. Keep the headset on."),
 }
 START_REMINDERS = {
     SCRIPT_REMOVAL: "Hold the {target} about half a metre in front of you, and keep holding it when you click Start.",

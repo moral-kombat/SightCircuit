@@ -47,6 +47,7 @@ from sightcircuit.hud.marker import MarkerClient, validate_visibility_evidence  
 from sightcircuit.hud.observation import locate_copies, native_bgr  # noqa: E402
 from sightcircuit.overlay import (  # noqa: E402
     BRIDGE_INPUT_POLL_NS, VISIBILITY_TERMINAL_DEADLINE_NS, bridge_closed_cleanly)
+from sightcircuit.runtime import coredump  # noqa: E402
 from sightcircuit.runtime.guard import stop_on_signals, supervise  # noqa: E402
 from sightcircuit.runtime.manifest import verify_manifest  # noqa: E402
 from sightcircuit.sources.mirror import capture  # noqa: E402
@@ -122,7 +123,7 @@ def new_report(validation_only=False, *, cycles=DEFAULT_CYCLES):
                        "terminal_deadline_ns": VISIBILITY_TERMINAL_DEADLINE_NS,
                        "marker_input_poll_ns": MARKER_INPUT_POLL_NS, "last_request_margin_ns": LAST_REQUEST_MARGIN_NS,
                        "hide_cap_slack_ns": HIDE_CAP_SLACK_NS, "cycle_reserve_ns": CYCLE_RESERVE_NS},
-            **{name: {"measured": False} for name in MEASUREMENTS}}
+            **{name: {"measured": False} for name in MEASUREMENTS}, **coredump.status()}
 
 
 def frame_record(sequence, observed_ns, image):
@@ -298,6 +299,12 @@ def measure(candidate, seconds, cycles, stop, *, backend_factory, marker_client,
     capture_thread = None
     marker_started = False
     try:
+        # Before the bridge or the mirror: a run (and so its validation) refuses by name in a process that could
+        # leave a core file; the error's text is the report's reason.
+        refusal = coredump.apply_or_refuse()
+        report.update(coredump.status())  # What holds now, applied here whatever the caller did.
+        if refusal:
+            raise RuntimeError(refusal)
         marker_client.check_built()
         marker_client.start_marker(seconds, stop, allow_calibration_output=allow_calibration_output)
         marker_started = True
@@ -534,6 +541,7 @@ def validate_worker_report(report, returncode):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--measure-fallback", action="store_true", help="the device run (its own approval)")
     parser.add_argument("--allow-mirror-observation", action="store_true")

@@ -706,6 +706,8 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(os.environ.get("XDG_RUNTIME_DIR"), before)
         self.assertEqual((code, report["report_kind"], report["status"], report["reason"]),
                          (0, "camera_hud_validation", "validated", None))
+        if sys.platform.startswith("linux"):  # No core file from the process that holds the frames.
+            self.assertEqual((report["command"]["core_limit_zero"], report["command"]["not_dumpable"]), (True, True))
         self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)
         self.assertEqual((report["validation_only"], report["camera_opened"], report["images_saved"],
                           report["pixels_in_report"]), (True, False, False, False))
@@ -1833,9 +1835,9 @@ class SignalTests(DeviceModeCase):
         import threading
         threads = threading.active_count()
         # A signal the timer sends after the command has returned must not reach the test runner's own handler.
-        for item in (signal.SIGINT, signal.SIGTERM):
+        for item in (signal.SIGINT, signal.SIGTERM, signal.SIGQUIT):
             signal.signal(item, lambda number, frame: None)
-        handlers = {item: signal.getsignal(item) for item in (signal.SIGINT, signal.SIGTERM)}
+        handlers = {item: signal.getsignal(item) for item in (signal.SIGINT, signal.SIGTERM, signal.SIGQUIT)}
         with mock.patch.object(camera_hud, "create_detector", return_value=camera_hud.ValidationDetector()):
             if to_bridge:
                 with self.terminal_signal(after, number, repeat):
@@ -1859,6 +1861,8 @@ class SignalTests(DeviceModeCase):
     def test_any_number_of_signals_leave_the_camera_runs_own_report(self):
         for name, number, repeat, after in (("two SIGINTs 60 ms apart", signal.SIGINT, 2, 2.0),
                                             ("two SIGTERMs", signal.SIGTERM, 2, 2.0),
+                                            # Ctrl-\\ four seconds in: a SIGTERM, not a core dump without teardown.
+                                            ("one SIGQUIT", signal.SIGQUIT, 1, 4.0),
                                             ("five SIGINTs", signal.SIGINT, 5, 2.0)):
             path, record = self.staged("L-D4")
             self.log.unlink(missing_ok=True)
@@ -1904,6 +1908,13 @@ class SignalTests(DeviceModeCase):
                 self.assertEqual(report["bridge"]["final_report"]["exit_code"], 0)
                 if report["bridge"]["error"] is not None:
                     self.assertIs(report["end"]["bridge_left_on_stop"], True)
+
+    def test_a_terminals_ctrl_backslash_is_a_cancelled_run_with_the_tile_taken_down(self):
+        # SIGQUIT to this process and to the bridge, four seconds in: no core dump, no lost report, a HideOverlay.
+        path, record = self.staged("L-D4")
+        code, report, _ = self.run_signalled(self.camera_line(path), 4.0, signal.SIGQUIT, to_bridge=True)
+        self.assert_a_real_cancelled_run(code, report, record, signal.SIGQUIT)
+        self.assertEqual((code, report["cleanup"]["ok"]), (131, True))
 
     def test_a_bridge_failure_without_a_signal_is_still_an_error(self):
         path, _ = self.staged("L-D4")

@@ -19,7 +19,7 @@ if not __package__:  # Run as a file (self-spawned worker): import the package b
 
 from sightcircuit.convert import native_bgr
 from sightcircuit.detection import DEFAULT_DETECTOR, DETECTORS, POC_THRESHOLD
-from sightcircuit.runtime import output
+from sightcircuit.runtime import coredump, output
 from sightcircuit.runtime.live import new_mirror_report as new_report, run_recognition
 from sightcircuit.sources.mirror import launch
 from sightcircuit.sources.mirror_device import discover
@@ -86,6 +86,7 @@ def resolved(path):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--capture", action="store_true", help="Opt in to bounded mirror capture/inference; default only discovers metadata")
     parser.add_argument("--device", help="Verified SteamVR virtual node; no physical fallback")

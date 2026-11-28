@@ -111,7 +111,7 @@ from sightcircuit.frame import DETECTOR_PIXELS, DetectionResult
 from sightcircuit.hud.contract import MAX_DISPLAY_AGE_MS
 from sightcircuit.latest import LatestSlot
 from sightcircuit.pipeline import TimingSample
-from sightcircuit.runtime import guard
+from sightcircuit.runtime import coredump, guard
 from sightcircuit.sources import camera_helper
 
 REPORT_KIND = "camera_recognition"
@@ -153,7 +153,7 @@ def new_report(mode):
             "labels_seen": [], "maximum_pending_frames": 1, "maximum_input_observation_age_ms": MAX_DISPLAY_AGE_MS,
             "inference_p95_budget_ms": LIVE_INFERENCE_P95_BUDGET_MS, "inference_p95_within_budget": None,
             "confidence_is_calibrated_probability": False, "scope": SCOPE,
-            "presence_watch": presence.not_requested()}
+            "presence_watch": presence.not_requested(), **coredump.status()}
 
 
 def frame_record(frame, result, image, input_age_ms, processing_ms, *, clock=None, target_label=None, threshold=0.0,
@@ -626,6 +626,8 @@ def validate(limits=fake_export.LIMITS):
                   invalid_stream_count=len(invalid), invalid_streams_failed=failures, frames_received=valid["frames"],
                   frames_processed=0,
                   status="validated" if valid["ok"] and undecided["ok"] and not failures else "validation_failed")
+    if not coredump.holds(report):  # A live run here would refuse: so does its validation, by name.
+        report.update(status="validation_failed", reason=coredump.REFUSAL)
     report["exit_code"] = 0 if report["status"] == "validated" else 1
     return report
 
@@ -650,6 +652,7 @@ def parse_cameras(text):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--allow-camera-input", action="store_true",
                         help="Opt in to launching the camera helper and running the detectors on its frames (Camera Data)")

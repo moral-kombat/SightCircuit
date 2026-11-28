@@ -128,7 +128,8 @@ class InvalidStreamTests(unittest.TestCase):
 
     def test_the_catalogue_covers_every_named_reason_and_every_rule(self):
         reasons = {expected.split(":")[0] for _, expected in fake_export.INVALID.values()}
-        named = {reason.split(":")[0] for reason in REASONS} - {"read_failed"}
+        # Not stream rules: a read error, and a process that could leave a core file (no stream can exercise it).
+        named = {reason.split(":")[0] for reason in REASONS} - {"read_failed", "core_files_not_prevented"}
         self.assertEqual(named - reasons, set(), "a reason no fake stream exercises")
         self.assertEqual(reasons - named, set(), "a reason the module does not name")
         rules = {rule for rule in contract.STREAM_RULES}

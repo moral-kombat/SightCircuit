@@ -68,7 +68,7 @@ and on which axis of the image the target was found (a turn and its opposite
 are hard to tell apart on a bottle; the positions script settles which way
 up). A detector that fails part way is dropped and named, and the other
 carries on; a scan's summary has no coverage, which would read as G7's. ``targets`` (item B4): one
-instruction for the whole run, the target held at arm's length inside the box the headset shows and moved
+instruction for the whole run, the target held inside the box the headset shows, filling it from top to bottom, and moved
 when the box moves (``camera_hud --synthetic-targets``, run beside it); the report's per-frame target records
 and acquire times are what ``camera_hud --solve-alignment`` joins with the display's report. ``--region`` and
 ``--rotation`` give the other three scripts one fixed region (``sightcircuit.camera.region``).
@@ -85,8 +85,8 @@ steps with their marks, the steps not reached, whether the watch was held,
 and the wearer's observations from closed choices only (no free text
 anywhere). ``--report`` is required, is checked before the window opens (a
 new ``.json`` path in an existing directory that can be written to) and is
-never overwritten. Stop, closing the window or a signal (SIGINT, SIGTERM or
-SIGHUP) ends the helper and still leaves the report. One launch is one run:
+never overwritten. Stop, closing the window or a signal (SIGINT, SIGTERM, SIGHUP
+or SIGQUIT) ends the helper and still leaves the report. One launch is one run:
 a second run is a second launch, a second notice and a second Start.
 
 ``--hold-start PATH`` (item L18, after E103, where the wearer clicked Start
@@ -142,7 +142,7 @@ from sightcircuit.commands import camera_recognize
 from sightcircuit.detection import DEFAULT_DETECTOR, DETECTORS, POC_THRESHOLD, class_names
 from sightcircuit.errors import SightCircuitError
 from sightcircuit.frame import Detection, DetectionResult
-from sightcircuit.runtime import guard
+from sightcircuit.runtime import coredump, guard
 from sightcircuit.sources import camera_helper
 
 MAX_SECONDS, MAX_FRAMES, MAX_FPS = camera_recognize.MAX_SECONDS, camera_recognize.MAX_FRAMES, camera_recognize.MAX_FPS
@@ -162,7 +162,7 @@ HELPER_GONE_MARGIN_SECONDS = camera_helper.LAUNCH_MARGIN_SECONDS
 EARLY_STOP_GRACE_SECONDS = 3.0  # A stop during the launch waits this long for the helper's ready, so it ends cleanly.
 WORKER_FLAG, WORKER_FD_FLAG = "--worker", "--worker-fd"
 HANDSHAKE_SECONDS = 5.0
-SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name))
+SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, name))
 FAKE_HELPER = "artifacts/camera-helper-fake/sightcircuit-camera-helper-fake"  # scripts/build_camera_helper.sh --fake
 DESCRIBE_TIMEOUT_SECONDS = 10
 VALIDATION_KIND = "camera_guide_validation"
@@ -1453,7 +1453,10 @@ def validate(helper=None):
     report = {"report_kind": VALIDATION_KIND, "schema_version": 2, "status": "validation_failed", "reason": None,
               **gates.claims(), "validation_only": True, "images_saved": False,
               "pixels_in_report": False, "camera_opened": False, "display_started": False, "helper": None,
-              "flows": {}, "start_hold_flows": {}, "exit_code": 1}
+              "flows": {}, "start_hold_flows": {}, "exit_code": 1, **coredump.status()}
+    if not coredump.holds(report):  # A live run here would refuse: so does its validation, by name.
+        report["reason"] = coredump.REFUSAL
+        return report
     described = describe_helper(helper)
     fake = described is not None and described.get("backend") == "fake" and described.get("sdk_release") is None
     report["helper"] = {"fake": fake, "backend": "fake" if fake else "withheld"}
@@ -1721,7 +1724,8 @@ def run_window(config, *, windowed=False):
 
     def note_signal(number, _frame):  # Taken up on the window's next tick: the helper is ended, the report kept.
         window.signal_number = number
-    # SIGHUP too: a dropped SSH session or a closed terminal must not take the window without its report.
+    # SIGHUP too: a dropped SSH session or a closed terminal must not take the window without its report; and
+    # SIGQUIT, whose default would end it with a core dump.
     previous = {number: signal.signal(number, note_signal) for number in SIGNALS}
     try:
         window.show() if windowed else window.showMaximized()
@@ -1744,8 +1748,8 @@ def build_parser():
     parser.add_argument("--script", choices=tuple(guidance.SCRIPTS),
                         help="removal: two distances, then the headset comes off (one click); positions: five places, "
                              "no click; scan: the target held still straight ahead while a fixed schedule of regions "
-                             "and rotations of the image is tried, no click; targets: the target held at arm's length "
-                             "inside the box the headset shows (camera_hud --synthetic-targets), no click")
+                             "and rotations of the image is tried, no click; targets: the target held so that it "
+                             "fills the box the headset shows (camera_hud --synthetic-targets), no click")
     parser.add_argument("--region", metavar="X0,Y0,X1,Y1",
                         help="removal, positions and targets: look only at this rectangle of the frame, given as fractions "
                              "(origin top left), cropped before the resize; boxes are reported over the whole frame")
@@ -1790,6 +1794,7 @@ def build_parser():
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.worker:

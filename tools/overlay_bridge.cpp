@@ -72,7 +72,9 @@ int main(int argc, char* argv[]) {
         report["error"]=error.what(); report["exit_code"]=argc==1 ? 3 : 64;
         emit(report); return argc==1 ? 3 : 64;
     }
-    std::signal(SIGINT,stop_signal); std::signal(SIGTERM,stop_signal); std::signal(SIGPIPE,SIG_IGN);
+    // SIGQUIT too: a terminal's Ctrl-\ reaches this foreground process as Ctrl-C does, and must take the tile down.
+    std::signal(SIGINT,stop_signal); std::signal(SIGTERM,stop_signal); std::signal(SIGQUIT,stop_signal);
+    std::signal(SIGPIPE,SIG_IGN);
     if (!lifecycle::install_watchdog()) {
         report["event"]="error"; report["error"]="watchdog_unavailable";
         report["exit_code"]=1; emit(report); return 1;

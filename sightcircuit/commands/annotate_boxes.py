@@ -20,6 +20,7 @@ if not __package__:  # Run as a file: import the package beside this one.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from sightcircuit.commands.frame_session_manifest import add_image, parse_object
 from sightcircuit.labels import COCO_CLASSES, canonical
+from sightcircuit.runtime import coredump
 
 ROOT = Path(__file__).resolve().parents[2]
 STILL_SUFFIXES = (".png", ".jpg", ".jpeg")
@@ -377,6 +378,7 @@ def create_window(stills, default_label="chair"):
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process decodes recordings or private stills.
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("directory", nargs="?", type=Path, default=ROOT / "evaluation/local",
                         help="Directory of stills; default evaluation/local in the checkout")

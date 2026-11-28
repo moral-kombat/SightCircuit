@@ -50,6 +50,7 @@ if __name__ == "__main__":
     # Run as a file: import the checkout's packages, never siblings of this file.
     sys.path[0] = str(Path(__file__).resolve().parents[2])
 from sightcircuit import evaluation  # noqa: E402
+from sightcircuit.runtime import coredump  # noqa: E402
 from sightcircuit.hud.contract import FIXED_LAYOUTS, HUD_CONFIG, RGBA_BYTES, config_digest, fixed_layout  # noqa: E402
 from sightcircuit.overlay import OverlayClient, PanelSettings  # noqa: E402
 
@@ -223,6 +224,7 @@ def run_still_panel(image_id=DEFAULT_IMAGE_ID, *, seconds, layout=HUD_CONFIG, va
 
 
 def main(argv=None):
+    coredump.forbid_core_files()  # First: this process decodes images or recordings.
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--image-id", default=DEFAULT_IMAGE_ID, help="An image id of evaluation/seed.json")
     parser.add_argument("--layout", choices=[layout.layout_id for layout in FIXED_LAYOUTS],

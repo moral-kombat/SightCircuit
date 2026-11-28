@@ -474,8 +474,8 @@ class GuideTests(unittest.TestCase):
         targets = guidance.plan_lines("targets")
         self.assertEqual(targets[0], "This run takes about 30 seconds. No click is needed after Start.")
         self.assertIn("centre, left, right, top and bottom", targets[1])
-        self.assertIn("Hold the bottle at arm's length so that it sits inside the box. When the box moves, move the "
-                      "bottle with it", targets[2])
+        self.assertIn("Hold the bottle inside the box, nearer or farther until it just fills the box from top to "
+                      "bottom. When the box moves, move the bottle with it", targets[2])
         self.assertEqual(guidance.start_reminder("targets", "cup"),
                          "Have the cup in your hand when you click Start, ready to hold it inside the box.")
 
@@ -2159,8 +2159,9 @@ class RunWindowTests(unittest.TestCase):
             self.addCleanup(signal.signal, number, signal.getsignal(number))
 
     def test_a_signal_before_start_closes_the_window_launches_nothing_and_leaves_the_report(self):
-        self.assertEqual(command.SIGNALS, (signal.SIGINT, signal.SIGTERM, signal.SIGHUP))
-        for number in command.SIGNALS:  # SIGHUP is what a dropped SSH session or a closed terminal sends.
+        self.assertEqual(command.SIGNALS, (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT))
+        # SIGHUP is what a dropped SSH session or a closed terminal sends; SIGQUIT is Ctrl-\\, whose default dumps core.
+        for number in command.SIGNALS:
             with self.subTest(signal=number):
                 config = command.Config("removal", "/nonexistent/helper", Path(self.directory.name) / f"{number}.json",
                                         command.run_limits("removal"))

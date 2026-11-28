@@ -249,8 +249,13 @@ operator presses Ctrl-C. The command takes the tile down, stops the helper
 and reports `cancelled`, with reason `signal`, exit 130 and the run's own
 report: everything shown up to that point, the scope block and the cleanup
 verdicts. Further presses change nothing; from the typed `yes` to the
-printed report every signal is recorded and none interrupts the teardown or
-the saving of the report. A terminal sends Ctrl-C to the bridge as well, so
+printed report every stop signal (SIGINT, SIGTERM, SIGHUP, or the SIGQUIT of
+Ctrl-\\, which then exits 131) is recorded and none interrupts the teardown or
+the saving of the report; SIGKILL and a native crash are not signals the
+command can answer, and the run then ends with no report and
+[no core file](../reference/camera-helper.md#no-core-files) (the report's
+`command.core_limit_zero` and `command.not_dumpable`). A terminal sends Ctrl-C
+(and Ctrl-\\) to the bridge as well, so
 the bridge may retire by itself before the command has asked it to; that is
 still a cancelled run with a clean bridge (`end.bridge_left_on_signal`), not
 a failure. Then follow the recovery procedure if it is needed. A cancelled
@@ -583,12 +588,17 @@ alignment is found by matching, not by nudging a live box. The headset
 shows a plain target box, drawn here and derived from no camera, at five
 places of the panel in turn: centre, left, right, up, down, each for
 `--dwell-seconds` (4 by default, 3 to 10: 3 s is the least the solver's
-margins can join), then a stop of `--stop-seconds`
+margins can join, five frames per target per cycle, exactly the solver's
+minimum; in the reviewers' simulation, with one cycle seen by the camera,
+5% of frames missing the bottle leaves 97 of 200 runs solvable and 10% leaves 41, where a dwell of
+4 s or two cycles leaves 200 of 200, so use 4), then a stop of `--stop-seconds`
 in which the panel must go blank by the bridge's own expiry, and round
-again until the run's bound. The target is 10/64 by 28/64 of the panel
-(80 × 224 pixels), upright: a bottle of about 7 × 22 cm at arm's length
-fits inside it with room on every side. The wearer holds the bottle at
-arm's length inside the target and moves it when the target moves. A camera
+again until the run's bound. The target is the bottle's own size at the
+holding distance: 7/64 by 20/64 of the panel (56 × 160 pixels), which a
+bottle of about 7 × 22 cm just fills at 0.59 m, arm's length. The wearer
+holds the bottle in the target, moving it nearer or farther until it just
+fills the box from top to bottom, which also fixes the distance and so the
+parallax, and moves it when the target moves. A camera
 run without display, `camera_guide --script targets`, runs beside it and
 records where the bottle is in the camera's picture. Afterwards
 `--solve-alignment` computes the numbers from the two reports. Nothing
@@ -656,7 +666,8 @@ who cannot hear them. Nothing in it depends on a spoken cue:
    ```
 
 4. The wearer clicks Start when a target is visible in the headset, then
-   holds the bottle at arm's length inside each target in turn.
+   holds the bottle in each target in turn, nearer or farther until it just
+   fills the box from top to bottom.
 
 The margins. The 110 seconds are 24 targets of 4 s in five cycles with four
 3-second stops; a cycle and its stop are 23 s. The camera run is 30 s from
@@ -694,24 +705,38 @@ panel's footprint in the upright picture and as a region of the raw frame
 (the region for which the alignment is neutral, `1,1,0,0,0`), whether it
 lies inside the frame, the alignment for the footprint clipped to the frame
 and for `--region`, in the form `--alignment` takes on both commands, and
-each target's residual in panel fractions. It refuses by name a target
-with too few frames, a spread over the bound, a residual over a third of
-the target's width (0.052 of the panel) on either axis, a degenerate or
+each target's residual in panel fractions, reported and not judged (with
+three places per axis the end targets carry most of the line, so a residual
+cannot show an end held off). It refuses by name a target with too few
+frames, a spread over the bound, on either axis places that are not evenly
+spaced (the middle's offset from the ends' midpoint over 0.0396) or middle
+targets that disagree (over 0.075), on both axes, derived from an assumed
+holding precision of 0.03 of the panel (how well a person fits a bottle to
+a box; to be checked against the first device run's spreads and residuals),
+so that about 3 honest runs in 100 are refused and any one target held 0.10
+or more off on either axis is, a degenerate or
 mirrored fit, a rotation that looks a quarter or a half turn off, a region
 too small and numbers outside the alignment's limits. It reads both inputs
 as files from a device: a report that did not end as a run of its kind
 should (the display `completed` and `complete`, the camera run
 `recognized`), a report of a validation run (unless
 `--accept-validation-reports`, for tests and rehearsals; the solution says
-`validation_only` either way), a segment whose box is not the target's own,
+`validation_only` either way, and such a solve's status is
+`rehearsal_solved` with `for_scope_record: false`), a segment whose box is not the target's own,
 whose times are malformed, out of order or overlapping, and two reports
 whose clock anchors (a monotonic time with the wall-clock time read with it)
 differ in offset by more than 2 s, so not from one boot, are each refused by
 name. The solution names both input files by SHA-256 and size, so the
-numbers that go into a scope record name the reports they came from. It
+numbers that go into a scope record name the reports they came from, and
+reports per axis a `landing_estimate`: about how far (95 in 100) a box may
+land from its object at the panel's edge, from the assumed precision and
+the spread. An end target held off by less than about 0.09 of the panel can
+look like honest holding with another camera scale and is not refused; the
+estimate and the residuals show it. It
 writes nothing but the report it prints (and `--report`).
-Whether a wearer can hold a bottle inside a drawn target, and how far the
-numbers hold at other distances (parallax), is not known from the cloud.
+Whether a wearer can fit a bottle to a drawn target within 0.03 of the
+panel, and how far the numbers hold at other distances (parallax), is not
+known from the cloud.
 
 ### The canary's picture (step L-D2, nothing camera-derived displayed)
 
