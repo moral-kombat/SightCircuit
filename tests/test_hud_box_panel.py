@@ -295,7 +295,10 @@ class BoxPanelContractTests(unittest.TestCase):
                        "sightcircuit/hud/synthetic_boxes.py",
                        # Since item B4: the alignment targets' driver draws one plain target on the panel (no
                        # camera, a B4 record that names the panel like any other run).
-                       "sightcircuit/hud/synthetic_targets.py"}
+                       "sightcircuit/hud/synthetic_targets.py",
+                       # Since item L21: the canary's driver shows the public seed picture on the panel (no camera,
+                       # an L-D2 record that names the panel like any other run).
+                       "sightcircuit/hud/synthetic_picture.py"}
         panel_words = ("BOX_PANEL_CONFIG", "BoxPanelConfig", "box_render", "draw_boxes", "camera_boxes", "PanelBox",
                        "head-fixed-box-panel", "box_font", "kBoxPanel", "box_scenes", "orientation_scene")
         # The panel as "the second fixed layout": the contract's list, the bridge's table and the units that read

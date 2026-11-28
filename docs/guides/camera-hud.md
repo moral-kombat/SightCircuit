@@ -37,10 +37,11 @@ configuration value or typed answer opens a gate or creates a record.
 
 | Mode | What it does | Record needed |
 | --- | --- | --- |
-| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher; a run that the watch ends; then the synthetic rows, the synthetic boxes and the alignment targets on the validation bridge with one stop each. Nothing is displayed and no camera exists. This is what CI runs | none |
+| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher; a run that the watch ends; then the synthetic rows, the synthetic boxes, the alignment targets and the canary's picture on the validation bridge with one stop each (the picture's part needs the seed images: `scripts/evaluate_detectors.py --fetch`). Nothing is displayed and no camera exists. This is what CI runs | none |
 | `--synthetic-rows` | Step L-D3: one row, `count NNNN`, five times a second on the bridge's `--fixed-hud` mode, with scheduled stops in which no frame and no hide request is sent (the client's keepalive writes one show request per stop, which the bridge answers `no_image`) so that the bridge's own expiry is observed. The camera is never opened and no detector is loaded | source `synthetic`, step L-D3 |
 | `--synthetic-boxes` | Step L-D3 on the box panel: five named boxes (the orientation scene) five times a second, with the same scheduled stops. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D3, naming the panel |
 | `--synthetic-targets` | Step B4 on the box panel: one plain target at a time (centre, left, right, up, down) five times a second, a stop after each whole cycle; at least one stop. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step B4, naming the panel |
+| `--synthetic-picture` | Step L-D2's canary on the box panel: the letterboxed public seed picture (`--image-id`, default `darknet-horses`, verified by its SHA-256 before it is decoded) five times a second, a megabyte per update, each with its one-second deadline; stops allowed, none by default. Opaque over the middle of the view: the wearer sits. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D2, naming the panel |
 | `--solve-alignment` | Offline: the alignment from a `--synthetic-targets` report and the `camera_guide --script targets` report made beside it. Launches nothing | none |
 | `--camera` | Steps L-D4 and L-D5: the left camera through the stage (detector, rows or boxes, one observed frame per result), at most 90 s, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4 or L-D5, presence watch required |
 
@@ -56,11 +57,16 @@ files the checkpoint manifest hashes:
 
 ```bash
 bash scripts/build_overlay_bridge.sh && bash scripts/build_camera_helper.sh --fake
+.venv-replay/bin/python scripts/evaluate_detectors.py --fetch > /dev/null   # the seed images, checksum-pinned
 .venv-replay/bin/python scripts/camera_hud.py --validate
 ```
 
 Expect `report_kind: camera_hud_validation`, `status: validated` and exit 0.
-The mode refuses any helper whose `--describe` record does not say
+The fetch puts the public seed images where the canary's picture part reads
+them; without
+them only that part fails, with the reason
+`seed_images_missing_run_evaluate_detectors_fetch`. The mode refuses any
+helper whose `--describe` record does not say
 `backend: fake` (`validate_requires_fake_helper`) before asking it to export
 anything, so it cannot open a camera. `--helper PATH` names another fake
 build. Validation touches no display and needs no approval, but on the Frame
@@ -207,7 +213,11 @@ A device mode prints its notices on the terminal and waits for the operator's
 exact typed `yes` on an interactive terminal: the helper's export notice and
 the display notice for `--camera` (the strip's or the panel's), the
 synthetic-rows notice for `--synthetic-rows`, the synthetic-boxes notice
-for `--synthetic-boxes`. A pipe, a flag or any other answer starts nothing.
+for `--synthetic-boxes`, the targets' notice for `--synthetic-targets` and
+the picture's notice for `--synthetic-picture`. Every display notice says
+that the approval record is marked as used: the scope's ledger entry for the
+run, which holds the run id, the step, the time and the process id, and no
+camera data. A pipe, a flag or any other answer starts nothing.
 
 The typed `yes` starts this one run. It is not an approval, it creates no
 record and it opens nothing. If the record does not verify the run is
@@ -727,6 +737,76 @@ writes nothing but the report it prints (and `--report`).
 Whether a wearer can fit a bottle to a drawn target within 0.03 of the
 panel, and how far the numbers hold at other distances (parallax), is not
 known from the cloud.
+
+### The canary's picture (step L-D2, nothing camera-derived displayed)
+
+The canary shows a public test picture of horses where the boxes will later
+be drawn, while a camera run without display checks that the camera does not
+see what the headset displays. Since the owner's decision of 2026-11-28 it
+runs under its own one-run record and notice like every other displayed
+step, and only through `camera_hud --synthetic-picture`; the still panel's
+real output is retired ([overlay reference](../reference/overlay.md#still-panel-for-l-d2-work-order-item-l7-2026-11-16)).
+The camera-side procedure of the step comes with the guided window and is
+not written here.
+
+Preparation: the seed images must be on the machine, checksum-pinned. The
+command verifies the picture before it asks anything and refuses an absent
+or altered one by name (`--image-id: still_panel_seed_image_missing`,
+`..._digest_mismatch`):
+
+```bash
+.venv-replay/bin/python scripts/evaluate_detectors.py --fetch > /dev/null
+```
+
+Staged by the Frame manager after the owner's approval, with the panel as
+the layout and nothing else; a record of L-D2 for the strip is refused by
+the staging tool (`scope_step_layout_mismatch`). The L-D2 record serves
+this mode only: an L-D3 or B4 record does not run it, nor an L-D2 record
+any other mode (`scope_step_mismatch` from the record,
+`synthetic_scope_not_for_this_step` from a driver asked under another step),
+the record unspent either way:
+
+```bash
+.venv-replay/bin/python scripts/checkpoint_manifest.py \
+  --verify artifacts/camera-hud/checkpoint-manifest.json &&
+.venv-replay/bin/python scripts/stage_scope_record.py --step L-D2 \
+  --layout head-fixed-box-panel-v1 \
+  --approval OWNER-APPROVAL-IDENTIFIER --valid-minutes 60 \
+  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --out artifacts/camera-hud/scope-L-D2-panel.json
+```
+
+The display, 130 seconds (the L-D2 record allows 180, less the command's 10
+for the bridge's start, so at most 170), with the wearer seated, because
+the picture is opaque and covers the middle of the view, about 62 degrees
+wide:
+
+```bash
+.venv-replay/bin/python scripts/camera_hud.py --synthetic-picture --allow-hud-output \
+  --scope-record artifacts/camera-hud/scope-L-D2-panel.json \
+  --manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --seconds 130 \
+  --report artifacts/camera-hud/l-d2-picture-panel.json
+```
+
+That is 650 updates over 130 s, above the acceptance row's 600 acknowledged
+updates over at least 120 s. Each update is the same megabyte, the seed
+image letterboxed into the panel (the picture opaque, the bars
+transparent), observed when it is sent and due one second later, so the
+picture is gone about a second after updates stop, however they stop, by
+the bridge's own expiry at the latest: a driver that froze cannot keep it
+up, and at the end and on Ctrl-C the client also takes it down by name.
+`--stops N --stop-seconds S` adds scheduled pauses in which that expiry is
+observed, as in the other synthetic steps; none are required. Expect
+`report_kind: camera_hud_synthetic_picture`, `status: completed`,
+`complete: true` and exit 0. The report's `picture` block names the seed
+id, its SHA-256 and the tile's, the picture's size in the panel and the
+layout id and digest, and gives the host monotonic times of the first and
+the last update the bridge presented with a clock anchor like the targets',
+so that a camera run's report can be tied to it in time; the `updates`
+block counts the updates acknowledged and replaced. Whether the picture
+looks opaque in the headset, what the wearer sees and whether the Frame
+keeps up with a megabyte at 5 Hz are not known from the cloud.
 
 ## The report
 

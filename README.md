@@ -128,6 +128,7 @@ environment as [development setup](docs/development.md) describes, then:
 
 ```bash
 bash scripts/build_overlay_bridge.sh && bash scripts/build_camera_helper.sh --fake
+.venv-replay/bin/python scripts/evaluate_detectors.py --fetch > /dev/null   # the seed images, checksum-pinned
 .venv-replay/bin/python scripts/camera_hud.py --validate
 ```
 

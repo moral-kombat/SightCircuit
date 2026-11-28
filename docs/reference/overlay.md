@@ -395,10 +395,12 @@ as the client's settings from its first packet. The only input is a seed image
 id, to the command and to `run_still_panel` alike: the function builds the
 tile itself, hashing and decoding the same bytes, and takes neither pixels nor
 a source label from its caller, so it cannot show camera-derived content. `--validate` uses the validation bridge and displays
-nothing. `--allow-device-output` in its place uses the replay stream
-(`--stdin`), the path of the [replay panel](../vr-overlay.md), which the
-Frame's current bridge already has; it is for the approved L-D2 step only and
-has not run. The JSON report counts `updates_submitted`,
+nothing, and is the only mode left. Real output is retired (work-order item
+L21, owner decision of 2026-11-28): `--allow-device-output` is refused by
+name (`still_panel_real_output_retired_use_camera_hud_synthetic_picture`,
+exit 2), and so is `run_still_panel(validation_only=False)`, before any
+client exists, so no command puts this picture in the headset outside a
+one-run record. The JSON report counts `updates_submitted`,
 `updates_acknowledged` (the bridge's `frames_received`) and
 `updates_replaced`, and `complete` is true only when all 5 × seconds updates
 were acknowledged and the bridge closed cleanly. Those are software counts,
@@ -420,6 +422,16 @@ placement. The picture is fully opaque and the letterbox bars are transparent
 (alpha 0, the panel's transparent pixel). The picture then covers the middle
 of the wearer's view, about 62 degrees wide, and is opaque, so the step is run
 seated.
+
+In the headset the picture is shown only by `camera_hud --synthetic-picture`
+(`sightcircuit/hud/synthetic_picture.py`), the synthetic rows' driver with
+`seed_tile`'s panel tile as its picture: the same bytes, through the
+observed-frame path at 5 Hz, each update with its one-second deadline, under
+a one-run scope record for L-D2 that names the panel and with its own notice
+([camera HUD guide](../guides/camera-hud.md#the-canarys-picture-step-l-d2-nothing-camera-derived-displayed)
+has the staging and run commands). The stream mode carries no deadline, so
+a frozen driver there left the picture up; the observed-frame path takes it
+down by the bridge's own expiry about a second after the last update.
 
 ## Visibility cycle API (fallback item F2, 2026-11-08)
 

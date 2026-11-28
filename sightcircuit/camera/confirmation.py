@@ -33,8 +33,8 @@ DISPLAY_NOTICE = (
     "edge of the view in the headset, for the bounds shown below. A name is taken down about one second after "
     "the camera frame it came from unless a newer frame shows it again. The tile shows no camera image. The command saves no image; its report holds "
     "counts, labels, timings and format metadata, printed on this terminal and written to a file only if you named "
-    "--report. Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes "
-    "starts this one run; it is not an approval and creates no scope record.")
+    "--report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer "
+    "asks. Typing yes starts this one run; it is not an approval and creates no scope record.")
 # The same for a run on the box panel (work-order item B5): what the wearer will see is a box and a name over the
 # scene, not a tile at the edge. The owner accepted this wording as it stands on 2026-11-25 (owner decision C of
 # item B5, relayed by the coordinator: "Yes, accept it"); ``tests/test_camera_hud_command.py`` pins it sentence
@@ -45,8 +45,8 @@ BOX_DISPLAY_NOTICE = (
     "trails when the head turns. A box is taken down about one second after the camera frame it came from unless "
     "a newer frame shows it again. The panel shows no camera image. The command saves no image; its report holds "
     "counts, labels, timings and format metadata, printed on this terminal and written to a file only if you named "
-    "--report. Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes "
-    "starts this one run; it is not an approval and creates no scope record.")
+    "--report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer "
+    "asks. Typing yes starts this one run; it is not an approval and creates no scope record.")
 # The synthetic boxes on the panel (work-order item B5): what the wearer will see is the orientation scene. The
 # owner accepted this wording on 2026-11-25 with one sentence changed, relayed by the coordinator ("Yes, with the
 # clearer sentence"): "The largest box, which is wider than tall, should appear at the top left." in place of
@@ -57,7 +57,7 @@ SYNTHETIC_BOXES_NOTICE = (
     "headset, for the bounds shown below, with scheduled pauses in which the panel must go blank within about a "
     "second. The largest box, which is wider than tall, should appear at the top left. No camera is opened and "
     "nothing is detected. Nothing is saved but the report of counts and timings, printed on this terminal and written to a "
-    "file only if you named --report. Stop with Ctrl-C at any passthrough change, any green input, or when the "
+    "file only if you named --report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the "
     "wearer asks. Typing yes starts this one run; it is not an approval and creates no scope record.")
 # The alignment targets on the panel (work-order item B4, owner decision of 2026-11-28, "Yes go with B"): what
 # the wearer will see is one plain target box at a time. Proposed to the owner with the pull request that adds it;
@@ -70,13 +70,27 @@ SYNTHETIC_TARGETS_NOTICE = (
     "the box, nearer or farther until it just fills the box from top to bottom, and moves it when the box moves. "
     "The boxes are drawn here and come from no camera: no camera is opened by this command and nothing is detected. Nothing is saved but the "
     "report of counts and timings, printed on this terminal and written to a file only if you named --report. "
-    "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes starts this "
+    "The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes starts this "
     "one run; it is not an approval and creates no scope record.")
+# The canary's public picture on the panel (work-order item L21, owner decision of 2026-11-28, "Yes, record and
+# notice (Recommended)"): what the wearer will see is an opaque picture over the middle of the view. Proposed to the
+# owner with the pull request that adds it; ``tests/test_synthetic_picture.py`` pins it sentence for sentence, so a
+# change to it is a change the owner is asked about.
+SYNTHETIC_PICTURE_NOTICE = (
+    "camera_hud --synthetic-picture: shows a public test picture on a panel in the middle of the view in the "
+    "headset, for the bounds shown below, and the picture is gone about a second after its updates stop, at the "
+    "end or in any scheduled pause. The picture is opaque and covers the middle of the view, about 62 degrees "
+    "wide, so the wearer sits for this run. It is a public test picture from the project's evaluation set and "
+    "comes from no camera: no camera is opened by this command and nothing is detected. Nothing is saved but the "
+    "report of counts, timings and which picture was shown, printed on this terminal and written to a file only "
+    "if you named --report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green "
+    "input, or when the wearer asks. Typing yes starts this one run; it is not an approval and creates no scope "
+    "record.")
 SYNTHETIC_NOTICE = (
     "camera_hud --synthetic-rows: shows a counter row on a small tile at the edge of the view in the headset, "
     "for the bounds shown below, with scheduled pauses in which the tile must go blank within about a second. "
     "No camera is opened and nothing is detected. Nothing is saved but the report of counts and timings, printed "
-    "on this terminal and written to a file only if you named --report. Stop with Ctrl-C at any passthrough "
+    "on this terminal and written to a file only if you named --report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough "
     "change, any green input, or when the wearer asks. Typing yes starts this one run; it is not an approval "
     "and creates no scope record.")
 
@@ -128,8 +142,12 @@ def confirm_on_terminal(limits, cameras, *, stdin=None, output=None, notices=())
     return confirm((contract.EXPORT_NOTICE, *notices), bounds, stdin=stdin, output=output)
 
 
-def confirm_synthetic_rows(seconds, hz, *, stdin=None, output=None, notice=SYNTHETIC_NOTICE):
+def confirm_synthetic_rows(seconds, hz, *, stdin=None, output=None, notice=SYNTHETIC_NOTICE, picture=None,
+                           stops=None):
     """The informed start of a synthetic run (rows, or boxes with ``notice``): its notice, its bounds and the
-    typed answer; no camera."""
-    return confirm((notice,), f"{seconds} seconds, {hz} updates a second, no camera.", stdin=stdin,
+    typed answer; no camera. ``picture`` (a seed image id) and ``stops`` (the scheduled pauses), when given,
+    are named in the bounds line: the canary's run says which picture it shows and how often it pauses."""
+    shown = "" if picture is None else f", picture {picture}"
+    paused = "" if stops is None else f", {stops} scheduled pause{'' if stops == 1 else 's'}"
+    return confirm((notice,), f"{seconds} seconds, {hz} updates a second{shown}{paused}, no camera.", stdin=stdin,
                    output=output)

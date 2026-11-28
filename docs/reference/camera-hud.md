@@ -721,19 +721,22 @@ the HUD contract's constants.
 
 `sightcircuit/commands/camera_hud.py` is the fifteenth command; the
 [camera HUD guide](../guides/camera-hud.md) owns the operator procedure. It
-is the only code that builds a `RunScope`, and it has four modes.
+is the only code that builds a `RunScope`, and it has seven modes.
 
 **`--validate`** runs `run_camera` on the helper's fake backend with a
 scripted detector and the validation bridge, once for the strip from the
 whole frame and once for the box panel through a region turned a quarter
 (`camera_panel` in its report), a third time with a watch that ends the run
-(`presence_end`), then the synthetic rows, the synthetic boxes and the
-alignment targets on the validation bridge with one stop each
-(`synthetic_rows`, `synthetic_boxes`, `synthetic_targets`; the targets' part
-also needs every planned segment sent and presented, in the cycle's order,
-else `synthetic_targets_failed`). The report's schema version is 4 since the
-targets' part (3 since the watch's and the boxes' parts, 2 since the
-panel's). The presence watcher needs a running
+(`presence_end`), then the synthetic rows, the synthetic boxes, the
+alignment targets and the canary's picture on the validation bridge with one
+stop each (`synthetic_rows`, `synthetic_boxes`, `synthetic_targets`,
+`synthetic_picture`; the targets' part also needs every planned segment sent
+and presented, in the cycle's order, else `synthetic_targets_failed`; the
+picture's part needs the default seed picture, every update presented and a
+positive span from the first presented to the last, else
+`synthetic_picture_failed`, and the seed images fetched). The report's
+schema version is 5 since the picture's part (4 since the targets', 3 since
+the watch's and the boxes' parts, 2 since the panel's). The presence watcher needs a running
 SteamVR, which a validation has not, so the camera passes hold their watch
 on a stand-in (`sightcircuit/camera/presence_standin.py`): the watcher's
 protocol spoken by a process that asks nothing of anyone, with one scripted
@@ -826,6 +829,55 @@ a scope that asks for another before anything is read, permitted or
 launched (`synthetic_scope_not_for_this_step`), whoever builds it. It opens no camera, loads no
 detector and holds no presence watch. Its informed start shows
 `SYNTHETIC_TARGETS_NOTICE`.
+
+**`--synthetic-picture`** (work-order item L21, owner decision of
+2026-11-28) is step L-D2's canary: the same driver with `SyntheticPicture`
+(`sightcircuit/hud/synthetic_picture.py`), whose every update is the public
+seed picture letterboxed into the panel by `still_panel.seed_tile` (the
+picture opaque, the bars transparent), a megabyte at 5 Hz, each observed
+when it is sent and due one second later, so the bridge's own expiry takes
+the picture down about a second after updates stop, however they stop. The
+only input is `--image-id`, an id of `evaluation/seed.json` (default
+`darknet-horses`), verified by its SHA-256 before it is decoded when the
+driver is made and, on the command line, before anything is asked; there is
+no path, source or device argument. `--stops` (default 0) and
+`--stop-seconds` add scheduled pauses, as in the rows; none are required.
+`--seconds` is at most 170: the L-D2 record's 180 less the command's 10 for
+the bridge's start. The report kind is `camera_hud_synthetic_picture`,
+`config.row` is `public_seed_picture`, and one block is added, `picture`:
+the seed id and its SHA-256 (not the manifest's labels, whose entries may
+nest alternatives a report cannot hold), `fit`, `picture_px` (the
+picture's size in the panel), `tile_sha256`, the layout id and digest, the
+number of updates the bridge presented and the host monotonic nanoseconds of
+the first and the last (`first_presented_ns`, `last_presented_ns`) with an
+`anchor` like the targets'; the `updates` block counts those acknowledged
+and replaced. It runs under an L-D2 record that names the panel: the scope
+is asked for step L-D2, so no other step's record runs it and an L-D2
+record runs no other mode (`scope_step_mismatch`), and `SyntheticPicture.STEP`
+is L-D2 (`synthetic_scope_not_for_this_step` for a scope asking another),
+the record unspent either way. It opens no camera, loads no detector and
+holds no presence watch. Its informed start shows `SYNTHETIC_PICTURE_NOTICE`,
+and its bounds line names the picture and the scheduled pauses. Before the
+notice the command builds the driver unstarted, which verifies the image and
+builds the report once through its checks, so nothing a finished run's
+report would refuse is displayed first. A run that ends because the
+client's own output bound is over says `output_bound_reached`; one whose
+bridge failed says the bridge's identifier or `overlay_bridge_failed`, or
+`overlay_bridge_ended`. The pacing is the rows' and is not changed here:
+each update is due one period after the last, so after a stall (a frozen
+driver, a slow host) the driver sends the overdue updates back to back
+until it has caught up or notices the bridge is gone; the writer replaces
+any it had not taken (`updates.replaced`), and the picture was down by the
+bridge's own expiry during the stall.
+`--validate` runs it for 5 s with one stop as its `synthetic_picture` part,
+which needs the fetched seed images. The still panel's own real output is
+retired (`still_panel_real_output_retired_use_camera_hud_synthetic_picture`).
+
+Every display notice ends its account of what is saved with the owner's
+sentence of 2026-11-28, "The approval record is marked as used (run id,
+step and time; no camera data)." The scope's ledger entry
+(`artifacts/scope-ledger/<run id>.json`, written when the record verifies)
+holds `run_id`, `step`, `consumed_utc` and `process_id`.
 
 **`--solve-alignment DISPLAY_REPORT RECOGNITION_REPORT`** is offline and
 launches nothing: `alignment_solver.solve` on a `--synthetic-targets` report

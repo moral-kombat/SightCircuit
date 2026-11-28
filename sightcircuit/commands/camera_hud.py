@@ -1,6 +1,6 @@
 """The camera HUD: object names from the left SDK camera on the fixed HUD tile, bounded and gated.
 
-The fifteenth command (work-order item L9). Six modes, exactly one per run:
+The fifteenth command (work-order item L9). Seven modes, exactly one per run:
 
 ``--validate`` runs the whole path with nothing real in it: the camera
 helper's fake build as the producer (refused unless ``--describe`` says
@@ -23,6 +23,12 @@ target box at a time on the panel, centre, left, right, up and down, each for
 never serves the other synthetic modes nor they it. The wearer holds the
 bottle inside each target while ``camera_guide --script targets`` records,
 without display, where it is in the camera's picture.
+``--synthetic-picture`` is step L-D2's canary (owner decision of 2026-11-28,
+item L21): the letterboxed public seed picture (``--image-id``, an id of
+``evaluation/seed.json``, verified by its SHA-256 before it is decoded) on
+the panel through the same driver, under a record for L-D2 that never serves
+the other modes nor they it. The picture is opaque and covers the middle of
+the view; no camera is opened and nothing is detected.
 ``--solve-alignment DISPLAY_REPORT RECOGNITION_REPORT`` is offline: it joins
 the two reports on the host monotonic clock and prints the panel's footprint
 in the camera's frame and the alignment numbers (``hud/alignment_solver.py``),
@@ -114,7 +120,8 @@ from sightcircuit.camera import region as regions
 from sightcircuit.detection import DEFAULT_DETECTOR, DETECTORS, POC_THRESHOLD, class_names, create_detector
 from sightcircuit.errors import SightCircuitError
 from sightcircuit.frame import Detection, DetectionResult
-from sightcircuit.hud import alignment_solver, camera_stage, synthetic_boxes, synthetic_rows, synthetic_targets
+from sightcircuit.hud import (alignment_solver, camera_stage, still_panel, synthetic_boxes, synthetic_picture,
+                              synthetic_rows, synthetic_targets)
 from sightcircuit.hud.boxes import ALIGNMENT_FIELDS, Alignment
 from sightcircuit.hud.camera import ORIENTATIONS
 from sightcircuit.hud.camera_stage import CAMERA_INPUT_REFUSAL, CameraHudStage
@@ -130,15 +137,17 @@ VALIDATION_KIND = "camera_hud_validation"
 MAX_SECONDS = 90  # The camera mode's bound (the export contract's); a record's step bounds it further.
 MAX_FPS, DEFAULT_FPS = 10, 5
 CAMERA_STEPS = tuple(step for step, (source, _) in scope.STEPS.items() if source == scope.CAMERA_LEFT)
-# The synthetic steps by name: the rows and the boxes run under L-D3, the alignment targets under B4. Each mode asks
-# its scope for its own step, and a record names one step, so a record for one never runs the other.
-SYNTHETIC_STEP, TARGETS_STEP = "L-D3", "B4"
-assert all(scope.STEPS[step][0] == scope.SYNTHETIC for step in (SYNTHETIC_STEP, TARGETS_STEP))
+# The synthetic steps by name: the rows and the boxes run under L-D3, the alignment targets under B4, the canary's
+# picture under L-D2. Each mode asks its scope for its own step, and a record names one step, so a record for one
+# never runs another.
+SYNTHETIC_STEP, TARGETS_STEP, PICTURE_STEP = "L-D3", "B4", "L-D2"
+assert all(scope.STEPS[step][0] == scope.SYNTHETIC for step in (SYNTHETIC_STEP, TARGETS_STEP, PICTURE_STEP))
 # The synthetic rows' scope and client bound: the schedule's seconds plus this, for the bridge's start (its
 # connect budget) and the last update's answer. The client ends real output itself when the sum is over, so
 # ``--seconds`` plus this must fit the record's bound.
 SYNTHETIC_ALLOWANCE_SECONDS = 10
 MAX_SYNTHETIC_SECONDS = synthetic_rows.MAX_SECONDS - SYNTHETIC_ALLOWANCE_SECONDS  # 110 under an L-D3 record.
+MAX_PICTURE_SECONDS = synthetic_picture.MAX_SECONDS - SYNTHETIC_ALLOWANCE_SECONDS  # 170 under an L-D2 record.
 # How long the helper's supervision waits for the pipeline to attach. The pipeline opens its sink first, which
 # starts the bridge and may take the bridge's whole ready wait, so the attach time covers that with a margin.
 ATTACH_SECONDS = BRIDGE_READY_WAIT_SECONDS + 5.0
@@ -179,6 +188,9 @@ VALIDATION_BOXES = {"seconds": 4, "stops": 1, "stop_seconds": 2.0}
 # The targets (item B4): the shortest plan the driver takes, a whole cycle at the least dwell, its stop and one more
 # target. A megabyte per update, as the boxes.
 VALIDATION_TARGETS = {"seconds": 20, "dwell_seconds": 3.0, "stop_seconds": 2.0}
+# The canary's picture (item L21): the seed picture's megabyte at 5 Hz, and one stop in which it must expire.
+VALIDATION_PICTURE = {"seconds": 5, "stops": 1, "stop_seconds": 2.0}
+SEED_IMAGES_MISSING = "seed_images_missing_run_evaluate_detectors_fetch"  # Its part's reason, and the validation's.
 COMMAND_BLOCKS = {"command": COMMAND_KEYS, "scope_record": SCOPE_KEYS}
 ERROR_BLOCKS.update(COMMAND_BLOCKS)
 CAMERA_BLOCKS = {
@@ -193,6 +205,7 @@ CAMERA_BLOCKS = {
 }
 SYNTHETIC_BLOCKS = {**synthetic_rows.REPORT_BLOCKS, **COMMAND_BLOCKS}
 TARGETS_BLOCKS = {**synthetic_targets.REPORT_BLOCKS, **COMMAND_BLOCKS}
+PICTURE_BLOCKS = {**synthetic_picture.REPORT_BLOCKS, **COMMAND_BLOCKS}
 SYNTHETIC_PART = ("status", "reason", "bridge_mode", "requested", "acknowledged_presented", "stops_reached",
                   "stops_expired", "stops_within_bound", "bridge_cleanup_ok", "complete", "ok")
 VALIDATION_BLOCKS = {
@@ -214,6 +227,7 @@ VALIDATION_BLOCKS = {
     "synthetic_rows": SYNTHETIC_PART,
     "synthetic_boxes": SYNTHETIC_PART,
     "synthetic_targets": (*SYNTHETIC_PART, "segments", "targets_shown"),
+    "synthetic_picture": (*SYNTHETIC_PART, "seed_id", "tile_sha256", "presented", "presented_span_ms"),
 }
 
 
@@ -552,14 +566,18 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
 
 def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, bridge=None, confirmed=False,
                        validation_only=False, client_env=None, stop=None, mode="synthetic_rows", boxes=False,
-                       targets=False, dwell_seconds=synthetic_targets.DWELL_SECONDS):
+                       targets=False, dwell_seconds=synthetic_targets.DWELL_SECONDS, picture=False,
+                       image_id=still_panel.DEFAULT_IMAGE_ID):
     """One bounded run of counter rows with scheduled stops; returns the report. The camera is never opened.
 
     With ``boxes`` the same driver draws the orientation scene on the box
     panel (``synthetic_boxes``): the client names that layout and a device
     run's record must name it too. With ``targets`` it draws the alignment
     targets on the panel (``synthetic_targets``), each for ``dwell_seconds``,
-    with a stop after each whole cycle (``stops`` is not used). No presence
+    with a stop after each whole cycle (``stops`` is not used). With
+    ``picture`` it shows seed image ``image_id`` on the panel
+    (``synthetic_picture``); the image is verified when the driver is made, so
+    an unknown or tampered one raises before anything is launched. No presence
     watch is held by any: a synthetic run shows nothing that came from a camera.
     """
     bridge = (DEFAULT_BRIDGE if validation_only else pinned(manifest.BRIDGE)) if bridge is None else bridge
@@ -567,8 +585,11 @@ def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, br
                             seconds_requested=seconds, fps_requested=synthetic_rows.UPDATE_HZ, stops_requested=stops)
     client = ObservedFrameClient(bridge, validation_only=validation_only, env=client_env, scope=run_scope,
                                  max_output_seconds=None if validation_only else output_bound(run_scope),
-                                 layout=camera_stage.box_layout() if boxes or targets else None)
-    if targets:
+                                 layout=camera_stage.box_layout() if boxes or targets or picture else None)
+    if picture:
+        driver = synthetic_picture.SyntheticPicture(client, image_id=image_id, seconds=seconds, stops=stops,
+                                                    stop_seconds=stop_seconds)
+    elif targets:
         driver = synthetic_targets.SyntheticTargets(client, seconds=seconds, dwell_seconds=dwell_seconds,
                                                     stop_seconds=stop_seconds)
         command["stops_requested"] = driver.stops
@@ -659,7 +680,8 @@ def _positive(value):
 # The validation's parts in the report's order, each with the reason the validation gives when it did not pass.
 VALIDATION_PARTS = (("camera", "camera_path_failed"), ("camera_panel", "camera_panel_path_failed"),
                     ("presence_end", "presence_path_failed"), ("synthetic_rows", "synthetic_rows_failed"),
-                    ("synthetic_boxes", "synthetic_boxes_failed"), ("synthetic_targets", "synthetic_targets_failed"))
+                    ("synthetic_boxes", "synthetic_boxes_failed"), ("synthetic_targets", "synthetic_targets_failed"),
+                    ("synthetic_picture", "synthetic_picture_failed"))
 
 
 def failed_parts(report):
@@ -681,10 +703,11 @@ def validate(helper=None, bridge=None):
     helper = Path(guard.ROOT) / FAKE_HELPER if helper is None else helper
     bridge = DEFAULT_BRIDGE if bridge is None else bridge
     command = command_block("validate", detector=ValidationDetector.name)
-    report = {"report_kind": VALIDATION_KIND, "schema_version": 4, "status": "validation_failed", "reason": None,
+    report = {"report_kind": VALIDATION_KIND, "schema_version": 5, "status": "validation_failed", "reason": None,
               **gates.claims(), "validation_only": True, "images_saved": False, "pixels_in_report": False,
               "camera_opened": False, "command": command, "helper": None, "camera": None, "camera_panel": None,
-              "presence_end": None, "synthetic_rows": None, "synthetic_boxes": None, "synthetic_targets": None}
+              "presence_end": None, "synthetic_rows": None, "synthetic_boxes": None, "synthetic_targets": None,
+              "synthetic_picture": None}
     if not coredump.holds(command):  # A live run here would refuse: so does its validation, by name.
         report["reason"] = command["refusal"] = coredump.REFUSAL
         return finish(report, VALIDATION_BLOCKS, "validate")
@@ -817,11 +840,31 @@ def validate(helper=None, bridge=None):
     part["ok"] = (part["ok"] and part["targets_shown"] == names[:8] and len(events) == len(names)
                   and all(event.get("presented") == event.get("updates") for event in events))
     report["synthetic_targets"] = part
+    # The canary's picture (item L21) through the same driver: the seed picture, each update its bytes, a stop.
+    try:
+        picture_run = run_synthetic_rows(validation_only=True, bridge=bridge, mode="validate", picture=True,
+                                         **VALIDATION_PICTURE)
+    except FileNotFoundError:  # The seed images were never fetched here: the reason says what to run.
+        picture_run = {"status": "error", "reason": SEED_IMAGES_MISSING}
+    except (OSError, ValueError) as error:  # The seed image is not the manifest's: nothing launched.
+        picture_run = {"status": "error", "reason": camera_stage._identifier(str(error).split(":")[0],
+                                                                             "synthetic_picture_failed")}
+    shown = picture_run.get("picture") or {}
+    part = synthetic_part(picture_run, VALIDATION_PICTURE)
+    first, last = shown.get("first_presented_ns"), shown.get("last_presented_ns")
+    span = round((last - first) / 1e6, 3) if type(first) is int and type(last) is int else None
+    part.update(seed_id=shown.get("seed_id"), tile_sha256=shown.get("tile_sha256"), presented=shown.get("presented"),
+                presented_span_ms=span)
+    part["ok"] = (part["ok"] and shown.get("seed_id") == still_panel.DEFAULT_IMAGE_ID
+                  and shown.get("presented") == part["requested"] and span is not None and span > 0)
+    report["synthetic_picture"] = part
     failed = failed_parts(report)
     if not failed:
         report["status"] = "validated"
     else:
         report["reason"] = failed[0]
+        if failed[0] == "synthetic_picture_failed" and part["reason"] == SEED_IMAGES_MISSING:
+            report["reason"] = SEED_IMAGES_MISSING  # The one cause a preparation step fixes: name it.
     command["exit_code"] = 0 if report["status"] == "validated" else 1
     return finish(report, VALIDATION_BLOCKS, "validate")
 
@@ -880,6 +923,9 @@ def build_parser():
     modes.add_argument("--synthetic-targets", action="store_true",
                        help="Step B4: one alignment target at a time on the box panel (centre, left, right, up, "
                             "down), a stop after each cycle; no camera")
+    modes.add_argument("--synthetic-picture", action="store_true",
+                       help="Step L-D2's canary: the public seed picture at 5 Hz on the box panel, opaque over the "
+                            "middle of the view (run seated); no camera")
     modes.add_argument("--solve-alignment", nargs=2, type=Path, metavar=("DISPLAY_REPORT", "RECOGNITION_REPORT"),
                        help="Offline: the panel's alignment from a --synthetic-targets report and the camera_guide "
                             "--script targets report made beside it; nothing is launched")
@@ -897,14 +943,20 @@ def build_parser():
                         help="--camera: the device step this run is; the record must be for the same step")
     parser.add_argument("--seconds", type=int, metavar="SECONDS",
                         help=f"The run's bound: 1..{MAX_SECONDS} for --camera, up to {MAX_SYNTHETIC_SECONDS} "
-                             f"for --synthetic-rows (its record's 120 s less {SYNTHETIC_ALLOWANCE_SECONDS} s for the "
-                             "bridge's start); the record's own bound is checked too")
+                             f"for --synthetic-rows, --synthetic-boxes and --synthetic-targets, up to "
+                             f"{MAX_PICTURE_SECONDS} for --synthetic-picture (each record's bound less "
+                             f"{SYNTHETIC_ALLOWANCE_SECONDS} s for the bridge's start); the record's own bound is "
+                             "checked too")
     parser.add_argument("--fps", type=int, choices=range(1, MAX_FPS + 1), metavar=f"1..{MAX_FPS}",
                         help=f"--camera: frames a second the helper exports (default {DEFAULT_FPS})")
     parser.add_argument("--stops", type=int, metavar=f"0..{synthetic_rows.MAX_STOPS}",
-                        help="--synthetic-rows: scheduled stops in which no frame is sent (default 3)")
+                        help="--synthetic-rows, --synthetic-boxes, --synthetic-picture: scheduled stops in which no "
+                             "frame is sent (default 3; 0 for --synthetic-picture)")
     parser.add_argument("--stop-seconds", type=float, metavar="SECONDS",
                         help="--synthetic-rows: the length of each stop (default 3)")
+    parser.add_argument("--image-id", metavar="SEED_ID",
+                        help=f"--synthetic-picture: an image id of evaluation/seed.json (default "
+                             f"{still_panel.DEFAULT_IMAGE_ID}), verified by its SHA-256 before it is decoded")
     parser.add_argument("--dwell-seconds", type=float, metavar="SECONDS",
                         help=f"--synthetic-targets: how long each target is shown (default "
                              f"{synthetic_targets.DWELL_SECONDS:g}, {synthetic_targets.DWELL_LIMITS[0]:g} to "
@@ -983,7 +1035,7 @@ def main(argv=None):
         not_view = (args.allow_camera_input, args.directions is not None, args.orientation, args.target_label, args.cue,
                     args.key_marks, args.mark_labels, args.step, args.fps is not None, args.detector is not None,
                     args.threshold is not None, args.layout is not None, args.alignment is not None, args.helper)
-        if any(not_view) or rows_only or device_only:
+        if any(not_view) or rows_only or device_only or args.image_id is not None:
             parser.error("--solve-alignment reads two reports and takes only --region, --rotation, "
                          "--accept-validation-reports and --report")
         try:
@@ -998,7 +1050,7 @@ def main(argv=None):
     if args.accept_validation_reports:
         parser.error("--accept-validation-reports belongs to --solve-alignment")
     if args.validate:
-        if camera_only or rows_only or device_only:
+        if camera_only or rows_only or device_only or args.image_id is not None:
             parser.error("--validate takes no run arguments")
         report = validate(args.helper)
         save = True
@@ -1010,18 +1062,24 @@ def main(argv=None):
         if args.scope_record is None or args.manifest is None or args.seconds is None:
             parser.error("--scope-record, --manifest and --seconds are required for a device mode")
         synthetic = ("--synthetic-rows" if args.synthetic_rows else "--synthetic-boxes" if args.synthetic_boxes else
-                     "--synthetic-targets" if args.synthetic_targets else None)
+                     "--synthetic-targets" if args.synthetic_targets else
+                     "--synthetic-picture" if args.synthetic_picture else None)
+        if args.image_id is not None and not args.synthetic_picture:
+            parser.error("--image-id belongs to --synthetic-picture")
         if synthetic:
             if camera_only:
                 parser.error(f"{synthetic} never opens the camera and takes no camera arguments")
-            if not 1 <= args.seconds <= MAX_SYNTHETIC_SECONDS:
-                parser.error(f"--seconds must be 1..{MAX_SYNTHETIC_SECONDS} for {synthetic}: its record allows "
-                             f"{synthetic_rows.MAX_SECONDS} s and {SYNTHETIC_ALLOWANCE_SECONDS} s are the bridge's start")
+            longest, bound = ((MAX_PICTURE_SECONDS, synthetic_picture.MAX_SECONDS) if args.synthetic_picture else
+                              (MAX_SYNTHETIC_SECONDS, synthetic_rows.MAX_SECONDS))
+            if not 1 <= args.seconds <= longest:
+                parser.error(f"--seconds must be 1..{longest} for {synthetic}: its record allows "
+                             f"{bound} s and {SYNTHETIC_ALLOWANCE_SECONDS} s are the bridge's start")
             if args.synthetic_targets and args.stops is not None:
                 parser.error("--synthetic-targets takes no --stops: a stop follows each whole cycle of targets")
             if not args.synthetic_targets and args.dwell_seconds is not None:
                 parser.error("--dwell-seconds belongs to --synthetic-targets")
-            stops = 3 if args.stops is None else args.stops
+            stops = (0 if args.synthetic_picture else 3) if args.stops is None else args.stops
+            image_id = still_panel.DEFAULT_IMAGE_ID if args.image_id is None else args.image_id
             dwell_seconds = synthetic_targets.DWELL_SECONDS if args.dwell_seconds is None else args.dwell_seconds
             if args.synthetic_boxes and stops < 1:
                 # The centre box counts only after the first stop: without one a frozen picture looks live.
@@ -1031,6 +1089,8 @@ def main(argv=None):
             try:
                 if args.synthetic_targets:
                     synthetic_targets.targets_schedule(args.seconds, dwell_seconds, stop_seconds)
+                elif args.synthetic_picture:
+                    synthetic_picture.picture_schedule(args.seconds, stops, stop_seconds)
                 else:
                     synthetic_rows.schedule(args.seconds, stops, stop_seconds)
             except ValueError as error:
@@ -1040,11 +1100,20 @@ def main(argv=None):
                 kind, mode = synthetic_boxes.REPORT_KIND, "synthetic_boxes"
             elif args.synthetic_targets:
                 blocks, kind, mode = TARGETS_BLOCKS, synthetic_targets.REPORT_KIND, "synthetic_targets"
+            elif args.synthetic_picture:
+                blocks, kind, mode = PICTURE_BLOCKS, synthetic_picture.REPORT_KIND, "synthetic_picture"
+                try:  # The picture and the whole report path are checked before anything is asked, read or launched.
+                    synthetic_picture.SyntheticPicture(
+                        ObservedFrameClient(DEFAULT_BRIDGE, validation_only=True, layout=camera_stage.box_layout()),
+                        image_id=image_id, seconds=args.seconds, stops=stops, stop_seconds=stop_seconds)
+                except (OSError, ValueError) as error:
+                    parser.error(f"--image-id: {error}")
         else:
             if args.dwell_seconds is not None:
                 parser.error("--dwell-seconds belongs to --synthetic-targets")
             if rows_only:
-                parser.error("--stops and --stop-seconds belong to --synthetic-rows and --synthetic-boxes")
+                parser.error("--stops and --stop-seconds belong to --synthetic-rows, --synthetic-boxes and "
+                             "--synthetic-picture")
             if not args.allow_camera_input:
                 parser.error("--allow-camera-input is required to launch the camera helper")
             if not 1 <= args.seconds <= MAX_SECONDS:
@@ -1097,6 +1166,10 @@ def main(argv=None):
                 elif args.synthetic_targets:
                     refusal = confirmation.confirm_synthetic_rows(args.seconds, synthetic_rows.UPDATE_HZ,
                                                                   notice=confirmation.SYNTHETIC_TARGETS_NOTICE)
+                elif args.synthetic_picture:
+                    refusal = confirmation.confirm_synthetic_rows(args.seconds, synthetic_rows.UPDATE_HZ,
+                                                                  notice=confirmation.SYNTHETIC_PICTURE_NOTICE,
+                                                                  picture=image_id, stops=stops)
                 else:
                     notice = confirmation.DISPLAY_NOTICE if layout is HUD_CONFIG else confirmation.BOX_DISPLAY_NOTICE
                     refusal = confirmation.confirm_on_terminal(limits, (camera_helper.LEFT_CAMERA,), notices=(notice,))
@@ -1113,17 +1186,20 @@ def main(argv=None):
             with guard.cancellation() as recorded:
                 if synthetic:
                     # The boxes' record names the panel, the rows' the strip: a record for one never runs the other.
-                    # The targets ask for their own step: an L-D3 record never runs them, nor a B4 record the others.
-                    panel = args.synthetic_boxes or args.synthetic_targets
-                    run_scope = scope.RunScope(args.scope_record, args.manifest, runner=RUNNER,
-                                               step=TARGETS_STEP if args.synthetic_targets else SYNTHETIC_STEP,
+                    # The targets and the picture ask for their own steps: an L-D3 record never runs them, nor a B4
+                    # or an L-D2 record anything but its own mode.
+                    panel = args.synthetic_boxes or args.synthetic_targets or args.synthetic_picture
+                    step = (TARGETS_STEP if args.synthetic_targets else PICTURE_STEP if args.synthetic_picture else
+                            SYNTHETIC_STEP)
+                    run_scope = scope.RunScope(args.scope_record, args.manifest, runner=RUNNER, step=step,
                                                source=scope.SYNTHETIC,
                                                seconds=args.seconds + SYNTHETIC_ALLOWANCE_SECONDS,
                                                **({"hud_config": camera_stage.box_layout()} if panel else {}))
                     report = run_synthetic_rows(args.seconds, stops=stops, stop_seconds=stop_seconds,
                                                 run_scope=run_scope, confirmed=True, stop=RecordedStop(recorded),
                                                 boxes=args.synthetic_boxes, targets=args.synthetic_targets,
-                                                dwell_seconds=dwell_seconds, mode=mode)
+                                                dwell_seconds=dwell_seconds, picture=args.synthetic_picture,
+                                                image_id=image_id, mode=mode)
                 else:
                     # The scope is asked for exactly what the stage is built from; each is compared with the
                     # record before anything is launched (the scope's steps 1 and 3, which consume nothing).
