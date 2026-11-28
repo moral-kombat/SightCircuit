@@ -10,6 +10,7 @@ never 0.
 from dataclasses import dataclass
 import json
 import math
+import re
 
 from ..gates import HARDWARE_MAPPING, LIVE_HUD_OUTPUT, claims
 from .contract import (CANDIDATE_PROVENANCE, CANDIDATE_SCHEMA_VERSION, CANDIDATE_SCHEMA_VERSIONS, HUD_CONFIG,
@@ -20,6 +21,12 @@ from .geometry import LAYOUTS, exclusion, expand, eye_viewports, within_blind_bu
 
 
 MAX_RECORD_BYTES = 128 * 1024
+# Containers a parsed record may nest, counting the outermost object as 1. The deepest legitimate input
+# parse_record reads is an observer report (7: report, events list, event, marker, copies list, copy, rect
+# list); a candidate record nests 5, a bridge report around a view record less than 10. 32 leaves room for a
+# later schema and is far below any interpreter's recursion limit, so the refusal is this module's, on every
+# Python, and never a side effect of how deep json happens to recurse.
+MAX_RECORD_DEPTH = 32
 EVIDENCE_ROLES = ("observer", "composition", "copy_coverage", "motion_margin", "physical_expiry")
 MAPPING_FIELDS = ("schema_version", "status", "mapping_qualified", "mapping_id", "context", "observed_ns",
                   "expires_ns", "operating_limits", "copies", "evidence")
@@ -76,11 +83,40 @@ def _reject_constant(name):
     raise ValueError("hud_input_json_nonfinite_number")
 
 
+_JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"', re.DOTALL)
+_JSON_BRACKET = re.compile(r"[\[\]{}]")
+
+
+def json_nesting_exceeds(text, limit=MAX_RECORD_DEPTH):
+    """Whether JSON ``text`` opens more than ``limit`` containers at once, outside strings; nothing is decoded.
+
+    A scan of the text, not of a parsed value, so the answer is the same whatever the parser's own recursion
+    does with the input. Malformed text may count wrongly here; ``json`` refuses it afterwards either way.
+    """
+    depth = 0
+    for match in _JSON_BRACKET.finditer(_JSON_STRING.sub('""', text)):
+        if match.group() in "[{":
+            depth += 1
+            if depth > limit:
+                return True
+        else:
+            depth -= 1
+    return False
+
+
 def parse_record(data):
-    """Decode one size-bounded JSON record; deep nesting and NaN/Infinity are rejected."""
+    """Decode one size-bounded JSON record; nesting past MAX_RECORD_DEPTH and NaN/Infinity are rejected.
+
+    The nesting bound is checked on the text before decoding, so the refusal does not depend on whether this
+    interpreter's ``json`` would raise ``RecursionError`` (Python 3.14 parses far deeper than 3.12).
+    """
+    if isinstance(data, (bytes, bytearray)):
+        data = data.decode(json.detect_encoding(data), "surrogatepass")  # What json.loads does with bytes.
+    if json_nesting_exceeds(data):
+        raise ValueError("hud_input_json_nesting_exceeded")
     try:
         return json.loads(data, parse_constant=_reject_constant)
-    except RecursionError as error:
+    except RecursionError as error:  # Unreachable within the bound; kept so no interpreter can raise it out.
         raise ValueError("hud_input_json_nesting_exceeded") from error
 
 

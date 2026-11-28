@@ -77,7 +77,11 @@ from the window's own size.
    Start is live, "The Frame manager has said go. You can start now". The
    hold adds no line to this screen, so the notice above it is as fully
    visible as in any other window. The release starts nothing: the wearer's
-   click does.
+   click does. The notice always takes its whole height at the window's
+   width and never scrolls, whatever the font; the lines under it (bounds,
+   target, report path, the note about Start, what to be holding) share
+   the room left and scroll if the window is too short for them. The count
+   line and the buttons stay in place.
 4. **The run.** One instruction at a time with a drawn picture, a progress
    bar while a step is recorded, the step number, the time left, and
    **Stop**. Until the camera reader is ready the screen says "Starting the
@@ -607,7 +611,8 @@ button texts at 4:3, 5:4 and portrait sizes), the start hold (Start dead
 until the release and for the guard interval after it, the release starting
 nothing, the report's fields, the bound, the refused paths, the whole
 notice visible without scrolling at 1920 by 1080, 1600 by 900, 1366 by 768
-and 1280 by 800 for every script whether held or released, no open of the
+and 1280 by 800 for every script whether held or released, and again with
+every text size 2 pt larger and a quarter larger, no open of the
 release file over a whole run (an audit hook), and a window without the
 option never looking for a file), and `--validate`:
 

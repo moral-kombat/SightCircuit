@@ -186,6 +186,31 @@ class QualificationRecordTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertEqual(json.loads(stdout.getvalue())["reason"], "hud_input_json_nesting_exceeded")
 
+    def test_nesting_bound_is_the_modules_own_not_the_parsers_recursion_limit(self):
+        import sys
+        from sightcircuit.hud.qualification import MAX_RECORD_DEPTH, parse_record
+        self.assertLess(MAX_RECORD_DEPTH * 10, sys.getrecursionlimit())  # Far below any interpreter's limit.
+        at_bound = "[" * MAX_RECORD_DEPTH + "0" + "]" * MAX_RECORD_DEPTH
+        self.assertEqual(parse_record(at_bound.encode()), json.loads(at_bound))
+        past = "[" * (MAX_RECORD_DEPTH + 1) + "0" + "]" * (MAX_RECORD_DEPTH + 1)
+        with patch("sightcircuit.hud.qualification.json.loads") as loads:  # Refused before the parser runs.
+            with self.assertRaisesRegex(ValueError, "^hud_input_json_nesting_exceeded$"):
+                parse_record(past.encode())
+            loads.assert_not_called()
+        objects = '{"a":' * (MAX_RECORD_DEPTH + 1) + "0" + "}" * (MAX_RECORD_DEPTH + 1)
+        with self.assertRaisesRegex(ValueError, "^hud_input_json_nesting_exceeded$"):
+            parse_record(objects)
+        quoted = json.dumps({"note": "[{" * 100 + '\\" [ {'})  # Brackets inside strings do not nest.
+        self.assertEqual(parse_record(quoted), json.loads(quoted))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"nested.json"
+            path.write_text(past)
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                code = main(["--check-candidate", str(path), "--current-context", str(path), "--now-ns", "101"])
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(stdout.getvalue())["reason"], "hud_input_json_nesting_exceeded")
+
 
 class ValidationLedgerTests(unittest.TestCase):
     def setUp(self):
