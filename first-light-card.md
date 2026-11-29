@@ -58,6 +58,7 @@ Report Part 0 to me in one message. No rebuild, edit or new commit after step 7,
 - 1b. A 10-second recognition check through tonight's view, left camera, the wearer holding the bottle upright in the middle of their view:
 
   ```bash
+  mkdir -p artifacts/camera   # the report path is checked only after the run
   .venv-replay/bin/python scripts/camera_recognize.py --allow-camera-input \
     --helper artifacts/camera-helper/sightcircuit-camera-helper \
     --seconds 10 --max-frames 50 --fps 5 --cameras 0 \
@@ -87,7 +88,7 @@ Passthrough watch during each and for 10 s after. Stop and report at anything un
   --report artifacts/camera-hud/first-light-synthetic.json
 ```
 
-About 13 s of boxes, a 3 s pause in which the panel must go blank, then about 13 s more. The wearer sits. Ask the wearer afterwards: where is the largest box and how does it lie (it should be top left, wider than tall); do the names read left to right; is the room visible between and inside the boxes; did the panel go blank in the pause and come back; did the centre box's counter advance after the pause. Passthrough watch during the run and for 30 s after (first displayed run of its kind). The panel appearing or going blank is not a passthrough change.
+About 14 s of boxes, about 2 s blank (the last update stays up for its one second), then about 13 s more. Expect `completed / schedule`, exit 0, 135 updates. The wearer sits. Ask the wearer afterwards: where is the largest box and how does it lie (it should be top left, wider than tall); do the names read left to right; is the room visible between and inside the boxes; did the panel go blank in the pause and come back; did the centre box's counter advance after the pause. Passthrough watch during the run and for 30 s after (first displayed run of its kind). The panel appearing or going blank is not a passthrough change.
 
 ## Part 3: first boxes from the left camera, 30 s (owner's approval needed)
 
@@ -122,8 +123,17 @@ Stopping: the run ends by itself at 30 s. The wearer can end it sooner by taking
 
 Ask the wearer afterwards: was a box drawn; was it on, touching or near the bottle, and off in which direction; was it bigger or smaller than the bottle; what name did it carry; did it follow when the bottle moved, and with how much lag; was the room visible through the panel; did the panel go away at the end. Passthrough watch during the run and for 30 s after.
 
+## Reading the reports (from a rehearsal of these exact commands in the cloud, 2026-11-28)
+
+- Part 3's normal end is `completed / output_bound`, exit 0, `cleanup.ok: true`, with `source.status: stopped`, `source.end_reason: stop_signal`, `helper_exit_code: 130` and `end.bridge_ended_first: true`. The 30 s count from the client's start, so boxes show for somewhat less than 30 s.
+- Do not read `target.found` in Part 3's report: its rule needs a 60 s window. Read `labels.rows` and `boxes.boxes_sent`.
+- Part 3's report holds no box coordinates, only counts and format metadata. Where the box sat comes only from the wearer's answers. Check 1b's report does hold per-frame target boxes.
+- On Ctrl-C or Ctrl-\\, `cleanup.sinks_ok: false` with `cleanup.ok: true` and `end.bridge_left_on_signal: true` is the bridge retiring on the terminal's signal, not a failure.
+- If a report says `cleanup.bridge_ok: false`, ask the wearer at once whether the panel is gone, and tell me.
+- A retry needs new file names for both `--out` and `--report`.
+
 ## What to send me after each part
 
-The report's fields, no pixels: status, exit code, end reason, frames or updates sent, presented and expired, the `boxes` and `view` blocks' counts, labels and box coordinates for the frames with the bottle, timings (inference, processing, capture to display p95), `presence_watch`, `command.core_limit_zero` and `command.not_dumpable`, cleanup verdicts, the report file's size and SHA-256, the wearer's answers, and the baselines after. I record them as evidence; you do not allocate an evidence id.
+The report's fields, no pixels: status, exit code, end reason, frames or updates sent, presented and expired, the `boxes` and `view` blocks' counts, `labels.rows`, check 1b's per-frame target boxes, timings (inference, processing, capture to display p95), `presence_watch`, `command.core_limit_zero` and `command.not_dumpable`, cleanup verdicts, the report file's size and SHA-256, the wearer's answers, and the baselines after. I record them as evidence; you do not allocate an evidence id.
 
 If anything refuses, read `command.refusal` first and send it to me. A refused run leaves its record unspent unless the refusal came after verification; a second run always needs a new record and the owner's word again.
