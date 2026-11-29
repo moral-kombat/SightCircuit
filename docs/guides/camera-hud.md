@@ -716,27 +716,121 @@ spaced (the middle's offset from the ends' midpoint over 0.0396) or middle
 targets that disagree (over 0.075), on both axes, derived from an assumed
 holding precision of 0.03 of the panel (how well a person fits a bottle to
 a box; to be checked against the first device run's spreads and residuals),
-so that about 3 honest runs in 100 are refused and any one target held 0.10
-or more off on either axis is, a degenerate or
-mirrored fit, a rotation that looks a quarter or a half turn off, a region
-too small and numbers outside the alignment's limits. It reads both inputs
-as files from a device: a report that did not end as a run of its kind
-should (the display `completed` and `complete`, the camera run
-`recognized`), a report of a validation run (unless
+so that about 3 honest runs in 100 are refused at frame noise up to 0.004
+(more with noisier frames, about 8 in 100 at 0.012, and about half on a
+footprint much smaller than the frame, since the checks are in panel
+fractions and a small footprint magnifies the camera's noise), a
+degenerate or mirrored
+fit, a rotation that looks a quarter or a half turn off, a region too small
+and numbers outside the alignment's limits.
+
+What five matches cannot show. With three places per axis an end target
+held outward looks exactly like a wider footprint. The checks refuse a
+middle target held 0.10 off almost always (about 96 in 100 runs) and an end
+held 0.10 inward mostly (about 85 in 100), but an end held 0.10 outward only
+about half the time (54 to 61 in 100), and nothing can do better from five
+matches. So the solver does not claim to refuse it, and it does not claim
+that an accepted alignment is right: the first displayed boxes check it.
+
+The solution's `landing_estimate` gives two numbers per axis, each within
+the targets' span (0.25 to 0.75 of the panel, `span`) and over the whole
+panel (`edge`), in panel fractions (times 90 for centimetres on the panel's
+plane):
+
+- `expected_if_held_well` assumes every target was held within the assumed
+  precision (±0.03, uniform) plus each median's own noise; it is a model's
+  95th percentile (about 0.03 in the span and 0.06 at the edge), not a
+  guarantee.
+- `worst_if_one_target_held_off` assumes any one target was held off
+  unnoticed by up to its own width plus the precision (0.139; further off,
+  the bottle visibly misses its box) and the other four within the
+  precision; it is the worst over every camera mapping consistent with the
+  matches, with each median's noise added to the widths and the result
+  rounded up (over 390 honest accepted runs, 5 to 95 in 100 between 0.097
+  and 0.191 in the span, median 0.142, and between 0.172 and 0.322 at the
+  edge, median 0.242). It covers every accepted run of the seeded
+  experiments in `tests/test_synthetic_targets.py`, corner holdings with
+  frame noise included. When the widths reach the spacing of the places,
+  the consistent mappings are unbounded and the solve is refused
+  (`worst_case_<axis>_unbounded`) rather than given a number.
+
+A solve that passes the consistency checks is for a scope record
+(`for_scope_record: true`), whatever the two estimates say; `staging` puts
+the verdict and both numbers in one line ("usable, to be checked by first
+boxes: …", in panel fractions and centimetres), and `caution` names an
+axis whose worst case is larger than the bottle's size on the panel (0.0994
+on x, 0.3125 on y), which under the assumed precision is usual on x.
+`not_for_scope_record` is set only for a refusal (`refused`) or a rehearsal
+(`validation_reports`).
+
+First boxes is the check of the alignment. At L-D4 the wearer says whether
+the box is on the bottle, touching it or off it; at L-D5 the same at five
+places (centre, left, right, up, down), with on required at the centre. A
+box off at the centre, or off at two or more places, means the alignment
+does not hold: B4 is repeated (a new approval and a new record) before the
+step is run again. A box touching rather than on is what the expected
+estimate allows at the edge and is not by itself a reason to repeat B4.
+
+The display run need not be `complete`. A run that ended on its schedule
+(`completed`) or on a stop (`stopped`) is solved from its intact segments:
+a segment is used when at most one of its planned updates was not presented
+and its first and last presentation lie on the planned cadence (from the
+planned updates less two, times 0.2 s, less 50 ms, to the planned updates
+less one, times 0.2 s, plus 250 ms). A replaced update elsewhere, a stop not
+within its bound or a segment cut short costs only the segments it
+touched; the solution lists them in `segments_skipped` with the reason
+(`updates_missing`, `span_off_cadence`, or `overlaps_previous` for a
+segment that begins before the previous one's last presentation) and what
+the run lacked in
+`display_notes` (`display_not_complete`, `stops_not_within_bound`,
+`display_stopped_early`), and a target left without an intact segment is
+refused by name. From the device command only the first of these
+relaxations is reachable: `camera_hud` reports a synthetic run ended by a
+signal as `cancelled`, so a display report of status `stopped` comes only
+from another producer, and what the solver accepts there is a `completed`
+run with `complete: false`. A `cancelled` or `error` display run stays refused
+(`display_report_status_not_usable`): it ended on a signal or a failure
+whose cause the report does not give, and the wearer may have stopped
+holding before its last times.
+
+It reads both inputs as files from a device: a camera run that is not
+`recognized`, a report of a validation run (unless
 `--accept-validation-reports`, for tests and rehearsals; the solution says
 `validation_only` either way, and such a solve's status is
-`rehearsal_solved` with `for_scope_record: false`), a segment whose box is not the target's own,
-whose times are malformed, out of order or overlapping, and two reports
-whose clock anchors (a monotonic time with the wall-clock time read with it)
-differ in offset by more than 2 s, so not from one boot, are each refused by
-name. The solution names both input files by SHA-256 and size, so the
-numbers that go into a scope record name the reports they came from, and
-reports per axis a `landing_estimate`: about how far (95 in 100) a box may
-land from its object at the panel's edge, from the assumed precision and
-the spread. An end target held off by less than about 0.09 of the panel can
-look like honest holding with another camera scale and is not refused; the
-estimate and the residuals show it. It
-writes nothing but the report it prints (and `--report`).
+`rehearsal_solved` with `for_scope_record: false`), a segment whose box is
+not the target's own, whose target is not the plan's for its index (the
+cycle's order), whose index or times are malformed or out of order, and two
+reports whose clock anchors (a monotonic time with the
+wall-clock time read with it) differ in offset by more than 2 s, so not
+from one boot, are each refused by name. The solution names both input
+files by SHA-256 and size, so the numbers that go into a scope record name
+the reports they came from. It writes nothing but the report it prints (and
+`--report`).
+
+Which solution stages L-D4. The L-D4 record and run take the `given`
+solution: the alignment for the region named with `--region` (the region
+the camera step looks at, a parameter the coordinator names), with the
+rotation given with `--rotation`, and only from a solve whose
+`for_scope_record` is true; the first boxes run then checks it. The
+`clipped` solution (the footprint's region
+clipped to the frame, whose alignment is about neutral) is for reading where
+the panel lies in the camera's picture. A worked example, the region
+`0.07,0.33,0.93,0.97` and the alignment string copied from the solution's
+`given.alignment` (`1.093121,0.874402,0.012310,-0.031077,0` here, made up
+for the example):
+
+```sh
+.venv-replay/bin/python scripts/stage_scope_record.py --step L-D4 \
+  --layout head-fixed-box-panel-v1 --presence-watch required \
+  --region 0.07,0.33,0.93,0.97 --rotation 90 \
+  --alignment 1.093121,0.874402,0.012310,-0.031077,0 \
+  --approval OWNER-APPROVAL-IDENTIFIER --valid-minutes 60 \
+  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --out artifacts/camera-hud/scope-L-D4-panel.json
+```
+
+The camera run then names the same `--region`, `--rotation` and
+`--alignment`, as in [a camera step](#a-camera-step-l-d4).
 Whether a wearer can fit a bottle to a drawn target within 0.03 of the
 panel, and how far the numbers hold at other distances (parallax), is not
 known from the cloud.
