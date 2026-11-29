@@ -404,7 +404,10 @@ Expect `report_kind: camera_hud_stage`. A run that ends on its bound is
 it); a run ended by the headset's removal is
 `status: presence_ended` with reason `headset_removed` or `standby`. Both
 exit 0 when `cleanup.ok` is true. `cancelled` exits 130; everything else
-exits 1.
+exits 1. When nothing confirmed the bridge's retirement hide within its
+bound, the bridge says `cleanup_failure_reason: retirement_hide_unconfirmed`
+and `cleanup.bridge_ok` is false: the panel may still be up, so ask the
+wearer whether it went before reading the run as clean.
 
 ### The presence watch
 

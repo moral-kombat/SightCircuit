@@ -405,14 +405,16 @@ class FixedHudModeTests(unittest.TestCase):
         order = [conclude.index(text) for text in ("emit_frame_expired(pending_record);", "if (!pending.ok())",
                                                    'throw std::runtime_error("overlay_visible_after_hide")')]
         self.assertEqual(order, sorted(order))
-        # The withdrawal: hide, ask the runtime, clear the texture; the times around the hide call itself.
+        # The withdrawal: what was already answered, hide, ask the runtime; the times around the hide call itself.
+        # No texture call mid-run (L23 review): only the paced retirement clears the texture.
         withdraw = self.units["overlay_bridge_rendering.cpp"].split("Withdrawal Overlay::withdraw() noexcept {", 1)[1]
         withdraw = withdraw.split("\n}\n", 1)[0]
         order = [withdraw.index(text) for text in (
-            "has_image = false;", "result.hide_called_ns = monotonic_ns();", "api->HideOverlay(handle)",
-            "result.hide_returned_ns = monotonic_ns();", "api->IsOverlayVisible(handle)",
-            "api->ClearOverlayTexture(handle)")]
+            "has_image = false;", "poll_overlay_events_quietly();", "result.already_not_visible =", "note_hide_call();",
+            "result.hide_called_ns = monotonic_ns();", "api->HideOverlay(handle)",
+            "result.hide_returned_ns = monotonic_ns();", "read_visible()", "result.texture_cleared = false;")]
         self.assertEqual(order, sorted(order))
+        self.assertNotIn("ClearOverlayTexture", withdraw)
         # The marker modes still take the visibility request alone, expiring frames included in the refusal.
         self.assertIn('if (kind != contract::kOpcodeVisibility) throw std::runtime_error("marker_accepts_visibility_only");',
                       marker)

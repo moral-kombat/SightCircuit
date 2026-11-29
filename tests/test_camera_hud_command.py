@@ -1247,7 +1247,7 @@ class FixedHudCommandTests(DeviceModeCase):
         self.assertEqual([event["last_frame_id"] for event in stops["events"]], [7, 14])
         for event in stops["events"]:
             self.assertEqual((event["expired"], event["hide_ok"], event["api_visible_after_hide"], event["texture_cleared"],
-                              event["deadline_after_observation_ms"]), (True, True, False, True, 1000.0))
+                              event["deadline_after_observation_ms"]), (True, True, False, False, 1000.0))
             self.assertGreaterEqual(event["hide_returned_after_observation_ms"], 1000.0)
             self.assertLessEqual(event["hide_returned_after_observation_ms"], 1020.0 + HOST_MARGIN_MS)
             self.assertLessEqual(event["hide_called_after_observation_ms"], event["hide_returned_after_observation_ms"])
@@ -1515,7 +1515,7 @@ class FixedHudCommandTests(DeviceModeCase):
                          (2, 2, 2, "runtime_hide_called_and_returned"))
         for event in stops["events"]:  # The panel went down by its own deadline in each stop, as the rows do.
             self.assertEqual((event["expired"], event["hide_ok"], event["api_visible_after_hide"], event["texture_cleared"],
-                              event["deadline_after_observation_ms"]), (True, True, False, True, 1000.0))
+                              event["deadline_after_observation_ms"]), (True, True, False, False, 1000.0))
             self.assertLessEqual(event["hide_returned_after_observation_ms"], 1020.0 + HOST_MARGIN_MS)
         visible, changes = None, []
         for call in fake_vrclient.calls(self.log):

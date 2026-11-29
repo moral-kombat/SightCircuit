@@ -941,10 +941,16 @@ restored afterwards and no thread or descriptor is left behind. A terminal's
 Ctrl-C also reaches the bridge, which shares the foreground process group:
 it retires its overlay and exits 0 by itself, and this side's next write
 fails. A run that saw a signal and whose bridge reported a clean retirement
-of its own, including one still starting that showed nothing, is `cancelled` with `cleanup.bridge_ok` true
+of its own is `cancelled` with `cleanup.bridge_ok` true
 (`camera_stage.bridge_retired_itself`; `end.bridge_left_on_signal` or
-`end.bridge_left_on_stop` says so). Without a signal the same bridge exit is
-still an error. That judgement is the stage's and the driver's; the client's
+`end.bridge_left_on_stop` says so) in two cases only: this side's write
+failed because the bridge had gone, or the bridge ended without an error
+while it was still starting (it never acknowledged its ready, or no frame
+had been sent to it). A failure of the run's own driving (the detector, the
+tile) always wins: the status is `error` with that failure's reason, and
+the signal is still reported (`end.signal_recorded` in the stage's report,
+`end.stop_requested` in the synthetic rows' report). Without a signal the same
+bridge exit is still an error. That judgement is the stage's and the driver's; the client's
 own `cleanup_confirmed` is unchanged.
 
 **Preconditions before the record.** The `--report` path (before the

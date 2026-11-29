@@ -12,6 +12,7 @@ import contextlib
 import io
 from pathlib import Path
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -125,6 +126,24 @@ class PictureBridgeTests(unittest.TestCase):
             return submit(number, observed_ns, expires_ns, width, height, rgba, **more)
         driver.client.submit_observed = record
         return driver, sent
+
+    def test_a_tile_failure_with_the_stop_set_stays_an_error(self):
+        # Python review of L23, item 2: the stop is set and the bridge then retires cleanly, but the driver's own
+        # tile failed on frame 4, after frames were sent. That failure wins; the stop is still reported.
+        driver, sent = self.driver()
+        stop, tile = threading.Event(), driver._tile
+
+        def failing(number):
+            if number == 4:
+                stop.set()
+                raise RuntimeError("the tile failed on purpose")
+            return tile(number)
+        driver._tile = failing
+        report = driver.run(stop)
+        self.assertEqual((report["status"], report["reason"], report["error_type"], report["end"]["stop_requested"]),
+                         ("error", "synthetic_rows_failed", "RuntimeError", True))
+        self.assertIs(report["end"]["bridge_left_on_stop"], False)
+        self.assertEqual(len(sent), 3)
 
     def test_the_picture_its_bytes_its_deadlines_its_presented_times_and_the_expiry_in_the_stop(self):
         driver, sent = self.driver()

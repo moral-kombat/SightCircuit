@@ -14,6 +14,7 @@ from pathlib import Path
 import signal
 import struct
 import subprocess
+from subprocess import run as run_process  # Not through ``subprocess``: the box panel's suite replaces that name.
 import tempfile
 import threading
 import time
@@ -156,16 +157,17 @@ class FixedHudRuntimeTests(unittest.TestCase):
         # The deadline, the frame's own identity and observation, and the hide that took it down.
         self.assertEqual((expired["deadline_ns"], expired["frame_id"], expired["frame_observed_ns"],
                           expired["outcome"]), (start + 250 * MS, 1, start, "hidden"))
-        self.assertEqual((expired["hide_ok"], expired["api_visible_after_hide"], expired["texture_cleared"]),
-                         (True, False, True))
+        self.assertEqual((expired["hide_ok"], expired["api_visible_after_hide"], expired["texture_cleared"],
+                          expired["already_not_visible"]), (True, False, False, False))
         self.assertGreaterEqual(expired["observed_ns"], expired["deadline_ns"])
         self.assertLess(expired["observed_ns"] - expired["deadline_ns"], POLL_NS + MARGIN_NS)
         self.assertLessEqual(expired["observed_ns"], expired["hide_called_ns"])
         self.assertLessEqual(expired["hide_called_ns"], expired["hide_returned_ns"])
-        # The fake's own record of the same calls: upload, show, then the hide and the clear at the deadline.
+        # The fake's own record of the same calls: upload, show, then the hide at the deadline, and no texture call
+        # until the retirement's own hide.
         drawing = run.calls()
         self.assertEqual([call["call"] for call in drawing[:5]],
-                         ["HideOverlay", "SetOverlayRaw", "ShowOverlay", "HideOverlay", "ClearOverlayTexture"])
+                         ["HideOverlay", "SetOverlayRaw", "ShowOverlay", "HideOverlay", "HideOverlay"])
         upload, show, hide = drawing[1], drawing[2], drawing[3]
         self.assertEqual((upload["width"], upload["height"], upload["depth"], upload["first"]), (WIDTH, HEIGHT, 4, 9))
         self.assertLess(show["end_ns"], expired["deadline_ns"])
@@ -213,7 +215,7 @@ class FixedHudRuntimeTests(unittest.TestCase):
         code, report = run.finish()
         self.assertEqual((expired["frame_id"], expired["deadline_ns"], expired["outcome"], expired["hide_ok"],
                           expired["api_visible_after_hide"], expired["texture_cleared"]),
-                         (1, start + 250 * MS, "expired_before_show", True, False, True))
+                         (1, start + 250 * MS, "expired_before_show", True, False, False))
         upload = run.calls("SetOverlayRaw")[0]
         self.assertGreater(upload["end_ns"], expired["deadline_ns"])
         self.assertGreaterEqual(expired["observed_ns"], upload["end_ns"])
@@ -294,7 +296,7 @@ class FixedHudRuntimeTests(unittest.TestCase):
         # down once the API reading goes false or the hidden event comes, within 250 ms after the hide returned;
         # the line keeps the instant answer and says what settled it and when, each after the hide returned.
         for fake, settled_by in (({"FAKE_VR_HIDE_LAG_MS": "80"}, "api_reading"),
-                                 ({"FAKE_VR_HIDE_LAG_MS": "80", "FAKE_VR_HIDE_EVENT_ONLY": "1"}, "hidden_event"),
+                                 ({"FAKE_VR_HIDE_LAG_MS": "80", "FAKE_VR_HIDE_EVENT_ONLY": "650"}, "hidden_event"),
                                  ({}, "api_reading")):
             with self.subTest(fake=fake):
                 run = Run(self, **fake)
@@ -333,8 +335,10 @@ class FixedHudRuntimeTests(unittest.TestCase):
         self.assertEqual(presented["frame_id"], 2)
         self.assertLess(presented["presented_ns"] - sent, 100 * MS)
         self.assertLess(run.line_received_ns(expired), run.line_received_ns(presented))  # The lines stay in order.
-        self.assertEqual(code, 0)
-        self.assert_retired(run, report)
+        # The retirement's own hide also takes effect 300 ms late, past the 250 ms bound: unconfirmed, so the
+        # cleanup is not called clean (L23 native review, finding 2), though every step still ran, paced.
+        self.assertEqual(code, 1)
+        self.assert_paced(fake_vrclient.calls(run.log), report, confirmed=False)
 
     def assert_paced(self, calls, report, confirmed=True):
         """The paced retirement: hide, its confirmation, 250 ms, clear, 250 ms, destroy, 250 ms, shutdown."""
@@ -344,10 +348,19 @@ class FixedHudRuntimeTests(unittest.TestCase):
                          ["HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
         times = report["retirement_times"]
         if confirmed:
-            self.assertIn(times["hide_confirmed_by"], ("api_reading", "hidden_event"))
-        else:  # The runtime never said hidden: the bound passed, and the retirement went on, paced as ever.
+            self.assertIn(times["hide_confirmed_by"], ("api_reading", "hidden_event", "already_not_visible"))
+            self.assertIs(report["retirement_hide_confirmed"], True)
+        else:  # The runtime never said hidden: the bound passed, the retirement went on, paced as ever, and the
+            # report does not call the cleanup clean (L23 review: the Frame manager then asks the wearer).
             self.assertEqual((times["hide_confirmed_by"], times["hide_confirmed_after_ms"]), (None, None))
             self.assertGreaterEqual(times["settle_after_hide_ms"], 250 + 250)
+            self.assertEqual((report["retirement_hide_confirmed"], report["cleanup_ok"],
+                              report["cleanup_failure_reason"], report["exit_code"]),
+                             (False, False, "retirement_hide_unconfirmed", 1))
+        # Both readings are recorded, whichever confirmed, each with its time after the hide returned.
+        for name in ("api_hidden_ns", "hidden_event_ns", "api_hidden_after_hide_ms", "hidden_event_after_hide_ms",
+                     "already_not_visible", "hide_confirm_bound_ms"):
+            self.assertIn(name, times)
         self.assertLessEqual(times["hide_called_ns"], hide["start_ns"])  # The bridge's times bracket the call.
         self.assertLessEqual(hide["end_ns"], times["hide_returned_ns"])
         self.assertGreaterEqual(clear["start_ns"] - hide["end_ns"], 250 * MS)
@@ -367,7 +380,8 @@ class FixedHudRuntimeTests(unittest.TestCase):
         # disconnected within 43 microseconds. Every end (stop packet, end of input, SIGTERM, SIGHUP, the fatal
         # expiry, and a second signal landing in a settle) now waits for the hide's confirmation and a settle
         # before each later step, and still exits well inside the client's wait.
-        cases = (("stop", {}), ("eof", {}), ("sigterm", {}), ("sighup", {}), ("second_signal", {}),
+        cases = (("stop", {}), ("eof", {}), ("sigterm", {}), ("sighup", {}), ("sigint", {}), ("sigquit", {}),
+                 ("second_signal", {}),
                  ("fatal", {"FAKE_VR_STICKY_VISIBLE": "1"}), ("lagging_hide", {"FAKE_VR_HIDE_LAG_MS": "100"}))
         for end, fake in cases:
             with self.subTest(end=end):
@@ -381,15 +395,16 @@ class FixedHudRuntimeTests(unittest.TestCase):
                 elif end == "eof":
                     run.process.stdin.close()
                     code, report = run.finish(stop=False)
-                elif end in ("sigterm", "sighup", "second_signal"):
-                    run.process.send_signal(signal.SIGHUP if end == "sighup" else signal.SIGTERM)
+                elif end in ("sigterm", "sighup", "sigint", "sigquit", "second_signal"):
+                    run.process.send_signal({"sighup": signal.SIGHUP, "sigint": signal.SIGINT,
+                                             "sigquit": signal.SIGQUIT}.get(end, signal.SIGTERM))
                     if end == "second_signal":
                         time.sleep(0.4)  # Inside the settles: a further signal changes nothing.
                         run.process.send_signal(signal.SIGINT)
                     code, report = run.finish(stop=False)
                 else:
                     code, report = run.finish()
-                self.assertLess(time.monotonic() - started, 3.0)  # The client waits BRIDGE_EXIT_SECONDS (4 s).
+                self.assertLess(time.monotonic() - started, 3.0)  # The client waits BRIDGE_EXIT_SECONDS (13 s).
                 self.assertEqual(code, 1 if end == "fatal" else 0, report)
                 self.assertTrue(report["destroy_returned_ok"])
                 calls = fake_vrclient.calls(run.log)
@@ -397,9 +412,124 @@ class FixedHudRuntimeTests(unittest.TestCase):
                 if end == "lagging_hide":
                     self.assertGreaterEqual(report["retirement_times"]["hide_confirmed_after_ms"], 90)
 
+    def test_a_stale_reading_or_event_never_confirms_a_hide(self):
+        # FAKE_VR_ORDERED_LAG_MS: every hide and show takes effect 180 ms after it returns, in order, each with its
+        # event, so a reading or an event can belong to an earlier call (L23 native review, finding 1).
+        with self.subTest(case="show_then_stop"):
+            # A show immediately before the stop: the instant false reading and the first events belong to the time
+            # before the show; only the retirement hide's own effect confirms it.
+            run = Run(self, FAKE_VR_ORDERED_LAG_MS="180")
+            run.send(tile(1, time.monotonic_ns(), 900 * MS))
+            run.wait("frame_submitted")
+            code, report = run.finish()
+            times = report["retirement_times"]
+            self.assertEqual((code, times["already_not_visible"]), (0, False), report)
+            self.assertIn(times["hide_confirmed_by"], ("api_reading", "hidden_event"))
+            self.assertGreaterEqual(times["hide_confirmed_after_ms"], 130)
+            for name in ("api_hidden_after_hide_ms", "hidden_event_after_hide_ms"):
+                if times[name] is not None:
+                    self.assertGreaterEqual(times[name], 130, name)
+            self.assert_paced(fake_vrclient.calls(run.log), report)
+        with self.subTest(case="frame_then_expiry"):
+            # The tile expires before its show has taken effect: the withdrawal's instant false reading predates the
+            # show and does not settle it.
+            run = Run(self, FAKE_VR_ORDERED_LAG_MS="180")
+            run.send(tile(1, time.monotonic_ns(), 60 * MS))
+            expired = run.wait("frame_expired")
+            code, report = run.finish()
+            self.assertEqual((expired["api_visible_after_hide"], expired["already_not_visible"],
+                              expired["withdrawal_settled"]), (False, False, True), expired)
+            for name in ("api_hidden_after_hide_ms", "hidden_event_after_hide_ms"):
+                if expired[name] is not None:
+                    self.assertGreaterEqual(expired[name], 130, name)
+            self.assertEqual(code, 0, report)
+        with self.subTest(case="two_withdrawals"):
+            # The first tile's hidden event arrives after the second tile's hide: it belongs to the first and must
+            # not settle the second, whose own hide takes effect 180 ms after it returns.
+            run = Run(self, FAKE_VR_ORDERED_LAG_MS="180")
+            run.send(tile(1, time.monotonic_ns(), 100 * MS, mark=1))
+            time.sleep(0.12)  # Tile 1's hide was called; its effect and event are 180 ms away.
+            run.send(tile(2, time.monotonic_ns(), 50 * MS, mark=2))
+            first, second = run.wait("frame_expired"), run.wait("frame_expired", 2)
+            code, report = run.finish()
+            self.assertEqual((first["frame_id"], first["settled_by"]), (1, "next_frame"), first)
+            self.assertEqual((second["frame_id"], second["withdrawal_settled"]), (2, True), second)
+            self.assertIn(second["settled_by"], ("api_reading", "hidden_event"))
+            for name in ("api_hidden_after_hide_ms", "hidden_event_after_hide_ms"):
+                if second[name] is not None:
+                    self.assertGreaterEqual(second[name], 130, name)
+            self.assertEqual(code, 0, report)
+
+    def test_a_withdrawals_wait_asks_the_runtime_every_ten_milliseconds_not_every_two(self):
+        # FAKE_VR_LOG_QUERIES logs each IsOverlayVisible call. While a withdrawal awaits its settling (the hide takes
+        # effect 200 ms late here), the input loop polls every 10 ms (finding 6): about 20 readings, not 100.
+        run = Run(self, FAKE_VR_HIDE_LAG_MS="200", FAKE_VR_LOG_QUERIES="1")
+        run.send(tile(1, time.monotonic_ns(), 100 * MS))
+        expired = run.wait("frame_expired")
+        code, report = run.finish()
+        self.assertEqual((code, expired["withdrawal_settled"]), (0, True), report)
+        readings = [call["start_ns"] for call in run.calls("IsOverlayVisible")
+                    if expired["hide_returned_ns"] < call["start_ns"] < expired["hide_returned_ns"] + 190 * MS]
+        self.assertGreaterEqual(len(readings), 5)
+        self.assertLessEqual(len(readings), 30)
+        self.assertTrue(run.calls("PollNextOverlayEvent"))
+
+    def test_an_unconfirmed_retirement_is_not_clean_and_the_client_says_so(self):
+        # The overlay never answers hidden (FAKE_VR_STICKY_VISIBLE) and the run ends by a stop packet, not by the
+        # fatal expiry: the retirement runs paced, but the report and the client's check call it unclean.
+        from sightcircuit.overlay import bridge_closed_cleanly
+        run = Run(self, FAKE_VR_STICKY_VISIBLE="1")
+        run.send(tile(1, time.monotonic_ns(), 900 * MS))
+        run.wait("frame_submitted")
+        code, report = run.finish()
+        self.assertEqual((code, report["status"], report["destroy_returned_ok"]), (1, "cleanup_failure", True), report)
+        self.assert_paced(fake_vrclient.calls(run.log), report, confirmed=False)
+        closed = {"worker_reaped": True, "worker_exit_code": code, "transport_threads_stopped": True,
+                  "forced_termination": False, "error": None, "native_report": report}
+        self.assertIs(bridge_closed_cleanly(closed), False)
+        self.assertIs(bridge_closed_cleanly({**closed, "worker_exit_code": 0,
+                                             "native_report": {**report, "cleanup_ok": True, "exit_code": 0}}), True)
+
+    def test_a_signal_during_a_withdrawals_wait_gives_the_stop_packets_outcome(self):
+        # The hide returned OK but the overlay stays visible; the end arrives inside the 250 ms bound. Its line is
+        # still written and the run still ends on the visible panel, whichever way the end came (finding 3).
+        for end in ("stop", "sigterm", "sigint"):
+            with self.subTest(end=end):
+                run = Run(self, FAKE_VR_STICKY_VISIBLE="1")
+                sent = time.monotonic_ns()
+                run.send(tile(1, sent, 150 * MS))
+                run.wait("frame_submitted")
+                time.sleep(max(0.0, (sent + 230 * MS - time.monotonic_ns()) / 1e9))  # In the wait, not past it.
+                if end == "stop":
+                    code, report = run.finish()
+                else:
+                    run.process.send_signal(signal.SIGTERM if end == "sigterm" else signal.SIGINT)
+                    code, report = run.finish(stop=False)
+                expired = run.named("frame_expired")
+                self.assertEqual(len(expired), 1, run.lines)
+                self.assertEqual((expired[0]["hide_ok"], expired[0]["withdrawal_settled"]), (True, False))
+                self.assertEqual((code, report["status"], report["error"]), (1, "error", "overlay_visible_after_hide"))
+                self.assertTrue(report["destroy_returned_ok"])
+
+    def test_the_cleanup_alarm_covers_each_retirement_step_not_the_whole(self):
+        # The clear and the destroy each take 2.5 s: more than the old five-second alarm in all, inside the
+        # per-step alarm each. The retirement reaches the runtime's shutdown and exits cleanly, inside the client's
+        # cooperative wait (BRIDGE_EXIT_SECONDS).
+        from sightcircuit.overlay import BRIDGE_EXIT_SECONDS
+        run = Run(self, FAKE_VR_ClearOverlayTexture_DELAY_MS="2500", FAKE_VR_DestroyOverlay_DELAY_MS="2500")
+        run.send(tile(1, time.monotonic_ns(), 900 * MS))
+        run.wait("frame_submitted")
+        started = time.monotonic()
+        code, report = run.finish(timeout=BRIDGE_EXIT_SECONDS)
+        elapsed = time.monotonic() - started
+        self.assertEqual((code, report["cleanup_ok"], report["runtime_shutdown_returned"]), (0, True, True), report)
+        self.assertGreater(elapsed, 5.0)
+        self.assertLess(elapsed, BRIDGE_EXIT_SECONDS)
+        self.assert_paced(fake_vrclient.calls(run.log), report)
+
     def test_the_test_panel_retires_paced_too(self):
         env = {**os.environ, **self.runtime_env, "FAKE_VR_LOG": str(Path(self.directory.name) / "panel.jsonl")}
-        result = subprocess.run([str(DEFAULT_BRIDGE), "--test-panel", "--seconds", "1"], capture_output=True,
+        result = run_process([str(DEFAULT_BRIDGE), "--test-panel", "--seconds", "1"], capture_output=True,
                                 text=True, env=env, timeout=30)
         report = json.loads(result.stdout.splitlines()[-1])
         self.assertEqual((result.returncode, report["destroy_returned_ok"]), (0, True), report)
@@ -437,6 +567,28 @@ class FixedHudRuntimeTests(unittest.TestCase):
                                (hidden["observed_ns"] - hide_reading["request_ns"]) / 1e6, places=2)
         self.assertGreaterEqual(shown["observed_ns"], show_reading["request_ns"])
         self.assertEqual((latency["hide"]["settled_by_next_request"], latency["hide"]["neither_within_bound"]), (0, 0))
+
+    def test_input_ending_with_a_hides_event_pending_still_gives_its_api_reading_line(self):
+        # The hide takes effect 400 ms late and the stop comes at once: the request's event is reported missing and
+        # its API reading still gets its line, so the client's summary has the request in a bucket (item 12).
+        from sightcircuit.observed_frames import ObservedFrameClient
+        run = Run(self, FAKE_VR_HIDE_LAG_MS="400")
+        run.send(tile(1, time.monotonic_ns(), 900 * MS))
+        run.wait("frame_submitted")
+        run.send(visibility_packet(1, False))
+        run.wait("hide_returned")
+        code, report = run.finish()
+        self.assertEqual(code, 1, report)  # The retirement's hide is late too: unconfirmed, not clean.
+        reading, = run.named("visibility_api_reading")
+        self.assertEqual((reading["hide"], reading["outcome"]), (True, "run_ended"))
+        self.assertEqual(len(run.named("visibility_event_missing")), 1)
+        client = ObservedFrameClient(DEFAULT_BRIDGE, validation_only=True)
+        for line in run.lines:
+            if line["event"] != "ready":
+                client._line(line)
+        hide = client.visibility_latency()["hide"]
+        self.assertEqual((hide["requests"], hide["settled_by_next_request"], hide["neither_within_bound"],
+                          hide["api_after_request_ms"]["count"]), (1, 0, 0, 0))
 
     def test_only_a_newer_observation_renews_a_deadline(self):
         # A producer whose send loop outlives its detector: the same picture and the same observation, with a
@@ -569,6 +721,7 @@ class FixedHudRuntimeTests(unittest.TestCase):
         self.assertEqual((code, report["status"], report["error"]), (1, "error", "stdin_timeout"))
         self.assertGreaterEqual(time.monotonic() - started, 9.5)
         self.assert_retired(silent, report, code=1)
+        self.assert_paced(fake_vrclient.calls(silent.log), report)
         # Twelve seconds in, the kept bridge is still there, has shown and uploaded nothing, and still takes a tile.
         self.assertGreaterEqual(time.monotonic() - started, 11.5)
         self.assertIsNone(kept.process.poll())
@@ -580,6 +733,15 @@ class FixedHudRuntimeTests(unittest.TestCase):
         code, report = kept.finish()
         self.assertEqual((code, report["status"], report["visibility_requests_received"]), (0, "closed", 4))
         self.assert_retired(kept, report)
+        # The four keepalives were answered no_image: counted on their own, in no latency bucket (review item 4).
+        from sightcircuit.observed_frames import ObservedFrameClient
+        client = ObservedFrameClient(DEFAULT_BRIDGE, validation_only=True)
+        for line in kept.lines:
+            if line["event"] != "ready":
+                client._line(line)
+        show = client.visibility_latency()["show"]
+        self.assertEqual((show["requests"], show["answered_no_image"], show["neither_within_bound"],
+                          show["settled_by_next_request"]), (4, 4, 0, 0))
 
 
 def observed_packet_unchecked(frame_id, observed_ns, expires_ns):

@@ -42,11 +42,13 @@ VISIBILITY_HISTORY_CYCLES = 1024
 # of the missing line itself.
 VISIBILITY_DEADLINE_REASON = "visibility_deadline"
 VISIBILITY_BRIDGE_ENDED_REASON = "overlay_bridge_ended"
-# How long the client waits for the bridge to exit after its stop request (and again after SIGTERM). The bridge's
-# paced retirement takes about a second plus the runtime's calls (tools/overlay_bridge.hpp, kRetireSettle*), inside
-# its own five-second cleanup watchdog; the worst case from the stop to exit is therefore about five seconds, and
-# from the stop request to a killed bridge 4 + 4 + 2 seconds.
-BRIDGE_EXIT_SECONDS = 4.0
+# How long the client waits for the bridge to exit after its stop request. The bridge's paced retirement takes about
+# a second plus the runtime's calls (tools/overlay_bridge.hpp, kRetireSettle*), and re-arms its cleanup alarm for
+# each of its four steps (kRetireStepAlarmSeconds, 3 s): the alarm ends it within 4 x 3 s at worst, so the client
+# waits longer than that. SIGTERM then gets BRIDGE_TERMINATE_SECONDS (a retiring bridge only notes it), and SIGKILL
+# two more: from the stop request to a killed bridge 13 + 4 + 2 seconds at worst.
+BRIDGE_EXIT_SECONDS = 13.0
+BRIDGE_TERMINATE_SECONDS = 4.0
 VISIBILITY_ORDER_REASON = "visibility_lines_out_of_order"
 
 
@@ -604,7 +606,7 @@ class OverlayClient:
         self.forced_termination = True
         self.process.terminate()
         try:
-            self.process.wait(timeout=BRIDGE_EXIT_SECONDS)
+            self.process.wait(timeout=BRIDGE_TERMINATE_SECONDS)
             return
         except subprocess.TimeoutExpired:
             pass

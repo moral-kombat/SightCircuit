@@ -5,6 +5,7 @@
 #include "overlay_bridge.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -89,32 +90,51 @@ std::uint64_t settle_until(std::uint64_t until) noexcept {
 bool Overlay::close() noexcept {
     // Every end of real output comes here (the bound, a stop packet, a signal, an error, the parent's death, the
     // presence stop): the stream loops have returned, so no upload or show can follow, and the last upload has
-    // returned (the loop is one thread). retirement_attempted also refuses any later upload or show.
+    // returned (the loop is one thread). retirement_attempted also refuses any later upload or show. Each step
+    // re-arms the cleanup alarm for itself (kRetireStepAlarmSeconds), so the deliberate settles never eat into
+    // a later step's allowance.
     bool ok = true;
     auto& times = retirement_times;
+    std::uint64_t hide_seq = 0;  // The retirement hide, in the record of outstanding calls.
+    const auto step_alarm = [] { lifecycle::rearm_watchdog(kRetireStepAlarmSeconds); };
     if (api && handle != vr::k_ulOverlayHandleInvalid) {
         retirement_attempted = true;
         retirement = sightcircuit_overlay::retire_overlay(
             [&] {
-                // Events already queued (an earlier hide's) must not confirm this one.
-                vr::VREvent_t stale{};
-                while (api->PollNextOverlayEvent(handle, &stale, sizeof(stale))) {}
+                step_alarm();
+                // What was already answered is counted first; only what belongs to this hide confirms it.
+                poll_overlay_events_quietly();
+                deferred_events.clear();  // The stream is over: nothing more is reported from these.
+                times.already_not_visible = nothing_outstanding_and_hidden();
+                const auto seq = note_hide_call();
+                hide_seq = seq;
                 times.hide_called_ns = monotonic_ns();
                 const bool hidden = api->HideOverlay(handle) == vr::VROverlayError_None;
                 times.hide_returned_ns = monotonic_ns();
+                if (!hidden) forget_last_call();
                 return hidden;
             },
             [&] {
-                // The hide takes effect asynchronously on the Frame: await the runtime's word, then the settle.
+                step_alarm();
+                // The hide takes effect asynchronously on the Frame: both readings are awaited, for the whole bound
+                // unless both come, and only one that belongs to this hide counts.
                 const auto bound = times.hide_returned_ns + contract::kVisibilityEventBoundNs;
-                vr::VREvent_t e{};
-                for (auto now = monotonic_ns(); !times.hide_confirmed_by && now < bound; now = monotonic_ns()) {
-                    if (!api->IsOverlayVisible(handle)) { times.hide_confirmed_by = "api_reading"; break; }
-                    while (api->PollNextOverlayEvent(handle, &e, sizeof(e)))
-                        if (e.eventType == vr::VREvent_OverlayHidden) times.hide_confirmed_by = "hidden_event";
-                    if (!times.hide_confirmed_by) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                for (auto now = monotonic_ns(); now < bound; now = monotonic_ns()) {
+                    read_visible();
+                    poll_overlay_events_quietly();
+                    deferred_events.clear();
+                    if (hide_seq && hide_seq == latest_hide_seq) {
+                        if (!times.api_hidden_ns) times.api_hidden_ns = latest_hide_api_ns;
+                        if (!times.hidden_event_ns) times.hidden_event_ns = latest_hide_event_ns;
+                    }
+                    if (times.api_hidden_ns && times.hidden_event_ns) break;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(kWithdrawalPollMs));
                 }
-                times.hide_confirmed_ns = times.hide_confirmed_by ? monotonic_ns() : 0;
+                const auto first = std::min(times.api_hidden_ns ? times.api_hidden_ns : UINT64_MAX,
+                                            times.hidden_event_ns ? times.hidden_event_ns : UINT64_MAX);
+                times.hide_confirmed_by = first == UINT64_MAX ? (times.already_not_visible ? "already_not_visible" : nullptr)
+                                        : first == times.api_hidden_ns ? "api_reading" : "hidden_event";
+                times.hide_confirmed_ns = first == UINT64_MAX ? 0 : first;
                 times.settled_after_hide_ns = settle_until(monotonic_ns() + kRetireSettleAfterHideMs * 1000000ULL);
                 times.clear_called_ns = monotonic_ns();
                 const bool cleared = api->ClearOverlayTexture(handle) == vr::VROverlayError_None;
@@ -122,14 +142,18 @@ bool Overlay::close() noexcept {
                 return cleared;
             },
             [&] {
+                step_alarm();
                 times.settled_after_clear_ns = settle_until(times.clear_returned_ns + kRetireSettleAfterClearMs * 1000000ULL);
                 times.destroy_called_ns = monotonic_ns();
                 const bool destroyed = api->DestroyOverlay(handle) == vr::VROverlayError_None;
                 times.destroy_returned_ns = monotonic_ns();
                 return destroyed;
             });
-        ok = retirement.ok();
+        // A hide the runtime never confirmed is not a clean retirement, whatever its return code said: the panel
+        // may still be up, and the wearer must be asked (the report says retirement_hide_confirmed false).
+        ok = retirement.ok() && times.confirmed();
         handle = vr::k_ulOverlayHandleInvalid;
+        step_alarm();
         times.settled_after_destroy_ns =
             settle_until(times.destroy_returned_ns + kRetireSettleAfterDestroyMs * 1000000ULL);
     }

@@ -718,8 +718,9 @@ def validate(helper=None, bridge=None):
               "camera_opened": False, "command": command, "helper": None, "camera": None, "camera_panel": None,
               "presence_end": None, "synthetic_rows": None, "synthetic_boxes": None, "synthetic_targets": None,
               "synthetic_picture": None}
-    if coredump.apply_or_refuse():  # Applied here, as a live run applies it: refused by name when it cannot hold.
-        command.update(coredump.status())
+    refused = coredump.apply_or_refuse()  # Applied here, as a live run applies it: refused by name when it cannot hold.
+    command.update(coredump.status())  # The state after applying, on either path.
+    if refused:
         report["reason"] = command["refusal"] = coredump.REFUSAL
         return finish(report, VALIDATION_BLOCKS, "validate")
     described = describe_helper(helper)

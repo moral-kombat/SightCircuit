@@ -169,9 +169,13 @@ void emit_frame_expired(const ExpiryRecord& record) {
                 event["api_hidden_after_hide_ms"] = after(withdrawal->api_hidden_ns);
                 event["hidden_event_after_hide_ms"] = after(withdrawal->hidden_event_ns);
                 event["withdrawal_settled"] = withdrawal->settled();
+                event["already_not_visible"] = withdrawal->already_not_visible;
                 const char* by = withdrawal->settled_by();
                 event["settled_by"] = by ? Json::Value(by) : Json::Value();
                 event["settle_bound_ms"] = double(contract::kVisibilityEventBoundNs) / 1e6;
+                // The bridge's bound counts from the hide's return; the stop rule's allowance (row G9) from the
+                // frame's deadline. A reading can pass this one and fail that one.
+                event["settle_bound_from"] = "hide_returned";
             }
         }
     }
@@ -261,6 +265,10 @@ int record_cleanup(Json::Value& report, const Overlay& overlay, bool marker, boo
     report["clear_texture_returned_ok"]=overlay.retirement_attempted ? Json::Value(overlay.retirement.texture_cleared) : Json::Value();
     report["destroy_returned_ok"]=overlay.retirement_attempted ? Json::Value(overlay.retirement.destroyed) : Json::Value();
     report["runtime_shutdown_returned"]=overlay.shutdown_returned;
+    // The retirement's hide, confirmed by a reading or an event that belonged to it, or already hidden before it.
+    // False makes the cleanup unclean: the panel may still be up, and the wearer is asked.
+    report["retirement_hide_confirmed"]=overlay.retirement_attempted ? Json::Value(overlay.retirement_times.confirmed())
+                                                                     : Json::Value();
     if (overlay.retirement_attempted || overlay.shutdown_returned) {
         // The paced retirement's sequence, on the bridge's monotonic clock (0 when a step did not run), how the hide
         // was confirmed and after how long, and the settles actually waited: one Frame run shows the whole order.
@@ -272,6 +280,10 @@ int record_cleanup(Json::Value& report, const Overlay& overlay, bool marker, boo
         Json::Value& times = report["retirement_times"];
         times["hide_called_ns"] = ns(t.hide_called_ns); times["hide_returned_ns"] = ns(t.hide_returned_ns);
         times["hide_confirmed_by"] = t.hide_confirmed_by ? Json::Value(t.hide_confirmed_by) : Json::Value();
+        times["already_not_visible"] = t.already_not_visible;
+        times["api_hidden_ns"] = ns(t.api_hidden_ns); times["hidden_event_ns"] = ns(t.hidden_event_ns);
+        times["api_hidden_after_hide_ms"] = ms(t.hide_returned_ns, t.api_hidden_ns);
+        times["hidden_event_after_hide_ms"] = ms(t.hide_returned_ns, t.hidden_event_ns);
         times["hide_confirmed_after_ms"] = ms(t.hide_returned_ns, t.hide_confirmed_ns);
         times["clear_called_ns"] = ns(t.clear_called_ns); times["clear_returned_ns"] = ns(t.clear_returned_ns);
         times["destroy_called_ns"] = ns(t.destroy_called_ns); times["destroy_returned_ns"] = ns(t.destroy_returned_ns);
@@ -286,7 +298,13 @@ int record_cleanup(Json::Value& report, const Overlay& overlay, bool marker, boo
     }
     report["physical_display_recovery_verified"]=false;
     report["cleanup_ok"]=ok;
-    if (!ok) { report["status"]="cleanup_failure"; exit_code=1; }
+    if (!ok) {
+        // An error that ended the run keeps its status and name; the cleanup's own failure is named beside it.
+        if (!(report.isMember("status") && report["status"].asString()=="error")) report["status"]="cleanup_failure";
+        if (overlay.retirement_attempted && !overlay.retirement_times.confirmed())
+            report["cleanup_failure_reason"]="retirement_hide_unconfirmed";
+        exit_code=1;
+    }
     report["exit_code"]=exit_code;
     return exit_code;
 }
