@@ -28,11 +28,11 @@ still display a cloud terminal: confirm where commands run before proceeding.
 | Task | Guide |
 | --- | --- |
 | Inspect or replay a completed recording | [Recorded replay](guides/replay.md) |
-| Show a replay in the headset | [VR panel](vr-overlay.md) |
+| Read the record of the replay's headset panel (retired 2026-11-29, L24; `--validate-overlay` stays) | [VR panel](vr-overlay.md) |
 | Run bounded recognition and compare detectors | [Mirror recognition and evaluation](guides/mirror-recognition.md) |
 | Run a selected test session and record observations | [Frame sessions](guides/frame-sessions.md) |
-| Prepare the separately approved mapping observation | [HUD checkpoint](guides/hud-checkpoint.md) |
-| Measure the fallback's device terms with the calibration marker (`fallback_measure`, approval needed) | [Fallback measurement](guides/fallback-measurement.md) |
+| Read the record of the mapping observation (its marker output retired 2026-11-29, L24) | [HUD checkpoint](guides/hud-checkpoint.md) |
+| Read the record of the fallback measurement (`fallback_measure`; its device run retired 2026-11-29, L24, `--validate` stays) | [Fallback measurement](guides/fallback-measurement.md) |
 | Test the agent guard's enforcement on the Frame (Phase 2, approval needed) | [Agent guard enforcement test](guides/agent-enforcement-test.md) |
 | Probe the Arcturus camera SDK's handshake and frame metadata without reading a pixel (lane S Phase A and Phase B, each separately approved) | [Camera SDK probe](guides/camera-probe.md) |
 | Run bounded recognition on frames the camera helper exports (`camera_recognize`; cloud-checked against a fake producer, a device run needs approval) | [Camera recognition](guides/camera-recognize.md) |

@@ -18,6 +18,11 @@ from .contract import BRIDGE_READY_WAIT_SECONDS, MARKER_MAX_SECONDS, MARKER_MIN_
 READY_TIMEOUT_SECONDS = BRIDGE_READY_WAIT_SECONDS
 # After the native display deadline, time allowed for native cleanup and exit.
 STOP_GRACE_SECONDS = 2
+# The marker's real output (the bridge's ``--calibration-marker``) is retired (owner decision of 2026-11-29,
+# work-order item L24): the marker belongs to the mirror route set aside on 2026-11-16, and nothing is shown in
+# the headset outside ``camera_hud``'s one-run scope record. ``start_marker`` refuses a real-output client by this
+# name before the build is checked or any process exists; the validation marker mode stays.
+CALIBRATION_OUTPUT_REFUSAL = "hud_marker_calibration_output_retired"
 
 
 def new_report(validation_only=True):
@@ -54,18 +59,21 @@ class MarkerClient(OverlayClient):
             raise RuntimeError("native_marker_bridge_not_built")
 
     def start_marker(self, seconds, stop, *, allow_calibration_output=False):
+        """Start the validation marker mode; real output is refused by ``CALIBRATION_OUTPUT_REFUSAL`` (L24).
+
+        ``allow_calibration_output`` is kept for the callers' signature and
+        changes nothing: no opt-in reaches the bridge's real marker mode.
+        """
+        if self.validation_only is not True:
+            raise ValueError(CALIBRATION_OUTPUT_REFUSAL)
         if type(seconds) is not int or not MARKER_MIN_SECONDS <= seconds <= MARKER_MAX_SECONDS:
             raise ValueError("marker_duration_out_of_bounds")
-        if not self.validation_only and allow_calibration_output is not True:
-            raise ValueError("separate_calibration_output_opt_in_required")
         self.check_built()
         self.cancel = stop
         if stop.is_set():
             raise InterruptedError("cancelled_before_marker_startup")
-        self.mode = "--validate-calibration-marker" if self.validation_only else "--calibration-marker"
+        self.mode = "--validate-calibration-marker"
         arguments = [str(self.binary), self.mode, "--seconds", str(seconds)]
-        if not self.validation_only:
-            arguments.append("--allow-calibration-output")
         self.process = subprocess.Popen(arguments, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         env=self.env, bufsize=0)
         if os.name == "posix":  # request_visibility's bounded write, as the stream client's writer has.

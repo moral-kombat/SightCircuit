@@ -71,8 +71,8 @@ refused, and a version comparison is not a semantic guard review. See
 | Tier | Current runner behavior |
 | --- | --- |
 | A | Fixed setup, inventory, service reads, builds, offline tests, offscreen replay and existing-still evaluation |
-| B | Mirror recognition, new stills and visible panels are refused; wearer-assisted automation remains proposed |
-| C | Camera probe, runtime/session changes, capture-layer trials and calibration output are refused |
+| B | Mirror recognition and new stills are refused; wearer-assisted automation remains proposed. The replay's visible panel (`tier-b/overlay`) is refused as retired (2026-11-29, L24), not as waiting for that automation |
+| C | Camera probe, runtime/session changes and capture-layer trials are refused; calibration output (`tier-c/hud-calibration`) is refused as retired (2026-11-29, L24) |
 
 The [historical tier design](history/agent-on-frame-2026-11-01.md#test-tiers)
 records the intended later wearer-approval model; it is not implemented behavior.

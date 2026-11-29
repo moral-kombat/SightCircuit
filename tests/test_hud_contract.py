@@ -323,8 +323,9 @@ class PythonLimitSitesTests(unittest.TestCase):
              ("ValueError", "invalid_marker_worker_report"), None),
             (hud_marker_check, worker, ("ValueError", "invalid_marker_options"), past_bound),
             (hud_marker_check, lambda s: hud_marker_check.main(["--seconds", str(s)]), argparse_rejected, None),
+            # A validation marker client: since L24 a real-output one (or none) is refused before the bound.
             (hud_marker_observer, lambda s: hud_marker_observer.observe(
-                None, s, stop, backend_factory=None, marker_client=None),
+                None, s, stop, backend_factory=None, marker_client=marker.MarkerClient(absent_bridge, validation_only=True)),
              ("ValueError", "observer_duration_out_of_bounds"), ("ValueError", "observer_mirror_opt_in_required")),
             (hud_marker_observer, lambda s: hud_marker_observer.main(["--seconds", str(s)]), argparse_rejected, None),
             # The observer command's report contract, also applied before a mapping candidate.

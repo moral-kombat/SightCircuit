@@ -1,4 +1,12 @@
-"""Separately opted-in fixed calibration marker; no capture, inference or frame files."""
+"""Fixed calibration marker in the bridge's validation mode; no capture, inference or frame files.
+
+The marker's real output (``--calibrate --allow-calibration-output``) is
+retired (owner decision of 2026-11-29, work-order item L24): the marker belongs
+to the mirror route set aside on 2026-11-16, and nothing is shown in the headset
+outside ``camera_hud``'s one-run scope record. ``--calibrate`` is refused by
+name (``CALIBRATION_OUTPUT_REFUSAL``) before any worker or bridge starts;
+``--validate`` runs as before and never initializes VR.
+"""
 import argparse
 import json
 from pathlib import Path
@@ -10,7 +18,7 @@ if not __package__:  # Run as a file (self-spawned worker): import the package b
 
 from sightcircuit.hud.contract import MARKER_MAX_SECONDS, MARKER_MIN_SECONDS  # noqa: E402
 from sightcircuit.hud.marker import (  # noqa: E402
-    MarkerClient, new_report, validate_visibility_evidence, validate_worker_report)
+    CALIBRATION_OUTPUT_REFUSAL, MarkerClient, new_report, validate_visibility_evidence, validate_worker_report)
 from sightcircuit.overlay import bridge_closed_cleanly  # noqa: E402
 from sightcircuit.runtime.guard import stop_on_signals, supervise  # noqa: E402
 
@@ -20,13 +28,15 @@ def worker(options):
     validation_only = options["validation_only"]
     if type(validation_only) is not bool or type(seconds) is not int or not MARKER_MIN_SECONDS <= seconds <= MARKER_MAX_SECONDS:
         raise ValueError("invalid_marker_options")
+    if validation_only is not True:
+        raise ValueError(CALIBRATION_OUTPUT_REFUSAL)  # Before any client exists (L24).
     report = new_report(validation_only)
     report.update(status="error", exit_code=1, cleanup_ok=False, seconds_requested=seconds)
     stop = stop_on_signals()
     client = MarkerClient(validation_only=validation_only)
     started = time.monotonic()
     try:
-        client.start_marker(seconds, stop, allow_calibration_output=options.get("allow_calibration_output", False))
+        client.start_marker(seconds, stop)
         print(f"CALIBRATION MARKER READY; native_pid={client.process.pid}; validation_only={validation_only}. "
               "Ctrl-C aborts; there is no capture or inference.", file=sys.stderr, flush=True)
         # Native owns its <=20s activity deadline. This check detects overrun of
@@ -73,21 +83,23 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--validate", action="store_true", help="Generated marker and native timer only; never initializes VR")
-    modes.add_argument("--calibrate", action="store_true", help="Separate real-marker path; requires explicit output opt-in")
-    parser.add_argument("--allow-calibration-output", action="store_true")
+    modes.add_argument("--calibrate", action="store_true",
+                       help="Retired (refused by name): the marker's real output belongs to the mirror route set aside "
+                            "on 2026-11-16; camera_hud under a one-run scope record is the only headset output")
+    parser.add_argument("--allow-calibration-output", action="store_true", help="Retired with --calibrate")
     parser.add_argument("--seconds", type=int, choices=range(MARKER_MIN_SECONDS, MARKER_MAX_SECONDS + 1), default=10)
     parser.add_argument("--worker", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
         report = worker(json.loads(args.worker))
     else:
-        if args.calibrate != args.allow_calibration_output:
-            parser.error("--calibrate and --allow-calibration-output must be supplied together")
+        if args.calibrate or args.allow_calibration_output:
+            parser.error(f"{CALIBRATION_OUTPUT_REFUSAL}: the calibration marker's real output is retired "
+                         "(docs/poc-scope.md, 2026-11-29); --validate runs the marker with nothing shown")
         report = new_report()
-        if args.validate or args.calibrate:
-            options = {"seconds": args.seconds, "validation_only": args.validate,
-                       "allow_calibration_output": args.allow_calibration_output}
-            base = new_report(args.validate)
+        if args.validate:
+            options = {"seconds": args.seconds, "validation_only": True}
+            base = new_report(True)
             report = supervise([sys.executable, str(Path(__file__).resolve()), "--worker", json.dumps(options)],
                 base, args.seconds + 12, validate_worker_report, descendants=True,
                 validate_options={"validation_only": base["calibration_validation_only"]})

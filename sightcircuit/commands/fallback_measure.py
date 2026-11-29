@@ -25,9 +25,16 @@ record must say both ran in one namespace.
 ``--validate`` runs the same cycles against the bridge's validation marker
 mode: no VR is initialised, no device is read, every hide ends
 ``visibility_event_missing`` and every show returns ``no_image``, so the
-command's own paths are exercised with nothing shown. The device run needs
-its own approval and the bridge rebuilt on the Frame first; the checkpoint
-manifest is verified before anything starts.
+command's own paths are exercised with nothing shown. The checkpoint manifest
+is verified before anything starts.
+
+The device run (``--measure-fallback``) is retired (owner decision of
+2026-11-29, work-order item L24): it shows the calibration marker in the
+headset with no one-run scope record, and the marker belongs to the mirror route
+set aside on 2026-11-16. It is refused by name (``DEVICE_RUN_REFUSAL``) before
+the manifest, the device or the bridge is touched, and ``measure`` refuses a
+marker client that is not the validation bridge before anything starts.
+``--validate`` stays.
 """
 import argparse
 import hashlib
@@ -58,6 +65,8 @@ SCHEMA_VERSION = 1
 SCOPE = ("Device timing terms of the fallback design measured on the calibration marker in marker mode: counts, "
          "nanoseconds and frame digests only; no HUD output, no live input, no gate opened, no mapping")
 APPROVED_SCOPE = "fallback_measurement_marker_only"
+# The device run shows the calibration marker in the headset; it is retired (work-order item L24).
+DEVICE_RUN_REFUSAL = "fallback_measure_device_run_retired"
 # The four measurement kinds, as docs/reference/hud-fallback.md#device-evidence-needed lists them; the report
 # has one section under each name.
 MEASUREMENTS = ("hide_to_absence", "hidden_event_delivery", "loopback_repeats", "show_to_visible")
@@ -278,6 +287,8 @@ def measure(candidate, seconds, cycles, stop, *, backend_factory, marker_client,
     while enough of it is left for both requests. Every failure is a named
     ``rejected`` reason, never an exception, after the usual cleanup.
     """
+    if validation_only is not True or getattr(marker_client, "validation_only", None) is not True:
+        raise ValueError(DEVICE_RUN_REFUSAL)  # Before the device, the capture or the bridge (L24).
     if type(seconds) is not int or not MARKER_MIN_SECONDS <= seconds <= MARKER_MAX_SECONDS:
         raise ValueError("fallback_measure_duration_out_of_bounds")
     if type(cycles) is not int or not 1 <= cycles <= MAX_CYCLES:
@@ -543,7 +554,8 @@ def validate_worker_report(report, returncode):
 def main(argv=None):
     coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--measure-fallback", action="store_true", help="the device run (its own approval)")
+    parser.add_argument("--measure-fallback", action="store_true",
+                        help="retired (refused by name, with its three device flags): the device run showed the marker")
     parser.add_argument("--allow-mirror-observation", action="store_true")
     parser.add_argument("--allow-calibration-output", action="store_true")
     parser.add_argument("--device", help="the verified SteamVR mirror node, for example /dev/video99")
@@ -562,25 +574,23 @@ def main(argv=None):
         options = json.loads(args.worker)
         if options.get("approved_scope") != APPROVED_SCOPE:
             raise ValueError("fallback_measure_explicit_scope_required")
+        if options.get("validation_only") is not True:
+            raise ValueError(DEVICE_RUN_REFUSAL)  # Before any client exists (L24).
         stop = stop_on_signals()
-        validation_only = options["validation_only"] is True
-        client = (MarkerClient(options["bridge"], validation_only=validation_only) if options.get("bridge")
-                  else MarkerClient(validation_only=validation_only))
+        client = (MarkerClient(options["bridge"], validation_only=True) if options.get("bridge")
+                  else MarkerClient(validation_only=True))
         report = measure(options["candidate"], options["seconds"], options["cycles"], stop, backend_factory=None,
-                         marker_client=client, allow_mirror_observation=not validation_only,
-                         allow_calibration_output=not validation_only, validation_only=validation_only)
+                         marker_client=client, validation_only=True)
         print(json.dumps(report, indent=2))
         return report["exit_code"]
-    device = (args.measure_fallback, args.allow_mirror_observation, args.allow_calibration_output, bool(args.device))
-    if args.validate:
-        if any(device):
-            parser.error("--validate takes no device flag: it reads no device and initialises no VR")
-    elif not all(device):
-        if any(device):
-            parser.error("the device run requires --measure-fallback, both explicit opt-in flags and a verified --device")
-        parser.error("choose --validate, or the device run with its four flags")
-    elif args.manifest is None:
-        parser.error("the device run requires --manifest, the checkpoint manifest to verify first")
+    # An empty --device= is a device flag too: refused by the same name (L24).
+    device = (args.measure_fallback, args.allow_mirror_observation, args.allow_calibration_output,
+              args.device is not None)
+    if any(device):
+        parser.error(f"{DEVICE_RUN_REFUSAL}: the device run shows the calibration marker in the headset and is "
+                     "retired (docs/poc-scope.md, 2026-11-29); --validate runs the cycles with nothing shown")
+    if not args.validate:
+        parser.error("choose --validate; the device run is retired")
     report = new_report(args.validate, cycles=args.cycles)
     if args.manifest is not None:
         verification = verify_manifest(args.manifest)

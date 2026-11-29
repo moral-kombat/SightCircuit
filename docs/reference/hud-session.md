@@ -191,9 +191,16 @@ No Frame use of `--record-session-tokens` is recorded; the device attempts in
 approval. The observer-token addition has no separate committed evidence
 record yet; its implementation is distinct from the session-provider evidence in E78.
 
+- **Retired with the observer's device trial (2026-11-29).** Since work-order
+  item L24 ([scope](../poc-scope.md#architecture-decisions-2026-11-07))
+  `--record-session-tokens`, like every other device flag of the observer, is
+  refused by name (`hud_marker_observation_retired`) and the worker refuses
+  whatever it is handed, so no command builds the providers below any more;
+  `observe(..., session=...)` still takes a session in the offline tests. As it
+  was until then:
 - **Opt-in, off by default.** `hud_marker_observer.py --record-session-tokens`
-  needs the complete calibration opt-in (the three flags and `--device`), like
-  `--bridge`. A partial opt-in is a parser error. Only with the flag does the
+  needed the complete calibration opt-in (the three flags and `--device`), like
+  `--bridge`. A partial opt-in was a parser error. Only with the flag does the
   worker build `MirrorSession(HostClock(), RuntimeProcess(),
   TrackingObserver())`. Without it the worker builds no provider, reads
   nothing under /proc for session tokens and hashes no runtime binary. Its

@@ -17,6 +17,15 @@ requested.
 ``--analyze-still STILL`` is a separate, file-only mode: it prints the scene
 precondition's statistics for one saved PNG or JPEG still
 (``sightcircuit.hud.scene``) and opens no device, mirror or bridge.
+
+The bounded device trial is retired (owner decision of 2026-11-29, work-order
+item L24): it showed the calibration marker in the headset with no one-run
+scope record, and the marker belongs to the mirror route set aside on
+2026-11-16. Its opt-in flags and its worker are refused by name
+(``OBSERVATION_REFUSAL``) before any device, mirror or bridge is opened, and
+``observe`` refuses a marker client that is not the validation bridge.
+``--analyze-still`` and ``observe`` on a synthetic source with the validation
+marker stay.
 """
 import argparse
 import json
@@ -34,16 +43,17 @@ from sightcircuit.hud.observation import (  # noqa: E402
     SESSION_TOKENS_DECLARATION_FAILED, SESSION_TOKENS_NOT_DECLARED, SESSION_TOKENS_NOT_REPORTED,
     SESSION_TOKENS_NOT_REQUESTED, SESSION_TOKENS_REPORT_INVALID, BaselineGate, EmpiricalObservation, ObserverConfig, native_bgr,
     rejection_scene_statistics, session_tokens_record, unrecorded_session_tokens, validate_marker_evidence,
-    validate_observer_report as validate_worker_report)
+    validate_observer_report as validate_worker_report)  # noqa: F401 (the report contract, for its readers)
 from sightcircuit.hud.scene import analyze_still  # noqa: E402
-from sightcircuit.hud.marker import STOP_GRACE_SECONDS, MarkerClient  # noqa: E402
+from sightcircuit.hud.marker import STOP_GRACE_SECONDS, MarkerClient  # noqa: E402, F401 (observe's validation client)
 from sightcircuit.overlay import bridge_closed_cleanly  # noqa: E402
 from sightcircuit.runtime import coredump  # noqa: E402
-from sightcircuit.runtime.guard import stop_on_signals, supervise  # noqa: E402
+from sightcircuit.runtime.guard import supervise  # noqa: E402, F401 (the bounded worker runner, for observe's callers)
 from sightcircuit.sources.mirror import capture  # noqa: E402
-from sightcircuit.sources.mirror_device import discover, select_candidate  # noqa: E402
-from sightcircuit.sources.session import HostClock, MirrorSession, RuntimeProcess, TrackingObserver  # noqa: E402
+from sightcircuit.sources.mirror_device import discover, select_candidate  # noqa: E402, F401 (never called since L24)
 
+# The device trial shows the calibration marker in the headset; it is retired (work-order item L24).
+OBSERVATION_REFUSAL = "hud_marker_observation_retired"
 BASELINE_WINDOW_SECONDS = 2.0
 # A marker read is analysed whole once it has started; one whose analysis ends past the observation deadline is
 # kept if it ends within this grace, so a slow decode (A5, about 45 ms a frame on the x86 cloud CPU, unmeasured
@@ -113,6 +123,8 @@ def observe(candidate, seconds, stop, *, backend_factory, marker_client, config=
     run ``native_marker_bridge_not_built`` before the declaration and before
     capture opens, with ``session_tokens_not_declared`` when a session was given.
     """
+    if getattr(marker_client, "validation_only", None) is not True:
+        raise ValueError(OBSERVATION_REFUSAL)  # First: before the capture or the bridge, whatever the opt-ins (L24).
     if type(seconds) is not int or not MARKER_MIN_SECONDS <= seconds <= MARKER_MAX_SECONDS:
         raise ValueError("observer_duration_out_of_bounds")
     config.validate()
@@ -120,8 +132,6 @@ def observe(candidate, seconds, stop, *, backend_factory, marker_client, config=
         raise ValueError("observer_mirror_opt_in_required")
     if backend_factory is not None and getattr(backend_factory, "kind", None) != "synthetic":
         raise ValueError("observer_fixture_backend_required")
-    if marker_client.validation_only is not True and allow_calibration_output is not True:
-        raise ValueError("observer_output_opt_in_required")
     report = new_report(marker_client.validation_only)
     observation = EmpiricalObservation(config)
     session_failure, declaration_failed, declared = None, False, False
@@ -269,19 +279,15 @@ def bounded_report(report):
 def main(argv=None):
     coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--observe-calibration", action="store_true")
-    parser.add_argument("--allow-mirror-observation", action="store_true")
-    parser.add_argument("--allow-calibration-output", action="store_true")
-    parser.add_argument("--device")
-    parser.add_argument("--bridge", type=Path, help="Exact reviewed native bridge; defaults to the existing bridge path")
+    retired = "Retired with the device trial (refused by name, work-order item L24)"
+    parser.add_argument("--observe-calibration", action="store_true", help=retired)
+    parser.add_argument("--allow-mirror-observation", action="store_true", help=retired)
+    parser.add_argument("--allow-calibration-output", action="store_true", help=retired)
+    parser.add_argument("--device", help=retired)
+    parser.add_argument("--bridge", type=Path, help=retired)
     parser.add_argument("--seconds", type=int, choices=range(MARKER_MIN_SECONDS, MARKER_MAX_SECONDS + 1),
-                        help="observation length (default 20)")
-    parser.add_argument("--record-session-tokens", action="store_true",
-                        help="Also record the HUD session tokens, read-only from /proc (the SteamVR server process "
-                             "and the SHA-256 of its running binary, this process's clock), for "
-                             "hud_validation_report.py --from-observer; requires the complete calibration opt-in; "
-                             "off by default. Tracking tokens are not observed yet, so --from-observer rejects the "
-                             "report until a tracking reporter runs before the declaration")
+                        help="observation length of the retired trial; refused with --analyze-still")
+    parser.add_argument("--record-session-tokens", action="store_true", help=retired)
     parser.add_argument("--analyze-still", type=Path, metavar="STILL",
                         help="File only: print the scene-precondition statistics of one saved PNG or JPEG still "
                              "(bright pixels, the speck and contour census, contours by area band, grey "
@@ -301,37 +307,16 @@ def main(argv=None):
     if args.seconds is None:
         args.seconds = 20
     if args.worker:
-        options = json.loads(args.worker)
-        if options.get("approved_scope") != "marker_observation_only":
-            raise ValueError("observer_explicit_scope_required")
-        if type(options.get("record_session_tokens")) is not bool:
-            raise ValueError("observer_session_tokens_option_invalid")
-        stop = stop_on_signals()
-        # Providers are built only on request; nothing here feeds the tracking observer yet.
-        session = (MirrorSession(HostClock(), RuntimeProcess(), TrackingObserver())
-                   if options["record_session_tokens"] else None)
-        client = MarkerClient(options["bridge"], validation_only=False) if options.get("bridge") else MarkerClient(validation_only=False)
-        report = observe(options["candidate"], options["seconds"], stop, backend_factory=None,
-                         marker_client=client, allow_mirror_observation=True,
-                         allow_calibration_output=True, session=session)
-    else:
-        opted = (args.observe_calibration, args.allow_mirror_observation, args.allow_calibration_output, bool(args.device))
-        if any(opted) and not all(opted):
-            parser.error("calibration observation requires all three explicit flags and a verified --device")
-        if args.bridge and not all(opted):
-            parser.error("--bridge requires the complete calibration opt-in")
-        if args.record_session_tokens and not all(opted):
-            parser.error("--record-session-tokens requires the complete calibration opt-in")
-        report = new_report()
-        if all(opted):
-            candidate = select_candidate(discover(), args.device)
-            options = {"approved_scope": "marker_observation_only", "candidate": candidate, "seconds": args.seconds,
-                       "bridge": str(args.bridge.resolve()) if args.bridge else None,
-                       "record_session_tokens": args.record_session_tokens}
-            # The declaration runs inside this bound, before the observation's own clock starts.
-            report = supervise([sys.executable, str(Path(__file__).resolve()), "--worker", json.dumps(options)],
-                new_report(record_session_tokens=args.record_session_tokens), args.seconds + SUPERVISOR_MARGIN_SECONDS,
-                validate_worker_report, descendants=True)
+        # The device trial's worker ran the marker's real output; it is retired and refused before anything (L24).
+        raise ValueError(OBSERVATION_REFUSAL)
+    # An empty --device= is a device flag too: refused by the same name.
+    opted = (args.observe_calibration, args.allow_mirror_observation, args.allow_calibration_output,
+             args.device is not None,
+             bool(args.bridge), args.record_session_tokens)
+    if any(opted):
+        parser.error(f"{OBSERVATION_REFUSAL}: the marker observation showed the calibration marker in the headset "
+                     "and is retired (docs/poc-scope.md, 2026-11-29); --analyze-still stays")
+    report = new_report()
     print(json.dumps(report, indent=2))
     return report["exit_code"]
 

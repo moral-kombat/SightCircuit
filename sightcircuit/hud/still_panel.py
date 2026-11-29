@@ -212,7 +212,7 @@ def run_still_panel(image_id=DEFAULT_IMAGE_ID, *, seconds, layout=HUD_CONFIG, va
     native = bridge.get("native_report") or {}
     report["updates_acknowledged"] = native.get("frames_received")
     # The mode the bridge reports it ran, where it says; else the one this client starts.
-    report["bridge_mode"] = native.get("mode") or ("--validate-stdin" if client.validation_only is True else "--stdin")
+    report["bridge_mode"] = native.get("mode") or "--validate-stdin"  # The client starts no other mode (L24).
     if bridge.get("error") and report["status"] != "error":
         report.update(status="error", error=str(bridge["error"]))
     report["cleanup_confirmed"] = bridge.get("cleanup_confirmed") is True

@@ -7,8 +7,10 @@ can, with a fixture mirror whose frames follow the fake's visibility; the
 bookkeeping, the report contract, the opt-in rules and the manifest check are
 exercised without either.
 """
+import contextlib
 import functools
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -21,6 +23,7 @@ from unittest.mock import patch
 
 from sightcircuit.hud import observation as hud_observation
 from sightcircuit.hud.contract import HUD_CONFIG, VISIBILITY_EVENT_BOUND_NS
+from sightcircuit.hud import marker as marker_module
 from sightcircuit.hud.marker import MarkerClient
 from sightcircuit.overlay import (BRIDGE_INPUT_POLL_NS, DEFAULT_BRIDGE, VISIBILITY_DEADLINE_MARGIN_NS,
                                   VISIBILITY_TERMINAL_DEADLINE_NS, PanelSettings, VisibilityRequest)
@@ -241,18 +244,25 @@ class ReportContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "fallback_validate_reads_no_device"):
             fallback_measure.measure({"node": "/dev/video99"}, 3, 1, stop, backend_factory=None, marker_client=client,
                                      validation_only=True)
-        with self.assertRaisesRegex(ValueError, "fallback_validate_reads_no_device"):
-            fallback_measure.measure(None, 3, 1, stop, backend_factory=None,
-                                     marker_client=MarkerClient(validation_only=False), validation_only=True)
-        with self.assertRaisesRegex(ValueError, "mirror_opt_in_required"):
-            fallback_measure.measure({"node": "/dev/video99"}, 3, 1, stop, backend_factory=None, marker_client=client)
-        with self.assertRaisesRegex(ValueError, "output_opt_in_required"):
-            fallback_measure.measure({"node": "/dev/video99"}, 3, 1, stop, backend_factory=None,
-                                     marker_client=MarkerClient(validation_only=False), allow_mirror_observation=True)
+        # Work-order item L24: the device run is retired. A real-output marker client, or a run that is not the
+        # validation run, is refused by name before the device, the capture or the bridge, whatever its opt-ins.
+        real = MarkerClient(validation_only=False)
         class Backend:
-            kind = "native"
-        with self.assertRaisesRegex(ValueError, "fixture_backend_required"):
-            fallback_measure.measure({"node": "x"}, 3, 1, stop, backend_factory=Backend, marker_client=client)
+            kind = "synthetic"
+        for candidate, backend, marker_client, options in (
+                (None, None, real, {"validation_only": True}),
+                ({"node": "/dev/video99"}, None, client, {}),
+                ({"node": "/dev/video99"}, None, real, {"allow_mirror_observation": True}),
+                ({"node": "/dev/video99"}, None, real, {"allow_mirror_observation": True, "allow_calibration_output": True}),
+                ({"node": "synthetic:fake"}, Backend, real, {"allow_calibration_output": True}),
+                ({"node": "synthetic:fake"}, Backend, client, {})):
+            with self.subTest(options=options, real=marker_client is real), \
+                    patch.object(fallback_measure, "capture", side_effect=AssertionError("capture")), \
+                    self.assertRaisesRegex(ValueError, f"^{fallback_measure.DEVICE_RUN_REFUSAL}$"):
+                fallback_measure.measure(candidate, 3, 1, stop, backend_factory=backend, marker_client=marker_client,
+                                         **options)
+        self.assertEqual(fallback_measure.DEVICE_RUN_REFUSAL, "fallback_measure_device_run_retired")
+        self.assertIsNone(real.process)
         self.assertIsNone(client.process)
 
 
@@ -274,12 +284,40 @@ class CommandLineTests(unittest.TestCase):
                      ["--validate", "--device", "/dev/video99"], ["--validate", "--allow-calibration-output"],
                      ["--validate", "--seconds", "0"], ["--validate", "--seconds", "21"],
                      ["--validate", "--cycles", "0"], ["--validate", "--cycles", str(fallback_measure.MAX_CYCLES + 1)],
-                     # The device run needs the manifest, even with every flag.
                      ["--measure-fallback", "--allow-mirror-observation", "--allow-calibration-output",
                       "--device", "/dev/video99"]):
-            with self.subTest(argv=argv), self.assertRaises(SystemExit) as caught:
+            with self.subTest(argv=argv), self.assertRaises(SystemExit) as caught, \
+                    contextlib.redirect_stderr(io.StringIO()):
                 fallback_measure.main(argv)
             self.assertEqual(caught.exception.code, 2)
+
+    def test_the_device_run_is_retired_and_refused_by_name_before_the_manifest_or_the_device(self):
+        # Work-order item L24: each device flag, alone or with all four and a manifest, is refused by name at the
+        # argument check; the manifest is not verified, nothing is discovered, supervised or launched.
+        full = ["--measure-fallback", "--allow-mirror-observation", "--allow-calibration-output",
+                "--device", "/dev/video99"]
+        for argv in (full, [*full, "--manifest", "absent-manifest.json"], ["--measure-fallback"],
+                     ["--allow-calibration-output"], ["--validate", "--measure-fallback"],
+                     # An empty device value is a device flag too, alone or beside --validate.
+                     ["--device="], ["--validate", "--device="], ["--validate", "--device", ""]):
+            stderr = io.StringIO()
+            with self.subTest(argv=argv), patch.object(fallback_measure, "verify_manifest") as verify, \
+                    patch.object(fallback_measure, "MarkerClient") as client, contextlib.redirect_stderr(stderr), \
+                    self.assertRaises(SystemExit) as caught:
+                fallback_measure.main(argv)
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn(fallback_measure.DEVICE_RUN_REFUSAL, stderr.getvalue())
+            verify.assert_not_called()
+            client.assert_not_called()
+        # The worker refuses a real-output option before any client exists.
+        options = {"approved_scope": fallback_measure.APPROVED_SCOPE, "candidate": {"node": "/dev/video99"},
+                   "seconds": 3, "cycles": 1, "validation_only": False, "bridge": None}
+        with patch.object(fallback_measure, "MarkerClient") as client, \
+                patch.object(fallback_measure, "stop_on_signals") as signals, \
+                self.assertRaisesRegex(ValueError, f"^{fallback_measure.DEVICE_RUN_REFUSAL}$"):
+            fallback_measure.main(["--worker", json.dumps(options)])
+        client.assert_not_called()
+        signals.assert_not_called()
 
     def test_the_worker_option_requires_the_explicit_scope(self):
         with self.assertRaisesRegex(ValueError, "fallback_measure_explicit_scope_required"):
@@ -327,8 +365,7 @@ class ManifestGateTests(CheckoutCase):
         (self.root / "README.md").write_text("Checkout, edited\n")
         self.refuse_everything()
         for argv in (["--validate", "--manifest", str(self.path), "--seconds", "1"],
-                     ["--measure-fallback", "--allow-mirror-observation", "--allow-calibration-output",
-                      "--device", "/dev/video99", "--manifest", str(self.path)]):
+                     ["--validate", "--manifest", str(self.path), "--seconds", "20", "--cycles", "3"]):
             with self.subTest(argv=argv):
                 code, report = self.run_main(argv)
                 self.assertEqual((code, report["status"], report["exit_code"], report["reason"]),
@@ -448,14 +485,16 @@ class ValidationRunTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "posix" and HAS_PIXELS, "The fake bridge uses a POSIX shebang; " + PIXELS_REQUIRED)
 class FakeBridgeMeasurementTests(unittest.TestCase):
-    """A scripted marker bridge confirms every transition, and a fixture mirror follows its visibility.
+    """A scripted marker bridge and a fixture mirror that follows its visibility.
 
     The fake writes the lines the cloud's validation bridge never can
-    (``overlay_hidden``, ``overlay_shown``) a few milliseconds after each
-    request and records its visibility in a state file that the fixture
-    backend reads, so the measurement sees the tile vanish and return in the
-    frames it reads. No runtime, no device: a check of the command's
-    bookkeeping against known transitions, never a Frame measurement.
+    (``overlay_hidden``, ``overlay_shown``). It drove the device run's
+    bookkeeping in the bridge's real marker mode until that run was retired
+    (work-order item L24). It now shows that the retired run is refused before
+    the fake bridge or the fixture mirror is started, and drives the validation
+    run's own paths that the cloud's validation bridge cannot reach on its
+    clock: the cycle reserve, the bridge's own deadline when its ready line is
+    late, the request-margin refusal and the verdict. No runtime, no device.
     """
 
     def setUp(self):
@@ -583,62 +622,16 @@ emit({{"event": "closed", "status": "validated_marker" if validate else "marker_
         self.assertIsNone(client.process)
         fallback_measure.validate_worker_report(report, 1)
 
-    def test_confirmed_cycles_give_bounds_on_every_transition(self):
-        client = MarkerClient(self.fake_bridge(), validation_only=False)
-        source = self.backend()
-        report = fallback_measure.measure({"node": "synthetic:fake"}, 4, 2, threading.Event(), backend_factory=source,
-                                          marker_client=client, allow_calibration_output=True)
-        self.assertEqual((report["status"], report["exit_code"], report["cycles_completed"]), ("measured", 0, 2), report)
-        self.assertTrue(report["cleanup_ok"], report)
-        self.assertEqual(source.reads[-1], "closed")
-        self.assertGreater(report["marker_first_present_observed_ns"], report["marker_ready_ns"] - 1)
-        self.assertEqual(report["display_deadline_ns"], report["bridge"]["native_report"]["display_deadline_ns"])
-        self.assertLessEqual(report["display_deadline_ns"], report["client_deadline_ns"])
-        fallback_measure.validate_worker_report(report, 0)
-        absence, visible = report["hide_to_absence"], report["show_to_visible"]
-        self.assertEqual((absence["measured"], absence["cycles"], absence["transitions_observed"],
-                          absence["transitions_not_observed_within_bound"]), (True, 2, 2, 0))
-        self.assertEqual((visible["measured"], visible["transitions_observed"]), (True, 2))
-        for entry in absence["per_cycle"]:
-            self.assertEqual(entry["ended_by"], "transition_observed")
-            self.assertLessEqual(entry["request_ns"], entry["returned_ns"])
-            self.assertLess(entry["returned_ns"], entry["event_observed_ns"])
-            self.assertLessEqual(entry["last_present_observed_ns"], entry["first_absent_observed_ns"])
-            self.assertGreaterEqual(entry["first_absent_observed_ns"], entry["event_observed_ns"])
-            self.assertLessEqual(entry["lower_bound_after_request_ns"], entry["upper_bound_after_request_ns"])
-            self.assertLess(entry["upper_bound_after_request_ns"], fallback_measure.PHASE_BOUND_NS)
-            self.assertGreaterEqual(entry["upper_bound_after_event_ns"], 0)
-        for entry in visible["per_cycle"]:
-            self.assertEqual(entry["ended_by"], "transition_observed")
-            self.assertGreaterEqual(entry["first_present_observed_ns"], entry["event_observed_ns"])
-            self.assertLessEqual(entry["last_absent_observed_ns"], entry["first_present_observed_ns"])
-        hidden = report["hidden_event_delivery"]
-        self.assertEqual((hidden["events_delivered"], hidden["events_missing"]), (2, 0))
-        self.assertGreaterEqual(hidden["maximum_event_after_returned_ns"], 10_000_000)
-        self.assertLess(hidden["maximum_event_after_returned_ns"], VISIBILITY_EVENT_BOUND_NS)
-        self.assertEqual(visible["shown_event_delivery"]["events_delivered"], 2)
-        repeats = report["loopback_repeats"]
-        self.assertTrue(repeats["measured"])
-        self.assertGreaterEqual(repeats["reads"], 20)
-        self.assertEqual(repeats["identical_consecutive_digests"], 0)  # every fixture read differs
-        self.assertEqual(repeats["distinct_digests"], repeats["reads"])
-        self.assertGreater(repeats["reads_with_complete_copy"], 0)
-        self.assertLess(repeats["reads_with_complete_copy"], repeats["reads"])
-        self.assertEqual(len(repeats["reads_detail"]), repeats["reads"])
-        # Digests and counts only: no per-read value is more than a 32-character digest.
-        self.assertTrue(all(len(str(value)) <= 32 for entry in repeats["reads_detail"] for value in entry.values()))
-        self.assertLess(len(json.dumps(report)), 128 * 1024)
-        native = report["bridge"]["native_report"]
-        self.assertEqual((native["visibility_requests_received"], native["mode"]), (4, "--calibration-marker"))
-        self.assertEqual(report["capture"]["status"], "captured")
+    def validate(self, client, seconds, cycles):
+        return fallback_measure.measure(None, seconds, cycles, threading.Event(), backend_factory=None,
+                                        marker_client=client, validation_only=True)
 
-    def test_cycles_stop_before_the_display_deadline_and_no_request_enters_the_margin(self):
-        # Twenty cycles cannot fit in four seconds: the run completes what fits, counts the rest, and every request
-        # the bridge logged lies at least the last-request margin before its display deadline.
-        client = MarkerClient(self.fake_bridge(), validation_only=False)
-        report = fallback_measure.measure({"node": "synthetic:fake"}, 4, fallback_measure.MAX_CYCLES, threading.Event(),
-                                          backend_factory=self.backend(), marker_client=client,
-                                          allow_calibration_output=True)
+    def test_validation_cycles_stop_before_the_display_deadline_and_no_request_enters_the_margin(self):
+        # Restored from the device run's test on the validation path (L24). Twenty cycles cannot fit in four seconds:
+        # the run completes what fits, counts the rest, and every request the bridge logged lies at least the
+        # last-request margin before its display deadline.
+        client = MarkerClient(self.fake_bridge(), validation_only=True)
+        report = self.validate(client, 4, fallback_measure.MAX_CYCLES)
         self.assertEqual((report["status"], report["exit_code"], report["reason"]),
                          ("measurement_incomplete", 1, "display_timer_left_no_room_for_every_cycle"), report)
         self.assertGreaterEqual(report["cycles_completed"], 1)
@@ -649,17 +642,16 @@ emit({{"event": "closed", "status": "validated_marker" if validate else "marker_
         self.assertEqual(len(requests), 2 * report["cycles_completed"])
         self.assertLessEqual(max(requests), deadline - fallback_measure.LAST_REQUEST_MARGIN_NS)
         self.assertEqual(report["bridge"]["native_report"]["visibility_requests_received"], len(requests))
+        self.assertEqual(report["bridge"]["native_report"]["mode"], "--validate-calibration-marker")
         fallback_measure.validate_worker_report(report, 1)
 
-    def test_the_bridges_own_deadline_bounds_the_run_when_its_ready_line_is_late(self):
-        # The bridge's timer starts before its connect; its ready line names the deadline on its own clock. With
-        # the ready line a second late (as a device connect would make it), the client's own bound is a second
-        # too generous, so every margin must come from the bridge's display_deadline_ns: no logged request may
-        # enter the margin, and the run ends incomplete, never rejected.
-        client = MarkerClient(self.fake_bridge(ready_delay_ms=1_000), validation_only=False)
-        report = fallback_measure.measure({"node": "synthetic:fake"}, 4, fallback_measure.MAX_CYCLES, threading.Event(),
-                                          backend_factory=self.backend(), marker_client=client,
-                                          allow_calibration_output=True)
+    def test_validation_takes_the_bridges_own_deadline_when_its_ready_line_is_late(self):
+        # Restored on the validation path (L24). The bridge's timer starts before its ready line, which names the
+        # deadline on its own clock. With the ready line a second late, the client's own bound is a second too
+        # generous, so every margin must come from the bridge's display_deadline_ns: no logged request may enter
+        # the margin, and the run ends incomplete, never rejected.
+        client = MarkerClient(self.fake_bridge(ready_delay_ms=1_000), validation_only=True)
+        report = self.validate(client, 4, fallback_measure.MAX_CYCLES)
         self.assertEqual((report["status"], report["exit_code"]), ("measurement_incomplete", 1), report)
         self.assertTrue(report["cleanup_ok"], report)
         deadline = report["bridge"]["native_report"]["display_deadline_ns"]
@@ -670,116 +662,62 @@ emit({{"event": "closed", "status": "validated_marker" if validate else "marker_
         self.assertLessEqual(max(requests), deadline - fallback_measure.LAST_REQUEST_MARGIN_NS)
         self.assertEqual(report["bridge"]["native_report"]["visibility_requests_received"], len(requests))
 
-    def test_a_capture_failure_ends_the_cycling_at_once(self):
-        # A decode failure in the capture thread (not an incomplete copy) ends the run with its reason as soon as the
-        # driver next waits, instead of driving blind cycles to the deadline.
-        client = MarkerClient(self.fake_bridge(), validation_only=False)
-        original = fallback_measure.locate_copies
-        calls = []
-
-        def failing(image, **kwargs):
-            calls.append(1)
-            if len(calls) == 8:
-                raise ValueError("observer_pixel_budget")
-            return original(image, **kwargs)
-        started = time.monotonic()
-        with patch.object(fallback_measure, "locate_copies", failing):
-            report = fallback_measure.measure({"node": "synthetic:fake"}, 6, fallback_measure.MAX_CYCLES,
-                                              threading.Event(), backend_factory=self.backend(), marker_client=client,
-                                              allow_calibration_output=True)
-        elapsed = time.monotonic() - started
-        self.assertEqual((report["status"], report["exit_code"], report["reason"]), ("rejected", 1, "observer_pixel_budget"))
-        self.assertEqual(report["capture"]["status"], "error")
-        self.assertLessEqual(report["cycles_completed"], 1)
-        # Ended on the failure, with the bridge's own timer (six seconds) still to run; the client's close waits for it.
-        self.assertLess(elapsed, 6 + 3)
-        self.assertLess(len(report["loopback_repeats"]["reads_detail"]), 12)
-
-    def test_a_request_that_would_enter_the_margin_is_refused_not_sent(self):
-        # With the reserve disabled and fast cycles (a 50 ms pacing floor, a 100 ms phase bound: a cycle start at
-        # least every quarter second), a request is bound to fall inside the 430 ms margin before the deadline; the
-        # defensive check rejects the run instead of sending a request the bridge could process inside its final
-        # poll window. A hide's cap ends its slack before the margin, so the show after it is sent, not refused.
-        client = MarkerClient(self.fake_bridge(), validation_only=False)
+    def test_a_validation_request_that_would_enter_the_margin_is_refused_not_sent(self):
+        # With the reserve disabled and a 150 ms pacing floor (the validation run waits for no mirror, so the floor
+        # alone paces it), twenty cycles cannot end in three seconds and a cycle starts inside the margin before
+        # the deadline; the defensive check rejects the run instead of sending its request. The hide before it was
+        # capped at its slack, so every completed cycle's show was sent.
+        client = MarkerClient(self.fake_bridge(), validation_only=True)
         with patch.object(fallback_measure, "CYCLE_RESERVE_NS", 0), \
-                patch.object(fallback_measure, "REQUEST_GAP_NS", 50_000_000), \
-                patch.object(fallback_measure, "PHASE_BOUND_NS", 100_000_000):
-            report = fallback_measure.measure({"node": "synthetic:fake"}, 3, fallback_measure.MAX_CYCLES,
-                                              threading.Event(), backend_factory=self.backend(), marker_client=client,
-                                              allow_calibration_output=True)
+                patch.object(fallback_measure, "REQUEST_GAP_NS", 150_000_000):
+            report = self.validate(client, 3, fallback_measure.MAX_CYCLES)
         self.assertEqual((report["status"], report["exit_code"], report["reason"]),
-                         ("rejected", 1, "request_inside_display_deadline_margin"))
+                         ("rejected", 1, "request_inside_display_deadline_margin"), report)
         deadline = report["bridge"]["native_report"]["display_deadline_ns"]
         requests = [phase["request_ns"] for cycle in report["cycles"] for phase in (cycle["hide"], cycle["show"])]
+        self.assertGreaterEqual(len(requests), 2)
         self.assertLessEqual(max(requests), deadline - fallback_measure.LAST_REQUEST_MARGIN_NS)
-        # Every completed cycle's show was sent: a hide capped at its slack never cost the show its margin.
-        self.assertTrue(all(cycle["show"]["request_ns"] is not None for cycle in report["cycles"]))
+        self.assertEqual(report["bridge"]["native_report"]["visibility_requests_received"], len(requests))
+        self.assertLess(report["cycles_completed"], fallback_measure.MAX_CYCLES)
 
-    def test_a_marker_that_never_reaches_the_mirror_rejects_the_run_without_cycling(self):
-        self.state.write_text("0")
-        client = MarkerClient(self.fake_bridge(), validation_only=False)
-        with patch.object(fallback_measure, "MARKER_WARMUP_SECONDS", 0.5):
-            report = fallback_measure.measure({"node": "synthetic:fake"}, 2, 2, threading.Event(),
-                                              backend_factory=self.backend(), marker_client=client,
-                                              allow_calibration_output=True)
-        self.assertEqual((report["status"], report["exit_code"], report["reason"], report["cycles_completed"]),
-                         ("rejected", 1, "marker_not_visible_in_mirror", 0))
+    def test_the_validation_verdict_is_measured_only_when_every_cycle_ran(self):
+        # Two cycles fit in four seconds: "measured", exit 0, every requested cycle completed. The incomplete and
+        # rejected verdicts are the two tests above; the verdict is the run's, not a constant.
+        client = MarkerClient(self.fake_bridge(), validation_only=True)
+        report = self.validate(client, 4, 2)
+        self.assertEqual((report["status"], report["exit_code"], report["cycles_completed"],
+                          report["cycles_not_started"]), ("measured", 0, 2, 0), report)
         self.assertTrue(report["cleanup_ok"], report)
-        self.assertEqual(report["bridge"]["native_report"]["visibility_requests_received"], 0)
-        self.assertFalse(report["hide_to_absence"]["measured"])
-        self.assertTrue(report["loopback_repeats"]["measured"])  # the reads taken are still counted
+        self.assertEqual(report["bridge"]["native_report"]["visibility_requests_received"], 4)
+        fallback_measure.validate_worker_report(report, 0)
+        cancelled = threading.Event()
+        cancelled.set()
+        client = MarkerClient(self.fake_bridge(), validation_only=True)
+        report = fallback_measure.measure(None, 4, 2, cancelled, backend_factory=None, marker_client=client,
+                                          validation_only=True)
+        self.assertNotEqual(report["status"], "measured", report)
+        self.assertNotEqual(report["exit_code"], 0, report)
 
-    def test_a_bridge_without_events_leaves_the_transitions_unobserved_within_the_bound(self):
-        # The fake toggles nothing and confirms nothing: every hide ends missing and the mirror never changes.
-        client = MarkerClient(self.fake_bridge(confirm=False), validation_only=False)
-        with patch.object(fallback_measure, "PHASE_BOUND_NS", 400_000_000):
-            report = fallback_measure.measure({"node": "synthetic:fake"}, 4, 1, threading.Event(),
-                                              backend_factory=self.backend(), marker_client=client,
-                                              allow_calibration_output=True)
-        self.assertEqual((report["status"], report["cycles_completed"]), ("measured", 1), report)
-        absence = report["hide_to_absence"]
-        self.assertEqual((absence["transitions_observed"], absence["transitions_not_observed_within_bound"]), (0, 1))
-        self.assertEqual(absence["per_cycle"][0]["ended_by"], "phase_bound")
-        self.assertIsNone(absence["per_cycle"][0]["first_absent_observed_ns"])
-        self.assertEqual(report["hidden_event_delivery"]["events_missing"], 1)
-        # The tile never left, so the show that follows has no absent read to start from: not a transition.
-        visible = report["show_to_visible"]
-        self.assertEqual((visible["transitions_observed"], visible["starting_state_not_established"]), (0, 1))
-        self.assertEqual(visible["per_cycle"][0]["ended_by"], "starting_state_not_established")
-        self.assertIsNone(visible["per_cycle"][0]["upper_bound_after_request_ns"])
-
-    def test_a_cancellation_ends_the_run_as_cancelled_with_the_bridge_closed(self):
-        stop = threading.Event()
-        client = MarkerClient(self.fake_bridge(), validation_only=False)
-        source = self.backend()
-        original = source.read_frame
-
-        def read_then_stop(self_, timeout):
-            if len(source.reads) >= 5:
-                stop.set()
-            return original(self_, timeout)
-        source.read_frame = read_then_stop
-        report = fallback_measure.measure({"node": "synthetic:fake"}, 4, 3, stop, backend_factory=source,
-                                          marker_client=client, allow_calibration_output=True)
-        self.assertEqual((report["status"], report["exit_code"], report["reason"]), ("cancelled", 130, "signal"))
-        self.assertIn("bridge", report)
-        self.assertEqual(source.reads[-1], "closed")
-
-    def test_the_fixture_backend_rejects_a_format_change(self):
-        client = MarkerClient(self.fake_bridge(), validation_only=False)
-        source = self.backend()
-        original = source.read_frame
-
-        def read_changing(self_, timeout):
-            data = original(self_, timeout)
-            if len(source.reads) == 3:
-                self_.format["colorspace_code"] = 1
-            return data
-        source.read_frame = read_changing
-        report = fallback_measure.measure({"node": "synthetic:fake"}, 3, 1, threading.Event(), backend_factory=source,
-                                          marker_client=client, allow_calibration_output=True)
-        self.assertEqual((report["status"], report["exit_code"]), ("rejected", 1))
-        self.assertEqual(report["reason"], "fallback_measure_format_changed")
+    def test_the_retired_device_run_starts_neither_the_fake_bridge_nor_the_fixture_mirror(self):
+        bridge = self.fake_bridge()
+        for options in ({"allow_calibration_output": True}, {"allow_calibration_output": True,
+                                                              "allow_mirror_observation": True}):
+            client, source = MarkerClient(bridge, validation_only=False), self.backend()
+            with self.subTest(options=options), patch.object(fallback_measure, "capture", wraps=fallback_measure.capture) \
+                    as capture, patch.object(MarkerClient, "start_marker", wraps=client.start_marker) as start, \
+                    self.assertRaisesRegex(ValueError, f"^{fallback_measure.DEVICE_RUN_REFUSAL}$"):
+                fallback_measure.measure({"node": "synthetic:fake"}, 4, 2, threading.Event(), backend_factory=source,
+                                         marker_client=client, **options)
+            capture.assert_not_called()
+            start.assert_not_called()
+            self.assertIsNone(client.process)
+            self.assertEqual(source.reads, [])
+            self.assertEqual(self.state.read_text(), "1")  # The fake never ran: it writes its visibility here.
+        # The client itself refuses the bridge's real marker mode by name, before the fake is launched.
+        client = MarkerClient(bridge, validation_only=False)
+        with self.assertRaisesRegex(ValueError, f"^{marker_module.CALIBRATION_OUTPUT_REFUSAL}$"):
+            client.start_marker(4, threading.Event(), allow_calibration_output=True)
+        self.assertIsNone(client.process)
 
 
 class DocumentationTests(unittest.TestCase):
@@ -789,7 +727,10 @@ class DocumentationTests(unittest.TestCase):
         guide = " ".join((ROOT / "docs/guides/fallback-measurement.md").read_text().split())
         for text in ("scripts/fallback_measure.py", "--validate", "--measure-fallback", "--allow-mirror-observation",
                      "--allow-calibration-output", "--device /dev/video99", "--manifest", "needs its own approval",
-                     "rebuilt on the Frame first", "timebase_id", *(f"`{name}`" for name in fallback_measure.MEASUREMENTS)):
+                     "rebuilt on the Frame first", "timebase_id", *(f"`{name}`" for name in fallback_measure.MEASUREMENTS),
+                     # The device run's retirement (L24): its refusal name and the owner's decision it rests on.
+                     "Device run retired (2026-11-29)", f"`{fallback_measure.DEVICE_RUN_REFUSAL}`",
+                     "../poc-scope.md#architecture-decisions-2026-11-07"):
             with self.subTest(text=text):
                 self.assertIn(text, guide)
 
