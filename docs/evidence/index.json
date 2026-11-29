@@ -742,6 +742,27 @@
       "file": "e106.md",
       "kind": "device_report",
       "reconstructed": false
+    },
+    {
+      "id": "E107",
+      "title": "First light preparation and camera checks on SteamOS 0.5.11, clean at abd0ef2, the provider socket returned when the headset was worn",
+      "file": "e107.md",
+      "kind": "device_report",
+      "reconstructed": false
+    },
+    {
+      "id": "E108",
+      "title": "First light synthetic boxes on Frame, the panel showed upright and see through, the run ended at its pause on the bridge's same instant hide check",
+      "file": "e108.md",
+      "kind": "device_report",
+      "reconstructed": false
+    },
+    {
+      "id": "E109",
+      "title": "First light camera boxes on Frame, a box overlapped the bottle above its place, and SteamVR's compositor crashed as the bridge disconnected",
+      "file": "e109.md",
+      "kind": "device_report",
+      "reconstructed": false
     }
   ]
 }
