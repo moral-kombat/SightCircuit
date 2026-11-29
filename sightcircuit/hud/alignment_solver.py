@@ -42,10 +42,26 @@ a quarter or a half turn off, a degenerate or mirrored fit, a region too
 small for ``Region`` and numbers outside ``Alignment``'s limits. Both inputs
 are files from a device: their sizes are bounded, they are parsed
 defensively (``read_report``), every field read is checked for its type and
-range, each report must have ended as a run of its kind should and not be a
-validation run (unless ``accept_validation``), and their clock anchors must
-agree (``MAX_ANCHOR_DIFFERENCE_NS``). The solution names both files by
-SHA-256 and size.
+range, neither may be a validation run (unless ``accept_validation``), and
+their clock anchors must agree (``MAX_ANCHOR_DIFFERENCE_NS``). The camera run
+must be ``recognized``; the display run must have ended on its schedule or a
+stop, and is solved from its intact segments (``display_segments``). The
+solution names both files by SHA-256 and size, and the segments it skipped.
+
+What five matches cannot show. With three places per axis, an end target held
+outward looks exactly like a wider footprint: the checks refuse some such
+runs, never all (an end held 0.10 of the panel outward passes in about 40 of
+100 runs). So the solver does not claim to refuse it. Instead its
+``landing_estimate`` gives two estimates, each within the targets' span and at
+the panel's edge: ``expected_if_held_well``, a model's 95th percentile when
+every target was held within the assumed precision (``EXPECTED_FACTORS``),
+and ``worst_if_one_target_held_off``, the worst landing error consistent with
+the matches when any one target may have been held off unnoticed by up to
+``FREE_TARGET_LIMIT`` and the other four within the precision
+(``worst_landing``). Neither gates the solve: ``for_scope_record`` follows
+the consistency checks, because the first displayed boxes (L-D4, L-D5) are
+the check of an alignment. A worst case larger than the bottle's size on the
+panel is said in ``caution``, and ``staging`` puts both in one line.
 """
 import hashlib
 import json
@@ -58,7 +74,8 @@ from ..camera.region import MIN_FRACTION, ROTATIONS, Region
 from .boxes import Alignment, turned
 from .camera_stage import HOST_CLOCK
 from .synthetic_targets import REPORT_KIND as DISPLAY_KIND
-from .synthetic_targets import TARGETS, target_fractions
+from .synthetic_rows import UPDATE_HZ
+from .synthetic_targets import TARGET_PARTS, TARGET_SIZE, TARGETS, target_fractions
 
 __all__ = ("END_SECONDS", "MAX_ANCHOR_DIFFERENCE_NS", "MAX_DISPLAY_BYTES", "MAX_RECOGNITION_BYTES", "MAX_SPREAD",
            "MIDDLE_BOUND", "MIN_FRAMES", "REPORT_KIND", "SETTLE_SECONDS", "SLACK", "SPACING_BOUND", "read_report",
@@ -90,16 +107,38 @@ SLACK = (0.03, 0.03)
 # Evenly spaced: the middle's offset from the ends' midpoint is mean(h_mid) - (h_low + h_high) / 2 for holding
 # offsets h. Each h uniform within +-slack has variance slack**2 / 3, so the offset's is slack**2 * (1/9 + 1/6) =
 # 5 slack**2 / 18, a standard deviation of 0.527 slack, plus the medians' noise; its 99th percentile, two-sided, is
-# about 1.32 slack (simulated). The bound is 1.32 slack on both axes, 0.0396: an end held 0.10 of the panel off
-# outward gives 0.0417 and is refused, as is anything larger or inward.
+# about 1.32 slack (simulated). The bound is 1.32 slack on both axes, 0.0396. It refuses an end held 0.10 of the panel
+# off outward only about half the time (54 to 61 in 100 in the seeded table): five matches cannot tell that from a
+# wider footprint, which is why the worst-case landing estimate exists.
 SPACING_BOUND = tuple(round(1.32 * slack, 4) for slack in SLACK)
 # The middle agree: three offsets within +-slack differ by at most 2 slack; the ends' scale (itself off by up to
 # 2 slack in 0.5) and the medians' noise widen that to about 2.5 slack: 0.075. A middle target held 0.10 off is
-# refused.
+# refused in about 96 runs in 100 (the seeded table), not always.
 MIDDLE_BOUND = tuple(round(2.5 * slack, 4) for slack in SLACK)
 # A rotation a quarter turn off is called so only when the direct lines fit worse than this (root mean square, in
 # panel fractions): far beyond any honest holding.
 ROTATION_MIN_DIRECT_RMS = 0.05
+# A display run that ended on its schedule or on a stop; ``cancelled`` and ``error`` stay refused
+# (``display_segments`` says why).
+USABLE_DISPLAY_STATUSES = ("completed", "stopped")
+MAX_SEGMENT_UPDATES = 50  # Ten seconds at 5 Hz, the longest dwell.
+# How far the one target five matches cannot check may have been held off: the target's width plus the assumed
+# precision, 7/64 + 0.03 = 0.139. Further off than its own width, a bottle visibly misses its box (on y it sticks out
+# by more than a third of its height), so a wearer who does what the notice asks does not hold it there.
+FREE_TARGET_LIMIT = TARGET_SIZE[0] / TARGET_PARTS + SLACK[0]
+# The bottle's size on the panel at the holding distance: a box the object's own size overlaps the object while its
+# centre is less than that away. 0.0994 on x (0.07 * 0.75 / (0.587 * 0.9)) and 0.3125 on y (it fills the target's
+# height). A worst case larger than this on an axis is said as a caution in the solution; it refuses nothing.
+BOTTLE_ON_PANEL = (round(0.07 * 0.75 / (0.22 * 0.75 / (0.9 * TARGET_SIZE[1] / TARGET_PARTS)) / 0.9, 4),
+                   TARGET_SIZE[1] / TARGET_PARTS)
+PANEL_WIDTH_CM = 90.0  # The panel's plane is 0.9 m wide (and as tall) at 0.75 m: a panel fraction times this.
+# The expected landing error under honest holding, as a model's 95th percentile. The line's error at panel place P is
+# e0 + e1 (P - 0.5), e0 and e1 independent with standard deviations sigma / sqrt(5) and sigma / sqrt(0.125) for the
+# places 0.25, 0.5 x 3, 0.75 (sigma one target's error: its holding, uniform within the precision, slack**2 / 3, and
+# its median's own noise). The worst over P = 0.5 +- d is |e0| + d |e1|; its 95th percentile under the normal model
+# is 1.86 sigma for the targets' span (d = 0.25) and 3.19 sigma for the whole panel (d = 0.5) (1.72 and 3.02 for
+# uniform holding without noise, so the normal model is the more cautious).
+EXPECTED_FACTORS = {"span": 1.86, "edge": 3.19}
 # The two reports' clock anchors (each a monotonic time and the wall-clock time read with it): their offsets differ
 # by the realtime clock's corrections between the runs, milliseconds within one sitting, and by the time between the
 # boots across a reboot, which is far more than this.
@@ -169,12 +208,25 @@ def _anchor(anchor):
 def display_segments(report, *, accept_validation=False):
     """``(segments, facts)`` from a display report, or ``SolveRefused``.
 
-    ``segments`` is ``[(target, first_ns, last_ns)]`` of the presented ones,
-    in time order; ``facts`` holds ``validation_only`` and the clock offset
-    of the report's anchor. Only ``null`` means never presented: any other
-    time that is not a plain monotonic ``int`` is refused, as is a segment
-    out of time order or overlapping another, and a box that is not the
-    solver's own box for its target.
+    ``segments`` is ``[(target, first_ns, last_ns)]`` of the intact ones, in
+    time order; ``facts`` holds ``validation_only``, the clock offset of the
+    report's anchor, the segments skipped and why, and notes on what the run
+    lacked. Only ``null`` means never presented: any other time that is not a
+    plain monotonic ``int`` is refused, as is a segment whose target is not the
+    plan's for its index (the targets in order, round again), one that begins
+    no later than the one before it, and a box that is not the solver's own box
+    for its target. A segment that begins inside the previous one's span (a
+    late last presentation) is skipped (``overlaps_previous``).
+
+    The solver asks only for what it uses (``segment_intact``). A run that
+    ended on its schedule (``completed``) or on a stop (``stopped``) is solved
+    from its intact segments whether or not it is ``complete``: a replaced or
+    refused update elsewhere, a stop not within its expiry bound or a
+    segment cut short costs only the segments it touched, and the solution
+    names them. A ``cancelled`` or ``error`` run stays refused: it ended on a
+    signal or a failure whose cause the report does not give (a passthrough
+    change, a green input, the wearer asking to stop, the bridge failing),
+    and the wearer may have stopped holding before the last segment's times.
     """
     if report.get("report_kind") != DISPLAY_KIND:
         raise SolveRefused("display_report_kind_invalid")
@@ -183,8 +235,16 @@ def display_segments(report, *, accept_validation=False):
         raise SolveRefused("display_report_validation_only_invalid")
     if validation and not accept_validation:
         raise SolveRefused("display_report_validation_only")
-    if report.get("status") != "completed" or report.get("complete") is not True:
-        raise SolveRefused("display_report_not_complete")
+    if report.get("status") not in USABLE_DISPLAY_STATUSES:
+        raise SolveRefused("display_report_status_not_usable")
+    notes = []
+    if report.get("complete") is not True:
+        notes.append("display_not_complete")
+    stops = report.get("stops")
+    if type(stops) is dict and stops.get("within_bound") is False:
+        notes.append("stops_not_within_bound")
+    if report.get("status") == "stopped":
+        notes.append("display_stopped_early")
     block = report.get("segments")
     if type(block) is not dict or block.get("timebase") != HOST_CLOCK or type(block.get("events")) is not list:
         raise SolveRefused("display_report_segments_invalid")
@@ -193,9 +253,21 @@ def display_segments(report, *, accept_validation=False):
     offset = _anchor(block.get("anchor"))
     if offset is None:
         raise SolveRefused("display_report_anchor_invalid")
-    names, segments = [name for name, _ in TARGETS], []
+    names, segments, skipped, last_seen, last_first, last_index = [name for name, _ in TARGETS], [], [], None, None, 0
     for event in block["events"]:
         if type(event) is not dict or type(event.get("target")) is not str or event["target"] not in names:
+            raise SolveRefused("display_report_segment_invalid")
+        index = event.get("index")
+        if type(index) is not int or not 1 <= index <= MAX_SEGMENTS:
+            raise SolveRefused("display_report_segment_invalid")
+        if index <= last_index:
+            raise SolveRefused("display_report_segments_out_of_order")
+        last_index = index
+        if event["target"] != names[(index - 1) % len(names)]:
+            raise SolveRefused("display_report_segment_not_the_plan")  # The plan cycles the targets in order.
+        counts = [event.get(key) for key in ("planned_updates", "updates", "presented")]
+        if (any(type(count) is not int for count in counts) or not 1 <= counts[0] <= MAX_SEGMENT_UPDATES
+                or not 0 <= counts[2] <= counts[1] <= counts[0]):
             raise SolveRefused("display_report_segment_invalid")
         name, box = event["target"], event.get("box_fraction")
         own = target_fractions(name)
@@ -207,10 +279,36 @@ def display_segments(report, *, accept_validation=False):
             continue  # Never presented: nothing to join.
         if _ns(first) is None or _ns(last) is None or last < first:
             raise SolveRefused("display_report_segment_time_invalid")
-        if segments and first <= segments[-1][2]:
-            raise SolveRefused("display_report_segments_out_of_order")
+        if last_first is not None and first <= last_first:
+            raise SolveRefused("display_report_segments_out_of_order")  # Begins no later than the one before.
+        overlaps = last_seen is not None and first <= last_seen
+        last_first, last_seen = first, max(last, last_seen or 0)
+        # A segment that begins inside the previous one's span (a late last presentation) is skipped, not the solve.
+        reason = "overlaps_previous" if overlaps else segment_intact(counts[0], counts[2], last - first)
+        if reason is not None:
+            skipped.append({"index": index, "target": name, "reason": reason})
+            continue
         segments.append((name, first, last))
-    return segments, {"validation_only": validation, "clock_offset_ns": offset}
+    return segments, {"validation_only": validation, "clock_offset_ns": offset, "skipped": skipped[:MAX_SEGMENTS],
+                      "notes": notes}
+
+
+def segment_intact(planned, presented, span_ns):
+    """Why a segment cannot place frames, or ``None`` when it can.
+
+    The join needs the segment's presented span to stand for the time its target was shown. That holds when at
+    most one of its planned updates was not presented (one missing update at either end shortens the span by
+    one period, 0.2 s, of the 1.75 s of margins; one missing within it changes nothing) and the span between the
+    first and last presentation is the planned cadence's: from (planned - 2) periods less 50 ms to
+    (planned - 1) periods plus 250 ms (a late presentation, never a stall). Otherwise the segment is skipped:
+    ``updates_missing`` (more than one missing, a segment cut short included) or ``span_off_cadence``.
+    """
+    period_ns = 1_000_000_000 // UPDATE_HZ
+    if presented < planned - 1:
+        return "updates_missing"
+    if not (planned - 2) * period_ns - 50_000_000 <= span_ns <= (planned - 1) * period_ns + 250_000_000:
+        return "span_off_cadence"
+    return None
 
 
 def recognition_frames(report, *, accept_validation=False):
@@ -312,6 +410,60 @@ def alignment_for(region, rotation, fit):
     return text, {name: round(value, 6) for name, value in numbers.items()}, refusal
 
 
+def _vertices(constraints):
+    """The vertices of ``{(c, k): k > 0, l <= g(c, k) <= h}`` for ``constraints`` ``[(P, u, s)]``, where each says
+    ``u - c - k P`` lies in ``[-s k, s k]``: the corners of the camera mappings ``u = c + k (P + h)``, ``|h| <= s``."""
+    lines = []
+    for p, u, width in constraints:
+        lines += [(1.0, p + width, u), (1.0, p - width, u)]  # c + (P + s) k = u and c + (P - s) k = u.
+    found = []
+    for first in range(len(lines)):
+        for second in range(first + 1, len(lines)):
+            (a1, b1, r1), (a2, b2, r2) = lines[first], lines[second]
+            determinant = a1 * b2 - a2 * b1
+            if abs(determinant) < 1e-12:
+                continue
+            c, k = (r1 * b2 - r2 * b1) / determinant, (a1 * r2 - a2 * r1) / determinant
+            if k > 0 and all(-width * k - 1e-9 <= u - c - k * p <= width * k + 1e-9 for p, u, width in constraints):
+                found.append((c, k))
+    return found
+
+
+def worst_landing(points, fit):
+    """The worst landing error on one axis, in panel fractions, that these matches allow; ``{"span", "edge"}``.
+
+    ``points`` are the five targets' ``(P, u, s, f)``: the panel place, the median upright place, the precision it
+    was held to and how far it may have been held off if it is the one let go (each including its median's own
+    noise). ``fit`` is the solver's line ``panel = a + b * upright``. A camera mapping ``u = c + k (P + h)`` is
+    consistent with the matches when every target but at most one has ``|h| <= s`` and that one ``|h| <= f``: five
+    matches cannot tell an end target held outward from a wider footprint, so one target is let go, whichever it
+    is. A bottle truly at panel place ``P`` is then drawn at ``a + b (c + k P)``; the error is linear in ``(c, k)``
+    and in ``P``, so its worst lies at a corner of the set of consistent mappings and at an end of the panel
+    interval asked: the targets' span (0.25 to 0.75) or the whole panel (0 to 1). The bound is rounded up, so the
+    reported number is never below the computed one.
+
+    ``unbounded`` when the set has no far corner: if the five intervals ``[P - w, P + w]`` share a point ``t``,
+    every mapping with ``c = -k t`` and ``k`` as large as one likes is consistent (the widths have reached the
+    places' spacing, ``0.25`` for neighbours), and nothing bounds the error. ``None`` values without it when no
+    mapping is consistent: then more than one target was held off.
+    """
+    a, b = fit
+    corners, unbounded = [], False
+    for free in range(len(points)):
+        constraints = [(place, upright, held_off if index == free else width)
+                       for index, (place, upright, width, held_off) in enumerate(points)]
+        if max(place - width for place, _, width in constraints) <= min(place + width for place, _, width in constraints):
+            unbounded = True
+        corners += _vertices(constraints)
+    if unbounded or not corners:
+        return {"span": None, "edge": None, "unbounded": unbounded}
+
+    def worst(low, high):
+        value = max(abs(a + b * (c + k * place) - place) for c, k in corners for place in (low, high))
+        return math.ceil(value * 10_000 - 1e-9) / 10_000
+    return {"span": worst(0.25, 0.75), "edge": worst(0.0, 1.0), "unbounded": False}
+
+
 def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTLE_SECONDS, end_seconds=END_SECONDS,
           min_frames=MIN_FRAMES, max_spread=MAX_SPREAD, accept_validation=False, inputs=None):
     """The solution as a report (``dict``) from the two parsed reports; never raises for their content.
@@ -341,11 +493,13 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
                        "middle_bound": list(MIDDLE_BOUND),
                        "max_clock_offset_difference_ms": MAX_ANCHOR_DIFFERENCE_NS / 1e6},
               "targets": [], "fit": None, "checks": None, "landing_estimate": None, "footprint": None, "clipped": None,
-              "given": None, "for_scope_record": False}
+              "given": None, "for_scope_record": False, "not_for_scope_record": None, "caution": [], "staging": None,
+              "segments_skipped": [], "display_notes": []}
     refusals = result["refusals"]
     try:
         segments, shown = display_segments(display, accept_validation=accept_validation)
         inputs["display"]["validation_only"] = shown["validation_only"]
+        result["segments_skipped"], result["display_notes"] = shown["skipped"], shown["notes"]
         frames, seen = recognition_frames(recognition, accept_validation=accept_validation)
         inputs["recognition"]["validation_only"] = seen["validation_only"]
     except SolveRefused as refusal:
@@ -404,7 +558,7 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
         entry["residual"] = {axis: round(fit[axis][0] + fit[axis][1] * median[index] - centre[index], 6)
                              for axis, index in (("x", 0), ("y", 1))}
     # What the five matches can show, per axis: the places evenly spaced, the middle targets agreeing.
-    result["checks"], result["landing_estimate"] = {}, {}
+    result["checks"], expected, worst = {}, {}, {}
     for axis, index in (("x", 0), ("y", 1)):
         low = next(name for name, centre in TARGETS if centre[index] == 0.25)
         high = next(name for name, centre in TARGETS if centre[index] == 0.75)
@@ -418,15 +572,21 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
             refusals.append(f"targets_{axis}_not_evenly_spaced")
         if agreement > MIDDLE_BOUND[index]:
             refusals.append(f"middle_targets_{axis}_disagree")
-        # How far a box may land from its object, at the panel's edge (the farthest from the targets' mean): the
-        # line's standard error there, sqrt(1/5 + 0.5**2 / Sxx) = 1.48 times one target's error (Sxx = 0.125 for
-        # the places 0.25, 0.5 x 3, 0.75), doubled for about 95 in 100. One target's error is its holding, uniform
-        # within the assumed holding precision (``SLACK``: slack**2 / 3), and its median's own, 1.25 times the spread
-        # (as a deviation, 1.4826 times the median absolute deviation) over the root of its frames, in panel fractions.
-        noise = max(1.2533 * 1.4826 * matches_spread[name][index] / math.sqrt(matches_frames[name]) * fit[axis][1]
-                    for name in matches)
-        sigma = math.sqrt(SLACK[index] ** 2 / 3 + noise ** 2)
-        result["landing_estimate"][axis] = round(2 * sigma * math.sqrt(1 / 5 + 0.25 / 0.125), 4)
+        # Each target's median's own error: 1.25 times the spread (as a deviation, 1.4826 times the median absolute
+        # deviation) over the root of its frames, in panel fractions.
+        noise = {name: 1.2533 * 1.4826 * matches_spread[name][index] / math.sqrt(matches_frames[name])
+                 * fit[axis][1] for name in matches}
+        # Expected, if every target was held well: the model's 95th percentile (``EXPECTED_FACTORS``).
+        sigma = math.sqrt(SLACK[index] ** 2 / 3 + max(noise.values()) ** 2)
+        expected[axis] = {part: round(factor * sigma, 4) for part, factor in EXPECTED_FACTORS.items()}
+        # Worst, if one target was held off unnoticed: every camera mapping consistent with these matches when four
+        # targets were held within the precision (widened by three times their medians' own error) and one up to
+        # ``FREE_TARGET_LIMIT`` (``worst_landing``).
+        points = [(centre[index], matches[name][1][index], SLACK[index] + 3 * noise[name],
+                   FREE_TARGET_LIMIT + 3 * noise[name]) for name, centre in TARGETS]
+        worst[axis] = worst_landing(points, fit[axis])
+        if worst[axis]["unbounded"]:
+            refusals.append(f"worst_case_{axis}_unbounded")
     (ax, bx), (ay, by) = fit["x"], fit["y"]
     upright = (-ax / bx, -ay / by, (1 - ax) / bx, (1 - ay) / by)
     footprint = raw_region(upright, rotation)
@@ -451,5 +611,42 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
     # A solve of validation reports is a rehearsal: its strings stay, so the rehearsal can go on, but its own status
     # and ``for_scope_record`` say that its numbers are not for a scope record.
     result["status"] = "refused" if refusals else "rehearsal_solved" if rehearsal else "solved"
+    # The gate is the consistency checks: an alignment is trusted because the first displayed boxes check it (L-D4
+    # asks whether the box is on, touching or off the bottle; L-D5 asks at five places, "on" at the centre), not
+    # because the solver says so. Both estimates are reported either way, and a large worst case is a caution.
     result["for_scope_record"] = result["status"] == "solved"
+    result["not_for_scope_record"] = {"refused": "refused", "rehearsal_solved": "validation_reports"}.get(
+        result["status"])
+    if expected:
+        result["landing_estimate"] = landing_block(expected, worst)
+        result["caution"] = [f"worst_case_{axis}_over_bottle_size" for index, axis in enumerate("xy")
+                             if worst[axis]["span"] is None or worst[axis]["span"] > BOTTLE_ON_PANEL[index]]
+        if result["status"] == "solved":
+            result["staging"] = staging_line(expected, worst)
     return result
+
+
+def _cm(value):
+    return "unknown" if value is None else f"{value:.3f} ({value * PANEL_WIDTH_CM:.1f} cm)"
+
+
+def landing_block(expected, worst):
+    """The two landing estimates, named so that neither can be taken for the other, each with what it assumes."""
+    return {
+        "expected_if_held_well": {
+            **expected, "quantile": 0.95,
+            "assumes": "every target held within the assumed precision (uniform, +-0.03 of the panel) plus each "
+                       "median's own noise; a model's 95th percentile, not a guarantee"},
+        "worst_if_one_target_held_off": {
+            **worst,
+            "assumes": "any one target held off unnoticed by up to 0.139 of the panel and the other four within the "
+                       "precision; the worst over every camera mapping consistent with the matches"},
+        "units": "panel_fractions", "panel_width_cm": PANEL_WIDTH_CM}
+
+
+def staging_line(expected, worst):
+    """The plain verdict for the person staging the next record, the numbers in panel fractions and centimetres."""
+    parts = [f"{axis} expected {_cm(expected[axis]['span'])} in the span, {_cm(expected[axis]['edge'])} at the edge; "
+             f"worst {_cm(worst[axis]['span'])} in the span, {_cm(worst[axis]['edge'])} at the edge"
+             for axis in "xy"]
+    return "usable, to be checked by first boxes: " + "; ".join(parts)
