@@ -2241,6 +2241,12 @@ LAUNCH_CALLS = {"subprocess": {"Popen", "run", "call", "check_call", "check_outp
                        "execvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv", "spawnve", "spawnvp",
                        "spawnvpe", "posix_spawn", "posix_spawnp"},
                 "asyncio": {"create_subprocess_exec", "create_subprocess_shell"}, "pty": {"spawn"}}
+# The repository's own launchers, counted as launch calls wherever they are called by name or as an attribute: the
+# supervised worker runners of sightcircuit/runtime/ (guard.supervise, guard._supervise_owned,
+# supervision.supervise_owned) and the agent runner's run_task, each of which ends in a Popen of its argument.
+REPO_LAUNCHERS = frozenset({"supervise", "supervise_owned", "_supervise_owned", "run_task"})
+# The stream client and its subclasses: only these two may derive from them, each in its own module.
+CLIENT_CLASSES = {"ObservedFrameClient": "sightcircuit/observed_frames.py", "MarkerClient": "sightcircuit/hud/marker.py"}
 # The files allowed to spell a real-output mode, and which: the one gated launch and its report check; the report
 # readers of an old marker report; the retired command options, refused by name.
 ALLOWED_MODES = {
@@ -2261,12 +2267,13 @@ ALLOWED_BRIDGE_NAMES = {
     "sightcircuit/agent/tasks.py": {"<bridge path>"},
 }
 # Every launch call in each of those files, pinned: the stream client's validation stream, the gated fixed-HUD
-# launch, the marker client's validation marker, camera_hud's helper --describe, the manifest's git and pacman.
+# launch, the marker client's validation marker, camera_hud's helper --describe, the manifest's git and pacman, and
+# the validation worker that fallback_measure and hud_marker_check each run through ``supervise``.
 ALLOWED_LAUNCHES = {
     "sightcircuit/overlay.py": 1, "sightcircuit/observed_frames.py": 1, "sightcircuit/hud/marker.py": 1,
     "sightcircuit/commands/camera_hud.py": 1, "sightcircuit/runtime/manifest.py": 2, "sightcircuit/runtime/scope.py": 0,
-    "sightcircuit/agent/tasks.py": 0, "sightcircuit/commands/fallback_measure.py": 0,
-    "sightcircuit/commands/hud_marker_check.py": 0, "sightcircuit/commands/hud_marker_observer.py": 0,
+    "sightcircuit/agent/tasks.py": 0, "sightcircuit/commands/fallback_measure.py": 1,
+    "sightcircuit/commands/hud_marker_check.py": 1, "sightcircuit/commands/hud_marker_observer.py": 0,
 }
 # The shell lines allowed to name the bridge binary: its build's output name and the build's validation hint.
 ALLOWED_SHELL_BRIDGE = {"scripts/build_openvr_tool.sh": 1, "scripts/build_overlay_bridge.sh": 1}
@@ -2315,13 +2322,17 @@ def python_route_facts(text):
             names |= {alias.name.rsplit(".", 1)[-1] for alias in node.names} & BRIDGE_NAMES
         elif isinstance(node, ast.Call):
             func = node.func
-            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            if (func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)) in REPO_LAUNCHERS:
+                launches += 1
+            elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
                 module = local.get(func.value.id, (func.value.id, None))[0]
                 launches += func.attr in LAUNCH_CALLS.get(module, ())
             elif isinstance(func, ast.Name) and func.id in local:
                 module, member = local[func.id]
                 launches += member in LAUNCH_CALLS[module]
-    return frozenset(modes), frozenset(names), launches
+    derived = frozenset(node.name for node in ast.walk(tree) if isinstance(node, ast.ClassDef) and any(
+        ast.unparse(base).split(".")[-1] in ("OverlayClient", *CLIENT_CLASSES) for base in node.bases))
+    return frozenset(modes), frozenset(names), launches, derived
 
 
 def shell_route_facts(text):
@@ -2344,15 +2355,21 @@ def route_violations(python_sources, shell_sources):
     Caught: a Python file that spells a real-output mode (as a str or bytes literal, a ``+`` of literals, or in an
     f-string's literal text) beyond ``ALLOWED_MODES``; one that names the bridge (a name in ``BRIDGE_NAMES``, used,
     read as an attribute or imported, or text with the binary's path) beyond ``ALLOWED_BRIDGE_NAMES``; any change in
-    the number of launch calls (``LAUNCH_CALLS``) of a file that names the bridge or spells a mode; and in a shell
+    the number of direct calls of ``LAUNCH_CALLS`` and ``REPO_LAUNCHERS`` in a file that names the bridge or spells
+    a mode; a class deriving from the stream client or its subclasses anywhere but ``CLIENT_CLASSES``; and in a shell
     script, any line that spells a mode, its stem or ``--overlay``, builds a ``--`` option from a variable, or names
     the bridge binary beyond ``ALLOWED_SHELL_BRIDGE``. Not caught: a mode or a path assembled at run time from
     pieces that are not all literals (``"--" + name``, ``"%s" %``, ``join``) in a file that names neither the bridge
-    nor a mode, a launch through a module or function not listed, or code outside sightcircuit/ and scripts/.
+    nor a mode; reading a client's ``.binary`` in such a file; a launcher passed as a value, wrapped in
+    ``functools.partial`` or loaded through ``importlib``; a launcher or a bridge name not listed; or code outside
+    sightcircuit/ and scripts/.
     """
     found = []
     for path, text in sorted(python_sources.items()):
-        modes, names, launches = python_route_facts(text)
+        modes, names, launches, derived = python_route_facts(text)
+        for name in sorted(derived):
+            if CLIENT_CLASSES.get(name) != path:
+                found.append(f"{path}: class {name} derives from the stream client")
         if not modes <= ALLOWED_MODES.get(path, set()):
             found.append(f"{path}: spells {sorted(modes - ALLOWED_MODES.get(path, set()))}")
         if not names <= ALLOWED_BRIDGE_NAMES.get(path, set()):
@@ -2413,6 +2430,17 @@ class RouteGuardTests(unittest.TestCase):
                 "def bypass(client):\n    mode = client.mode\n    subprocess.call([client.binary, mode])\n")}},
             "a launch through an imported alias": {"append": {"sightcircuit/overlay.py": (
                 "from subprocess import run as go\ndef bypass():\n    go([str(DEFAULT_BRIDGE), '--validate-stdin'])\n")}},
+            "a new client deriving from the gated one": {"python": {"sightcircuit/quick.py": (
+                "import subprocess\nfrom sightcircuit.observed_frames import ObservedFrameClient, launch_arguments\n"
+                "class QuickClient(ObservedFrameClient):\n    def start(self):\n        self.process = subprocess.Popen("
+                "[str(self.binary), *launch_arguments(False, self._layout)])\n")}},
+            "the device run back through the repository's supervisor": {"append": {
+                "sightcircuit/commands/fallback_measure.py": (
+                    "def bypass(base):\n    return supervise([str(MarkerClient().binary), '--calibration-marker', "
+                    "'--seconds', '3', '--allow-calibration-output'], base, 15, validate_worker_report)\n")}},
+            "a new file naming the bridge and launching through a helper": {"python": {"scripts/new_route.py": (
+                "from sightcircuit.overlay import DEFAULT_BRIDGE\nfrom sightcircuit.runtime.guard import supervise\n"
+                "def show(mode, base):\n    return supervise([str(DEFAULT_BRIDGE), mode], base, 10, None)\n")}},
         }
         for name, case in cases.items():
             with self.subTest(case=name):
