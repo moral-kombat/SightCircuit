@@ -609,10 +609,10 @@ class SolverTests(unittest.TestCase):
                           solved["inputs"]["recognition"]["validation_only"], solved["for_scope_record"]),
                          ("rehearsal_solved", True, True, True, False))
         self.assertTrue(solved["clipped"]["alignment"])  # The strings stay: the rehearsal can go on.
-        # A real solve's numbers are for a scope record only when its landing estimate is small enough.
+        # A real solve that passes the checks is for a scope record; first boxes checks the alignment.
         real = solver.solve(pair.display, pair.recognition, rotation=90)
         self.assertEqual((real["status"], real["for_scope_record"], real["not_for_scope_record"]),
-                         ("solved", False, "landing_estimate_over_bound"))
+                         ("solved", True, None))
         # Two boots: the anchors' offsets differ by far more than the bound.
         rebooted = copy.deepcopy(pair.recognition)
         rebooted["timebase"]["anchor"]["utc_ns"] += 3 * SECOND
@@ -779,7 +779,9 @@ class BoundsAcceptanceTests(unittest.TestCase):
         # 0.004, one cycle. The refusal rates are asserted as bounds around the counts measured when this was
         # written (in the comments); the point of the table is the last column: in every accepted run, on each
         # axis, the true landing error (a bottle at the place, through the solution's line) is within the
-        # solution's ``landing_estimate``, within the targets' span and at the panel's edge.
+        # solution's worst case (``worst_if_one_target_held_off``), within the targets' span and at the panel's
+        # edge; and in the honest case the error is within the expected estimate (``expected_if_held_well``, a
+        # model's 95th percentile) in at least 93 of 100 axis-runs (97.5 measured).
         cases = {"honest": None, "end outward on x": ("right", (0.10, 0.0)), "end outward on y": ("down", (0.0, 0.10)),
                  "end inward on x": ("right", (-0.10, 0.0)), "end inward on y": ("down", (0.0, -0.10)),
                  "middle on x": ("up", (0.10, 0.0)), "middle on y": ("left", (0.0, 0.10))}
@@ -790,7 +792,7 @@ class BoundsAcceptanceTests(unittest.TestCase):
         upright = solver.upright_rectangle(FOOTPRINT, 90)
         table = {}
         for name, case in cases.items():
-            refused, accepted, recorded, uncovered = 0, 0, 0, []
+            refused, accepted, recorded, uncovered, expected_within = 0, 0, 0, [], {"span": 0, "edge": 0}
             for seed in range(300):
                 rng = random.Random(10_000 + seed)
                 bias = {target: (rng.uniform(-0.03, 0.03), rng.uniform(-0.03, 0.03))
@@ -810,38 +812,60 @@ class BoundsAcceptanceTests(unittest.TestCase):
 
                     def error(place, line=line, low=low, high=high):
                         return abs(line["intercept"] + line["slope"] * (low + place * (high - low)) - place)
-                    estimate = solved["landing_estimate"][axis]
+                    estimate = solved["landing_estimate"]["worst_if_one_target_held_off"][axis]
                     if (estimate["span"] is None or max(error(0.25), error(0.75)) > estimate["span"] + 1e-6
                             or max(error(0.0), error(1.0)) > estimate["edge"] + 1e-6):
                         uncovered.append((seed, axis))
-            table[name] = (refused, accepted, recorded, uncovered)
+                    expected = solved["landing_estimate"]["expected_if_held_well"][axis]
+                    expected_within["span"] += max(error(0.25), error(0.75)) <= expected["span"]
+                    expected_within["edge"] += max(error(0.0), error(1.0)) <= expected["edge"]
+            table[name] = (refused, accepted, recorded, uncovered, expected_within)
             with self.subTest(case=name):
                 self.assertLessEqual(refused, bounds[name][0])
                 self.assertGreaterEqual(refused, bounds[name][1])
                 self.assertEqual(uncovered, [])  # The estimate covers what the checks cannot see.
-        # Under the assumed precision of 0.03 the estimate is rarely small enough for a box to overlap its object
-        # (13 of 293 honest accepted runs measured); an accepted run with a target held 0.10 outward on x was never
-        # for a scope record in this table.
-        self.assertLessEqual(table["honest"][2], 30)
-        self.assertLessEqual(table["end outward on x"][2], 5)
+        # Every accepted run is for a scope record: the gate is the consistency checks, first boxes the check.
+        for name, (refused, accepted, recorded, uncovered, within) in table.items():
+            with self.subTest(case=name):
+                self.assertEqual(recorded, accepted)
+        _, accepted, _, _, within = table["honest"]
+        for part in ("span", "edge"):
+            self.assertGreaterEqual(within[part], 0.93 * 2 * accepted, (part, within, accepted))
 
-    def test_a_scope_record_needs_an_estimate_that_overlaps_the_object(self):
-        # Perfect matches (every target exactly on its place, no noise) under the assumed 0.03: the worst case with
-        # one target let go is 0.118 within the span on each axis, above the bottle's 0.0994 on x.
+    def test_the_gate_is_the_checks_and_both_estimates_are_reported_with_a_staging_line(self):
+        # Perfect matches (every target exactly on its place, no noise) under the assumed 0.03: solved and for a
+        # scope record, the first displayed boxes being the check. Both estimates are reported: expected 0.032 in
+        # the span (1.86 * 0.03 / sqrt(3)) and 0.0553 at the edge (3.19 times); worst, with one target let go, 0.118 and 0.197,
+        # above the bottle's 0.0994 on x, which is a caution and refuses nothing.
         pair = Pair(FOOTPRINT, 90, cycles=1)
         solved = solver.solve(pair.display, pair.recognition, rotation=90)
-        self.assertEqual((solved["status"], solved["for_scope_record"], solved["not_for_scope_record"]),
-                         ("solved", False, "landing_estimate_over_bound"))
-        self.assertAlmostEqual(solved["landing_estimate"]["x"]["span"], 0.1184, delta=0.002)
-        self.assertEqual(solver.USEFUL_LANDING_BOUND, (0.0994, 0.3125))
-        self.assertTrue(solved["clipped"]["alignment"])  # The numbers are still given, to read, not to stage.
-        # With a measured precision of 0.015 the same matches are for a scope record.
+        self.assertEqual((solved["status"], solved["for_scope_record"], solved["not_for_scope_record"],
+                          solved["caution"]), ("solved", True, None, ["worst_case_x_over_bottle_size"]))
+        estimate = solved["landing_estimate"]
+        self.assertEqual(set(estimate), {"expected_if_held_well", "worst_if_one_target_held_off", "units",
+                                         "panel_width_cm"})
+        self.assertEqual(estimate["expected_if_held_well"]["x"], {"span": 0.0322, "edge": 0.0553})
+        self.assertAlmostEqual(estimate["worst_if_one_target_held_off"]["x"]["span"], 0.1184, delta=0.002)
+        self.assertEqual((estimate["expected_if_held_well"]["quantile"], estimate["panel_width_cm"]), (0.95, 90.0))
+        self.assertIn("not a guarantee", estimate["expected_if_held_well"]["assumes"])
+        self.assertIn("held off unnoticed", estimate["worst_if_one_target_held_off"]["assumes"])
+        self.assertEqual(solver.BOTTLE_ON_PANEL, (0.0994, 0.3125))
+        self.assertTrue(solved["staging"].startswith("usable, to be checked by first boxes: x expected 0.032 (2.9 cm)"))
+        self.assertIn("worst 0.118 (10.7 cm) in the span", solved["staging"])
+        # A refused solve says so and has no staging line; a rehearsal is not for a scope record either.
+        off = Pair(FOOTPRINT, 90, cycles=1, bias={"up": (0.12, 0.0)})
+        refused = solver.solve(off.display, off.recognition, rotation=90)
+        self.assertEqual((refused["status"], refused["for_scope_record"], refused["not_for_scope_record"],
+                          refused["staging"]), ("refused", False, "refused", None))
+        rehearsal = solver.solve(dict(pair.display, validation_only=True), pair.recognition, rotation=90,
+                                 accept_validation=True)
+        self.assertEqual((rehearsal["status"], rehearsal["for_scope_record"], rehearsal["not_for_scope_record"]),
+                         ("rehearsal_solved", False, "validation_reports"))
+        # With a tighter precision the worst case fits the bottle and the caution goes.
         with mock.patch.object(solver, "SLACK", (0.015, 0.015)), \
                 mock.patch.object(solver, "FREE_TARGET_LIMIT", 7 / 64 + 0.015):
             tighter = solver.solve(pair.display, pair.recognition, rotation=90)
-        self.assertEqual((tighter["status"], tighter["for_scope_record"], tighter["not_for_scope_record"]),
-                         ("solved", True, None))
-        self.assertLess(tighter["landing_estimate"]["x"]["span"], 0.0994)
+        self.assertEqual((tighter["status"], tighter["for_scope_record"], tighter["caution"]), ("solved", True, []))
 
     def test_the_worst_landing_error_on_one_axis(self):
         places = (0.5, 0.25, 0.75, 0.5, 0.5)

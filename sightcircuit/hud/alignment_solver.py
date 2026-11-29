@@ -52,12 +52,16 @@ What five matches cannot show. With three places per axis, an end target held
 outward looks exactly like a wider footprint: the checks refuse some such
 runs, never all (an end held 0.10 of the panel outward passes in about 40 of
 100 runs). So the solver does not claim to refuse it. Instead its
-``landing_estimate`` is the worst landing error consistent with the matches
-when any one target may have been held off by up to ``FREE_TARGET_LIMIT``
-and the other four within the assumed precision (``worst_landing``), within
-the targets' span and at the panel's edge; and a solve whose estimate is too
-large for a box to overlap its object (``USEFUL_LANDING_BOUND``) is not for a
-scope record (``for_scope_record`` false, ``not_for_scope_record`` says why).
+``landing_estimate`` gives two estimates, each within the targets' span and at
+the panel's edge: ``expected_if_held_well``, a model's 95th percentile when
+every target was held within the assumed precision (``EXPECTED_FACTORS``),
+and ``worst_if_one_target_held_off``, the worst landing error consistent with
+the matches when any one target may have been held off unnoticed by up to
+``FREE_TARGET_LIMIT`` and the other four within the precision
+(``worst_landing``). Neither gates the solve: ``for_scope_record`` follows
+the consistency checks, because the first displayed boxes (L-D4, L-D5) are
+the check of an alignment. A worst case larger than the bottle's size on the
+panel is said in ``caution``, and ``staging`` puts both in one line.
 """
 import hashlib
 import json
@@ -121,12 +125,19 @@ MAX_SEGMENT_UPDATES = 50  # Ten seconds at 5 Hz, the longest dwell.
 # precision, 7/64 + 0.03 = 0.139. Further off than its own width, a bottle visibly misses its box (on y it sticks out
 # by more than a third of its height), so a wearer who does what the notice asks does not hold it there.
 FREE_TARGET_LIMIT = TARGET_SIZE[0] / TARGET_PARTS + SLACK[0]
-# When the landing estimate is useful: a box drawn the object's own size overlaps the object while its centre is
-# less than the object's size away. For the bottle at the holding distance that is its size on the panel: 0.0994 on
-# x (0.07 * 0.75 / (0.587 * 0.9)) and 0.3125 on y (it fills the target's height). A solve whose estimate within the
-# targets' span is larger on either axis is not for a scope record.
-USEFUL_LANDING_BOUND = (round(0.07 * 0.75 / (0.22 * 0.75 / (0.9 * TARGET_SIZE[1] / TARGET_PARTS)) / 0.9, 4),
-                        TARGET_SIZE[1] / TARGET_PARTS)
+# The bottle's size on the panel at the holding distance: a box the object's own size overlaps the object while its
+# centre is less than that away. 0.0994 on x (0.07 * 0.75 / (0.587 * 0.9)) and 0.3125 on y (it fills the target's
+# height). A worst case larger than this on an axis is said as a caution in the solution; it refuses nothing.
+BOTTLE_ON_PANEL = (round(0.07 * 0.75 / (0.22 * 0.75 / (0.9 * TARGET_SIZE[1] / TARGET_PARTS)) / 0.9, 4),
+                   TARGET_SIZE[1] / TARGET_PARTS)
+PANEL_WIDTH_CM = 90.0  # The panel's plane is 0.9 m wide (and as tall) at 0.75 m: a panel fraction times this.
+# The expected landing error under honest holding, as a model's 95th percentile. The line's error at panel place P is
+# e0 + e1 (P - 0.5), e0 and e1 independent with standard deviations sigma / sqrt(5) and sigma / sqrt(0.125) for the
+# places 0.25, 0.5 x 3, 0.75 (sigma one target's error: its holding, uniform within the precision, slack**2 / 3, and
+# its median's own noise). The worst over P = 0.5 +- d is |e0| + d |e1|; its 95th percentile under the normal model
+# is 1.86 sigma for the targets' span (d = 0.25) and 3.19 sigma for the whole panel (d = 0.5) (1.72 and 3.02 for
+# uniform holding without noise, so the normal model is the more cautious).
+EXPECTED_FACTORS = {"span": 1.86, "edge": 3.19}
 # The two reports' clock anchors (each a monotonic time and the wall-clock time read with it): their offsets differ
 # by the realtime clock's corrections between the runs, milliseconds within one sitting, and by the time between the
 # boots across a reboot, which is far more than this.
@@ -460,7 +471,7 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
                        "middle_bound": list(MIDDLE_BOUND),
                        "max_clock_offset_difference_ms": MAX_ANCHOR_DIFFERENCE_NS / 1e6},
               "targets": [], "fit": None, "checks": None, "landing_estimate": None, "footprint": None, "clipped": None,
-              "given": None, "for_scope_record": False, "not_for_scope_record": None,
+              "given": None, "for_scope_record": False, "not_for_scope_record": None, "caution": [], "staging": None,
               "segments_skipped": [], "display_notes": []}
     refusals = result["refusals"]
     try:
@@ -525,7 +536,7 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
         entry["residual"] = {axis: round(fit[axis][0] + fit[axis][1] * median[index] - centre[index], 6)
                              for axis, index in (("x", 0), ("y", 1))}
     # What the five matches can show, per axis: the places evenly spaced, the middle targets agreeing.
-    result["checks"], result["landing_estimate"] = {}, {}
+    result["checks"], expected, worst = {}, {}, {}
     for axis, index in (("x", 0), ("y", 1)):
         low = next(name for name, centre in TARGETS if centre[index] == 0.25)
         high = next(name for name, centre in TARGETS if centre[index] == 0.75)
@@ -539,14 +550,19 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
             refusals.append(f"targets_{axis}_not_evenly_spaced")
         if agreement > MIDDLE_BOUND[index]:
             refusals.append(f"middle_targets_{axis}_disagree")
-        # How far a box may land from its object: the worst landing error consistent with these matches when four
-        # of the five targets were held within the assumed precision and one was held anywhere (``worst_landing``).
-        # Each target's precision is widened by three times its median's own error, 1.25 times the spread (as a
-        # deviation, 1.4826 times the median absolute deviation) over the root of its frames, in panel fractions.
-        widths = {name: SLACK[index] + 3 * 1.2533 * 1.4826 * matches_spread[name][index]
-                  / math.sqrt(matches_frames[name]) * fit[axis][1] for name in matches}
-        points = [(centre[index], matches[name][1][index], widths[name]) for name, centre in TARGETS]
-        result["landing_estimate"][axis] = worst_landing(points, fit[axis])
+        # Each target's median's own error: 1.25 times the spread (as a deviation, 1.4826 times the median absolute
+        # deviation) over the root of its frames, in panel fractions.
+        noise = {name: 1.2533 * 1.4826 * matches_spread[name][index] / math.sqrt(matches_frames[name])
+                 * fit[axis][1] for name in matches}
+        # Expected, if every target was held well: the model's 95th percentile (``EXPECTED_FACTORS``).
+        sigma = math.sqrt(SLACK[index] ** 2 / 3 + max(noise.values()) ** 2)
+        expected[axis] = {part: round(factor * sigma, 4) for part, factor in EXPECTED_FACTORS.items()}
+        # Worst, if one target was held off unnoticed: every camera mapping consistent with these matches when four
+        # targets were held within the precision (widened by three times their medians' own error) and one up to
+        # ``FREE_TARGET_LIMIT`` (``worst_landing``).
+        points = [(centre[index], matches[name][1][index], SLACK[index] + 3 * noise[name])
+                  for name, centre in TARGETS]
+        worst[axis] = worst_landing(points, fit[axis])
     (ax, bx), (ay, by) = fit["x"], fit["y"]
     upright = (-ax / bx, -ay / by, (1 - ax) / bx, (1 - ay) / by)
     footprint = raw_region(upright, rotation)
@@ -571,11 +587,42 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
     # A solve of validation reports is a rehearsal: its strings stay, so the rehearsal can go on, but its own status
     # and ``for_scope_record`` say that its numbers are not for a scope record.
     result["status"] = "refused" if refusals else "rehearsal_solved" if rehearsal else "solved"
-    estimates = result.get("landing_estimate") or {}
-    spans = [(estimates.get(axis) or {}).get("span") for axis in ("x", "y")]
-    if result["status"] == "solved" and (None in spans or any(span > bound for span, bound in
-                                                               zip(spans, USEFUL_LANDING_BOUND))):
-        result["not_for_scope_record"] = ("landing_estimate_unknown" if None in spans
-                                          else "landing_estimate_over_bound")
-    result["for_scope_record"] = result["status"] == "solved" and result["not_for_scope_record"] is None
+    # The gate is the consistency checks: an alignment is trusted because the first displayed boxes check it (L-D4
+    # asks whether the box is on, touching or off the bottle; L-D5 asks at five places, "on" at the centre), not
+    # because the solver says so. Both estimates are reported either way, and a large worst case is a caution.
+    result["for_scope_record"] = result["status"] == "solved"
+    result["not_for_scope_record"] = {"refused": "refused", "rehearsal_solved": "validation_reports"}.get(
+        result["status"])
+    if expected:
+        result["landing_estimate"] = landing_block(expected, worst)
+        result["caution"] = [f"worst_case_{axis}_over_bottle_size" for index, axis in enumerate("xy")
+                             if worst[axis]["span"] is None or worst[axis]["span"] > BOTTLE_ON_PANEL[index]]
+        if result["status"] == "solved":
+            result["staging"] = staging_line(expected, worst)
     return result
+
+
+def _cm(value):
+    return "unknown" if value is None else f"{value:.3f} ({value * PANEL_WIDTH_CM:.1f} cm)"
+
+
+def landing_block(expected, worst):
+    """The two landing estimates, named so that neither can be taken for the other, each with what it assumes."""
+    return {
+        "expected_if_held_well": {
+            **expected, "quantile": 0.95,
+            "assumes": "every target held within the assumed precision (uniform, +-0.03 of the panel) plus each "
+                       "median's own noise; a model's 95th percentile, not a guarantee"},
+        "worst_if_one_target_held_off": {
+            **worst,
+            "assumes": "any one target held off unnoticed by up to 0.139 of the panel and the other four within the "
+                       "precision; the worst over every camera mapping consistent with the matches"},
+        "units": "panel_fractions", "panel_width_cm": PANEL_WIDTH_CM}
+
+
+def staging_line(expected, worst):
+    """The plain verdict for the person staging the next record, the numbers in panel fractions and centimetres."""
+    parts = [f"{axis} expected {_cm(expected[axis]['span'])} in the span, {_cm(expected[axis]['edge'])} at the edge; "
+             f"worst {_cm(worst[axis]['span'])} in the span, {_cm(worst[axis]['edge'])} at the edge"
+             for axis in "xy"]
+    return "usable, to be checked by first boxes: " + "; ".join(parts)
