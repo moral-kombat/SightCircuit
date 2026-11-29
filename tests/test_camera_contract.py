@@ -39,7 +39,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(contract.PROTOCOL, "camera-export/3")
         prefix = contract.pack_prefix(5, 7)
         self.assertEqual(prefix, b"SCCF" + struct.pack("<III", 3, 5, 7))
-        self.assertEqual(contract.unpack_prefix(prefix), (b"SCCF", 2, 5, 7))
+        self.assertEqual(contract.unpack_prefix(prefix), (b"SCCF", 3, 5, 7))
         with self.assertRaises(ValueError):
             contract.unpack_prefix(prefix[:-1])
 

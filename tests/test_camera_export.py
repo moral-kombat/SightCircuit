@@ -1,4 +1,4 @@
-"""The camera helper's ``--export-frames`` mode on the fake build: camera export protocol version 2.
+"""The camera helper's ``--export-frames`` mode on the fake build: camera export protocol version 3.
 
 The fake backend serves memfd-backed linear NV12 and P010 frame sets with
 synthetic content (``tools/camera_backend_fake.cpp``); this module renders the
@@ -488,7 +488,7 @@ class CameraExportTests(unittest.TestCase):
         while offset < len(out):
             self.assertEqual(out[offset:offset + 4], MAGIC)
             version, header_bytes, payload_bytes = struct.unpack_from("<III", out, offset + 4)
-            self.assertEqual(version, 2)
+            self.assertEqual(version, 3)
             header_text = out[offset + 16:offset + 16 + header_bytes]
             header = json.loads(header_text.decode("utf-8"))
             self.assertEqual(header_text, header_text.strip())  # no newline or padding around the JSON
