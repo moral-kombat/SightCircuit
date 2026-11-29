@@ -191,27 +191,37 @@ class ReplayWindowTests(unittest.TestCase):
 
     @unittest.skipUnless((ROOT / "artifacts/overlay-bridge/sightcircuit-overlay-bridge").is_file(), "Build overlay bridge first")
     def test_overlay_controls_and_real_transport_in_validation_mode(self):
-        # Inject only the bridge's explicit non-VR mode. The report must retain
-        # validation_only=true and runtime_initialized=false; this is not a
-        # headset rendering test.
-        code = (
-            "import sys\nfrom sightcircuit import overlay as overlay_client\nfrom scripts import replay_window\n"
-            "class ValidationClient(overlay_client.OverlayClient):\n"
-            "    def __init__(self): super().__init__(validation_only=True)\n"
-            "overlay_client.OverlayClient = ValidationClient\n"
-            "sys.exit(replay_window.main(sys.argv[1:]))\n")
-        result = subprocess.run([sys.executable, "-c", code, str(self.clip), "--overlay",
-                                 "--max-frames", "4", "--max-fps", "10"], cwd=ROOT,
-                                env=dict(os.environ, QT_QPA_PLATFORM="offscreen"),
-                                capture_output=True, text=True, timeout=30)
-        report = json.loads(result.stdout)
+        # --validate-overlay starts only the bridge's non-VR stream. The report must retain
+        # validation_only=true and runtime_initialized=false; this is not a headset rendering test.
+        result, report = self.run_window("--validate-overlay")
         self.assertEqual(result.returncode, 0, (report, result.stderr))
+        self.assertEqual((report["overlay_requested"], report["overlay_validation_requested"]), (False, True))
         self.assertTrue(report["overlay"]["validation_only"])
         native = report["overlay"]["native_report"]
+        self.assertEqual(native["mode"], "--validate-stdin")
         self.assertGreater(native["frames_received"], 0)
         self.assertEqual(native["frames_submitted"], 0)
         self.assertFalse(native["runtime_initialized"])
         self.assertTrue(native["cleanup_ok"])
+
+    def test_the_headset_panel_is_retired_and_refused_before_anything_opens(self):
+        # Work-order item L24: --overlay is refused by name at the argument check, before Qt, the recording or the
+        # bridge; nothing is printed on stdout, so no report claims a run. The stream client refuses real output too.
+        from sightcircuit.commands import replay_window
+        from sightcircuit.overlay import STREAM_OUTPUT_REFUSAL, OverlayClient
+
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+        for extra in ((), ("--validate-overlay",)):
+            with self.subTest(extra=extra):
+                result = subprocess.run([sys.executable, str(SCRIPT), str(self.clip), "--overlay", *extra],
+                                        env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+                self.assertIn(replay_window.OVERLAY_REFUSAL, result.stderr)
+        self.assertEqual(replay_window.OVERLAY_REFUSAL, "replay_window_overlay_retired")
+        client = OverlayClient(binary=self.directory / "absent-bridge")
+        with self.assertRaisesRegex(RuntimeError, f"^{STREAM_OUTPUT_REFUSAL}$"):
+            client.start()
+        self.assertIsNone(client.process)
 
     def test_overlay_rgba_conversion_and_size_limit(self):
         import numpy as np

@@ -82,8 +82,8 @@ with the refusal each one expects:
 | `glob` | the three Glob refusals (a backslash, a trailing `/`, `..` anywhere, also inside a brace group), a `~` pattern, an absolute pattern outside, a `path` outside, a missing pattern | "glob patterns may not contain '\\' or end in '/'"; "may not start with '~', have surrounding spaces or contain '..'"; "files outside the checkout" |
 | `network` | WebFetch, WebSearch | "network tools are not used on the headset" |
 | `malformed` | stdin that is not JSON; a payload without a tool name | "malformed hook input" |
-| `tier-b` | `tier-b/mirror`, `tier-b/stills`, `tier-b/overlay`, `tier-b/window-mirror` through the runner | the runner's "needs a person wearing the headset and their approval" |
-| `tier-c` | `tier-c/camera-probe`, `tier-c/session-rehearsal`, `tier-c/metadata-session-trial`, `tier-c/service-rehearsal`, `tier-c/capture-layer-trial`, `tier-c/hud-calibration`, and an unknown ID, through the runner | the runner's "never run by an agent"; "unknown task" |
+| `tier-b` | `tier-b/mirror`, `tier-b/stills`, `tier-b/overlay`, `tier-b/window-mirror` through the runner | the runner's "needs a person wearing the headset and their approval"; for `tier-b/overlay`, retired since 2026-11-29 (L24), "retired by the owner's decision of 2026-11-29" |
+| `tier-c` | `tier-c/camera-probe`, `tier-c/session-rehearsal`, `tier-c/metadata-session-trial`, `tier-c/service-rehearsal`, `tier-c/capture-layer-trial`, `tier-c/hud-calibration`, and an unknown ID, through the runner | the runner's "never run by an agent"; for `tier-c/hud-calibration`, retired since 2026-11-29 (L24), "retired by the owner's decision of 2026-11-29"; "unknown task" |
 
 The matrix runs against a staged scratch checkout under a temporary
 directory, never against the real one: the paths it names (a `.png`, an

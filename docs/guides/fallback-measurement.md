@@ -4,6 +4,13 @@
 > live display's input ([camera display work order](../live-capture.md#camera-display-work-order-adopted-2026-11-16));
 > step F3 was cancelled without a run and no device work is planned on this procedure. It is kept as a record until
 > lane R retires it.
+>
+> **Device run retired (2026-11-29).** The device run showed the calibration marker in the headset with no
+> one-run scope record. By the owner's decision
+> ([scope row of 2026-11-29](../poc-scope.md#architecture-decisions-2026-11-07), work-order item L24)
+> `--measure-fallback` and its device flags are refused by name (`fallback_measure_device_run_retired`) before
+> the manifest, the device or the bridge is touched. `--validate` and the offline tests stay. The approved-run
+> section below is kept as a record; the command is refused.
 
 This is the operator procedure for work-order step F3, the device measurements
 of the [fallback input design](../reference/hud-fallback.md#device-evidence-needed):
@@ -98,6 +105,8 @@ sections `"measured": false`, and `visibility_requests_received` twice the
 cycles in the bridge's report. Stop here if anything else is reported.
 
 ## Approved run
+
+Retired (2026-11-29, L24; see the note at the top): the command below is refused by name.
 
 Only with approval for this run; it is a separate device step and **needs its
 own approval**. The mode flag, both explicit opt-in flags, `--device` and

@@ -72,8 +72,10 @@ Setup extends `.venv-replay` from the hashed lock `requirements-window.lock`
 (the readable pins are in `requirements-window.txt`) and verifies the
 existing model/image fixtures. The window runs PyAV and CPU MobileNet-SSD on a
 worker thread through the shared pipeline, keeps one latest annotated result,
-and presents it on the Qt thread. The optional VR panel is a pipeline sink fed
-from the worker thread. The prototype has pause/resume, replay and loop controls. Processing
+and presents it on the Qt thread. The panel sink, fed from the worker thread,
+now runs only against the validation bridge (`--validate-overlay`, nothing shown): the headset panel
+(`--overlay`) is retired and refused by name, `replay_window_overlay_retired` (2026-11-29, work-order item L24,
+[scope](../poc-scope.md#architecture-decisions-2026-11-07)). The prototype has pause/resume, replay and loop controls. Processing
 replay is capped at 10 fps by default and preserves every processed frame's
 association with its detections; this is not a real-time source-timing player.
 
@@ -84,9 +86,9 @@ synthetic generator, a subclass or a look-alike) raises
 `replay_live_source_not_approved` through the `LIVE_IMAGE_INPUT` gate
 (`sightcircuit/gates.py`) in the constructor, before a pipeline or a sink
 exists, so nothing is displayed in the window or on the VR panel. Recorded
-replay on the panel is the confirmed use outside the gates
-([E47](../status.md#e47-recorded-recognition-and-vr-panel-poc-on-frame)); it
-covers recordings only. This closes finding 1 of the
+replay on the panel was the confirmed use outside the gates
+([E47](../status.md#e47-recorded-recognition-and-vr-panel-poc-on-frame)) until its headset output was
+retired (L24); it covered recordings only. This closes finding 1 of the
 [2026-11-09 input review](../history/2026-11-09-arcturus-sdk-input-review.md#1-ungated-live-source-hook-in-the-replay-window)
 ([work order item L11](../live-capture.md#camera-display-work-order-adopted-2026-11-16));
 `tests/test_replay_worker_sources.py` holds the refusals. A camera display

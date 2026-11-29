@@ -257,10 +257,21 @@ class OverlayBridgeTests(unittest.TestCase):
         self.assertFalse(summary["forced_termination"])
 
     def test_client_startup_failure_is_actionable(self):
-        client = OverlayClient(env=self.env)
-        with self.assertRaisesRegex(RuntimeError, "VRInitError_Init_PathRegistryNotFound"):
-            client.start()
-        self.assertIsNotNone(client.process.poll())
+        # Work-order item L24: the stream client's real output (--stdin) is retired. It is refused by name before
+        # any process exists (it used to reach the runtime and fail on the missing path registry here); a missing
+        # build still names the build script.
+        from sightcircuit.overlay import STREAM_OUTPUT_REFUSAL
+
+        self.assertEqual(STREAM_OUTPUT_REFUSAL, "overlay_stream_real_output_retired")
+        for value in (False, None, 1, "yes"):
+            client = OverlayClient(env=self.env, validation_only=value)
+            with self.subTest(validation_only=value), self.assertRaisesRegex(RuntimeError, f"^{STREAM_OUTPUT_REFUSAL}$"):
+                client.start()
+            self.assertIsNone(client.process)
+        absent = OverlayClient(Path(self.temporary.name) / "absent-bridge", validation_only=True, env=self.env)
+        with self.assertRaisesRegex(RuntimeError, "run bash scripts/build_overlay_bridge.sh"):
+            absent.start()
+        self.assertIsNone(absent.process)
 
 
 @unittest.skipUnless(DEFAULT_BRIDGE.is_file(), "Build scripts/build_overlay_bridge.sh first")
@@ -732,11 +743,12 @@ class OverlayCloseTests(unittest.TestCase):
         path = Path(self.temporary.name) / behavior
         path.write_text("#!" + sys.executable + "\n"
                         "import json, signal, sys, time\n"
-                        "sys.stdout.write(json.dumps({'event': 'ready', 'validation_only': False, "
-                        "'runtime_initialized': True}) + '\\n')\n"
+                        "sys.stdout.write(json.dumps({'event': 'ready', 'validation_only': True, "
+                        "'runtime_initialized': False}) + '\\n')\n"
                         "sys.stdout.flush()\n" + self.BODIES[behavior] + "\n")
         path.chmod(0o755)
-        return OverlayClient(binary=path).start()
+        # The stream client starts the validation stream only since L24; its close path is the one under test.
+        return OverlayClient(binary=path, validation_only=True).start()
 
     def close_fake_bridge(self, behavior):
         client = self.open_fake_bridge(behavior)

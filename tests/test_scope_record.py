@@ -2192,10 +2192,80 @@ class LayoutBindingTests(ScopeCase):
             self.assertLessEqual(set(users), {"sightcircuit/observed_frames.py"} | allowed, word)
         self.assertNotIn("Popen", (ROOT / "scripts/stage_scope_record.py").read_text())
         still = (ROOT / "sightcircuit/hud/still_panel.py").read_text()
-        for absent in ("Popen", "\"--fixed-hud\"", "ObservedFrameClient", "submit_observed"):
-            self.assertNotIn(absent, still)  # The stream mode through ``OverlayClient``: no launch of its own.
+        for absent in ("Popen", "\"--fixed-hud\"", "\"--stdin\"", "ObservedFrameClient", "submit_observed"):
+            self.assertNotIn(absent, still)  # The validation stream through ``OverlayClient``: no launch of its own.
         self.assertNotIn("--fixed-hud\"", (ROOT / "sightcircuit/commands/camera_hud.py").read_text().replace(
             '("bridge_mode", "--fixed-hud")', ""))
+
+    def test_no_route_outside_camera_hud_reaches_a_real_output_mode_of_the_bridge(self):
+        # Work-order item L24 (owner, 2026-11-29): camera_hud under a one-run record is the only way to show
+        # anything. The bridge's real-output modes are named in the package and the scripts only where listed
+        # here, and each listed file is held to what it may do with the name; a new route fails this test.
+        modes = {"--stdin", "--fixed-hud", "--test-panel", "--calibration-marker", "--allow-calibration-output"}
+        named = {}
+        for path in sorted([*(ROOT / "sightcircuit").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")]):
+            for node in ast.walk(ast.parse(path.read_text())):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    words = set(node.value.split()) & modes
+                    if words:
+                        named.setdefault(path.relative_to(ROOT).as_posix(), set()).update(words)
+        options = {"--allow-calibration-output"}  # A retired command option, refused by name.
+        self.assertEqual(named, {
+            "sightcircuit/observed_frames.py": {"--fixed-hud"},  # The one gated launch (the tests above).
+            "sightcircuit/commands/camera_hud.py": {"--fixed-hud"},  # Its report check of that launch.
+            "sightcircuit/hud/marker.py": {"--calibration-marker"},  # Reading an old report's mode, never launched.
+            "sightcircuit/commands/fallback_measure.py": {"--calibration-marker"} | options,  # The same reading.
+            "sightcircuit/commands/hud_marker_check.py": options,
+            "sightcircuit/commands/hud_marker_observer.py": options,
+        })
+        launchers = {}
+        for name in named:
+            source = (ROOT / name).read_text()
+            launchers[name] = source.count("Popen(")
+        self.assertEqual(launchers, {"sightcircuit/observed_frames.py": 1, "sightcircuit/commands/camera_hud.py": 0,
+                                     "sightcircuit/hud/marker.py": 1, "sightcircuit/commands/fallback_measure.py": 0,
+                                     "sightcircuit/commands/hud_marker_check.py": 0,
+                                     "sightcircuit/commands/hud_marker_observer.py": 0})
+        # The marker client launches the validation marker mode only, after its refusal of real output.
+        tree = ast.parse((ROOT / "sightcircuit/hud/marker.py").read_text())
+        start = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "start_marker")
+        body = ast.unparse(start)
+        self.assertNotIn("--calibration-marker'", body)
+        self.assertNotIn("--allow-calibration-output", body)
+        self.assertIn("self.mode = '--validate-calibration-marker'", body)
+        self.assertLess(body.index("raise ValueError(CALIBRATION_OUTPUT_REFUSAL)"), body.index("Popen("))
+        # The stream client launches the validation stream only, after its refusal of real output.
+        overlay = (ROOT / "sightcircuit/overlay.py").read_text()
+        self.assertEqual(overlay.count("Popen("), 1)
+        self.assertIn('[str(self.binary), "--validate-stdin"]', overlay)
+        self.assertLess(overlay.index("raise RuntimeError(STREAM_OUTPUT_REFUSAL)"), overlay.index("Popen("))
+        # Only these two clients derive from the stream client, and neither inherits a launch of real output.
+        derived = {}
+        for path in sorted([*(ROOT / "sightcircuit").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")]):
+            for node in ast.walk(ast.parse(path.read_text())):
+                if isinstance(node, ast.ClassDef) and any(ast.unparse(base).split(".")[-1] in
+                                                          ("OverlayClient", "ObservedFrameClient", "MarkerClient")
+                                                          for base in node.bases):
+                    derived[node.name] = path.relative_to(ROOT).as_posix()
+        self.assertEqual(derived, {"ObservedFrameClient": "sightcircuit/observed_frames.py",
+                                   "MarkerClient": "sightcircuit/hud/marker.py"})
+        # No shell script starts a real-output mode or the retired replay panel; comments may name them.
+        for path in sorted((ROOT / "scripts").rglob("*.sh")):
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                code = line.split("#", 1)[0]
+                for word in (*sorted(modes), "--overlay"):
+                    self.assertNotRegex(code, rf"(^|\s){word}(\s|$|\")", f"{path.name}:{number}")
+        # Each retired route keeps its name.
+        from sightcircuit import overlay as overlay_module
+        from sightcircuit.commands import fallback_measure, hud_marker_observer, replay_window
+        from sightcircuit.hud import marker
+
+        self.assertEqual((overlay_module.STREAM_OUTPUT_REFUSAL, marker.CALIBRATION_OUTPUT_REFUSAL,
+                          replay_window.OVERLAY_REFUSAL, fallback_measure.DEVICE_RUN_REFUSAL,
+                          hud_marker_observer.OBSERVATION_REFUSAL),
+                         ("overlay_stream_real_output_retired", "hud_marker_calibration_output_retired",
+                          "replay_window_overlay_retired", "fallback_measure_device_run_retired",
+                          "hud_marker_observation_retired"))
 
 
 def require_calls(name):

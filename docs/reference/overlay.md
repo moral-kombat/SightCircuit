@@ -16,7 +16,13 @@ not proof of general Frame compatibility.
 ## Connect order, output and watchdog (package K, 2026-11-04)
 
 Every runtime mode (`--test-panel`, `--stdin`, `--fixed-hud`,
-`--calibration-marker`) joins an already running SteamVR only. (The read-only `--headset-view-record` mode
+`--calibration-marker`) joins an already running SteamVR only. Since 2026-11-29 only `--fixed-hud` is launched
+from Python, by `camera_hud` under a one-run scope record: the stream client's real output
+(`overlay_stream_real_output_retired`), the marker client's (`hud_marker_calibration_output_retired`) and
+`replay_window --overlay` (`replay_window_overlay_retired`) are retired and refused by name before any process
+exists, and the test panel follows (owner decision, work-order item L24,
+[scope](../poc-scope.md#architecture-decisions-2026-11-07)); `tests/test_scope_record.py` fails on a new
+route to a real-output mode. (The read-only `--headset-view-record` mode
 stops after the Background probe; see
 [the prediction cross-check](../hud-qualification.md#geometric-prediction-cross-check-2026-11-04).)
 
@@ -41,10 +47,10 @@ Frame, step 2 is unnecessary. To test it, a runtime mode may end with
 connection and never connects as Overlay (`connect.sequence` is
 `background_only_opt_in`, `application_type` `VRApplication_Background`).
 `--connect-as overlay` is the default and is refused, like `background`, by
-the validation-only and view-record modes. The device check is a person-run
+the validation-only and view-record modes. The device check was to be a person-run
 `--test-panel --seconds 10 --connect-as background` with the owner wearing the
 headset, then the HUD, `SetOverlayRaw` and overlay-event checks listed below;
-it needs the owner's approval and has not run. Until a Frame result exists the
+it never ran, and the test panel is retired (L24). Until a Frame result exists the
 Python clients keep the default. The validation-only modes make no OpenVR
 call and carry no `connect` object.
 
@@ -517,6 +523,7 @@ line and one that ends mid-request. No runtime has produced an
 
 ## Marker mode input (fallback item F3a, 2026-11-08)
 
+(Since 2026-11-29 the marker client starts the validation marker only; its real output is retired, L24.)
 The marker modes (`--calibration-marker`, `--validate-calibration-marker`)
 read stdin for one packet kind only, the visibility request (opcode `5`), so
 that the F3 device measurements can hide and show the one tile the device has

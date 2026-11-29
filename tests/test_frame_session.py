@@ -57,12 +57,25 @@ class SessionFailureTests(unittest.TestCase):
         self.assertIn("exit 7", result.stdout)
         self.assertIn("Physical headset recovery is unconfirmed", result.stdout)
 
-    def test_overlay_failure_preserves_wearer_question_and_stops_mirror(self):
-        result, calls = self.run_session(["overlay", "mirror"], "replay-overlay.json", 124)
+    def test_the_retired_overlay_stage_is_refused_by_name_before_any_stage(self):
+        # Work-order item L24: the replay's headset panel is retired. Named anywhere in the list, the stage stops the
+        # session before any stage runs: no command is called, not even the earlier stages.
+        for stages in (["overlay"], ["pacing", "overlay", "mirror"], ["mirror", "overlay"]):
+            with self.subTest(stages=stages):
+                result, calls = self.run_session(stages)
+                self.assertEqual((result.returncode, calls, result.stdout), (2, "", ""), result.stderr)
+                self.assertIn("replay_window_overlay_retired", result.stderr)
+                self.assertIn("nothing was started", result.stderr)
+        script = (ROOT / "scripts/frame_session.sh").read_text()
+        self.assertNotIn("stage_overlay", script)
+        self.assertNotRegex(script, r"(?m)^[^#]*replay_window\.py[^\n]*--overlay")
+
+    def test_mirror_failure_preserves_wearer_question_and_stops_stills(self):
+        result, calls = self.run_session(["mirror", "stills"], "mirror-detections.png", 124, scenes="rug|chair|couch")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertNotIn("mirror_recognize.py", calls)
+        self.assertNotIn("--still", calls)
         self.assertIn("timed out", result.stdout)
-        self.assertIn("passthrough/tracking stay normal", result.stdout)
+        self.assertIn("was passthrough normal", result.stdout)
         self.assertIn("unanswered", result.stdout)
 
     def test_formatter_failure_is_not_masked_by_successful_replays(self):
@@ -73,7 +86,7 @@ class SessionFailureTests(unittest.TestCase):
         self.assertIn("some commands failed", result.stdout)
 
     def test_real_timeout_of_generated_command_stops_next_stage(self):
-        result, calls = self.run_session(["overlay", "mirror"], "replay-overlay.json", "hang")
+        result, calls = self.run_session(["regression", "mirror"], "replay-offscreen.json", "hang")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertNotIn("mirror_recognize.py", calls)
         self.assertIn("exit 124 (timed out)", result.stdout)

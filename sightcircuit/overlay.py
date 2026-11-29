@@ -22,6 +22,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BRIDGE = ROOT / "artifacts/overlay-bridge/sightcircuit-overlay-bridge"
 # (name, low, high); the native bridge takes these from the generated tools/hud_contract.hpp.
 PANEL_LIMITS = (("width", .25, 1.5), ("distance", .5, 3), ("x", -1, 1), ("y", -1, 1), ("opacity", .2, 1))
+# The stream mode's real output (``--stdin``) is retired (owner decision of 2026-11-29, work-order item L24):
+# ``OverlayClient`` starts only the validation stream, and a real-output client is refused by this name before
+# any process exists. What shows anything in the headset is ``camera_hud`` under a one-run scope record, through
+# ``sightcircuit.observed_frames.ObservedFrameClient``.
+STREAM_OUTPUT_REFUSAL = "overlay_stream_real_output_retired"
 
 # The Python side's deadline on one visibility request's terminal line (fallback item F2), in nanoseconds of
 # time.monotonic_ns(), counted from the moment the request is queued here. The bridge reports a request whose
@@ -319,10 +324,19 @@ class OverlayClient:
         """Called on the reader thread with each line of the bridge before it is acted on; raising fails the client."""
 
     def start(self):
+        """Start the validation stream (``--validate-stdin``); real output is retired and refused by name.
+
+        A client whose ``validation_only`` is not the literal ``True`` raises
+        ``STREAM_OUTPUT_REFUSAL`` before the binary is looked at or any process
+        exists (work-order item L24). The subclasses launch their own modes
+        through their own start (``ObservedFrameClient.start`` behind its scope
+        record, ``MarkerClient.start_marker`` in the validation marker mode only).
+        """
+        if self.validation_only is not True:
+            raise RuntimeError(STREAM_OUTPUT_REFUSAL)
         if not self.binary.is_file() or not os.access(self.binary, os.X_OK):
             raise RuntimeError("Overlay bridge missing; run bash scripts/build_overlay_bridge.sh")
-        mode = "--validate-stdin" if self.validation_only else "--stdin"
-        self.process = subprocess.Popen([str(self.binary), mode], stdin=subprocess.PIPE,
+        self.process = subprocess.Popen([str(self.binary), "--validate-stdin"], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, env=self.env, bufsize=0)
         if os.name == "posix":
             os.set_blocking(self.process.stdin.fileno(), False)

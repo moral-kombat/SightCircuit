@@ -4,6 +4,14 @@
 > live display's input ([camera display work order](../live-capture.md#camera-display-work-order-adopted-2026-11-16));
 > no further device work is planned on this procedure. It is kept as a record until
 > lane R retires it.
+>
+> **Marker output retired (2026-11-29).** The calibration marker showed something in the headset with no
+> one-run scope record. By the owner's decision
+> ([scope row of 2026-11-29](../poc-scope.md#architecture-decisions-2026-11-07), work-order item L24) its real
+> output is refused by name before anything starts: `hud_marker_check.py --calibrate`
+> (`hud_marker_calibration_output_retired`) and the observer's device trial, `--observe-calibration` and its
+> other device flags (`hud_marker_observation_retired`). `hud_marker_check.py --validate`, the observer's
+> `--analyze-still` and the offline tests stay. Do not run the approved-run commands below; they are refused.
 
 This is the canonical operator procedure for observing a fixed calibration
 marker in the SteamVR mirror. It requires the prerequisites and specific

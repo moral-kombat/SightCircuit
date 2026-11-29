@@ -4,8 +4,10 @@
 #
 #   bash scripts/frame_session.sh [stage ...]
 #
-# Stages (default: all except `overlay` and `window-mirror`, which need you in the headset):
-#   setup regression pacing overlay mirror stills evaluate window-mirror
+# Stages (default: all except `window-mirror`, which needs you in the headset):
+#   setup regression pacing mirror stills evaluate window-mirror
+# The former `overlay` stage (replay_window.py --overlay, a recording shown in the headset) is retired
+# (docs/poc-scope.md, 2026-11-29; work-order item L24) and refused by name before anything starts.
 # Environment: DEVICE (default /dev/video99), RECORDING (default newest recording),
 #   SKIP_UPDATE=1 (do not git pull), YES=1 (no prompts; observations recorded as "unanswered"),
 #   COUNTDOWN=N (no typing: wait N seconds with bells before each human step; observation
@@ -16,6 +18,14 @@
 # Results go to artifacts/frame-session/<timestamp>/ with summary.md ready to paste
 # into docs/status.md. These are user-run device results; the script does not judge them.
 set -uo pipefail
+
+for stage in "$@"; do
+  if [ "$stage" = overlay ]; then
+    echo "replay_window_overlay_retired: the overlay stage showed a recording in the headset with no one-run" \
+      "scope record and is retired (docs/poc-scope.md, 2026-11-29); nothing was started." >&2
+    exit 2
+  fi
+done
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
@@ -110,16 +120,6 @@ for name in ("replay-unpaced", "replay-realtime", "replay-realtime-4threads"):
 PY
 }
 
-stage_overlay() {
-  note; note "## Replay with VR panel (E47 regression)"
-  confirm "Put the headset on; a head-relative panel will show the replay for ~10 s." || return 0
-  run replay-overlay "$py" scripts/replay_window.py "${recording_args[@]}" --overlay --realtime \
-    --max-frames 100 --report "$out/replay-overlay.json"
-  local code=$?
-  ask "Was the panel visible with labels, and did passthrough/tracking stay normal during and after? (y/n/notes)"
-  return "$code"
-}
-
 stage_mirror() {
   note; note "## Bounded mirror recognition (E48 regression)"
   confirm "Aim at a chair/TV/person and keep it in view for 10 s." || return 0
@@ -205,7 +205,7 @@ stages=("$@")
 [ ${#stages[@]} -eq 0 ] && stages=(setup regression pacing mirror stills evaluate)
 for stage in "${stages[@]}"; do
   case "$stage" in
-    setup|regression|pacing|overlay|mirror|stills|evaluate) "stage_$stage" ;;
+    setup|regression|pacing|mirror|stills|evaluate) "stage_$stage" ;;
     window-mirror) stage_window_mirror ;;
     *) echo "Unknown stage: $stage" >&2; exit 2 ;;
   esac
