@@ -281,8 +281,10 @@ class Pipeline:
                 self._run_inline(stop)
         finally:
             stop.set()
-            self._close_sinks()
+            # The run's figures end here: closing the sinks (an overlay's paced retirement, about a second) is the
+            # cleanup's, not the run's, as the stage's own end time is.
             self.stats.finished = time.monotonic()
+            self._close_sinks()
         return self.stats
 
     def discard_pending(self):

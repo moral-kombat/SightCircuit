@@ -121,9 +121,12 @@ class SignalPolicy:
             raise ValueError("unsupported_signal_policy")
 
 
-# The guard's signals: SIGQUIT (Ctrl-\\) too, which would otherwise kill the run with a core dump and no teardown.
-# The agent runner's ``RAISE_ON_SIGNAL`` keeps the default three.
-GUARD_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, name))
+# The guard's signals: SIGQUIT (Ctrl-\\) too, which would otherwise kill the run with a core dump and no teardown,
+# and SIGTSTP (Ctrl-Z), which would otherwise stop the run with its display up: a recorded SIGTSTP ends the run like
+# SIGTERM (the overlay bridge ignores it, so it is still there to take the tile down). SIGSTOP and SIGKILL cannot
+# be caught. The agent runner's ``RAISE_ON_SIGNAL`` keeps the default three.
+GUARD_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGTSTP")
+                      if hasattr(signal, name))
 RECORD_AND_POLL = SignalPolicy(RECORD, OVERRIDE, GUARD_SIGNALS)
 RAISE_ON_SIGNAL = SignalPolicy(RAISE, HONOUR)
 
@@ -157,8 +160,13 @@ class Signals:
     def count(self):
         return len(self.recorded)
 
-    def handle(self, number, _frame):
+    def handle(self, number, frame):
         self.recorded.append(number)
+        # A block nested in another record-mode block (the helper's supervision inside a run's guard) passes each
+        # signal on, so the outer list holds every signal in the order they came and its first is the run's first.
+        outer = getattr(self.previous.get(number), "__self__", None)
+        if isinstance(outer, Signals) and outer.policy.mode == RECORD and self.policy.mode == RECORD:
+            outer.handle(number, frame)
         if self.number is None:
             self.number = number
             self.deliver()

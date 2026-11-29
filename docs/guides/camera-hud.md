@@ -41,7 +41,7 @@ configuration value or typed answer opens a gate or creates a record.
 | `--synthetic-rows` | Step L-D3: one row, `count NNNN`, five times a second on the bridge's `--fixed-hud` mode, with scheduled stops in which no frame and no hide request is sent (the client's keepalive writes one show request per stop, which the bridge answers `no_image`) so that the bridge's own expiry is observed. The camera is never opened and no detector is loaded | source `synthetic`, step L-D3 |
 | `--synthetic-boxes` | Step L-D3 on the box panel: five named boxes (the orientation scene) five times a second, with the same scheduled stops. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D3, naming the panel |
 | `--synthetic-targets` | Step B4 on the box panel: one plain target at a time (centre, left, right, up, down) five times a second, a stop after each whole cycle; at least one stop. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step B4, naming the panel |
-| `--synthetic-picture` | Step L-D2's canary on the box panel: the letterboxed public seed picture (`--image-id`, default `darknet-horses`, verified by its SHA-256 before it is decoded) five times a second, a megabyte per update, each with its one-second deadline; stops allowed, none by default. Opaque over the middle of the view: the wearer sits. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D2, naming the panel |
+| `--synthetic-picture` | Step L-D2's canary on the box panel: the letterboxed public seed picture (always `darknet-horses`, the one the L-D2 record serves; verified by its SHA-256 before it is decoded) five times a second, a megabyte per update, each with its one-second deadline; stops allowed, none by default. Opaque over the middle of the view: the wearer sits. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D2, naming the panel |
 | `--solve-alignment` | Offline: the alignment from a `--synthetic-targets` report and the `camera_guide --script targets` report made beside it. Launches nothing | none |
 | `--camera` | Steps L-D4 and L-D5: the left camera through the stage (detector, rows or boxes, one observed frame per result), at most 90 s, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4 or L-D5, presence watch required |
 
@@ -249,13 +249,17 @@ operator presses Ctrl-C. The command takes the tile down, stops the helper
 and reports `cancelled`, with reason `signal`, exit 130 and the run's own
 report: everything shown up to that point, the scope block and the cleanup
 verdicts. Further presses change nothing; from the typed `yes` to the
-printed report every stop signal (SIGINT, SIGTERM, SIGHUP, or the SIGQUIT of
-Ctrl-\\, which then exits 131) is recorded and none interrupts the teardown or
-the saving of the report; SIGKILL and a native crash are not signals the
-command can answer, and the run then ends with no report and
+printed report every stop signal (SIGINT, SIGTERM, the SIGHUP of a closed
+terminal, which exits 129, the SIGQUIT of Ctrl-\\, which exits 131, or the
+SIGTSTP of Ctrl-Z, which ends the run rather than suspending it and exits
+148) is recorded and none interrupts the teardown or the saving of the
+report; the exit code names the first. SIGSTOP, SIGKILL and a native crash are
+not signals the command can answer, and the run then ends with no report and
 [no core file](../reference/camera-helper.md#no-core-files) (the report's
-`command.core_limit_zero` and `command.not_dumpable`). A terminal sends Ctrl-C
-(and Ctrl-\\) to the bridge as well, so
+`command.core_limit_zero` and `command.not_dumpable`); the tile stays up
+until the bridge's own expiry or, if the bridge is stopped or killed too,
+until the runtime drops it. A terminal sends Ctrl-C, Ctrl-\\ and its
+hang-up to the bridge as well (Ctrl-Z the bridge ignores), so
 the bridge may retire by itself before the command has asked it to; that is
 still a cancelled run with a clean bridge (`end.bridge_left_on_signal`), not
 a failure. Then follow the recovery procedure if it is needed. A cancelled
@@ -288,9 +292,14 @@ bridge poll (`hide_called_after_deadline_ms`, verdict
 2026-11-16 and row G9 states them; G9's first wording, 1,000 ms plus one poll
 from the observation, left the runtime's call no time, and each stop still
 carries `within_bound_as_written` for it and the times from the observation.
-The report holds every measured value. A stop also needs `hide_ok` true and `api_visible_after_hide`
-false. Those are the times the runtime's calls returned; whether the tile was
-seen to go blank is the wearer's observation.
+The report holds every measured value. A stop also needs `hide_ok` true and
+the withdrawal settled: the runtime said the panel was hidden (its
+`IsOverlayVisible` reading or its hidden event, whichever came first) within
+the same 250 ms after the deadline (`settled_after_deadline_ms`,
+`settled_within_allowance`; `visibility_reading` is `settled`). The instant
+answer, `api_visible_after_hide`, is reported but not judged: on the Frame
+the hide takes effect after it returns. Those are the runtime's times; whether
+the tile was seen to go blank is the wearer's observation.
 
 A stop is not silent on the pipe. No frame and no hide request is sent, but
 the client's keepalive writes one show request about two seconds into each
@@ -395,7 +404,10 @@ Expect `report_kind: camera_hud_stage`. A run that ends on its bound is
 it); a run ended by the headset's removal is
 `status: presence_ended` with reason `headset_removed` or `standby`. Both
 exit 0 when `cleanup.ok` is true. `cancelled` exits 130; everything else
-exits 1.
+exits 1. When nothing confirmed the bridge's retirement hide within its
+bound, the bridge says `cleanup_failure_reason: retirement_hide_unconfirmed`
+and `cleanup.bridge_ok` is false: the panel may still be up, so ask the
+wearer whether it went before reading the run as clean.
 
 ### The presence watch
 
@@ -845,8 +857,9 @@ not written here.
 
 Preparation: the seed images must be on the machine, checksum-pinned. The
 command verifies the picture before it asks anything and refuses an absent
-or altered one by name (`--image-id: still_panel_seed_image_missing`,
-`..._digest_mismatch`):
+or altered one by name (`--synthetic-picture: still_panel_seed_image_missing`,
+`..._digest_mismatch`); one that changes after the typed answer ends the run
+by the same name, with a report, nothing launched and the record unspent:
 
 ```bash
 .venv-replay/bin/python scripts/evaluate_detectors.py --fetch > /dev/null

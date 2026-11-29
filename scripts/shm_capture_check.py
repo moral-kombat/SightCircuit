@@ -157,7 +157,8 @@ def main(argv=None):
     report = new_report()
     # SIGQUIT (Ctrl-\\, which reaches the reader in the same foreground group) is a stop like SIGTERM: the reader
     # ends, the temporary preview directory is removed and the report is printed.
-    previous = {number: signal.signal(number, _stop_signal) for number in (signal.SIGTERM, signal.SIGQUIT)}
+    previous = {number: signal.signal(number, _stop_signal)
+                for number in (signal.SIGTERM, signal.SIGQUIT, signal.SIGHUP)}  # A closed terminal's hang-up too.
     try:
         discovery = inspect_source(source)
         report.update(status="discovery_only", source=discovery, exit_code=0)

@@ -257,10 +257,16 @@ class ShmNativeTests(ShmTestCase):
 
     def test_a_terminals_sigquit_to_the_group_is_a_cancelled_run_with_no_temporary_preview_left(self):
         # Ctrl-\\ reaches the command and the reader (one foreground group): both stop, nothing is left in TMPDIR.
+        self.signal_the_group(signal.SIGQUIT)
+
+    def test_a_closed_terminals_hang_up_to_the_group_is_a_cancelled_run_with_no_temporary_preview_left(self):
+        self.signal_the_group(signal.SIGHUP)
+
+    def signal_the_group(self, number):
         source, _ = self.producer()
-        temporary = self.root / "tmp"
+        temporary = self.root / f"tmp-{number}"
         temporary.mkdir()
-        ready = self.root / "reader-ready-quit"
+        ready = self.root / f"reader-ready-{number}"
         program = ("from pathlib import Path\nfrom scripts import shm_capture_check as c\n"
                    "class ReadyPopen(c.subprocess.Popen):\n"
                    " def communicate(self, *args, **kwargs):\n"
@@ -277,11 +283,11 @@ class ShmNativeTests(ShmTestCase):
                 time.sleep(0.01)
             self.assertTrue(ready.exists(), "native reader was not started")
             time.sleep(0.5)
-            os.killpg(process.pid, signal.SIGQUIT)
+            os.killpg(process.pid, number)
             output, error = process.communicate(timeout=5)
             report = json.loads(output)
-            self.assertEqual((process.returncode, report["status"], report["signal"]), (131, "cancelled", 3),
-                             (output, error))
+            self.assertEqual((process.returncode, report["status"], report["signal"]),
+                             (128 + number, "cancelled", number), (output, error))
             self.assertEqual(list(temporary.iterdir()), [])
             self.assertFalse((self.root / "quit.png").exists())
             if sys.platform.startswith("linux"):
