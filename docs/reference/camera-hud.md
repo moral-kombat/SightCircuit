@@ -913,6 +913,39 @@ helper and the presence stand-in, and a part passes when the run completed
 from the window's Start with every answer and cue recorded and the watch
 held.
 
+Since the review of #133 the camera flows are timelines that carry their
+rows (`display_guide.TIMELINES`: L-D4's three turns away and the removal,
+L-D5's 60-second centre hold, four places, out of view for 5 s and back, and
+the removal), every line a cue and a mark; answers belong to a place, start
+unanswered and are offered only after the worker's one other message, the
+bridge's first presented frame (`on_first_presented`, a `display` event
+`first_presented`). A run that got past Start always ends with a saved report
+of its mode's schema holding the window block, the worker's own when it fits
+(`command.confirmation` set to `operator_window`), else one of the window's
+naming why (`window_worker_failed`, with the scope the run had built;
+`window_worker_ended_without_report`; `window_worker_report_invalid`;
+`window_worker_unresponsive` after Stop, SIGTERM and a second grace;
+`window_worker_not_launched`). The window always saves its report. A signal
+to the window (SIGQUIT included) writes the report as soon as the run's is in
+and leaves without Close; a closed window or a signal is reported by its own
+reason (`window_closed`, `signal`). When the run's cleanup is not confirmed,
+the window asks whether the panel is gone and keeps the watch. The parser
+takes no abbreviations (`allow_abbrev=False`), so the worker's command line
+is the window's less its exact options.
+
+What the worker's handshake establishes, and what it does not. The worker
+reads nothing until a token arrives on an inherited pipe, written by its
+parent with the parent's process id; it then accepts only lines carrying
+that token. That keeps a worker started by hand, or by the wrong process,
+from running by mistake. It is not an authentication: anyone who can run
+`camera_hud --window-worker --window-worker-fd 3` from a shell with a pipe on
+descriptor 3 carrying `{"token": <any 32 hex digits>, "window_pid": <the
+shell's pid>}` gets a worker with no window, no notices and no Start. Such a
+worker still needs a verifying one-run record, which it consumes before
+anything is launched, exactly as the terminal path does, and its report then
+says `confirmation: operator_window` although no window was shown. The
+binding is procedural, like the scope record itself.
+
 **`--solve-alignment DISPLAY_REPORT RECOGNITION_REPORT`** is offline and
 launches nothing: `alignment_solver.solve` on a `--synthetic-targets` report
 and the `camera_guide --script targets` report made beside it, with

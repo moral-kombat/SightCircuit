@@ -90,9 +90,37 @@ def check_hold_path(path, report_path):
         beside_report = os.path.samefile(target.parent, report.parent)
     except OSError:
         beside_report = False
+    if mode & 0o002:  # Anyone on the machine could say go (the review of #133: /tmp/x.go beside /tmp/x.json).
+        raise ValueError("--hold-start needs a directory that others cannot write to")
     if not private and not (beside_report and os.access(target.parent, os.W_OK | os.X_OK)):
         raise ValueError("--hold-start needs a directory that only you can write to, or the report's directory")
+    if inside_checkout(target) and not ignored_by_git(target):
+        # A release file the work tree does not ignore makes the tree dirty, and the record then refuses the run
+        # after Start (``scope_manifest_not_verified``): refused here, before the notices.
+        raise ValueError("--hold-start needs a path outside the checkout or in a directory git ignores "
+                         "(artifacts/ is)")
     return target
+
+
+CHECKOUT = Path(__file__).resolve().parents[2]
+
+
+def inside_checkout(path):
+    """Whether ``path`` lies in this checkout's work tree (by its resolved directory)."""
+    try:
+        Path(os.path.realpath(Path(path).parent)).relative_to(CHECKOUT)
+    except ValueError:
+        return False
+    return True
+
+
+def ignored_by_git(path):
+    """Whether git ignores ``path`` in this checkout: a read-only ``git check-ignore``; anything else is no."""
+    try:
+        return subprocess.run(["git", "-C", str(CHECKOUT), "check-ignore", "-q", "--", str(path)],
+                              capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def hold_released(path):

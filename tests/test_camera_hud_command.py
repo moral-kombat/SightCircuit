@@ -693,6 +693,16 @@ class GuideAndTemplateTests(unittest.TestCase):
 SEED_IMAGES = (ROOT / ".cache/sightcircuit/evaluation/darknet-horses.jpg").is_file()
 
 
+def window_parts(failing=()):
+    """A stand-in for ``camera_hud.validate_window``: the window flows run once, in the whole-path test and in
+    ``tests/test_display_window.py``; the tests that spoil parts in this process cannot reach the windows' workers,
+    so they take these parts, ``ok`` unless the flow is named in ``failing``."""
+    def part(flow, *_arguments):
+        return {**dict.fromkeys(camera_hud.WINDOW_PART), "status": "completed", "flow": flow,
+                "ok": flow not in failing}
+    return mock.patch.object(camera_hud, "validate_window", side_effect=part)
+
+
 @unittest.skipUnless(RUNNABLE and shutil.which("g++") and SEED_IMAGES,
                      NEEDS + ", g++ for the helper's fake build and the seed images (scripts/evaluate_detectors.py --fetch)")
 class ValidateTests(unittest.TestCase):
@@ -796,7 +806,7 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(picture["tile_sha256"], still_panel.seed_tile(layout=BOX_PANEL_CONFIG)[1]["tile_sha256"])
         self.assertGreater(picture["presented_span_ms"], 2000)  # Fifteen updates and a stop of two seconds.
         # The headset window's three flows (item L20), offscreen: Start, the answers, the run, the watch, Close.
-        for name, answers, cues in (("window_boxes", 4, 0), ("window_l_d4", 1, 0), ("window_l_d5", 5, 5)):
+        for name, answers, cues in (("window_boxes", 4, 0), ("window_l_d4", 4, 8), ("window_l_d5", 5, 8)):
             part = report[name]
             self.assertEqual((part["status"], part["ended_by"], part["confirmation"], part["answers_recorded"],
                               part["cues_shown"], part["watch_state"], part["ok"]),
@@ -836,7 +846,8 @@ class ValidateTests(unittest.TestCase):
         report = camera_hud.validate(self.helper, bridge=Path(self.directory.name) / "no-bridge")
         self.assertEqual((report["status"], report["reason"]), ("validation_failed", "overlay_bridge_missing"))
         camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
-        with mock.patch.object(camera_hud, "VALIDATION_HELPER_ARGS", ("--fake-scenario", "no_such_scenario")):
+        with mock.patch.object(camera_hud, "VALIDATION_HELPER_ARGS", ("--fake-scenario", "no_such_scenario")), \
+                window_parts():
             report = camera_hud.validate(self.helper)
         self.assertEqual((report["status"], report["reason"], report["camera"]["ok"], report["command"]["exit_code"]),
                          ("validation_failed", "camera_path_failed", False, 1))
@@ -845,7 +856,7 @@ class ValidateTests(unittest.TestCase):
         # and the validation's reason says what to run.
         from sightcircuit.hud import synthetic_picture
         missing = FileNotFoundError("still_panel_seed_image_missing: darknet-horses.jpg (run scripts/evaluate_detectors.py --fetch)")
-        with mock.patch.object(synthetic_picture, "seed_tile", side_effect=missing):
+        with mock.patch.object(synthetic_picture, "seed_tile", side_effect=missing), window_parts():
             report = camera_hud.validate(self.helper)
         self.assertEqual((report["status"], report["reason"], report["synthetic_picture"]["reason"],
                           report["synthetic_picture"]["requested"], report["command"]["exit_code"]),
@@ -874,7 +885,9 @@ class ValidateTests(unittest.TestCase):
             if options.get("boxes") or options.get("targets") or options.get("picture"):
                 report["stops"].update(expired=0)  # The panel was still up in the stop.
             return report
-        with mock.patch.object(camera_hud, "run_camera", camera), mock.patch.object(camera_hud, "run_synthetic_rows", rows):
+        # A window flow that fails fails the validation by its own name too (here the L-D5 window).
+        with mock.patch.object(camera_hud, "run_camera", camera), mock.patch.object(camera_hud, "run_synthetic_rows", rows), \
+                window_parts(failing=("camera_l_d5",)):
             report = camera_hud.validate(self.helper)
         self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
                          ("validation_failed", "camera_panel_path_failed", 1))
@@ -883,6 +896,9 @@ class ValidateTests(unittest.TestCase):
                                                                 "synthetic_targets", "synthetic_picture")},
                          {"camera": True, "camera_panel": False, "presence_end": False, "synthetic_rows": True,
                           "synthetic_boxes": False, "synthetic_targets": False, "synthetic_picture": False})
+        self.assertEqual((report["window_boxes"]["ok"], report["window_l_d4"]["ok"], report["window_l_d5"]["ok"]),
+                         (True, True, False))
+        self.assertEqual(camera_hud.failed_parts(report)[-1], "window_l_d5_failed")
         self.assertEqual((report["presence_end"]["status"], report["presence_end"]["ended_run"],
                           report["synthetic_boxes"]["status"], report["synthetic_boxes"]["stops_expired"]),
                          ("presence_ended", False, "completed", 0))
@@ -890,7 +906,8 @@ class ValidateTests(unittest.TestCase):
         # Each reason is its own part's: with only that part spoiled it is the one named.
         for spoiled, reason in ((("presence_end",), "presence_path_failed"), (("synthetic_boxes",), "synthetic_boxes_failed"),
                                 (("synthetic_targets",), "synthetic_targets_failed"),
-                                (("synthetic_picture",), "synthetic_picture_failed")):
+                                (("synthetic_picture",), "synthetic_picture_failed"),
+                                (("window_l_d4",), "window_l_d4_failed")):
             parts = {name: {"ok": name not in spoiled} for name, _ in camera_hud.VALIDATION_PARTS}
             self.assertEqual(camera_hud.failed_parts(parts)[0], reason)
         self.assertEqual(camera_hud.failed_parts({name: {"ok": True} for name in parts}), [])
@@ -917,7 +934,8 @@ class ValidateTests(unittest.TestCase):
         for name, change in (("no block", lambda report: report.update(boxes=None)),
                              ("no block at all", lambda report: report.pop("boxes")),
                              ("nothing sent", emptied), ("a box short", unsent)):
-            with self.subTest(spoiled=name), mock.patch.object(camera_hud, "run_camera", spoiled(change)):
+            with self.subTest(spoiled=name), mock.patch.object(camera_hud, "run_camera", spoiled(change)), \
+                    window_parts():
                 report = camera_hud.validate(self.helper)
             with self.subTest(spoiled=name):
                 self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),

@@ -502,7 +502,11 @@ What the hold does and does not do:
   real directory, not a link to one, and must be either the report's own
   directory or one the user owns and can write to with no write permission
   for group or others (so `/tmp` itself is refused, and a private directory
-  under it is accepted). It cannot be the report's own file, by whatever
+  under it is accepted). A directory others can write to is refused even
+  when it is the report's (since the review of #133: anyone on the machine
+  could otherwise say go), and so is a path inside the checkout that git does
+  not ignore, whose release file would make the work tree dirty
+  (`artifacts/` is ignored). It cannot be the report's own file, by whatever
   name: the two are compared by their resolved directories and their names.
   It cannot have a `..` in it, because the window takes the path as written
   and would drop a link before the `..` that the operator's `touch` follows,

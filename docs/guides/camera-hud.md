@@ -238,11 +238,14 @@ that does not require the presence watch with
 ## The passthrough watch
 
 Owner decision 7 applies to every step here. The wearer watches passthrough
-during the run and for 30 seconds after it. Only a change in the passthrough
+during the run and for 10 seconds after it, and for 30 seconds after the
+first run of each displayed step (the scope row of 2026-11-28; in the
+[headset window](#the-headset-window-item-l20-part-1) the Frame manager passes
+`--watch-seconds 30` for a first run). Only a change in the passthrough
 image itself counts: a freeze, black, grey, green, a colour change, judder,
 or the loss of "Colour, stable". The tile appearing, updating or expiring is
 not a passthrough change. During a planned headset removal the watch resumes
-when the headset is back on, and the 30 seconds count from then.
+when the headset is back on, and its seconds count from then.
 
 At any passthrough change, any green input, or when the wearer asks, the
 operator presses Ctrl-C. The command takes the tile down, stops the helper
@@ -468,7 +471,7 @@ signal. No mark is recorded after the watch's signal. Which of the two ends
 a run on the Frame, and how long after the removal, is not known from the
 cloud. The run is never resumed or retried. The wearer puts the
 headset back on, confirms that no tile is shown, and the passthrough watch
-resumes from then for 30 seconds.
+resumes from then for its 10 seconds (30 on a first run).
 
 ## The same steps on the box panel
 
@@ -826,48 +829,96 @@ The window, screen by screen:
 
 1. The starting state: "Colour, stable" or "Something else"; the second
    ends there with nothing launched.
-2. Every notice the terminal prints, in full, one page each, read whole
-   without scrolling: for a camera flow the helper's export notice, then the
-   panel's display notice; for the boxes their notice. Only the keyboard
-   wording differs: "Stop by pressing Stop ..." for Ctrl-C, "Pressing Start
-   starts this one run ..." for typing yes, and the export notice ends
-   "Press Start to continue." The last page adds what will happen and the
-   bounds. Start can be pressed once that page has been up five seconds,
-   counted down, and, with `--hold-start PATH`, once the Frame manager has
-   released it with `touch PATH` (as in the camera guide; ten minutes
-   unreleased ends the window with nothing launched).
+2. Every notice the terminal prints, in full, one page each: for a camera
+   flow the helper's export notice, then the panel's display notice; for the
+   boxes their notice. Only the keyboard wording differs: "Stop by pressing
+   Stop ..." for Ctrl-C, "Pressing Start starts this one run ..." for typing
+   yes, and the export notice ends "Press Next to read the next page." on the
+   page Next follows ("Press Start to continue." where Start follows it). A
+   page whose text is longer than the window scrolls, and its Next or Start
+   stays off until its end has been reached. The last page adds what will
+   happen and the bounds. Start can be pressed once that page has been up
+   five seconds, counted down, and, with `--hold-start PATH`, once the Frame
+   manager has released it with `touch PATH` (as in the camera guide; ten
+   minutes unreleased ends the window with nothing launched). The release
+   file must be in a directory others cannot write to, and outside the
+   checkout or in a directory git ignores (`artifacts/` is): anything else is
+   refused before the window opens, for `camera_guide` too.
 3. Pressing Start replaces the typed yes and nothing else: the record is
    then verified and consumed, and only then is anything launched. A
    refusal is shown in the window and reported exactly as at the terminal,
    with the record unspent where it is unspent there.
-4. The run: the flow's instruction, the wearer's answers as buttons, and
-   Stop. For L-D3 the three checks of row G9 (the largest box at the top
-   left, the room seen between and inside the boxes, the counter going up
-   after the first pause) and whether the panel went blank in each pause,
-   each Yes or No. For L-D4 where the box is: on the bottle, touching it, or
-   off it. For L-D5 the window shows five places in turn as text (straight
-   ahead, left, right, up, down, about fifteen seconds each from the first
-   frame), which are the run's cues and are recorded as cue marks, and at
-   each place the wearer answers on, touching or off. Every press is
-   recorded with its time; an answer can be changed. Stop ends the run as
-   Ctrl-C does: the display is taken down by the run's own end, the report
-   says `cancelled` with reason `stop_button` and is saved.
-5. The watch after the run, `--watch-seconds` 10 by default and 30 for the
-   first run of each kind (nothing else is accepted), counted down, then
-   "Passthrough unchanged" or "Something changed" (asked once more). A
-   planned headset removal pauses it: "Taking the headset off", then
-   "Headset back on", and the count stands still in between.
-6. The result in words, and Close.
+4. The run. Nothing is asked until the bridge has presented the first
+   frame. For L-D3 two of row G9's checks can be answered during the run
+   (the largest box at the top left, the room seen between and inside the
+   boxes); for L-D4 and L-D5 the window shows the step's timeline below as
+   text, each line a cue of the run recorded as a mark, and at each place
+   that asks the wearer says where the box is: on the bottle, touching it,
+   off it, or no box. Each place has its own answer, starts unanswered,
+   names itself on the buttons, and is filed under the place it was offered
+   for; a place reached and not answered is recorded `unanswered`. Stop ends
+   the run as Ctrl-C does: the display is taken down by the run's own end,
+   and the report says `cancelled` with reason `stop_button`. A worker that
+   does not end within 15 s of Stop is sent SIGTERM, and if it still gives
+   no report the window ends `window_worker_unresponsive`; a run silent past
+   its bound and margins is stopped the same way.
+5. For L-D3, the four questions after the run (the counter and the pauses
+   are asked only here, once they have happened), each Yes or No.
+6. If the run's report does not confirm that the display was taken down,
+   the window says so and asks whether the panel is gone (recorded).
+7. The watch after the run: 10 s, and 30 s for the first run of each
+   displayed step (`--watch-seconds 30`, which the Frame manager passes for
+   a first run; nothing else is accepted), counted down, then "Passthrough
+   unchanged"; "Something changed" can be pressed at any time and is asked
+   once more. After a run that ended because the headset came off, the count
+   waits until the wearer presses "Headset back on"; "Taking the headset off"
+   pauses it at any other time.
+8. The result in words, and Close.
+
+The timelines, counted from the first camera frame. Each line is a cue of
+the run, shown as text and recorded as a cue mark; the run's bound counts
+from the helper's start, and the first frame can come up to the bridge's
+ready wait (8 s) after it.
+
+| L-D4 (30 s bound) | | L-D5 (90 s bound) | |
+| --- | --- | --- | --- |
+| 0 s centre: hold the bottle, asked from 2 s | | 0 s centre: hold it still, asked from 10 s; the 60-second window | |
+| 3 s out of view: turn away (3 s) | | 61 s left, asked | |
+| 6 s in view: turn back, asked | | 64 s right, asked | |
+| 8 s out of view (3 s) | | 67 s up, asked | |
+| 11 s in view, asked | | 70 s down, asked | |
+| 13 s out of view (3 s) | | 73 s out of view (5 s) | |
+| 16 s in view, asked | | 78 s in view | |
+| 18 s remove the headset | | 80 s remove the headset | |
+
+Both fit their bounds even with the latest first frame (18 s ≤ 22 s and
+80 s ≤ 82 s), but SteamVR's signal comes 5 to 8 s after the removal, so
+with a late first frame the run can end on its bound before the presence
+stop (18 + 8 = 26 s > 22 s; 80 + 8 = 88 s > 82 s). The panel is taken down
+either way; whether the row's "panel hidden on removal" may be met by the
+bound's end is a question for the owner. The places hold 3 s each, so the
+wearer has about 1.8 s to answer after the guard; the 60-second window is
+held at the centre, before the moves, because a lost box at a move would
+break a window that spans it.
 
 The report is the terminal path's with a `window` block: the flow and the
 step, `confirmation: operator_window` (also in `command.confirmation`), the
-starting state, the notice pages shown, when Start was pressed, how the
-window ended, the start hold, the cues shown, every answer with its time and
-place, the final answers, and the watch with its pauses. Closed values and
-times only; no image, no free text. The window itself shows nothing derived
-from a camera frame: the run screen is the flow, the cues and the clock.
-`--window` needs `--report` and takes no `--cue`, `--key-marks` or
-`--mark-labels`.
+starting state, the notice pages shown, when Start was pressed, when the
+first frame was presented, how the window ended, the start hold, the cues
+and places shown, every answer with its time and place, the final answers,
+the answer about the panel when it was asked, and the watch with how it
+began and its pauses. Closed values and times only; no image, no free text.
+The window itself shows nothing derived from a camera frame: the run screen
+is the flow, the cues and the clock. The window always saves the report it
+ends with, whatever ended it (an unstarted end included, so a second launch
+needs a new `--report` path); a run that got past Start ends with that
+block in a report of its mode's schema even if the worker failed or gave
+none (`window_worker_failed`, `window_worker_ended_without_report`,
+`window_worker_report_invalid`). A signal (SIGINT, SIGTERM, SIGHUP or
+SIGQUIT) stops the run, writes the report as soon as the run's own report
+is in, and leaves without waiting for Close; a second signal ends the
+worker at once. `--window` needs `--report` and takes no `--cue`,
+`--key-marks` or `--mark-labels`.
 
 The synthetic boxes (L-D3), with the panel's record staged as above:
 
@@ -938,7 +989,7 @@ Each `touch` is run only for the window that is open, once the companion
 work is ready; the three are listed together here for reference. The
 export notice the camera flows show still says to watch passthrough "for 30
 seconds afterwards", which is the helper's contract text; the window's watch
-is the one `--watch-seconds` sets. Whether the window and the panel get in
+is the one `--watch-seconds` sets (10 s, or 30 s on a first run). Whether the window and the panel get in
 each other's way in the headset, whether the wearer can press the buttons
 while holding the bottle, and how the window reads at the Frame's scale are
 not known from the cloud.
@@ -978,8 +1029,8 @@ It follows the stage's report and has no mask regions and no mapping. Its
 whether the tile was seen, the counter advanced, the tile went blank at each
 stop, the names were right, the arrows were within the agreed tolerance, the
 name went within about 2 seconds of each turn away, the tile cleared on
-removal, passthrough and tracking stayed normal during and for 30 seconds
-after, any green input, and whether the white service LED was seen. Software
+removal, passthrough and tracking stayed normal during and for the watch
+after (10 s, 30 s on the first run of each displayed step), any green input, and whether the white service LED was seen. Software
 counts and human observations stay in separate fields.
 
 ## Reading the result

@@ -173,20 +173,23 @@ TERMINAL_START = "Typing yes starts this one run; it is not an approval and crea
 WINDOW_START = "Pressing Start starts this one run; it is not an approval and creates no scope record."
 TERMINAL_EXPORT_CLOSING = TYPED_CLOSING.strip()  # The export notice's last sentence: "Type yes to continue."
 WINDOW_EXPORT_CLOSING = "Press Start to continue."
+WINDOW_EXPORT_CLOSING_NEXT = "Press Next to read the next page."  # When the export notice is not the last page.
 
 
-def window_notice(notice):
+def window_notice(notice, *, last=True):
     """``notice`` as the headset window shows it: the keyboard sentences replaced, nothing else changed.
 
     A display notice must hold the terminal's Stop and Start sentences exactly
     once each, and the helper's export notice its typed closing, else
     ``ValueError``: a notice whose keyboard wording moved is not shown in a
-    window with words that no longer say what the window does.
+    window with words that no longer say what the window does. ``last`` says
+    whether the notice is on the page with Start; the export notice, shown
+    first, ends with Next when another page follows it.
     """
     if notice == contract.EXPORT_NOTICE:
         if not notice.endswith(TYPED_CLOSING):
             raise ValueError("the export notice no longer ends with its typed-answer instruction")
-        return notice[:-len(TYPED_CLOSING)] + " " + WINDOW_EXPORT_CLOSING
+        return notice[:-len(TYPED_CLOSING)] + " " + (WINDOW_EXPORT_CLOSING if last else WINDOW_EXPORT_CLOSING_NEXT)
     if notice.count(TERMINAL_STOP) != 1 or notice.count(TERMINAL_START) != 1:
         raise ValueError("the notice no longer holds the terminal's Stop and Start sentences once each")
     return notice.replace(TERMINAL_STOP, WINDOW_STOP).replace(TERMINAL_START, WINDOW_START)

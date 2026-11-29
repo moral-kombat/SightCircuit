@@ -63,6 +63,10 @@ class NoticeVariantTests(unittest.TestCase):
         export = confirmation.window_notice(contract.EXPORT_NOTICE)
         self.assertEqual(export, contract.EXPORT_NOTICE.removesuffix(" Type yes to continue.") +
                          " Press Start to continue.")
+        # On a page that Next follows (the camera flows' first page), it says Next.
+        self.assertEqual(confirmation.window_notice(contract.EXPORT_NOTICE, last=False),
+                         contract.EXPORT_NOTICE.removesuffix(" Type yes to continue.") +
+                         " Press Next to read the next page.")
         # Every display notice has its variant, and the variant differs from the terminal's in those two sentences.
         for name in ("DISPLAY_NOTICE", "BOX_DISPLAY_NOTICE", "SYNTHETIC_NOTICE", "SYNTHETIC_BOXES_NOTICE",
                      "SYNTHETIC_TARGETS_NOTICE", "SYNTHETIC_PICTURE_NOTICE"):
@@ -81,58 +85,115 @@ class NoticeVariantTests(unittest.TestCase):
 
 
 class FlowModelTests(unittest.TestCase):
-    def test_flows_questions_cues_and_the_watch(self):
+    def test_flows_questions_timelines_and_the_watch(self):
         self.assertEqual(flows.FLOWS, ("synthetic_boxes", "camera_l_d4", "camera_l_d5"))
-        self.assertEqual([question for question, _, _ in flows.QUESTIONS[flows.FLOW_BOXES]],
-                         ["right_way_up", "see_through", "counter_advances", "blank_in_each_pause"])
-        self.assertEqual(flows.QUESTIONS[flows.FLOW_L_D4][0][2], ("on", "touching", "off"))
+        self.assertEqual([(name, during) for name, _, _, during in flows.BOX_QUESTIONS],
+                         [("right_way_up", True), ("see_through", True), ("counter_advances", False),
+                          ("blank_in_each_pause", False)])
+        self.assertEqual(flows.PLACEMENTS, ("on", "touching", "off", "no_box"))
         from sightcircuit.camera import marks
-        cues = [marks.parse_cue(text, 90) for text in flows.cue_arguments(flows.FLOW_L_D5)]
-        self.assertEqual(cues, list(flows.L_D5_CUES))
-        self.assertEqual([label for _, label in cues], ["centre", "left", "right", "up", "down"])
-        self.assertEqual((flows.cue_arguments(flows.FLOW_BOXES), flows.cue_arguments(flows.FLOW_L_D4)), ([], []))
+        for flow in (flows.FLOW_L_D4, flows.FLOW_L_D5):
+            cues = [marks.parse_cue(text, flows.STEP_SECONDS[flow]) for text in flows.cue_arguments(flow)]
+            self.assertEqual(cues, list(flows.cues(flow)))
+        self.assertEqual([label for _, label in flows.cues(flows.FLOW_L_D4)],
+                         ["centre", "out_of_view", "in_view", "out_of_view", "in_view", "out_of_view", "in_view",
+                          "remove"])
+        self.assertEqual([label for _, label in flows.cues(flows.FLOW_L_D5)],
+                         ["centre", "left", "right", "up", "down", "out_of_view", "in_view", "remove"])
+        self.assertEqual(flows.cue_arguments(flows.FLOW_BOXES), [])
         self.assertEqual((flows.WATCH_SECONDS, flows.DEFAULT_WATCH_SECONDS), ((10, 30), 10))
         for value in (10, 30):
             self.assertEqual(flows.check_watch_seconds(value), value)
         for value in (0, 5, 20, 31, 10.0, True, "10", None):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 flows.check_watch_seconds(value)
+
+    def test_the_timelines_carry_their_rows_inside_the_steps_bounds(self):
+        # The arithmetic of the pull request body. Offsets count from the first frame; the run's bound counts from
+        # the helper's start, and the first frame can come as late as the bridge's ready wait.
+        from sightcircuit.hud.contract import BRIDGE_READY_WAIT_SECONDS
+        late = BRIDGE_READY_WAIT_SECONDS
+        l_d4 = dict((label + str(index), offset) for index, (offset, label) in enumerate(flows.cues(flows.FLOW_L_D4)))
+        offsets = [offset for offset, _ in flows.cues(flows.FLOW_L_D4)]
+        # L-D4: three turns away of 3 s each (the box must go within about 2 s), back for 2 s or more, the removal.
+        aways = [(later - earlier) for (earlier, a), (later, b) in zip(flows.cues(flows.FLOW_L_D4),
+                                                                       flows.cues(flows.FLOW_L_D4)[1:])
+                 if a == "out_of_view"]
+        self.assertEqual((len(aways), min(aways)), (3, 3_000))
+        self.assertEqual(l_d4["remove7"], 18_000)
+        self.assertLessEqual(offsets[-1] / 1000, flows.STEP_SECONDS[flows.FLOW_L_D4] - late)  # Even at the latest.
+        # L-D5: the centre held 61 s (the 60-second window and its first frame), four places of 3 s, out of view
+        # 5 s, back, and the removal: all inside the bound from the first frame, even when it comes late.
+        l_d5 = list(flows.cues(flows.FLOW_L_D5))
+        self.assertEqual(l_d5[1][0] - l_d5[0][0], 61_000)
+        self.assertEqual([later[0] - earlier[0] for earlier, later in zip(l_d5[1:5], l_d5[2:6])], [3_000] * 4)
+        self.assertEqual(l_d5[6][0] - l_d5[5][0], 5_000)  # Out of view for 5 s.
+        self.assertLessEqual(l_d5[-1][0] / 1000, flows.STEP_SECONDS[flows.FLOW_L_D5] - late)
+        # What does not fit: SteamVR's signal comes 5 to 8 s after the removal, so with a late first frame the run
+        # can end on its bound before the presence stop (the question for the owner in the pull request body).
+        self.assertGreater(l_d5[-1][0] / 1000 + 8, flows.STEP_SECONDS[flows.FLOW_L_D5] - late)
+        self.assertGreater(offsets[-1] / 1000 + 8, flows.STEP_SECONDS[flows.FLOW_L_D4] - late)
+
+    def test_answers_belong_to_their_place_and_an_unanswered_place_is_recorded_so(self):
         answers = flows.Answers(flows.FLOW_L_D5)
-        answers.press("box_on_bottle", "on", 10)
-        answers.cue("centre", 20)
-        answers.press("box_on_bottle", "touching", 30)
-        answers.cue("left", 40)
-        answers.press("box_on_bottle", "off", 50)
-        self.assertEqual(answers.final, {"box_on_bottle_before_first_place": "on", "box_on_bottle_centre": "touching",
-                                         "box_on_bottle_left": "off"})
-        self.assertEqual([entry["place"] for entry in answers.recorded], [None, "centre", "left"])
-        for question, answer in (("box_on_bottle", "maybe"), ("free_text", "on"), ("box_on_bottle", "On the bottle")):
-            with self.subTest(answer=answer), self.assertRaisesRegex(ValueError, "window_answer_invalid"):
-                answers.press(question, answer, 60)
+        centre = answers.cue("centre", 10)
+        answers.press("box_on_bottle", "on", 20, centre["index"])
+        left = answers.cue("left", 30)  # Nothing pressed here.
+        right = answers.cue("right", 40)
+        answers.press("box_on_bottle", "touching", 50, right["index"])
+        answers.press("box_on_bottle", "off", 55, left["index"])  # Late, but filed under the place it was for.
+        out = answers.cue("out_of_view", 60)
+        self.assertEqual(answers.final(), {"box_on_bottle_1_centre": "on", "box_on_bottle_2_left": "off",
+                                           "box_on_bottle_3_right": "touching"})
+        self.assertFalse(out["asks"])
+        fresh = flows.Answers(flows.FLOW_L_D5)
+        fresh.cue("centre", 1)
+        fresh.cue("left", 2)
+        self.assertEqual(fresh.final(), {"box_on_bottle_1_centre": "unanswered", "box_on_bottle_2_left": "unanswered"})
+        for question, answer, place in (("box_on_bottle", "maybe", 1), ("free_text", "on", 1),
+                                        ("box_on_bottle", "on", 4), ("box_on_bottle", "on", None),
+                                        ("box_on_bottle", "on", 99)):
+            with self.subTest(answer=answer, place=place), self.assertRaisesRegex(ValueError, "window_answer_invalid"):
+                answers.press(question, answer, 70, place)
+        boxes = flows.Answers(flows.FLOW_BOXES)
+        boxes.press("right_way_up", "yes", 1)
+        self.assertEqual(boxes.final(), {"right_way_up": "yes", "see_through": "unanswered",
+                                         "counter_advances": "unanswered", "blank_in_each_pause": "unanswered"})
+        self.assertEqual((flows.Answers(flows.FLOW_L_D5).settle_ms({"index": 1}),
+                          flows.Answers(flows.FLOW_L_D5).settle_ms({"index": 2})), (10_000, flows.GUARD_MS))
 
 
 class FakeWorker:
     """A worker that launches nothing: the test hands the window its events."""
     made = []
+    fail_start = False
 
     def __init__(self, spec, on_event):
-        self.spec, self.on_event, self.started, self.stopped, self.closed = spec, on_event, False, 0, False
+        self.spec, self.on_event, self.started, self.stopped, self.closed, self.terminated = (
+            spec, on_event, False, 0, False, 0)
         FakeWorker.made.append(self)
 
     def start(self):
+        if FakeWorker.fail_start:
+            raise OSError("cannot launch")
         self.started = True
 
     def stop(self):
         self.stopped += 1
 
+    def terminate(self):
+        self.terminated += 1
+
     def close(self):
         self.closed = True
 
 
-def run_report(status="completed", reason="schedule"):
-    report = {"report_kind": "camera_hud_synthetic_boxes", "status": status, "reason": reason,
-              "command": {"confirmation": confirmation.OPERATOR_WINDOW, "exit_code": 0}, "window": None}
-    return report
+def run_report(status="completed", reason="schedule", cleanup_ok=True, launched=True):
+    """A worker's report as the window reads it: a status, a reason, a bridge that ran and its cleanup."""
+    return {"report_kind": "camera_hud_synthetic_boxes", "status": status, "reason": reason,
+            "command": {"confirmation": confirmation.OPERATOR_WINDOW, "exit_code": 0},
+            "bridge": {"started": True} if launched else None,
+            "cleanup": {"bridge_ok": cleanup_ok, "ok": cleanup_ok}, "scope_record": {"consumed": launched}}
 
 
 @unittest.skipUnless(QT, "Needs PySide6, NumPy and OpenCV")
@@ -145,24 +206,31 @@ class WindowTests(unittest.TestCase):
         cls.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
     def setUp(self):
-        FakeWorker.made = []
+        FakeWorker.made, FakeWorker.fail_start = [], False
         self.now = T0
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.finished = []
 
-    def config(self, flow=flows.FLOW_BOXES, **options):
+    def config(self, flow=flows.FLOW_BOXES, real_finish=False, **options):
         notices = ((confirmation.SYNTHETIC_BOXES_NOTICE,) if flow == flows.FLOW_BOXES
                    else (contract.EXPORT_NOTICE, confirmation.BOX_DISPLAY_NOTICE))
+        if real_finish:  # The command's own unstarted report and finish, with their schema and fallbacks.
+            config = camera_hud.window_config(camera_hud.validation_prepared(flow), flow, [], **options)
+            config.worker_command = ["/nonexistent"]
+            return config
 
         def unstarted(reason):
             return {"report_kind": "camera_hud_synthetic_boxes", "status": "error", "reason": reason,
-                    "command": {"confirmation": None, "exit_code": 1, "refusal": reason}, "window": None}
+                    "command": {"confirmation": None, "exit_code": 1, "refusal": reason}, "bridge": None}
 
-        def finish(report):
-            self.finished.append(report)
-            return report
-        values = dict(flow=flow, notices=tuple(confirmation.window_notice(notice) for notice in notices),
+        def finish(report, block, reason):
+            final = dict(report or {}, window=block)
+            if reason is not None:
+                final.update(status="error", reason=reason)
+            self.finished.append(final)
+            return final
+        values = dict(flow=flow, notices=camera_hud.window_notices(notices),
                       bounds="20 seconds, 5 updates a second, no camera.", spec={"argv": ["--synthetic-boxes"]},
                       worker_command=["/nonexistent"], unstarted=unstarted, finish=finish)
         values.update(options)
@@ -187,8 +255,9 @@ class WindowTests(unittest.TestCase):
     def offered(self):
         return sorted(text for text, widget in self.current.buttons.items() if widget.isVisible())
 
-    def press(self, text):
-        self.advance(display_window.GUARD_SECONDS * 1000 + 50)
+    def press(self, text, wait=True):
+        if wait:
+            self.advance(display_window.GUARD_SECONDS * 1000 + 50)
         widget = self.current.buttons[text]
         self.assertTrue(widget.isVisible() and widget.isEnabled(), (text, self.offered(), self.current.phase))
         widget.click()
@@ -203,29 +272,33 @@ class WindowTests(unittest.TestCase):
             self.advance(int(display_window.START_DWELL_SECONDS * 1000))  # Start's dwell, counted down.
         return window
 
+    def started(self, flow=flows.FLOW_BOXES, **options):
+        window = self.to_start(flow, **options)
+        self.press(display_window.TEXT_START)
+        return window, FakeWorker.made[-1]
+
     def test_nothing_is_launched_before_start_and_every_notice_is_shown_in_full_first(self):
         window = self.window(flows.FLOW_L_D4)
         self.assertEqual((window.phase, self.offered()), ("state", ["Colour, stable", "Something else"]))
         self.press(display_window.TEXT_COLOUR_STABLE)
         self.assertEqual((window.title.text(), window.notice_label.text(), self.offered()),
-                         ("Notice 1 of 2", confirmation.window_notice(contract.EXPORT_NOTICE), ["Cancel", "Next"]))
+                         ("Notice 1 of 2", confirmation.window_notice(contract.EXPORT_NOTICE, last=False),
+                          ["Cancel", "Next"]))
+        self.assertTrue(window.notice_label.text().endswith("Press Next to read the next page."))
         self.press(display_window.TEXT_NEXT)
         text = window.notice_label.text()
         self.assertTrue(text.startswith(confirmation.window_notice(confirmation.BOX_DISPLAY_NOTICE)))
         self.assertIn("Bounds: 20 seconds", text)
         self.assertEqual(self.offered(), ["Cancel", "Start"])
-        # Start is dead until the last notice has been up its dwell, counted down on the screen.
         self.advance(1000)
         self.assertFalse(window.buttons["Start"].isEnabled())
         self.assertRegex(window.line.text(), r"start in \d+ s")
-        self.assertEqual(FakeWorker.made, [])
         self.advance(5000)
         self.assertTrue(window.buttons["Start"].isEnabled())
         self.assertEqual(FakeWorker.made, [])
         window.buttons["Start"].click()
         (worker,) = FakeWorker.made
-        self.assertEqual((worker.started, worker.spec, window.phase, window.started_ns),
-                         (True, {"argv": ["--synthetic-boxes"]}, "run", self.now))
+        self.assertEqual((worker.started, window.phase, window.started_ns), (True, "run", self.now))
         self.assertEqual(window.notices_shown, [1, 2])
 
     def test_something_else_and_cancel_end_with_nothing_launched(self):
@@ -235,86 +308,118 @@ class WindowTests(unittest.TestCase):
         self.assertEqual((report["reason"], report["window"]["starting_state"], report["window"]["ended_by"],
                           report["window"]["started_ns"], report["window"]["confirmation"], FakeWorker.made),
                          ("starting_state_not_stable", "something_else", "not_started", None, None, []))
-        self.assertEqual(window.phase, "result")
         window = self.window()
         self.press(display_window.TEXT_COLOUR_STABLE)
         self.press(display_window.TEXT_CANCEL)
         self.assertEqual((window.final["reason"], window.final["window"]["ended_by"], FakeWorker.made),
                          ("confirmation_declined", "cancel_button", []))
 
-    def test_the_answers_stop_the_watch_with_a_removal_and_the_report(self):
-        window = self.to_start()
-        self.press(display_window.TEXT_START)
-        (worker,) = FakeWorker.made
-        # Answer buttons are dead for the guard interval, then record each press with its time.
+    def test_the_boxes_questions_wait_for_the_display_and_are_all_asked_after_the_run(self):
+        window, worker = self.started()
+        self.advance(3000)
+        self.assertFalse(window.questions.isVisible())  # Nothing shown yet: nothing asked yet.
+        worker.on_event(("display", "first_presented", self.now))
+        self.advance(50)
+        self.assertEqual(window.first_presented_ns, self.now - 50 * MS)
+        self.assertTrue(window.rows["right_way_up"][0].isVisible() and window.rows["see_through"][0].isVisible())
+        self.assertFalse(window.rows["counter_advances"][0].isVisible())  # Not yet: no pause has happened.
+        self.assertFalse(window.answer_buttons[("right_way_up", "yes")].isEnabled())
         window.answer_buttons[("right_way_up", "yes")].click()  # Inside the guard interval: not recorded.
-        self.assertEqual((window.answers.recorded, window.answer_buttons[("right_way_up", "yes")].isChecked()),
-                         ([], False))
+        self.assertEqual(window.answers.recorded, [])
         self.advance(1300)
-        for question, _, offered in flows.QUESTIONS[flows.FLOW_BOXES]:
-            self.advance(400)
-            window.answer_buttons[(question, offered[0])].click()
-        window.answer_buttons[("see_through", "no")].click()  # A changed answer: both kept, the last is final.
-        recorded = window.answers.recorded
-        self.assertEqual([(entry["question"], entry["answer"]) for entry in recorded],
-                         [("right_way_up", "yes"), ("see_through", "yes"), ("counter_advances", "yes"),
-                          ("blank_in_each_pause", "yes"), ("see_through", "no")])
-        self.assertEqual(sorted(entry["monotonic_ns"] for entry in recorded), [entry["monotonic_ns"] for entry in recorded])
-        self.assertTrue(window.answer_buttons[("see_through", "no")].isChecked())
-        self.assertFalse(window.answer_buttons[("see_through", "yes")].isChecked())
-        # Stop: the worker is told once, the answers close, and the run's own end takes the display down.
+        window.answer_buttons[("right_way_up", "yes")].click()
+        worker.on_event(("report", run_report()))  # The run reaches its bound before the other answer.
+        self.advance(50)
+        self.assertEqual(window.phase, "questions")
+        self.assertTrue(all(window.rows[name][0].isVisible() for name, _, _, _ in flows.BOX_QUESTIONS))
+        self.assertTrue(window.answer_buttons[("right_way_up", "yes")].isChecked())  # Kept from the run.
+        self.advance(1300)
+        window.answer_buttons[("see_through", "no")].click()
+        window.answer_buttons[("counter_advances", "yes")].click()
+        self.press(display_window.TEXT_NEXT, wait=False)
+        self.assertEqual(window.phase, "watch")
+        self.advance(11_000)
+        self.press(display_window.TEXT_UNCHANGED)
+        block = window.final["window"]
+        self.assertEqual(block["final_answers"], {"right_way_up": "yes", "see_through": "no",
+                                                  "counter_advances": "yes", "blank_in_each_pause": "unanswered"})
+        self.assertEqual(set(block), set(flows.WINDOW_KEYS))
+
+    def test_stop_the_watch_with_a_removal_and_something_changed_at_once(self):
+        window, worker = self.started()
+        worker.on_event(("display", "first_presented", self.now))
         self.press(display_window.TEXT_STOP)
         self.assertEqual((worker.stopped, window.body.text()), (1, display_window.TEXT_STOPPING))
-        self.assertFalse(any(widget.isEnabled() for widget in window.answer_buttons.values()))
         worker.on_event(("report", run_report("cancelled", "stop_button")))
         self.advance(50)
-        self.assertEqual((window.phase, worker.closed), ("watch", True))
-        # The watch: a planned removal stands the countdown still.
-        self.advance(2000)
+        self.press(display_window.TEXT_NEXT)  # The boxes' questions, left unanswered.
+        self.assertEqual(window.phase, "watch")
         self.press(display_window.TEXT_HEADSET_OFF)
         before = window.watch_left(self.now)
         self.advance(20_000)
         self.assertAlmostEqual(window.watch_left(self.now), before, places=6)
         self.assertIn("paused", window.body.text())
         self.press(display_window.TEXT_HEADSET_ON)
-        self.advance(10_000)
-        self.assertEqual(self.offered(), ["Passthrough unchanged", "Something changed"])
-        self.press(display_window.TEXT_CHANGED)
+        self.press(display_window.TEXT_CHANGED)  # Available during the count, not only after it.
         self.press(display_window.TEXT_CONFIRM_CHANGED)
         report = window.final
         block = report["window"]
-        self.assertEqual((report["status"], report["reason"], block["ended_by"], block["confirmation"], block["flow"],
-                          block["step"]), ("cancelled", "stop_button", "stop_button", "operator_window",
-                                           "synthetic_boxes", "L-D3"))
-        self.assertEqual((block["watch"]["seconds"], block["watch"]["state"], block["watch"]["answer"],
-                          block["watch"]["confirmed"], len(block["watch"]["pauses"])), (10, "held", "changed", True, 1))
+        self.assertEqual((report["status"], report["reason"], block["ended_by"], block["confirmation"]),
+                         ("cancelled", "stop_button", "stop_button", "operator_window"))
+        self.assertEqual((block["watch"]["state"], block["watch"]["answer"], block["watch"]["confirmed"],
+                          block["watch"]["started_after"], len(block["watch"]["pauses"])),
+                         ("held", "changed", True, "run_end", 1))
         self.assertGreaterEqual(block["watch"]["paused_ms"], 20_000)
-        self.assertEqual(block["final_answers"], {"right_way_up": "yes", "see_through": "no", "counter_advances": "yes",
-                                                  "blank_in_each_pause": "yes"})
-        self.assertEqual(set(block), set(flows.WINDOW_KEYS))
-        self.assertIn("stopped with Stop", window.body.text())
-        self.assertEqual(self.finished, [report])
+        self.assertIn("stopped with Stop. The display was taken down.", window.body.text())
 
-    def test_a_refused_run_is_shown_with_no_watch_and_the_l_d5_places_come_from_the_runs_cues(self):
-        window = self.to_start(flows.FLOW_L_D5)
-        self.press(display_window.TEXT_START)
-        (worker,) = FakeWorker.made
+    def test_after_a_planned_removal_the_watch_waits_for_the_headset_and_the_end_reads_as_planned(self):
+        window, worker = self.started(flows.FLOW_L_D4)
+        worker.on_event(("display", "first_presented", self.now))
+        worker.on_event(("report", run_report("presence_ended", "standby")))
+        self.advance(50)
+        self.assertEqual((window.phase, window.body.text(), self.offered()),
+                         ("watch", display_window.TEXT_AFTER_REMOVAL, ["Headset back on", "Something changed"]))
+        self.advance(60_000)  # The headset is off: the count does not run.
+        self.assertEqual(window.watch_left(self.now), 10)
+        self.press(display_window.TEXT_HEADSET_ON)
+        self.advance(9_000)
+        self.assertNotIn(display_window.TEXT_UNCHANGED, self.offered())
+        self.advance(1_500)
+        self.press(display_window.TEXT_UNCHANGED)
+        report = window.final
+        self.assertEqual(report["window"]["watch"]["started_after"], "headset_back_on")
+        self.assertIn("came off, as planned. The display was taken down.", window.body.text())
+
+    def test_the_places_answers_follow_the_runs_cues_and_wait_for_the_display(self):
+        window, worker = self.started(flows.FLOW_L_D5)
         worker.on_event(("cue", "centre", self.now))
         self.advance(50)
-        self.assertEqual(window.big.text(), flows.PLACE_TEXT["centre"])
-        self.advance(1300)  # The answers are dead for the guard interval after the run screen appears.
-        window.answer_buttons[("box_on_bottle", "touching")].click()
-        worker.on_event(("cue", "left", self.now))
-        self.advance(450)
+        self.assertEqual(window.big.text(), flows.TIMELINES[flows.FLOW_L_D5][0][2])
+        self.assertIn("Place 1, with the bottle in front of you", window.rows["box_on_bottle"][0].text())
+        self.advance(12_000)
+        self.assertFalse(window.answer_buttons[("box_on_bottle", "on")].isEnabled())  # Nothing presented yet.
+        worker.on_event(("display", "first_presented", self.now))
+        self.advance(5_000)
+        self.assertFalse(window.answer_buttons[("box_on_bottle", "on")].isEnabled())  # The centre settles 10 s.
+        self.advance(5_100)
         window.answer_buttons[("box_on_bottle", "on")].click()
-        worker.on_event(("report", run_report("refused", "scope_step_mismatch")))
+        worker.on_event(("cue", "left", self.now))
+        self.advance(100)
+        self.assertFalse(window.answer_buttons[("box_on_bottle", "on")].isChecked())  # A new place: nothing lit.
+        window.answer_buttons[("box_on_bottle", "touching")].click()  # Inside the place's guard: not recorded.
+        worker.on_event(("cue", "right", self.now))
+        self.advance(1_300)
+        window.answer_buttons[("box_on_bottle", "off")].click()
+        worker.on_event(("cue", "out_of_view", self.now))
+        self.advance(50)
+        self.assertFalse(window.questions.isVisible())
+        worker.on_event(("report", run_report("refused", "scope_step_mismatch", launched=False)))
         self.advance(50)
         block = window.final["window"]
-        self.assertEqual((window.phase, block["watch"]["state"], [cue["label"] for cue in block["cues_shown"]],
-                          block["final_answers"]),
-                         ("result", "run_not_started", ["centre", "left"],
-                          {"box_on_bottle_centre": "touching", "box_on_bottle_left": "on"}))
-        self.assertIn("refused before anything was launched (scope_step_mismatch)", window.body.text())
+        self.assertEqual(block["final_answers"], {"box_on_bottle_1_centre": "on", "box_on_bottle_2_left": "unanswered",
+                                                  "box_on_bottle_3_right": "off"})
+        self.assertEqual([(entry["place"], entry["place_label"]) for entry in block["answers"]],
+                         [(1, "centre"), (3, "right")])
 
     def test_the_start_hold_keeps_start_off_until_the_release_and_times_out_with_nothing_launched(self):
         release = Path(self.directory.name) / "go"
@@ -322,85 +427,213 @@ class WindowTests(unittest.TestCase):
         self.advance(10_000)
         self.assertEqual((window.line.text(), window.buttons["Start"].isEnabled()), (guidance.TEXT_HOLD_WAITING, False))
         release.touch()
-        self.advance(100)
+        self.advance(300)
         self.assertTrue(window.line.text().startswith(guidance.TEXT_HOLD_RELEASED))
-        self.assertFalse(window.buttons["Start"].isEnabled())  # Dead for the guard interval after the release.
+        self.assertFalse(window.buttons["Start"].isEnabled())
         self.advance(2000)
         window.buttons["Start"].click()
         self.assertEqual(len(FakeWorker.made), 1)
-        FakeWorker.made[0].on_event(("report", run_report()))
-        self.advance(50)
-        self.advance(11_000)
-        self.press(display_window.TEXT_UNCHANGED)
-        hold = window.final["window"]["start_hold"]
-        self.assertEqual((hold["requested"], hold["released"], hold["timed_out"], hold["release_file_read"]),
-                         (True, True, False, False))
-        timeout = Path(self.directory.name) / "never"
-        window = self.to_start(hold_start=timeout, hold_timeout_seconds=30.0)
+        hold = window.hold_block()
+        self.assertEqual((hold["requested"], hold["released"], hold["timed_out"], hold["poll_interval_ms"]),
+                         (True, True, False, display_window.HOLD_POLL_MS))
+        window = self.to_start(hold_start=Path(self.directory.name) / "never", hold_timeout_seconds=30.0)
         self.advance(31_000)
         self.assertEqual((window.final["reason"], window.final["window"]["ended_by"], len(FakeWorker.made)),
                          ("start_hold_not_released", "start_hold_timeout", 1))
 
-    def test_a_signal_or_the_window_closing_during_the_run_stops_it_and_keeps_the_report(self):
+    def test_signals_and_closing_end_the_run_by_their_own_names_and_a_signal_leaves_without_close(self):
         for cause in ("signal", "close"):
             FakeWorker.made = []
-            window = self.to_start()
-            self.press(display_window.TEXT_START)
+            window, worker = self.started()
             if cause == "signal":
-                window.signal_number = 15
+                window.signal_number, window.signal_count = 15, 1
             else:
                 window.close()
             self.advance(50)
-            (worker,) = FakeWorker.made
-            self.assertEqual((worker.stopped, window.isVisible() or cause == "close"), (1, True))
-            worker.on_event(("report", run_report("cancelled", "signal" if cause == "signal" else "stop_button")))
+            self.assertEqual(worker.stopped, 1)
+            worker.on_event(("report", run_report("cancelled", "stop_button")))
             self.advance(50)
             with self.subTest(cause=cause):
-                self.assertEqual((window.phase, window.final["window"]["ended_by"],
-                                  window.final["window"]["watch"]["state"]),
-                                 ("result", "signal" if cause == "signal" else "window_closed", "run_not_started"))
+                if cause == "signal":
+                    self.assertEqual((window.phase, window.leave, window.final["reason"],
+                                      window.final["command"]["exit_code"], window.final["window"]["ended_by"],
+                                      window.final["window"]["watch"]["state"]),
+                                     ("result", True, "signal", 143, "signal", "watch_skipped"))
+                else:  # The run confirms the panel was taken down: the report at once, by its own name.
+                    self.assertEqual((window.phase, window.final["reason"], window.final["window"]["ended_by"],
+                                      window.final["window"]["watch"]["state"]),
+                                     ("result", "window_closed", "window_closed", "watch_skipped"))
+        # Closed with a cleanup the run could not confirm: the wearer is asked, and the watch is kept.
+        window, worker = self.started()
+        window.close()
+        self.advance(50)
+        worker.on_event(("report", run_report("cancelled", "stop_button", cleanup_ok=False)))
+        self.advance(50)
+        self.assertEqual(window.phase, "panel")
+        self.press(display_window.TEXT_PANEL_GONE)
+        self.press(display_window.TEXT_NEXT)
+        self.advance(11_000)
+        self.press(display_window.TEXT_UNCHANGED)
+        self.assertEqual((window.final["reason"], window.final["window"]["watch"]["state"],
+                          window.final["window"]["panel_gone"]), ("window_closed", "held", "yes"))
+        # A second signal while the worker has not answered ends the worker at once.
+        window, worker = self.started()
+        window.signal_number, window.signal_count = 15, 1
+        self.advance(50)
+        window.signal_count = 2
+        self.advance(50)
+        self.assertEqual((worker.stopped, worker.terminated), (1, 1))
 
-    def test_every_notice_page_is_read_whole_without_scrolling_at_every_size_and_with_the_text_enlarged(self):
+    def test_a_worker_that_does_not_answer_stop_is_ended_and_the_window_says_so(self):
+        window, worker = self.started(stop_grace_seconds=15.0)
+        self.press(display_window.TEXT_STOP)
+        self.advance(15_100)
+        self.assertEqual(worker.terminated, 1)
+        self.assertIsNone(window.final)
+        self.advance(15_100)
+        report = window.final
+        self.assertEqual((report["status"], report["reason"], report["window"]["ended_by"], window.phase),
+                         ("error", "window_worker_unresponsive", "worker_unresponsive", "result"))
+        # The run's own deadline: a worker silent past the run and its margins is stopped the same way.
+        window, worker = self.started(run_seconds=20.0, run_margin_seconds=10.0)
+        self.advance(30_100)
+        self.assertEqual((worker.stopped, window.ended_by), (1, "worker_unresponsive"))
+        # A worker that cannot be launched is a named end with its report.
+        FakeWorker.fail_start = True
+        window = self.to_start()
+        self.press(display_window.TEXT_START)
+        self.assertEqual((window.phase, window.final["reason"]), ("result", "window_worker_not_launched"))
+
+    def test_a_run_whose_cleanup_is_not_confirmed_asks_whether_the_panel_is_gone(self):
+        window, worker = self.started()
+        worker.on_event(("report", run_report("cancelled", "stop_button", cleanup_ok=False)))
+        self.advance(50)
+        self.assertEqual((window.phase, self.offered()), ("panel", ["It is gone", "It is still there"]))
+        self.press(display_window.TEXT_PANEL_SHOWN)
+        self.assertEqual(window.phase, "questions")
+        self.press(display_window.TEXT_NEXT)
+        self.advance(11_000)
+        self.press(display_window.TEXT_UNCHANGED)
+        self.assertEqual(window.final["window"]["panel_gone"], "no")
+        self.assertIn("could not confirm that the display was taken down", window.body.text())
+
+    def test_every_run_past_start_ends_with_the_windows_block_in_a_report_of_the_modes_schema(self):
+        # The command's own finish: a worker's report on another schema, no report at all, and a worker failure.
+        for case, event in (("another schema", camera_hud.refused_before_start(
+                "window", "window_worker_not_launched_by_window", camera_hud.ERROR_BLOCKS, "camera_hud_window_worker")),
+                ("no report", None),
+                ("worker failure", dict(camera_hud.refused_before_start(
+                    "validate", flows.WORKER_FAILED, camera_hud.SYNTHETIC_BLOCKS,
+                    "camera_hud_synthetic_boxes"), error_type="KeyError"))):
+            FakeWorker.made = []
+            window, worker = self.started(real_finish=True)
+            worker.on_event(("display", "first_presented", self.now))
+            self.advance(1300)
+            window.answer_buttons[("right_way_up", "yes")].click()
+            worker.on_event(("report", event))
+            self.advance(50)
+            with self.subTest(case=case):
+                if window.phase == "panel":
+                    self.press(display_window.TEXT_PANEL_GONE)
+                if window.phase == "questions":
+                    self.press(display_window.TEXT_NEXT)
+                if window.phase == "watch":
+                    self.advance(11_000)
+                    self.press(display_window.TEXT_UNCHANGED)
+                report = window.final
+                camera_hud.camera_stage.check_report(report, camera_hud.window_blocks(camera_hud.SYNTHETIC_BLOCKS),
+                                                     camera_hud.MAX_REPORT_BYTES)
+                self.assertEqual(report["window"]["final_answers"]["right_way_up"], "yes")
+                # A worker refused before anything launched skips the watch; one that vanished or failed keeps it.
+                self.assertEqual(report["window"]["watch"]["state"],
+                                 "run_not_started" if case == "another schema" else "held")
+                self.assertEqual(report["command"]["confirmation"], "operator_window")
+                expected = {"another schema": "window_worker_report_invalid", "no report": "window_worker_ended_without_report",
+                            "worker failure": flows.WORKER_FAILED}[case]
+                self.assertEqual(report["reason"], expected)
+
+    def test_a_notice_too_long_for_its_page_scrolls_and_its_button_waits_for_the_end(self):
+        window = self.window(flows.FLOW_L_D4, size=(1280, 800))
+        window.setStyleSheet(re.sub(r"font-size: (\d+)px", lambda m: f"font-size: {round(int(m.group(1)) * 1.6)}px",
+                                    window.styleSheet()))
+        self.press(display_window.TEXT_COLOUR_STABLE)
+        self.press(display_window.TEXT_NEXT) if window.notice_area.verticalScrollBar().maximum() == 0 else None
+        bar = window.notice_area.verticalScrollBar()
+        self.advance(6_000)
+        if bar.maximum() > 0:
+            go = window.buttons["Start" if window.notice_index == 1 else "Next"]
+            self.assertFalse(go.isEnabled())
+            self.assertIn(display_window.TEXT_SCROLL, window.line.text())
+            bar.setValue(bar.maximum())
+            self.advance(100)
+            self.assertTrue(go.isEnabled())
+
+    def test_every_page_fits_at_every_size_and_with_the_text_enlarged(self):
+        # Notice pages are read whole or scroll with their button off until the end; every other page keeps its
+        # texts whole and its buttons inside the window.
         enlarged = (("as set", lambda px, dpi: px), ("+2pt", lambda px, dpi: px + round(2 * dpi / 72)),
-                    ("x1.25", lambda px, dpi: round(px * 1.25)))
+                    ("x1.25", lambda px, dpi: round(px * 1.25)), ("x1.5", lambda px, dpi: round(px * 1.5)))
+
+        def check_page(window, size, name):
+            self.app.processEvents()
+            for widget in window.findChildren(display_window_label_type()):
+                if widget.isVisible() and widget is not window.notice_label:
+                    self.assertGreaterEqual(widget.height() + 1, widget.heightForWidth(widget.width()), (name, widget.text()[:40]))
+                    self.assertLessEqual(widget.mapTo(window, widget.rect().bottomLeft()).y(), size[1], name)
+            for widget in list(window.buttons.values()) + list(window.answer_buttons.values()):
+                if widget.isVisible():
+                    self.assertLessEqual(widget.mapTo(window, widget.rect().bottomRight()).y(), size[1], name)
+                    self.assertLessEqual(widget.mapTo(window, widget.rect().bottomRight()).x(), size[0], name)
         for flow in flows.FLOWS:
             for size in SIZES:
-                for name, grow in enlarged:
-                    for held in (False, True):
-                        options = {"hold_start": Path(self.directory.name) / f"go-{flow}-{size[0]}"} if held else {}
-                        window = self.window(flow, size=size, **options)
-                        dpi = window.logicalDpiY()
-                        window.setStyleSheet(re.sub(r"font-size: (\d+)px",
-                                                    lambda m: f"font-size: {grow(int(m.group(1)), dpi)}px",
-                                                    window.styleSheet()))
+                for font, grow in enlarged:
+                    FakeWorker.made = []
+                    window = self.window(flow, size=size)
+                    dpi = window.logicalDpiY()
+                    window.setStyleSheet(re.sub(r"font-size: (\d+)px",
+                                                lambda m: f"font-size: {grow(int(m.group(1)), dpi)}px",
+                                                window.styleSheet()))
+                    with self.subTest(flow=flow, size=size, font=font):
+                        check_page(window, size, "state")
                         self.press(display_window.TEXT_COLOUR_STABLE)
                         for page in range(len(window_notices(flow))):
-                            self.advance(50)  # One tick: the last page's line about Start is written on the clock.
-                            area, notice = window.notice_area, window.notice_label
+                            self.advance(50)
+                            bar = window.notice_area.verticalScrollBar()
                             last = page == len(window_notices(flow)) - 1
-                            with self.subTest(flow=flow, size=size, font=name, held=held, page=page + 1):
-                                self.assertEqual((window.width(), window.height()), size)
-                                self.assertEqual(area.verticalScrollBar().maximum(), 0)
-                                self.assertLessEqual(notice.heightForWidth(area.viewport().width()),
-                                                     area.viewport().height())
-                                go = window.buttons["Start" if last else "Next"]
-                                self.assertTrue(go.isVisible())
-                                notice_bottom = area.mapTo(window, area.rect().bottomLeft()).y()
-                                go_top = go.mapTo(window, go.rect().topLeft()).y()
-                                go_bottom = go.mapTo(window, go.rect().bottomLeft()).y()
-                                self.assertLess(notice_bottom, go_top)
-                                self.assertLess(go_bottom, size[1])
-                                if last:
-                                    line = window.line
-                                    self.assertTrue(line.isVisible())
-                                    self.assertLess(notice_bottom, line.mapTo(window, line.rect().topLeft()).y())
-                            if not last:
-                                self.press(display_window.TEXT_NEXT)
-                        window.hide()
+                            go = window.buttons["Start" if last else "Next"]
+                            if font in ("as set", "+2pt", "x1.25"):
+                                self.assertEqual(bar.maximum(), 0, (page, font))  # Read whole.
+                            if bar.maximum() > 0:
+                                self.advance(6_000)
+                                self.assertFalse(go.isEnabled())  # Not before the end has been reached.
+                                bar.setValue(bar.maximum())
+                            self.advance(6_000 if last else 1_300)
+                            check_page(window, size, f"notice {page + 1}")
+                            go.click()
+                            self.app.processEvents()
+                        worker = FakeWorker.made[-1]
+                        worker.on_event(("display", "first_presented", self.now))
+                        worker.on_event(("cue", "centre", self.now))
+                        self.advance(11_000)
+                        check_page(window, size, "run")
+                        worker.on_event(("report", run_report(cleanup_ok=False)))
+                        self.advance(50)
+                        check_page(window, size, "panel")
+                        self.press(display_window.TEXT_PANEL_GONE)
+                        if window.phase == "questions":
+                            check_page(window, size, "questions")
+                            self.press(display_window.TEXT_NEXT)
+                        check_page(window, size, "watch")
+                        self.advance(11_000)
+                        self.press(display_window.TEXT_CHANGED)
+                        check_page(window, size, "confirm")
+                        self.press(display_window.TEXT_NOT_CHANGED)
+                        check_page(window, size, "result")
+                    window.hide()
 
     def test_the_window_shows_and_keeps_nothing_camera_derived_and_no_image(self):
         # Consent: no image class, no pixel buffer, no camera module and no detector in the window's code; what the
-        # run screen shows comes from the flow, the cue labels and the clock.
+        # run screen shows comes from the flow, the cue labels, the first-presented line and the clock.
         for path in ("sightcircuit/hud/display_window.py", "sightcircuit/hud/display_guide.py",
                      "sightcircuit/runtime/window_worker.py"):
             tree = ast.parse((ROOT / path).read_text())
@@ -416,6 +649,63 @@ class WindowTests(unittest.TestCase):
                     "detection", "sources", "camera_helper", "export_reader", "cv2", "numpy", "commands",
                     "observed_frames", "overlay"))})
                 self.assertFalse({name for name in imported if name in ("gates", "sightcircuit.gates")})
+
+
+def display_window_label_type():
+    from PySide6 import QtWidgets
+    return QtWidgets.QLabel
+
+
+@unittest.skipUnless(QT and hud_tests.NUMPY_CV2, "Needs PySide6, NumPy and OpenCV")
+class MainWindowTests(unittest.TestCase):
+    """``main --window`` end to end with a scripted worker: the report file is written with the window's block."""
+
+    def test_main_writes_the_windows_report_after_a_run_and_after_an_unstarted_end(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as directory:
+            for case in ("run", "something_else"):
+                report_path = Path(directory) / f"{case}.json"
+                captured = {}
+
+                def run_window(config, size=None, case=case):
+                    from PySide6 import QtWidgets
+                    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+                    config.guard_seconds, config.start_dwell_seconds, config.close_dwell_seconds = 0.05, 0.1, 0.05
+                    config.watch_seconds = 0.2
+                    captured["spec"] = config.spec
+                    window = display_window.create_window(config, worker_factory=FakeWorker, size=(1280, 800))
+                    driver = display_window.Driver(window, 20)
+                    window.show()
+                    if case == "something_else":
+                        driver.press(display_window.TEXT_SOMETHING_ELSE)
+                    else:
+                        driver.press(display_window.TEXT_COLOUR_STABLE)
+                        driver.press(display_window.TEXT_START)
+                        report = camera_hud.refused_before_start("synthetic_boxes", "schedule",
+                                                                 camera_hud.SYNTHETIC_BLOCKS,
+                                                                 "camera_hud_synthetic_boxes")
+                        report.update(status="completed", bridge=None)
+                        FakeWorker.made[-1].on_event(("report", report))
+                        driver.wait(lambda: window.final is not None)
+                    driver.press(display_window.TEXT_CLOSE)
+                    window.timer.stop()
+                    return window.final
+                arguments = ["--synthetic-boxes", "--allow-hud-output", "--scope-record", "record.json", "--manifest",
+                             "manifest.json", "--seconds", "20", "--stops", "1", "--stop-seconds", "2", "--window",
+                             "--report", str(report_path)]
+                with mock.patch.object(display_window, "run_window", run_window):
+                    code, printed, _ = hud_tests.run_main(arguments)
+                written = json.loads(report_path.read_text())
+                with self.subTest(case=case):
+                    self.assertEqual(written["window"]["flow"], "synthetic_boxes")
+                    self.assertEqual(printed["window"], written["window"])
+                    self.assertTrue(written["command"]["report_saved_by_operator"])
+                    if case == "run":
+                        self.assertEqual(captured["spec"]["argv"][:1], ["--synthetic-boxes"])
+                        self.assertNotIn("--window", captured["spec"]["argv"])
+                        self.assertEqual(written["command"]["confirmation"], "operator_window")
+                    else:
+                        self.assertEqual(written["reason"], "starting_state_not_stable")
 
 
 def window_notices(flow):
@@ -450,6 +740,12 @@ class CommandLineTests(unittest.TestCase):
                     ([*panel[:-6], "--seconds", "30", "--step", "L-D5", "--layout", PANEL.layout_id, "--alignment",
                       "1,1,0,0,0", "--window", "--report", report], "within the run's 30 seconds"),
                     (["--validate", "--window"], "--window belongs to a device mode"),
+                    (["--solve-alignment", "a.json", "b.json", "--window"], "--window belongs to a device mode"),
+                    ([*boxes, "--win", "--report", report], "unrecognized arguments: --win"),  # No abbreviations.
+                    ([*boxes, "--window", "--report", report, "--hold-start", "/tmp/held-by-anyone.go"],
+                     "others cannot write to"),
+                    ([*boxes, "--window", "--report", report, "--hold-start", str(ROOT / "go-in-the-tree.go")],
+                     "outside the checkout"),
                     ([*boxes, "--window", "--report", report, "--hold-start", report], "not the report's")):
                 with self.subTest(said=said):
                     code, printed, shown = hud_tests.run_main(arguments)
@@ -460,8 +756,8 @@ class CommandLineTests(unittest.TestCase):
                "L-D5", "--seconds", "90"]
         argv = camera_hud.worker_arguments(raw, flows.FLOW_L_D5)
         self.assertEqual(argv, ["--camera", "--step", "L-D5", "--seconds", "90",
-                                "--cue", "5:centre", "--cue", "20:left", "--cue", "35:right", "--cue", "50:up",
-                                "--cue", "65:down"])
+                                *[part for cue in flows.cue_arguments(flows.FLOW_L_D5) for part in ("--cue", cue)]])
+        self.assertEqual(flows.cue_arguments(flows.FLOW_L_D5)[:2], ["0:centre", "61:left"])
         self.assertEqual(camera_hud.worker_arguments(["--synthetic-boxes", "--window", "--report", "r.json"],
                                                      flows.FLOW_BOXES), ["--synthetic-boxes"])
 
@@ -571,7 +867,9 @@ class ValidationBridgeTests(unittest.TestCase):
             started = time.monotonic()
             driver.wait(lambda: time.monotonic() - started > 1.5)
             driver.press(display_window.TEXT_STOP)
-            driver.wait(lambda: window.phase in ("watch", "result"))
+            driver.wait(lambda: window.phase in ("questions", "watch", "result"))
+            if window.phase == "questions":
+                driver.press(display_window.TEXT_NEXT)
             driver.press(display_window.TEXT_UNCHANGED)
             report = window.final
         finally:

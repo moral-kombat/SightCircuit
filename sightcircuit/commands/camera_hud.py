@@ -400,6 +400,26 @@ class RecordedStop:
 STOP_BUTTON = "stop_button"  # A run the headset window's Stop ended: ``cancelled`` with this reason.
 
 
+def on_first_presented(client, callback):
+    """Call ``callback()`` once, at the bridge's first ``frame_presented`` line, beside the client's own listener.
+
+    The headset window's answers wait for it (the review of #133): nothing is asked before something is shown. The
+    callback receives nothing; it learns only that the bridge presented a frame.
+    """
+    if callback is None:
+        return
+    inner, fired = client.listener, []
+
+    def listener(event, **fields):
+        if inner is not None:
+            inner(event, **fields)
+        line = fields.get("line")
+        if not fired and event == "bridge_line" and isinstance(line, dict) and line.get("event") == "frame_presented":
+            fired.append(True)
+            callback()
+    client.listener = listener
+
+
 @dataclass(frozen=True)
 class Prepared:
     """A device mode's checked arguments: what the informed start shows and the run that follows it."""
@@ -496,7 +516,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                threshold=POC_THRESHOLD, directions=True, orientation="identity", target_label=None, cues=(),
                mark_labels=(), key_fd=None, terminal=None, confirmed=False, validation_only=False, client_env=None,
                extra_args=(), stop=None, signals=None, mode="camera", layout=HUD_CONFIG, region=None, alignment=None,
-               presence_watcher=None):
+               presence_watcher=None, on_presented=None):
     """One bounded camera HUD run; returns the report (the stage's plus this command's blocks). Main thread only.
 
     ``layout`` is the fixed layout the run draws for (the strip unless the
@@ -577,6 +597,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                            alignment=alignment, on_frame=lambda frame: session.first_frame(frame.observed_ns),
                            target_label=target_label if refusal is None else None, signalled=lambda: bool(signals),
                            watch=watch)
+    on_first_presented(client, on_presented)
     status = invalid = None
     if refusal is not None:
         status = ("error", refusal)
@@ -622,7 +643,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
 def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, bridge=None, confirmed=False,
                        validation_only=False, client_env=None, stop=None, mode="synthetic_rows", boxes=False,
                        targets=False, dwell_seconds=synthetic_targets.DWELL_SECONDS, picture=False,
-                       image_id=still_panel.DEFAULT_IMAGE_ID):
+                       image_id=still_panel.DEFAULT_IMAGE_ID, on_presented=None):
     """One bounded run of counter rows with scheduled stops; returns the report. The camera is never opened.
 
     With ``boxes`` the same driver draws the orientation scene on the box
@@ -652,6 +673,7 @@ def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, br
         driver = (synthetic_boxes.SyntheticBoxes if boxes else synthetic_rows.SyntheticRows)(
             client, seconds=seconds, stops=stops, stop_seconds=stop_seconds)
     blocks = {**driver.BLOCKS, **COMMAND_BLOCKS}
+    on_first_presented(client, on_presented)
     status = None
     if not bridge_usable(bridge):
         status, command["refusal"] = ("error", "overlay_bridge_missing"), "overlay_bridge_missing"
@@ -932,9 +954,17 @@ def validate(helper=None, bridge=None):
 # ---- the headset window (item L20) ----------------------------------------------------------------------------------
 
 WINDOW_WORKER_FLAG, WINDOW_WORKER_FD_FLAG = "--window-worker", "--window-worker-fd"
+
 WINDOW_ONLY_OPTIONS = ("--hold-start", "--watch-seconds", "--report")  # Each with a value; the worker takes none.
-VALIDATION_WINDOW_LIMITS = {"fps": 5, "max_seconds": 3, "max_frames": 15}
-VALIDATION_WINDOW_CUES = ((300, "centre"), (600, "left"), (900, "right"), (1200, "up"), (1500, "down"))
+VALIDATION_WINDOW_LIMITS = {"fps": 5, "max_seconds": 6, "max_frames": 30}
+# The camera flows' timelines, shrunk to fit the validation's run: the same cues in the same order.
+VALIDATION_WINDOW_SCALE = {display_guide.FLOW_L_D4: 0.1, display_guide.FLOW_L_D5: 0.05}
+
+
+def validation_cues(flow):
+    """The flow's timeline at ``VALIDATION_WINDOW_SCALE``: every cue, in order, inside the validation's run."""
+    scale = VALIDATION_WINDOW_SCALE.get(flow)
+    return () if scale is None else tuple((round(offset * scale), label) for offset, label in display_guide.cues(flow))
 VALIDATION_WINDOW_BOXES = {"seconds": 4, "stops": 1, "stop_seconds": 2.0}
 
 
@@ -1011,7 +1041,7 @@ def window_worker_main(descriptor, stdin=None, stdout=None):
         if not isinstance(spec, dict):
             raise ValueError("spec")
         if "validation" in spec:
-            run = validation_window_run(spec)
+            run, prepared = validation_window_run(spec), validation_prepared(spec["validation"])
         else:
             parser = build_parser()
             args = parser.parse_args([str(item) for item in spec["argv"]])
@@ -1020,9 +1050,10 @@ def window_worker_main(descriptor, stdin=None, stdout=None):
             prepared = prepare(parser, args)
             display_guide.flow_for(prepared)
 
-            def run(recorded, relay):
-                return prepared.execute(recorded, window_stop=window_stop, cue_output=relay,
-                                        confirmed_by=confirmation.OPERATOR_WINDOW)
+            def run(recorded, relay, stop, presented, scopes):
+                return prepared.execute(recorded, window_stop=stop, cue_output=relay,
+                                        confirmed_by=confirmation.OPERATOR_WINDOW, on_presented=presented,
+                                        scopes=scopes)
     except (ValueError, KeyError, TypeError, SystemExit):
         unstarted.update(reason="window_worker_arguments_invalid")
         unstarted["command"]["refusal"] = "window_worker_arguments_invalid"
@@ -1041,13 +1072,19 @@ def window_worker_main(descriptor, stdin=None, stdout=None):
         finally:
             window_stop.set()  # A stop line, or the window is gone.
     threading.Thread(target=listen, name="camera-hud-window-worker-input", daemon=True).start()
-    relay = CueRelay(emit)
+    relay, scopes = CueRelay(emit), []
+
+    def presented():
+        emit({"event": "display", "label": "first_presented"})
     with guard.cancellation() as recorded:
         try:
-            report = run(recorded, relay) if "validation" not in spec else run(recorded, relay, window_stop)
-        except Exception as error:  # Whatever went wrong, the window gets a report and the wearer a result screen.
-            report = dict(unstarted, status="error", reason=camera_stage._identifier(
-                type(error).__name__, "window_worker_failed"))
+            report = run(recorded, relay, window_stop, presented, scopes)
+        except Exception as error:  # Whatever went wrong, the window gets a report on the mode's own schema.
+            report = refused_before_start(prepared.mode, display_guide.WORKER_FAILED, prepared.blocks, prepared.kind)
+            report.update(error_type=camera_stage._identifier(type(error).__name__, None))
+            report["command"].update(refusal=None, confirmation=confirmation.OPERATOR_WINDOW)
+            if scopes and "scope_record" in report:  # The scope the run did establish, spent or not.
+                report["scope_record"] = scopes[-1].report()
         emit({"event": "report", "report": report})
     return 0
 
@@ -1059,10 +1096,11 @@ def validation_window_run(spec):
         raise ValueError("flow")
     helper, bridge, standin = spec["helper"], spec["bridge"], spec["standin"]
 
-    def run(recorded, relay, window_stop):
+    def run(recorded, relay, window_stop, presented, _scopes):
         if flow == display_guide.FLOW_BOXES:
             report = run_synthetic_rows(validation_only=True, bridge=bridge, mode="validate", boxes=True,
-                                        stop=RecordedStop(recorded, window_stop), **VALIDATION_WINDOW_BOXES)
+                                        stop=RecordedStop(recorded, window_stop), on_presented=presented,
+                                        **VALIDATION_WINDOW_BOXES)
         else:
             with relayed_stop(recorded, window_stop) as stop:
                 report = run_camera(VALIDATION_WINDOW_LIMITS, helper=helper, bridge=bridge,
@@ -1070,7 +1108,7 @@ def validation_window_run(spec):
                                     extra_args=VALIDATION_HELPER_ARGS, target_label="bottle", mode="validate",
                                     presence_watcher=standin, layout=camera_stage.box_layout(),
                                     region=VALIDATION_REGION, alignment=Alignment(),
-                                    cues=VALIDATION_WINDOW_CUES if flow == display_guide.FLOW_L_D5 else (),
+                                    cues=validation_cues(flow), on_presented=presented,
                                     terminal=relay, stop=stop, signals=recorded)
         return window_ended(report, window_stop, confirmation.OPERATOR_WINDOW)
     return run
@@ -1098,14 +1136,22 @@ def validation_prepared(flow):
 
 def validate_window(flow, helper, bridge, standin):
     """One window flow for ``--validate``: the window offscreen, its worker on the validation bridge; its part."""
-    from sightcircuit.hud import display_window
+    try:
+        from sightcircuit.hud import display_window
+    except ImportError:
+        return {**dict.fromkeys(WINDOW_PART), "status": "error", "flow": flow, "ok": False,
+                "reason": "window_needs_pyside6"}
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     prepared = validation_prepared(flow)
     config = window_config(prepared, flow, [], watch_seconds=VALIDATION_WINDOW_WATCH_SECONDS,
                            spec={"validation": flow, "helper": str(helper), "bridge": str(bridge),
-                                 "standin": str(standin)}, **VALIDATION_WINDOW_TIMING)
+                                 "standin": str(standin)}, settle_scale=VALIDATION_WINDOW_SCALE.get(flow, 1.0),
+                           **VALIDATION_WINDOW_TIMING)
     try:
         report = display_window.drive_validation(config, pause_watch=flow == display_guide.FLOW_L_D4)
+    except ImportError:  # No Qt here (the decoder-only environment): the window's parts cannot run, by name.
+        return {**dict.fromkeys(WINDOW_PART), "status": "error", "flow": flow, "ok": False,
+                "reason": "window_needs_pyside6"}
     except (TimeoutError, RuntimeError, OSError) as error:
         return {**dict.fromkeys(WINDOW_PART), "status": "error", "flow": flow, "ok": False,
                 "reason": camera_stage._identifier(str(error), "window_flow_failed")}
@@ -1115,13 +1161,15 @@ def validate_window(flow, helper, bridge, standin):
             "ended_by": block.get("ended_by"), "confirmation": block.get("confirmation"),
             "answers_recorded": block.get("answers_recorded"), "cues_shown": len(block.get("cues_shown") or []),
             "watch_state": watch.get("state"), "complete": report.get("complete")}
-    expected_answers = (len(display_guide.L_D5_CUES) if flow == display_guide.FLOW_L_D5
-                        else len(display_guide.QUESTIONS[flow]))
+    timeline = display_guide.TIMELINES.get(flow, ())
+    expected_answers = (len(display_guide.BOX_QUESTIONS) if flow == display_guide.FLOW_BOXES
+                        else sum(1 for entry in timeline if entry[3]))
     part["ok"] = (part["status"] == "completed" and part["flow"] == flow and part["ended_by"] == "run"
                   and part["confirmation"] == confirmation.OPERATOR_WINDOW
                   and (report.get("command") or {}).get("confirmation") == confirmation.OPERATOR_WINDOW
                   and part["answers_recorded"] == expected_answers and part["watch_state"] == "held"
-                  and part["cues_shown"] == (len(VALIDATION_WINDOW_CUES) if flow == display_guide.FLOW_L_D5 else 0)
+                  and part["cues_shown"] == len(timeline)
+                  and "unanswered" not in (block.get("final_answers") or {}).values()
                   and (flow != display_guide.FLOW_L_D4 or len(watch.get("pauses") or []) == 1))
     return part
 
@@ -1138,15 +1186,44 @@ def window_config(prepared, flow, worker_argv, *, hold=None, watch_seconds=displ
     blocks = window_blocks(prepared.blocks)
 
     def unstarted(reason):
-        report = refused_before_start(prepared.mode, reason, prepared.blocks, prepared.kind)
-        report["window"] = None
-        return report
+        return refused_before_start(prepared.mode, reason, prepared.blocks, prepared.kind)
+
+    def finish_window(report, block, reason):
+        """The window's final report: the worker's own report with the window's block when it fits the mode's
+        schema; else a report of the window's, status ``error``, that keeps the block and names why (``reason``,
+        or ``window_worker_report_invalid`` with the worker's own status and reason in the command block)."""
+        if report is not None and reason is None:
+            report = {**report, "window": block}
+            if block.get("started_ns") is not None and isinstance(report.get("command"), dict):
+                report["command"] = {**report["command"], "confirmation": confirmation.OPERATOR_WINDOW}
+            try:
+                return camera_stage.check_report(report, blocks, MAX_REPORT_BYTES)
+            except ValueError:
+                reason = display_guide.WORKER_REPORT_INVALID
+        fallback = unstarted(reason or display_guide.WORKER_NO_REPORT)
+        fallback["window"] = block
+        command = fallback["command"]
+        command.update(confirmation=confirmation.OPERATOR_WINDOW if block.get("started_ns") is not None else None,
+                       refusal=None if block.get("started_ns") is not None else command.get("refusal"))
+        if report is not None:  # What the worker said, as far as it is an identifier: never prose, never a value.
+            worker = report.get("command") if isinstance(report.get("command"), dict) else {}
+            command["refusal"] = camera_stage._identifier(report.get("reason"), None) or command["refusal"]
+            command["exit_code"] = 1 if type(worker.get("exit_code")) is not int else max(1, worker["exit_code"])
+        return finish(fallback, blocks, prepared.mode)
+    run_seconds = prepared.seconds + (SYNTHETIC_ALLOWANCE_SECONDS if prepared.synthetic else ATTACH_SECONDS)
     return display_window.Config(
-        flow=flow, notices=tuple(confirmation.window_notice(notice) for notice in prepared.notices),
+        flow=flow, notices=window_notices(prepared.notices),
         bounds=prepared.bounds, spec={"argv": worker_argv} if spec is None else spec,
         worker_command=[sys.executable, str(Path(__file__).resolve()), WINDOW_WORKER_FLAG],
-        unstarted=unstarted, finish=lambda report: finish(report, blocks, prepared.mode), hold_start=hold,
-        watch_seconds=watch_seconds, worker_env=dict(env or {}), **timing)
+        unstarted=unstarted, finish=finish_window, hold_start=hold, watch_seconds=watch_seconds,
+        run_seconds=run_seconds, worker_env=dict(env or {}), **timing)
+
+
+def window_notices(notices):
+    """The window's pages: each notice in its window variant, every page but the last ending its export notice
+    with Next, the last with Start."""
+    return tuple(confirmation.window_notice(notice, last=index == len(notices) - 1)
+                 for index, notice in enumerate(notices))
 
 
 def run_in_window(args, prepared, flow, worker_argv, hold):
@@ -1200,7 +1277,10 @@ def refused_before_start(mode, reason, blocks, kind):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    # No abbreviations: the window's worker is handed this command line less the window's own options, removed by
+    # their exact spellings, so an abbreviated option must never be taken (the review of #133).
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     allow_abbrev=False)
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--validate", action="store_true",
                        help="The fake helper, a scripted detector and the validation bridge: nothing real, nothing displayed")
@@ -1459,7 +1539,8 @@ def prepare(parser, args):
                                                        **picture_options)
         return confirmation.confirm_on_terminal(limits, (camera_helper.LEFT_CAMERA,), notices=notices[1:])
 
-    def execute(recorded, *, window_stop=None, terminal=None, cue_output=None, confirmed_by=None):
+    def execute(recorded, *, window_stop=None, terminal=None, cue_output=None, confirmed_by=None, on_presented=None,
+                scopes=None):
         """The run itself, after the informed start: the scope verified and consumed, then the driver.
 
         ``recorded`` is ``guard.cancellation``'s list. ``window_stop`` (an
@@ -1467,6 +1548,9 @@ def prepare(parser, args):
         does; ``cue_output`` takes the camera run's cue announcements in place
         of the terminal; ``confirmed_by`` names the informed start in the
         report (the terminal's typed answer unless the window's Start).
+        ``on_presented`` is called once at the bridge's first presented frame;
+        ``scopes`` (a list) receives the run's ``RunScope`` as soon as it is
+        built, so that a caller whose run fails after it can still report it.
         """
         if synthetic:
             # The boxes' record names the panel, the rows' the strip: a record for one never runs the other.
@@ -1479,12 +1563,14 @@ def prepare(parser, args):
                                        source=scope.SYNTHETIC,
                                        seconds=args.seconds + SYNTHETIC_ALLOWANCE_SECONDS,
                                        **({"hud_config": camera_stage.box_layout()} if panel else {}))
+            if scopes is not None:
+                scopes.append(run_scope)
             stop = RecordedStop(recorded, window_stop)
             report = run_synthetic_rows(args.seconds, stops=stops, stop_seconds=stop_seconds,
                                         run_scope=run_scope, confirmed=True, stop=stop,
                                         boxes=args.synthetic_boxes, targets=args.synthetic_targets,
                                         dwell_seconds=dwell_seconds, picture=args.synthetic_picture,
-                                        image_id=image_id, mode=mode)
+                                        image_id=image_id, mode=mode, on_presented=on_presented)
         else:
             # The scope is asked for exactly what the stage is built from; each is compared with the
             # record before anything is launched (the scope's steps 1 and 3, which consume nothing).
@@ -1493,6 +1579,8 @@ def prepare(parser, args):
                                        region=list(region.fractions), rotation=region.rotation,
                                        alignment=None if alignment is None else alignment.report(),
                                        presence_watch=True)  # Always: the run holds the watch.
+            if scopes is not None:
+                scopes.append(run_scope)
             with relayed_stop(recorded, window_stop) as stop:
                 report = run_camera(limits, run_scope=run_scope, detector=detector, threshold=threshold,
                                     layout=layout, region=region, alignment=alignment,
@@ -1501,7 +1589,8 @@ def prepare(parser, args):
                                     target_label=args.target_label, cues=cues, mark_labels=mark_labels,
                                     key_fd=(marks.terminal_fd() if (args.key_marks or mark_labels) and window_stop is None
                                             else None),
-                                    terminal=cue_output, confirmed=True, stop=stop, signals=recorded)
+                                    terminal=cue_output, confirmed=True, stop=stop, signals=recorded,
+                                    on_presented=on_presented)
         return window_ended(report, window_stop, confirmed_by)
 
     return Prepared(mode=mode, blocks=blocks, kind=kind, notices=notices, bounds=bounds, ask=ask_on_terminal,
@@ -1528,6 +1617,8 @@ def main(argv=None):
         refusal = report_path_refusal(args.report)
         if refusal is not None:
             parser.error(refusal)
+    if args.window and (args.validate or args.solve_alignment is not None):
+        parser.error("--window belongs to a device mode")
     if args.solve_alignment is not None:
         not_view = (args.allow_camera_input, args.directions is not None, args.orientation, args.target_label, args.cue,
                     args.key_marks, args.mark_labels, args.step, args.fps is not None, args.detector is not None,
@@ -1546,8 +1637,6 @@ def main(argv=None):
         return emit(args, report, True)
     if args.accept_validation_reports:
         parser.error("--accept-validation-reports belongs to --solve-alignment")
-    if args.window and (args.validate or args.solve_alignment is not None):
-        parser.error("--window belongs to a device mode")
     if args.validate:
         if camera_only or rows_only or device_only or args.image_id is not None:
             parser.error("--validate takes no run arguments")
@@ -1557,7 +1646,7 @@ def main(argv=None):
         hold = None
         if args.window:
             if args.report is None:
-                parser.error("--window needs --report: the window saves the report it ends with")
+                parser.error("--window needs --report: the window always saves the report it ends with")
             if args.cue or args.key_marks or args.mark_labels:
                 parser.error("--window shows its own cues and records the wearer's answers: no --cue, --key-marks "
                              "or --mark-labels")
@@ -1568,8 +1657,9 @@ def main(argv=None):
                     hold = window_worker.check_hold_path(args.hold_start, args.report)
             except ValueError as error:
                 parser.error(str(error))
-            if args.camera and args.step == "L-D5":  # The five places, shown as text and recorded as cue marks.
-                args.cue = display_guide.cue_arguments(display_guide.FLOW_L_D5)
+            if args.camera and args.step in ("L-D4", "L-D5"):  # The step's timeline, shown as text, recorded as marks.
+                args.cue = display_guide.cue_arguments(display_guide.FLOW_L_D4 if args.step == "L-D4"
+                                                       else display_guide.FLOW_L_D5)
         prepared = prepare(parser, args)
         if args.window:
             try:
@@ -1579,7 +1669,7 @@ def main(argv=None):
                              "box panel")
             # The headset window (item L20): its Start in place of the typed answer, the same run in a worker.
             report = run_in_window(args, prepared, flow, worker_arguments(raw, flow), hold)
-            return emit(args, report, record_consulted(report))
+            return emit(args, report, True)  # The window always saves the report it ends with, its block in it.
         report = refused_before_start(prepared.mode, "not_started", prepared.blocks, prepared.kind)
         refusal = None
         with guard.sigterm_cancels():  # The confirmation: a signal here ends a run that never began.
