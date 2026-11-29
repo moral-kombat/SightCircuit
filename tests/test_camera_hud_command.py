@@ -411,7 +411,14 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual(options & {"--bridge", "--cameras", "--helper-arg", "--source", "--device", "--mirror",
                                     "--approve", "--yes", "--force", "--no-confirm", "--run-id"}, set())
         # Nor one that names a presence watcher or turns the watch off: a displayed camera run always holds it.
-        self.assertEqual({option for option in options if "presence" in option or "watch" in option}, set())
+        # The one option that says "watch" is the headset window's passthrough watch after the run (item L20): it
+        # takes 10 or 30 seconds and nothing about the presence watcher.
+        self.assertEqual({option for option in options if "presence" in option or "watch" in option},
+                         {"--watch-seconds"})
+        action, = [action for action in camera_hud.build_parser()._actions if "--watch-seconds" in action.option_strings]
+        self.assertEqual((action.dest, action.type), ("watch_seconds", int))
+        from sightcircuit.hud import display_guide
+        self.assertEqual(display_guide.WATCH_SECONDS, (10, 30))
         self.assertLessEqual({"--validate", "--synthetic-rows", "--synthetic-boxes", "--synthetic-targets",
                               "--synthetic-picture", "--image-id",
                               "--solve-alignment", "--dwell-seconds", "--camera", "--allow-hud-output",
@@ -458,8 +465,9 @@ class GuideAndTemplateTests(unittest.TestCase):
         # Validate; the strip's L-D3, L-D4 and L-D5; the panel's synthetic step and its camera step; the panel's
         # alignment targets (B4) and the solver, which reads two reports and launches nothing
         # (``tests/test_synthetic_targets.py`` checks both further); the canary's picture (L-D2,
-        # ``tests/test_synthetic_picture.py`` checks it further).
-        self.assertEqual(len(commands), 9)
+        # ``tests/test_synthetic_picture.py`` checks it further); and the headset window's three flows (item L20:
+        # the boxes, L-D4 and L-D5 on the panel; ``tests/test_display_window.py`` checks them further).
+        self.assertEqual(len(commands), 12)
         modes = []
         for arguments in commands:
             with self.subTest(arguments=arguments[:1]), contextlib.redirect_stderr(io.StringIO()):
@@ -500,9 +508,12 @@ class GuideAndTemplateTests(unittest.TestCase):
                     plan = synthetic_rows.schedule(args.seconds, args.stops, args.stop_seconds)
                     self.assertGreaterEqual(sum(value for kind, value in plan if kind == "rows"), 375)  # Row G9.
         self.assertEqual(modes, ["validate", "rows", "camera", "camera", "boxes", "panel", "targets", "solve",
-                                 "picture"])
+                                 "picture", "boxes", "panel", "panel"])
         # No documented command names a watcher or turns the watch off: there is no such option.
-        self.assertFalse([argument for arguments in commands for argument in arguments if "watch" in argument])
+        # (``--watch-seconds`` is the headset window's passthrough watch after the run, 10 or 30 s, not the presence
+        # watch; nothing else may say "watch".)
+        self.assertFalse([argument for arguments in commands for argument in arguments
+                          if "watch" in argument and argument != "--watch-seconds"])
         # The L-D5 command can pass row G10: under an ideal run (the label up from the bridge's ready until the
         # out_of_view cue, down for the cued pause, up again to the end) a contiguous 60 s window qualifies, even
         # when the bridge takes its whole ready wait and the client's bound ends the run that much early.
@@ -574,7 +585,8 @@ class GuideAndTemplateTests(unittest.TestCase):
         from sightcircuit.hud.contract import fixed_layout
         expected = (("L-D3", "fixed-edge-hud-v1", "rows"), ("L-D4", "fixed-edge-hud-v1", "camera"),
                     ("L-D3", "head-fixed-box-panel-v1", "boxes"), ("L-D4", "head-fixed-box-panel-v1", "camera"),
-                    ("B4", "head-fixed-box-panel-v1", "targets"), ("L-D2", "head-fixed-box-panel-v1", "picture"))
+                    ("B4", "head-fixed-box-panel-v1", "targets"), ("L-D2", "head-fixed-box-panel-v1", "picture"),
+                    ("L-D5", "head-fixed-box-panel-v1", "camera"))
         for rotation in (90, 270, 0, 180):
             staged = self.commands("scripts/stage_scope_record.py", ROTATION=rotation)
             # Each run command by what it draws for: the boxes' and the targets' layout is the panel by the mode
@@ -587,8 +599,8 @@ class GuideAndTemplateTests(unittest.TestCase):
                 for args in (camera_hud.build_parser().parse_args(arguments)
                              for arguments in self.commands("scripts/camera_hud.py", ROTATION=rotation)[1:])
                 if not args.solve_alignment)}
-            self.assertEqual(len(runs), 7)
-            self.assertEqual(len(staged), 6)
+            self.assertEqual(len(runs), 8)  # The window's boxes and L-D4 runs ask what the terminal's ask.
+            self.assertEqual(len(staged), 7)
             for arguments, (step, layout_id, mode) in zip(staged, expected):
                 with self.subTest(step=step, layout=layout_id, rotation=rotation):
                     args = stage_scope_record.build_parser().parse_args(arguments)
@@ -783,8 +795,15 @@ class ValidateTests(unittest.TestCase):
         from sightcircuit.hud.contract import BOX_PANEL_CONFIG
         self.assertEqual(picture["tile_sha256"], still_panel.seed_tile(layout=BOX_PANEL_CONFIG)[1]["tile_sha256"])
         self.assertGreater(picture["presented_span_ms"], 2000)  # Fifteen updates and a stop of two seconds.
-        # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture.
-        self.assertEqual(report["schema_version"], 5)
+        # The headset window's three flows (item L20), offscreen: Start, the answers, the run, the watch, Close.
+        for name, answers, cues in (("window_boxes", 4, 0), ("window_l_d4", 1, 0), ("window_l_d5", 5, 5)):
+            part = report[name]
+            self.assertEqual((part["status"], part["ended_by"], part["confirmation"], part["answers_recorded"],
+                              part["cues_shown"], part["watch_state"], part["ok"]),
+                             ("completed", "run", "operator_window", answers, cues, "held", True), name)
+        # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture,
+        # 6 since the window's flows.
+        self.assertEqual(report["schema_version"], 6)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
 
     def test_validate_refuses_any_helper_that_does_not_describe_itself_as_the_fake(self):
@@ -872,9 +891,7 @@ class ValidateTests(unittest.TestCase):
         for spoiled, reason in ((("presence_end",), "presence_path_failed"), (("synthetic_boxes",), "synthetic_boxes_failed"),
                                 (("synthetic_targets",), "synthetic_targets_failed"),
                                 (("synthetic_picture",), "synthetic_picture_failed")):
-            parts = {name: {"ok": name not in spoiled} for name in ("camera", "camera_panel", "presence_end",
-                                                                    "synthetic_rows", "synthetic_boxes",
-                                                                    "synthetic_targets", "synthetic_picture")}
+            parts = {name: {"ok": name not in spoiled} for name, _ in camera_hud.VALIDATION_PARTS}
             self.assertEqual(camera_hud.failed_parts(parts)[0], reason)
         self.assertEqual(camera_hud.failed_parts({name: {"ok": True} for name in parts}), [])
 

@@ -37,7 +37,7 @@ configuration value or typed answer opens a gate or creates a record.
 
 | Mode | What it does | Record needed |
 | --- | --- | --- |
-| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher; a run that the watch ends; then the synthetic rows, the synthetic boxes, the alignment targets and the canary's picture on the validation bridge with one stop each (the picture's part needs the seed images: `scripts/evaluate_detectors.py --fetch`). Nothing is displayed and no camera exists. This is what CI runs | none |
+| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher; a run that the watch ends; then the synthetic rows, the synthetic boxes, the alignment targets and the canary's picture on the validation bridge with one stop each (the picture's part needs the seed images: `scripts/evaluate_detectors.py --fetch`); then the [headset window](#the-headset-window-item-l20-part-1)'s three flows offscreen, each worker on the validation bridge. Nothing is displayed and no camera exists. This is what CI runs | none |
 | `--synthetic-rows` | Step L-D3: one row, `count NNNN`, five times a second on the bridge's `--fixed-hud` mode, with scheduled stops in which no frame and no hide request is sent (the client's keepalive writes one show request per stop, which the bridge answers `no_image`) so that the bridge's own expiry is observed. The camera is never opened and no detector is loaded | source `synthetic`, step L-D3 |
 | `--synthetic-boxes` | Step L-D3 on the box panel: five named boxes (the orientation scene) five times a second, with the same scheduled stops. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D3, naming the panel |
 | `--synthetic-targets` | Step B4 on the box panel: one plain target at a time (centre, left, right, up, down) five times a second, a stop after each whole cycle; at least one stop. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step B4, naming the panel |
@@ -807,6 +807,141 @@ so that a camera run's report can be tied to it in time; the `updates`
 block counts the updates acknowledged and replaced. Whether the picture
 looks opaque in the headset, what the wearer sees and whether the Frame
 keeps up with a megabyte at 5 Hz are not known from the cloud.
+
+## The headset window (item L20, part 1)
+
+Since the owner's answer of 2026-11-28 ("Build the headset window
+(Recommended)") the wearer can run a displayed step alone in the headset,
+as the camera runs were run through the [camera guide](camera-guide.md):
+`camera_hud --window` puts a window on the Frame's desktop, worked with the
+controller's pointer, in front of the same run. It adds no capability and
+raises no bound: the window is a front end of `camera_hud`, the record, the
+scope and the driver are the terminal path's, and every other section of
+this guide applies unchanged. Part 1 drives three flows: the synthetic
+boxes (L-D3), and the camera steps L-D4 and L-D5 on the box panel. The
+canary and the alignment targets, each with its camera run under one Start,
+come in part 2.
+
+The window, screen by screen:
+
+1. The starting state: "Colour, stable" or "Something else"; the second
+   ends there with nothing launched.
+2. Every notice the terminal prints, in full, one page each, read whole
+   without scrolling: for a camera flow the helper's export notice, then the
+   panel's display notice; for the boxes their notice. Only the keyboard
+   wording differs: "Stop by pressing Stop ..." for Ctrl-C, "Pressing Start
+   starts this one run ..." for typing yes, and the export notice ends
+   "Press Start to continue." The last page adds what will happen and the
+   bounds. Start can be pressed once that page has been up five seconds,
+   counted down, and, with `--hold-start PATH`, once the Frame manager has
+   released it with `touch PATH` (as in the camera guide; ten minutes
+   unreleased ends the window with nothing launched).
+3. Pressing Start replaces the typed yes and nothing else: the record is
+   then verified and consumed, and only then is anything launched. A
+   refusal is shown in the window and reported exactly as at the terminal,
+   with the record unspent where it is unspent there.
+4. The run: the flow's instruction, the wearer's answers as buttons, and
+   Stop. For L-D3 the three checks of row G9 (the largest box at the top
+   left, the room seen between and inside the boxes, the counter going up
+   after the first pause) and whether the panel went blank in each pause,
+   each Yes or No. For L-D4 where the box is: on the bottle, touching it, or
+   off it. For L-D5 the window shows five places in turn as text (straight
+   ahead, left, right, up, down, about fifteen seconds each from the first
+   frame), which are the run's cues and are recorded as cue marks, and at
+   each place the wearer answers on, touching or off. Every press is
+   recorded with its time; an answer can be changed. Stop ends the run as
+   Ctrl-C does: the display is taken down by the run's own end, the report
+   says `cancelled` with reason `stop_button` and is saved.
+5. The watch after the run, `--watch-seconds` 10 by default and 30 for the
+   first run of each kind (nothing else is accepted), counted down, then
+   "Passthrough unchanged" or "Something changed" (asked once more). A
+   planned headset removal pauses it: "Taking the headset off", then
+   "Headset back on", and the count stands still in between.
+6. The result in words, and Close.
+
+The report is the terminal path's with a `window` block: the flow and the
+step, `confirmation: operator_window` (also in `command.confirmation`), the
+starting state, the notice pages shown, when Start was pressed, how the
+window ended, the start hold, the cues shown, every answer with its time and
+place, the final answers, and the watch with its pauses. Closed values and
+times only; no image, no free text. The window itself shows nothing derived
+from a camera frame: the run screen is the flow, the cues and the clock.
+`--window` needs `--report` and takes no `--cue`, `--key-marks` or
+`--mark-labels`.
+
+The synthetic boxes (L-D3), with the panel's record staged as above:
+
+```bash
+.venv-replay/bin/python scripts/camera_hud.py --synthetic-boxes --allow-hud-output \
+  --scope-record artifacts/camera-hud/scope-L-D3-panel.json \
+  --manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --seconds 90 --stops 3 --stop-seconds 3 \
+  --window --watch-seconds 30 --hold-start artifacts/camera-hud/l-d3-window-panel.go \
+  --report artifacts/camera-hud/l-d3-window-panel.json
+```
+
+The first boxes on the panel (L-D4), with the panel's L-D4 record staged as
+above:
+
+```bash
+ROTATION=90
+.venv-replay/bin/python scripts/camera_hud.py --camera \
+  --allow-camera-input --allow-hud-output \
+  --scope-record artifacts/camera-hud/scope-L-D4-panel.json \
+  --manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --step L-D4 --seconds 30 --fps 5 \
+  --layout head-fixed-box-panel-v1 \
+  --region 0.25,0.25,0.75,0.75 --rotation "$ROTATION" --alignment 1,1,0,0,0 \
+  --target-label bottle \
+  --window --watch-seconds 30 --hold-start artifacts/camera-hud/l-d4-window-panel.go \
+  --report artifacts/camera-hud/l-d4-window-panel.json
+```
+
+The acceptance run on the panel (L-D5) needs its own record:
+
+```bash
+ROTATION=90
+.venv-replay/bin/python scripts/checkpoint_manifest.py \
+  --verify artifacts/camera-hud/checkpoint-manifest.json &&
+.venv-replay/bin/python scripts/stage_scope_record.py --step L-D5 \
+  --layout head-fixed-box-panel-v1 --presence-watch required \
+  --region 0.25,0.25,0.75,0.75 --rotation "$ROTATION" --alignment 1,1,0,0,0 \
+  --approval OWNER-APPROVAL-IDENTIFIER --valid-minutes 60 \
+  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --out artifacts/camera-hud/scope-L-D5-panel.json
+```
+
+```bash
+ROTATION=90
+.venv-replay/bin/python scripts/camera_hud.py --camera \
+  --allow-camera-input --allow-hud-output \
+  --scope-record artifacts/camera-hud/scope-L-D5-panel.json \
+  --manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --step L-D5 --seconds 90 --fps 5 \
+  --layout head-fixed-box-panel-v1 \
+  --region 0.25,0.25,0.75,0.75 --rotation "$ROTATION" --alignment 1,1,0,0,0 \
+  --target-label bottle \
+  --window --hold-start artifacts/camera-hud/l-d5-window-panel.go \
+  --report artifacts/camera-hud/l-d5-window-panel.json
+```
+
+The Frame manager releases Start, on the owner's word, with the file the
+command names:
+
+```bash
+touch artifacts/camera-hud/l-d3-window-panel.go
+touch artifacts/camera-hud/l-d4-window-panel.go
+touch artifacts/camera-hud/l-d5-window-panel.go
+```
+
+Each `touch` is run only for the window that is open, once the companion
+work is ready; the three are listed together here for reference. The
+export notice the camera flows show still says to watch passthrough "for 30
+seconds afterwards", which is the helper's contract text; the window's watch
+is the one `--watch-seconds` sets. Whether the window and the panel get in
+each other's way in the headset, whether the wearer can press the buttons
+while holding the bottle, and how the window reads at the Frame's scale are
+not known from the cloud.
 
 ## The report
 

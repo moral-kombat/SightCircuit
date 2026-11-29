@@ -735,7 +735,7 @@ and presented, in the cycle's order, else `synthetic_targets_failed`; the
 picture's part needs the default seed picture, every update presented and a
 positive span from the first presented to the last, else
 `synthetic_picture_failed`, and the seed images fetched). The report's
-schema version is 5 since the picture's part (4 since the targets', 3 since
+schema version is 6 since the window's flows (5 since the picture's part, 4 since the targets', 3 since
 the watch's and the boxes' parts, 2 since the panel's). The presence watcher needs a running
 SteamVR, which a validation has not, so the camera passes hold their watch
 on a stand-in (`sightcircuit/camera/presence_standin.py`): the watcher's
@@ -878,6 +878,40 @@ sentence of 2026-11-28, "The approval record is marked as used (run id,
 step and time; no camera data)." The scope's ledger entry
 (`artifacts/scope-ledger/<run id>.json`, written when the record verifies)
 holds `run_id`, `step`, `consumed_utc` and `process_id`.
+
+**`--window`** (work-order item L20, part 1) is not a mode but a front end
+of three: `--synthetic-boxes`, and `--camera --step L-D4` or `L-D5` on the box
+panel (`display_guide.flow_for`; any other is refused by name,
+`window_flow_unsupported`, before anything is asked). `main` checks the
+arguments with `prepare`, the function the terminal path uses, then opens
+the window (`sightcircuit/hud/display_window.py`, PySide6) instead of
+asking for the typed yes. The window shows every notice the terminal would
+print, each through `confirmation.window_notice`, which replaces only the
+keyboard sentences (the Ctrl-C sentence by "Stop by pressing Stop ...", the
+typed-yes sentence by "Pressing Start starts this one run ...", the export
+notice's "Type yes to continue." by "Press Start to continue.") and refuses a
+notice that no longer holds them once each. Pressing Start launches the
+worker, `camera_hud --window-worker --window-worker-fd N`, which takes a token
+on the inherited descriptor (`runtime/window_worker.py`, moved out of
+`camera_guide` with the report and hold path checks), re-parses the same
+command line less the window's own options (`worker_arguments`, with L-D5's
+five places added as `--cue`s), runs `prepare` and then `execute`: the scope
+built and verified, the record consumed, the driver run, exactly as after a
+typed yes. Its only messages before the report are cue labels of the closed
+vocabulary (`CueRelay` turns the mark session's `CUE label` lines into
+them). Stop sets the worker's stop (`RecordedStop` and `relayed_stop` take
+it beside the signals), and `window_ended` makes such a run `cancelled` with
+reason `stop_button`, exit code 1; `command.confirmation` is
+`operator_window`. The report gains a `window` block
+(`display_guide.WINDOW_KEYS`) and is checked with it. `--hold-start PATH`
+(checked as `camera_guide` checks it) and `--watch-seconds` (10 or 30) belong
+to `--window`, which needs `--report` and takes no `--cue`, `--key-marks` or
+`--mark-labels`. `--validate` runs the three flows offscreen
+(`window_boxes`, `window_l_d4`, `window_l_d5`; validation schema 6): each
+window's worker runs on the validation bridge, the camera flows with the fake
+helper and the presence stand-in, and a part passes when the run completed
+from the window's Start with every answer and cue recorded and the watch
+held.
 
 **`--solve-alignment DISPLAY_REPORT RECOGNITION_REPORT`** is offline and
 launches nothing: `alignment_solver.solve` on a `--synthetic-targets` report
