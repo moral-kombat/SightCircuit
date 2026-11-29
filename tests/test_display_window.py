@@ -268,6 +268,10 @@ class RunWorkerKillTests(unittest.TestCase):
             while not up.exists():
                 self.assertLess(time.monotonic(), deadline, "the stand-in bridge did not start")
                 time.sleep(0.05)
+            from sightcircuit.overlay import BRIDGE_EXIT_SECONDS
+            from sightcircuit.runtime import window_worker
+            # The window waits for the group as long as the client waits for the bridge's paced retirement (#137).
+            self.assertEqual(window_worker.RETIRE_SECONDS, BRIDGE_EXIT_SECONDS)
             run.terminate()  # Ignored, as by a hung worker.
             run.kill(retire_seconds=10)
             self.assertEqual((run.process.returncode, run.retired), (-9, True))

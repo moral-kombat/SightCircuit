@@ -30,10 +30,30 @@
 #include <cstring>
 #include <fcntl.h>
 #include <string>
+#include <sys/prctl.h>
+#include <sys/resource.h>
 #include <unistd.h>
 #include <vector>
 
 namespace sightcircuit_lifecycle {
+// No core file (the consent rule): the core limit to 0, soft and hard, and the dumpable flag cleared, each read
+// back. Where the core pattern is a pipe (the Frame's is) the kernel does not apply the limit to the handler; the
+// flag is what keeps the process from being dumped. Exec resets the flag, so each program sets it for itself.
+struct CoreProtection {
+    bool core_limit_zero = false;
+    bool not_dumpable = false;
+    bool ok() const noexcept { return core_limit_zero && not_dumpable; }
+};
+inline CoreProtection forbid_core_files() noexcept {
+    CoreProtection protection;
+    rlimit none{};
+    rlimit now{};
+    protection.core_limit_zero = ::setrlimit(RLIMIT_CORE, &none) == 0 && ::getrlimit(RLIMIT_CORE, &now) == 0 &&
+                                 now.rlim_cur == 0 && now.rlim_max == 0;
+    protection.not_dumpable = ::prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0 && ::prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) == 0;
+    return protection;
+}
+
 constexpr int kWatchdogExitCode = 124;
 constexpr std::size_t kWatchdogMessageBytes = 2048;
 

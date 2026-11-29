@@ -26,7 +26,9 @@ import time
 
 HANDSHAKE_SECONDS = 5.0
 JOIN_SECONDS = 5.0  # How long the window waits for the worker's reader thread after the report.
-RETIRE_SECONDS = 10.0  # After a killed worker: how long its group (the bridge) has to retire on its death signal.
+# After a killed worker: how long its group (the bridge) has to retire on its death signal, as long as the client
+# itself waits for the bridge's paced retirement (``overlay.BRIDGE_EXIT_SECONDS``, since #137).
+RETIRE_SECONDS = 13.0  # Equal to ``overlay.BRIDGE_EXIT_SECONDS`` (pinned by ``tests/test_display_window.py``).
 
 
 def group_retired(group, seconds):

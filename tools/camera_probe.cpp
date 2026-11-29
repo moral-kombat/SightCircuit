@@ -14,6 +14,8 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include <sys/prctl.h>
+#include <sys/resource.h>
 
 namespace {
 
@@ -452,7 +454,19 @@ int main(int argc, char* argv[]) {
         exit_code = 64;
     } else {
         std::cerr << "Warning: " << kPassthroughWarning << '\n';
-        try {
+        // It reads camera frame buffers: no core file, the limit and the dumpable flag set and read back before
+        // anything is initialised, or no frame is read.
+        rlimit none{};
+        rlimit now{};
+        const bool core_limit_zero = ::setrlimit(RLIMIT_CORE, &none) == 0 && ::getrlimit(RLIMIT_CORE, &now) == 0 &&
+                                     now.rlim_cur == 0 && now.rlim_max == 0;
+        const bool not_dumpable = ::prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0 && ::prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) == 0;
+        report.set("core_limit_zero", Json(core_limit_zero));
+        report.set("not_dumpable", Json(not_dumpable));
+        if (!core_limit_zero || !not_dumpable) {
+            report.set("status", "core_files_not_prevented");
+            report.set("initialization", Json::object({{"status", "not_attempted"}}));
+        } else try {
             exit_code = probe(report);
         } catch (const std::bad_alloc&) {
             report.set("status", "allocation_failed");

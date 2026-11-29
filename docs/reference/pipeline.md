@@ -236,7 +236,11 @@ The primitive offers:
 - **Both signal modes, with the inherited-ignore policy as a parameter.**
   `RECORD_AND_POLL` is the guard's: the first signal is recorded and polled,
   and a signal the process was started with ignored is taken over anyway, so a
-  launcher can always be cancelled. `RAISE_ON_SIGNAL` is the agent runner's:
+  launcher can always be cancelled. Its set is SIGINT, SIGTERM, SIGHUP,
+  SIGQUIT and, since item L23, SIGTSTP. That changes Ctrl-Z for every user
+  of `guard.supervise` and `guard.cancellation` and for the camera helper's
+  supervision, not only `camera_hud`: Ctrl-Z now ends the supervised run,
+  with its teardown and report, instead of suspending it. `RAISE_ON_SIGNAL` is the agent runner's:
   the first signal raises `Cancelled` (which carries the finished report after
   the cleanup), and an inherited ignore stays ignored, as `nohup` intends.
 - **Progress streaming** on the report stream: a line

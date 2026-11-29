@@ -155,8 +155,28 @@ void emit_frame_expired(const ExpiryRecord& record) {
             event["hide_returned_ns"] = Json::UInt64(withdrawal->hide_returned_ns);
             event["hide_ok"] = withdrawal->hide_ok;
             if (!withdrawal->hide_ok) event["hide_error"] = withdrawal->hide_error;
-            event["api_visible_after_hide"] = withdrawal->visible_after;
+            event["api_visible_after_hide"] = withdrawal->visible_after;  // The instant answer, kept as it was.
             event["texture_cleared"] = withdrawal->texture_cleared;
+            if (withdrawal->hide_ok) {
+                // What settled the withdrawal and when, each after the hide returned: the API reading going false
+                // and the hidden event, both watched for the whole bound so one run answers both questions.
+                const auto after = [&](std::uint64_t at) {
+                    return at ? Json::Value(double(at > withdrawal->hide_returned_ns ? at - withdrawal->hide_returned_ns : 0) / 1e6)
+                              : Json::Value();
+                };
+                event["api_hidden_ns"] = withdrawal->api_hidden_ns ? Json::Value(Json::UInt64(withdrawal->api_hidden_ns)) : Json::Value();
+                event["hidden_event_ns"] = withdrawal->hidden_event_ns ? Json::Value(Json::UInt64(withdrawal->hidden_event_ns)) : Json::Value();
+                event["api_hidden_after_hide_ms"] = after(withdrawal->api_hidden_ns);
+                event["hidden_event_after_hide_ms"] = after(withdrawal->hidden_event_ns);
+                event["withdrawal_settled"] = withdrawal->settled();
+                event["already_not_visible"] = withdrawal->already_not_visible;
+                const char* by = withdrawal->settled_by();
+                event["settled_by"] = by ? Json::Value(by) : Json::Value();
+                event["settle_bound_ms"] = double(contract::kVisibilityEventBoundNs) / 1e6;
+                // The bridge's bound counts from the hide's return; the stop rule's allowance (row G9) from the
+                // frame's deadline. A reading can pass this one and fail that one.
+                event["settle_bound_from"] = "hide_returned";
+            }
         }
     }
     emit(event);
@@ -216,6 +236,16 @@ void emit_visibility_event_missing(std::uint32_t cycle, std::uint64_t waited_ns,
     line["waited_ns"] = Json::UInt64(waited_ns);
     emit(line);
 }
+void emit_visibility_api_reading(bool hide, std::uint32_t cycle, std::uint64_t request_ns, std::uint64_t turned_ns,
+                                 const char* outcome, bool validate) {
+    // When IsOverlayVisible first answered the requested state after the request (outcome "turned"), or why it
+    // was not seen to: "bound_passed", "superseded" (the next request came first) or "run_ended".
+    auto line = visibility_line("visibility_api_reading", cycle, validate);
+    line["hide"] = hide; line["request_ns"] = Json::UInt64(request_ns); line["outcome"] = outcome;
+    line["api_turned_ns"] = turned_ns ? Json::Value(Json::UInt64(turned_ns)) : Json::Value();
+    line["api_turned_after_request_ms"] = turned_ns ? Json::Value(double(turned_ns - request_ns) / 1e6) : Json::Value();
+    emit(line);
+}
 void record_run_end(Json::Value& report, const Overlay& overlay, bool marker, std::uint64_t marker_deadline_ns) {
     report["runtime_initialized"]=overlay.active || overlay.probe_active;
     if (marker) {
@@ -235,9 +265,46 @@ int record_cleanup(Json::Value& report, const Overlay& overlay, bool marker, boo
     report["clear_texture_returned_ok"]=overlay.retirement_attempted ? Json::Value(overlay.retirement.texture_cleared) : Json::Value();
     report["destroy_returned_ok"]=overlay.retirement_attempted ? Json::Value(overlay.retirement.destroyed) : Json::Value();
     report["runtime_shutdown_returned"]=overlay.shutdown_returned;
+    // The retirement's hide, confirmed by a reading or an event that belonged to it, or already hidden before it.
+    // False makes the cleanup unclean: the panel may still be up, and the wearer is asked.
+    report["retirement_hide_confirmed"]=overlay.retirement_attempted ? Json::Value(overlay.retirement_times.confirmed())
+                                                                     : Json::Value();
+    if (overlay.retirement_attempted || overlay.shutdown_returned) {
+        // The paced retirement's sequence, on the bridge's monotonic clock (0 when a step did not run), how the hide
+        // was confirmed and after how long, and the settles actually waited: one Frame run shows the whole order.
+        const auto& t = overlay.retirement_times;
+        const auto ns = [](std::uint64_t value) { return value ? Json::Value(Json::UInt64(value)) : Json::Value(); };
+        const auto ms = [](std::uint64_t from, std::uint64_t to) {
+            return from && to >= from ? Json::Value(double(to - from) / 1e6) : Json::Value();
+        };
+        Json::Value& times = report["retirement_times"];
+        times["hide_called_ns"] = ns(t.hide_called_ns); times["hide_returned_ns"] = ns(t.hide_returned_ns);
+        times["hide_confirmed_by"] = t.hide_confirmed_by ? Json::Value(t.hide_confirmed_by) : Json::Value();
+        times["already_not_visible"] = t.already_not_visible;
+        times["api_hidden_ns"] = ns(t.api_hidden_ns); times["hidden_event_ns"] = ns(t.hidden_event_ns);
+        times["api_hidden_after_hide_ms"] = ms(t.hide_returned_ns, t.api_hidden_ns);
+        times["hidden_event_after_hide_ms"] = ms(t.hide_returned_ns, t.hidden_event_ns);
+        times["hide_confirmed_after_ms"] = ms(t.hide_returned_ns, t.hide_confirmed_ns);
+        times["clear_called_ns"] = ns(t.clear_called_ns); times["clear_returned_ns"] = ns(t.clear_returned_ns);
+        times["destroy_called_ns"] = ns(t.destroy_called_ns); times["destroy_returned_ns"] = ns(t.destroy_returned_ns);
+        times["shutdown_called_ns"] = ns(t.shutdown_called_ns); times["shutdown_returned_ns"] = ns(t.shutdown_returned_ns);
+        times["settle_after_hide_ms"] = ms(t.hide_confirmed_ns ? t.hide_confirmed_ns : t.hide_returned_ns, t.clear_called_ns);
+        times["settle_after_clear_ms"] = ms(t.clear_returned_ns, t.destroy_called_ns);
+        times["settle_after_destroy_ms"] = ms(t.destroy_returned_ns, t.shutdown_called_ns ? t.shutdown_called_ns : t.settled_after_destroy_ns);
+        times["settle_targets_ms"] = Json::Value(Json::arrayValue);
+        for (const auto value : {kRetireSettleAfterHideMs, kRetireSettleAfterClearMs, kRetireSettleAfterDestroyMs})
+            times["settle_targets_ms"].append(Json::UInt64(value));
+        times["hide_confirm_bound_ms"] = double(contract::kVisibilityEventBoundNs) / 1e6;
+    }
     report["physical_display_recovery_verified"]=false;
     report["cleanup_ok"]=ok;
-    if (!ok) { report["status"]="cleanup_failure"; exit_code=1; }
+    if (!ok) {
+        // An error that ended the run keeps its status and name; the cleanup's own failure is named beside it.
+        if (!(report.isMember("status") && report["status"].asString()=="error")) report["status"]="cleanup_failure";
+        if (overlay.retirement_attempted && !overlay.retirement_times.confirmed())
+            report["cleanup_failure_reason"]="retirement_hide_unconfirmed";
+        exit_code=1;
+    }
     report["exit_code"]=exit_code;
     return exit_code;
 }

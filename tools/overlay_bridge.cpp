@@ -72,9 +72,19 @@ int main(int argc, char* argv[]) {
         report["error"]=error.what(); report["exit_code"]=argc==1 ? 3 : 64;
         emit(report); return argc==1 ? 3 : 64;
     }
-    // SIGQUIT too: a terminal's Ctrl-\ reaches this foreground process as Ctrl-C does, and must take the tile down.
+    // The terminal's signals reach this foreground process as they reach the command: Ctrl-C, Ctrl-\ and the
+    // hang-up of a closed terminal each take the tile down (hide, clear, destroy) like SIGTERM. Ctrl-Z (and a
+    // background job's terminal access) must not stop this process with the tile up: they are ignored, and the
+    // command, which takes Ctrl-Z as a stop, tells the bridge to retire.
     std::signal(SIGINT,stop_signal); std::signal(SIGTERM,stop_signal); std::signal(SIGQUIT,stop_signal);
+    std::signal(SIGHUP,stop_signal);
+    std::signal(SIGTSTP,SIG_IGN); std::signal(SIGTTIN,SIG_IGN); std::signal(SIGTTOU,SIG_IGN);
     std::signal(SIGPIPE,SIG_IGN);
+    // It may hold recording frames (replay_window --overlay): no core file, set and checked before anything.
+    if (!lifecycle::forbid_core_files().ok()) {
+        report["event"]="error"; report["error"]="core_files_not_prevented";
+        report["exit_code"]=1; emit(report); return 1;
+    }
     if (!lifecycle::install_watchdog()) {
         report["event"]="error"; report["error"]="watchdog_unavailable";
         report["exit_code"]=1; emit(report); return 1;

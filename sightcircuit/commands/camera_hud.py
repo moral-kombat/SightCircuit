@@ -24,8 +24,8 @@ never serves the other synthetic modes nor they it. The wearer holds the
 bottle inside each target while ``camera_guide --script targets`` records,
 without display, where it is in the camera's picture.
 ``--synthetic-picture`` is step L-D2's canary (owner decision of 2026-11-28,
-item L21): the letterboxed public seed picture (``--image-id``, an id of
-``evaluation/seed.json``, verified by its SHA-256 before it is decoded) on
+item L21): the letterboxed public seed picture (the one documented picture,
+``still_panel.DEFAULT_IMAGE_ID``, verified by its SHA-256 before it is decoded) on
 the panel through the same driver, under a record for L-D2 that never serves
 the other modes nor they it. The picture is opaque and covers the middle of
 the view; no camera is opened and nothing is detected.
@@ -671,8 +671,18 @@ def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, br
                                  max_output_seconds=None if validation_only else output_bound(run_scope),
                                  layout=camera_stage.box_layout() if boxes or targets or picture else None)
     if picture:
-        driver = synthetic_picture.SyntheticPicture(client, image_id=image_id, seconds=seconds, stops=stops,
-                                                    stop_seconds=stop_seconds)
+        try:
+            driver = synthetic_picture.SyntheticPicture(client, image_id=image_id, seconds=seconds, stops=stops,
+                                                        stop_seconds=stop_seconds)
+        except (OSError, ValueError) as error:
+            # The picture changed (or went) since the command checked it: refused by name, with nothing launched and
+            # the record unspent, as before the typed answer.
+            reason = (SEED_IMAGES_MISSING if isinstance(error, FileNotFoundError) else
+                      camera_stage._identifier(str(error).split(":")[0], "still_panel_seed_image_unreadable"))
+            report = refused_before_start(mode, reason, PICTURE_BLOCKS, synthetic_picture.REPORT_KIND)
+            report["command"].update(confirmation=command["confirmation"], seconds_requested=seconds,
+                                     fps_requested=synthetic_rows.UPDATE_HZ, stops_requested=stops)
+            return finish(report, PICTURE_BLOCKS, mode)
     elif targets:
         driver = synthetic_targets.SyntheticTargets(client, seconds=seconds, dwell_seconds=dwell_seconds,
                                                     stop_seconds=stop_seconds)
@@ -794,7 +804,9 @@ def validate(helper=None, bridge=None):
               "camera_opened": False, "command": command, "helper": None, "camera": None, "camera_panel": None,
               "presence_end": None, "synthetic_rows": None, "synthetic_boxes": None, "synthetic_targets": None,
               "synthetic_picture": None, "window_boxes": None, "window_l_d4": None, "window_l_d5": None}
-    if not coredump.holds(command):  # A live run here would refuse: so does its validation, by name.
+    refused = coredump.apply_or_refuse()  # Applied here, as a live run applies it: refused by name when it cannot hold.
+    command.update(coredump.status())  # The state after applying, on either path.
+    if refused:
         report["reason"] = command["refusal"] = coredump.REFUSAL
         return finish(report, VALIDATION_BLOCKS, "validate")
     described = describe_helper(helper)
@@ -1331,9 +1343,6 @@ def build_parser():
                              "frame is sent (default 3; 0 for --synthetic-picture)")
     parser.add_argument("--stop-seconds", type=float, metavar="SECONDS",
                         help="--synthetic-rows: the length of each stop (default 3)")
-    parser.add_argument("--image-id", metavar="SEED_ID",
-                        help=f"--synthetic-picture: an image id of evaluation/seed.json (default "
-                             f"{still_panel.DEFAULT_IMAGE_ID}), verified by its SHA-256 before it is decoded")
     parser.add_argument("--dwell-seconds", type=float, metavar="SECONDS",
                         help=f"--synthetic-targets: how long each target is shown (default "
                              f"{synthetic_targets.DWELL_SECONDS:g}, {synthetic_targets.DWELL_LIMITS[0]:g} to "
@@ -1433,8 +1442,6 @@ def prepare(parser, args):
     synthetic = ("--synthetic-rows" if args.synthetic_rows else "--synthetic-boxes" if args.synthetic_boxes else
                  "--synthetic-targets" if args.synthetic_targets else
                  "--synthetic-picture" if args.synthetic_picture else None)
-    if args.image_id is not None and not args.synthetic_picture:
-        parser.error("--image-id belongs to --synthetic-picture")
     if synthetic:
         if camera_only:
             parser.error(f"{synthetic} never opens the camera and takes no camera arguments")
@@ -1448,7 +1455,7 @@ def prepare(parser, args):
         if not args.synthetic_targets and args.dwell_seconds is not None:
             parser.error("--dwell-seconds belongs to --synthetic-targets")
         stops = (0 if args.synthetic_picture else 3) if args.stops is None else args.stops
-        image_id = still_panel.DEFAULT_IMAGE_ID if args.image_id is None else args.image_id
+        image_id = still_panel.DEFAULT_IMAGE_ID  # The one picture L-D2 shows; its record does not name another.
         dwell_seconds = synthetic_targets.DWELL_SECONDS if args.dwell_seconds is None else args.dwell_seconds
         if args.synthetic_boxes and stops < 1:
             # The centre box counts only after the first stop: without one a frozen picture looks live.
@@ -1476,7 +1483,7 @@ def prepare(parser, args):
                     ObservedFrameClient(DEFAULT_BRIDGE, validation_only=True, layout=camera_stage.box_layout()),
                     image_id=image_id, seconds=args.seconds, stops=stops, stop_seconds=stop_seconds)
             except (OSError, ValueError) as error:
-                parser.error(f"--image-id: {error}")
+                parser.error(f"--synthetic-picture: {error}")
     else:
         if args.dwell_seconds is not None:
             parser.error("--dwell-seconds belongs to --synthetic-targets")
@@ -1634,7 +1641,7 @@ def main(argv=None):
         not_view = (args.allow_camera_input, args.directions is not None, args.orientation, args.target_label, args.cue,
                     args.key_marks, args.mark_labels, args.step, args.fps is not None, args.detector is not None,
                     args.threshold is not None, args.layout is not None, args.alignment is not None, args.helper)
-        if any(not_view) or rows_only or device_only or args.image_id is not None:
+        if any(not_view) or rows_only or device_only:
             parser.error("--solve-alignment reads two reports and takes only --region, --rotation, "
                          "--accept-validation-reports and --report")
         try:
@@ -1649,7 +1656,7 @@ def main(argv=None):
     if args.accept_validation_reports:
         parser.error("--accept-validation-reports belongs to --solve-alignment")
     if args.validate:
-        if camera_only or rows_only or device_only or args.image_id is not None:
+        if camera_only or rows_only or device_only:
             parser.error("--validate takes no run arguments")
         report = validate(args.helper)
         save = True

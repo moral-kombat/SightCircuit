@@ -1672,7 +1672,7 @@ class FixedHudStageTests(StageCase):
         self.assertEqual(uploads, len(sent))
         for event in report["frame_expired"]["events"]:
             self.assertEqual((event["outcome"], event["hide_ok"], event["api_visible_after_hide"],
-                              event["texture_cleared"]), ("hidden", True, False, True))
+                              event["texture_cleared"]), ("hidden", True, False, False))
             self.assertLess(event["hide_returned_after_deadline_ms"], (BRIDGE_INPUT_POLL_NS + MARGIN_NS) / 1e6)
 
     def test_rows_are_shown_empty_rows_hide_the_tile_and_the_next_rows_show_it_again(self):
@@ -1713,7 +1713,7 @@ class FixedHudStageTests(StageCase):
         event = report["frame_expired"]["events"][0]
         self.assertEqual((event["frame_id"], event["deadline_ns"], event["outcome"], event["hide_ok"],
                           event["api_visible_after_hide"], event["texture_cleared"]),
-                         (1, self.queued[0]["expires_ns"], "hidden", True, False, True))
+                         (1, self.queued[0]["expires_ns"], "hidden", True, False, False))
         self.assertGreaterEqual(event["hide_called_ns"], event["deadline_ns"])
         self.assertLess(event["hide_returned_after_deadline_ms"], (BRIDGE_INPUT_POLL_NS + MARGIN_NS) / 1e6)
         self.assertEqual(report["frame_expired"]["hide_times_reported"], True)
@@ -1765,6 +1765,16 @@ class FixedHudStageTests(StageCase):
         self.assert_retired(report)
         self.assert_both_children_closed(report)
 
+
+    def test_a_detector_failure_with_a_signal_recorded_stays_an_error(self):
+        # Python review of L23, item 2: the bridge retires cleanly by itself, and a signal is recorded, but the
+        # detector failed on its third call after frames were shown. That failure wins; the signal is still said.
+        report = self.stage(ScriptedDetector(fail_on=3), limits={"fps": 5, "max_seconds": 20, "max_frames": 100},
+                            signalled=lambda: True).run()
+        self.assertEqual((report["status"], report["reason"], report["error_type"], report["end"]["signal_recorded"]),
+                         ("error", "camera_hud_run_failed", "RuntimeError", True))
+        self.assertGreater(report["frames"]["sent"], 0)
+        self.assert_retired(report)
 
     def test_the_ledger_agrees_with_the_fake_runtimes_visible_time_when_uploads_are_slow(self):
         """A steady label at 5 a second for 5 s, with every upload stalled in the runtime.

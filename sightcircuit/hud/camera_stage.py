@@ -163,7 +163,8 @@ REPORT_BLOCKS = {
                "retransmitted", "refused", "expired", "expired_in_upload"),
     "deadlines": ("cap_ms", "max_deadline_after_observation_ms", "within_cap"),
     "end": ("run_start_ns", "ended_ns", "timebase", "tile_already_down", "hide_written_ns", "hide_written_after_end_ms",
-            "bridge_hide_returned_ns", "bridge_hide_after_end_ms", "bridge_ended_first", "bridge_left_on_signal"),
+            "bridge_hide_returned_ns", "bridge_hide_after_end_ms", "bridge_ended_first", "bridge_left_on_signal",
+            "signal_recorded"),
     "timings": ("percentile_method", "input_age_ms", "inference_ms", "processing_ms", "result_age_ms", "output_age_ms",
                 "capture_to_display_age_ms"),
     # This side's own work per result, step by step (``STEPS``), beside the pipeline's ``stage_ms``.
@@ -182,7 +183,7 @@ REPORT_BLOCKS = {
     "bridge": (*CLOSE_REPORT_FIELDS, "started", "mode", "frames_submitted", "frames_replaced", "frames_withdrawn",
                "frames_expired_before_send", "frames_retransmitted", "take_downs", "shows", "keepalives",
                "visibility_requests", "settings_sent", "frames_presented", "frames_refused", "error", "lines",
-               "first_frame", "launched_ns", "ready_ns", "final_report"),
+               "first_frame", "launched_ns", "ready_ns", "final_report", "visibility_latency"),
     # The presence watch on the displayed path (item L17): SteamVR's headset-off signal beside the bridge and the
     # helper. Counts, closed names and times on the host's monotonic clock; no text from the watcher.
     "presence_watch": PRESENCE_KEYS,
@@ -1277,7 +1278,9 @@ class CameraHudStage:
     def _client_reason(self):
         """A code for the client's error: the bridge's own word when it is one, else which side failed."""
         gone = self.client.final_report is None or self.client.forced_termination
-        return _identifier(self.client.error, "overlay_bridge_failed" if gone else "overlay_client_failed")
+        native = (self.client.final_report or {}).get("error") if isinstance(self.client.final_report, dict) else None
+        return (_identifier(native, None) or  # The bridge's own word first (its retirement is paced, item L23).
+                _identifier(self.client.error, "overlay_bridge_failed" if gone else "overlay_client_failed"))
 
     def _signalled(self):
         """Whether a stop signal ended this run: the helper's supervision took one, or the caller recorded one."""
@@ -1299,14 +1302,31 @@ class CameraHudStage:
         this side's writer is still writing; the write then fails. That run
         was cancelled, not failed, and its bridge cleaned up.
         """
-        return bool(self.client.error) and self._signalled() and self._bridge_retired_itself()
+        # Also a bridge that ended cleanly while it was still starting (the client saw it end without an error,
+        # before its ready or before any frame was sent). Never when the driver itself failed: a driver failure
+        # wins over a signal in the status, and the signal is still reported (``signal_recorded``).
+        if not (self._signalled() and self._bridge_retired_itself()) or self._driver_failed():
+            return False
+        return bool(self.client.error) or (self.client.done.is_set() and self._bridge_still_starting())
+
+    def _bridge_still_starting(self):
+        """The bridge never acknowledged its ready, or no frame was sent to it."""
+        return not self.client.acknowledged or self.client.frames_sent == 0
+
+    def _driver_failed(self):
+        """A failure of the run's own driving, not the client's error nor its start refused by the bridge leaving."""
+        failure = self.failure
+        # The sink raises the client's error, or that the client is not running, when the client went first.
+        return (failure is not None and self.client.acknowledged
+                and str(failure) not in (str(self.client.error), "observed_frame_client_not_running"))
 
     def _outcome(self):
         source, pipeline, failure = self.source, self.pipeline, self.failure
         excused = self._excused()
-        if self.client.error and not excused:
+        driver_failed = self._driver_failed()
+        if self.client.error and not excused and not (driver_failed and self._signalled()):
             return "error", self._client_reason()
-        if failure is not None and not (excused and str(failure) == str(self.client.error)):
+        if failure is not None and not excused:  # A driver failure is never excused (``_excused``).
             return "error", (_identifier(getattr(failure, "reason", None), None)
                              or _identifier(str(failure), "camera_hud_run_failed"))
         if source.status == "presence_ended":
@@ -1398,7 +1418,7 @@ class CameraHudStage:
                 "bridge_hide_returned_ns": returned, "bridge_hide_after_end_ms": after(returned),
                 "bridge_ended_first": self.bridge_ended_first,
                 # The client's error is only the bridge having retired cleanly on the signal that ended the run.
-                "bridge_left_on_signal": self._excused()}
+                "bridge_left_on_signal": self._excused(), "signal_recorded": self._signalled()}
 
     def _presence_block(self, end):
         """The presence watch's block: whether it was armed, what ended, and how long the hide took from the signal."""
@@ -1485,6 +1505,9 @@ class CameraHudStage:
             bridge_block["launched_ns"] = getattr(client, "launched_ns", None)  # The output bound's origin.
             bridge_block["ready_ns"] = getattr(client, "ready_ns", None)
             bridge_block["final_report"] = report_value({**native, "bridge_error": native.get("error")}, withheld)
+            # Each take-down's and show's answer from the runtime: event and API reading, after the request.
+            bridge_block["visibility_latency"] = (report_value(client.visibility_latency(), withheld)
+                                                  if hasattr(client, "visibility_latency") else None)
         source_ok = source_report.get("cleanup_ok") is True or self._nothing_launched
         # Confirmed by the client, or the bridge retired itself cleanly on the signal that ended the run.
         bridge_ok = bridge is not None and (bridge.get("cleanup_confirmed") is True or self._excused())

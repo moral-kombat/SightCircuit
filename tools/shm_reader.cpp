@@ -210,7 +210,9 @@ int main(int argc, char** argv) {
             throw std::runtime_error("core_files_not_prevented");
         const pid_t parent = getppid();
         if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent) throw std::runtime_error("parent_lifetime_changed");
-        std::signal(SIGINT, stop); std::signal(SIGTERM, stop); std::signal(SIGQUIT, stop);  // Ctrl-\\ is a stop too.
+        // Ctrl-\\ and a closed terminal's hang-up are stops too; Ctrl-Z never leaves the reader suspended.
+        std::signal(SIGINT, stop); std::signal(SIGTERM, stop); std::signal(SIGQUIT, stop); std::signal(SIGHUP, stop);
+        std::signal(SIGTSTP, SIG_IGN);
         run(options, source, result, last);
     } catch (const std::exception& error) { result.status = "error"; result.reason = error.what(); result.code = 1; }
     result.cleanup = source.close();
