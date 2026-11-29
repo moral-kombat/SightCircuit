@@ -713,7 +713,11 @@ spaced (the middle's offset from the ends' midpoint over 0.0396) or middle
 targets that disagree (over 0.075), on both axes, derived from an assumed
 holding precision of 0.03 of the panel (how well a person fits a bottle to
 a box; to be checked against the first device run's spreads and residuals),
-so that about 3 honest runs in 100 are refused, a degenerate or mirrored
+so that about 3 honest runs in 100 are refused at frame noise up to 0.004
+(more with noisier frames, about 8 in 100 at 0.012, and about half on a
+footprint much smaller than the frame, since the checks are in panel
+fractions and a small footprint magnifies the camera's noise), a
+degenerate or mirrored
 fit, a rotation that looks a quarter or a half turn off, a region too small
 and numbers outside the alignment's limits.
 
@@ -738,9 +742,14 @@ plane):
   unnoticed by up to its own width plus the precision (0.139; further off,
   the bottle visibly misses its box) and the other four within the
   precision; it is the worst over every camera mapping consistent with the
-  matches (about 0.12 to 0.16 in the span and 0.2 to 0.28 at the edge). It
-  covers every accepted run of the seeded experiment in
-  `tests/test_synthetic_targets.py`.
+  matches, with each median's noise added to the widths and the result
+  rounded up (over 390 honest accepted runs, 5 to 95 in 100 between 0.097
+  and 0.191 in the span, median 0.142, and between 0.172 and 0.322 at the
+  edge, median 0.242). It covers every accepted run of the seeded
+  experiments in `tests/test_synthetic_targets.py`, corner holdings with
+  frame noise included. When the widths reach the spacing of the places,
+  the consistent mappings are unbounded and the solve is refused
+  (`worst_case_<axis>_unbounded`) rather than given a number.
 
 A solve that passes the consistency checks is for a scope record
 (`for_scope_record: true`), whatever the two estimates say; `staging` puts
@@ -767,10 +776,16 @@ planned updates less two, times 0.2 s, less 50 ms, to the planned updates
 less one, times 0.2 s, plus 250 ms). A replaced update elsewhere, a stop not
 within its bound or a segment cut short costs only the segments it
 touched; the solution lists them in `segments_skipped` with the reason
-(`updates_missing`, `span_off_cadence`) and what the run lacked in
+(`updates_missing`, `span_off_cadence`, or `overlaps_previous` for a
+segment that begins before the previous one's last presentation) and what
+the run lacked in
 `display_notes` (`display_not_complete`, `stops_not_within_bound`,
 `display_stopped_early`), and a target left without an intact segment is
-refused by name. A `cancelled` or `error` display run stays refused
+refused by name. From the device command only the first of these
+relaxations is reachable: `camera_hud` reports a synthetic run ended by a
+signal as `cancelled`, so a display report of status `stopped` comes only
+from another producer, and what the solver accepts there is a `completed`
+run with `complete: false`. A `cancelled` or `error` display run stays refused
 (`display_report_status_not_usable`): it ended on a signal or a failure
 whose cause the report does not give, and the wearer may have stopped
 holding before its last times.
@@ -780,8 +795,9 @@ It reads both inputs as files from a device: a camera run that is not
 `--accept-validation-reports`, for tests and rehearsals; the solution says
 `validation_only` either way, and such a solve's status is
 `rehearsal_solved` with `for_scope_record: false`), a segment whose box is
-not the target's own, whose times are malformed, out of order or
-overlapping, and two reports whose clock anchors (a monotonic time with the
+not the target's own, whose target is not the plan's for its index (the
+cycle's order), whose index or times are malformed or out of order, and two
+reports whose clock anchors (a monotonic time with the
 wall-clock time read with it) differ in offset by more than 2 s, so not
 from one boot, are each refused by name. The solution names both input
 files by SHA-256 and size, so the numbers that go into a scope record name

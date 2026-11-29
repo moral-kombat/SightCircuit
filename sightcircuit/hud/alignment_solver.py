@@ -107,12 +107,13 @@ SLACK = (0.03, 0.03)
 # Evenly spaced: the middle's offset from the ends' midpoint is mean(h_mid) - (h_low + h_high) / 2 for holding
 # offsets h. Each h uniform within +-slack has variance slack**2 / 3, so the offset's is slack**2 * (1/9 + 1/6) =
 # 5 slack**2 / 18, a standard deviation of 0.527 slack, plus the medians' noise; its 99th percentile, two-sided, is
-# about 1.32 slack (simulated). The bound is 1.32 slack on both axes, 0.0396: an end held 0.10 of the panel off
-# outward gives 0.0417 and is refused, as is anything larger or inward.
+# about 1.32 slack (simulated). The bound is 1.32 slack on both axes, 0.0396. It refuses an end held 0.10 of the panel
+# off outward only about half the time (54 to 61 in 100 in the seeded table): five matches cannot tell that from a
+# wider footprint, which is why the worst-case landing estimate exists.
 SPACING_BOUND = tuple(round(1.32 * slack, 4) for slack in SLACK)
 # The middle agree: three offsets within +-slack differ by at most 2 slack; the ends' scale (itself off by up to
 # 2 slack in 0.5) and the medians' noise widen that to about 2.5 slack: 0.075. A middle target held 0.10 off is
-# refused.
+# refused in about 96 runs in 100 (the seeded table), not always.
 MIDDLE_BOUND = tuple(round(2.5 * slack, 4) for slack in SLACK)
 # A rotation a quarter turn off is called so only when the direct lines fit worse than this (root mean square, in
 # panel fractions): far beyond any honest holding.
@@ -211,9 +212,11 @@ def display_segments(report, *, accept_validation=False):
     time order; ``facts`` holds ``validation_only``, the clock offset of the
     report's anchor, the segments skipped and why, and notes on what the run
     lacked. Only ``null`` means never presented: any other time that is not a
-    plain monotonic ``int`` is refused, as is a segment out of time order or
-    overlapping another, and a box that is not the solver's own box for its
-    target.
+    plain monotonic ``int`` is refused, as is a segment whose target is not the
+    plan's for its index (the targets in order, round again), one that begins
+    no later than the one before it, and a box that is not the solver's own box
+    for its target. A segment that begins inside the previous one's span (a
+    late last presentation) is skipped (``overlaps_previous``).
 
     The solver asks only for what it uses (``segment_intact``). A run that
     ended on its schedule (``completed``) or on a stop (``stopped``) is solved
@@ -250,10 +253,18 @@ def display_segments(report, *, accept_validation=False):
     offset = _anchor(block.get("anchor"))
     if offset is None:
         raise SolveRefused("display_report_anchor_invalid")
-    names, segments, skipped, last_seen = [name for name, _ in TARGETS], [], [], None
+    names, segments, skipped, last_seen, last_first, last_index = [name for name, _ in TARGETS], [], [], None, None, 0
     for event in block["events"]:
         if type(event) is not dict or type(event.get("target")) is not str or event["target"] not in names:
             raise SolveRefused("display_report_segment_invalid")
+        index = event.get("index")
+        if type(index) is not int or not 1 <= index <= MAX_SEGMENTS:
+            raise SolveRefused("display_report_segment_invalid")
+        if index <= last_index:
+            raise SolveRefused("display_report_segments_out_of_order")
+        last_index = index
+        if event["target"] != names[(index - 1) % len(names)]:
+            raise SolveRefused("display_report_segment_not_the_plan")  # The plan cycles the targets in order.
         counts = [event.get(key) for key in ("planned_updates", "updates", "presented")]
         if (any(type(count) is not int for count in counts) or not 1 <= counts[0] <= MAX_SEGMENT_UPDATES
                 or not 0 <= counts[2] <= counts[1] <= counts[0]):
@@ -268,13 +279,14 @@ def display_segments(report, *, accept_validation=False):
             continue  # Never presented: nothing to join.
         if _ns(first) is None or _ns(last) is None or last < first:
             raise SolveRefused("display_report_segment_time_invalid")
-        if last_seen is not None and first <= last_seen:
-            raise SolveRefused("display_report_segments_out_of_order")
-        last_seen = last
-        reason = segment_intact(counts[0], counts[2], last - first)
+        if last_first is not None and first <= last_first:
+            raise SolveRefused("display_report_segments_out_of_order")  # Begins no later than the one before.
+        overlaps = last_seen is not None and first <= last_seen
+        last_first, last_seen = first, max(last, last_seen or 0)
+        # A segment that begins inside the previous one's span (a late last presentation) is skipped, not the solve.
+        reason = "overlaps_previous" if overlaps else segment_intact(counts[0], counts[2], last - first)
         if reason is not None:
-            skipped.append({"index": event.get("index") if type(event.get("index")) is int else None,
-                            "target": name, "reason": reason})
+            skipped.append({"index": index, "target": name, "reason": reason})
             continue
         segments.append((name, first, last))
     return segments, {"validation_only": validation, "clock_offset_ns": offset, "skipped": skipped[:MAX_SEGMENTS],
@@ -420,26 +432,36 @@ def _vertices(constraints):
 def worst_landing(points, fit):
     """The worst landing error on one axis, in panel fractions, that these matches allow; ``{"span", "edge"}``.
 
-    ``points`` are the five targets' ``(P, u, s)``: the panel place, the median upright place and the precision it
-    was held to. ``fit`` is the solver's line ``panel = a + b * upright``. A camera mapping ``u = c + k (P + h)`` is
-    consistent with the matches when every target but at most one has ``|h| <= s``: five matches cannot tell an end
-    target held outward from a wider footprint, so one target is let go, whichever it is. A bottle truly at panel
-    place ``P`` is then drawn at ``a + b (c + k P)``; the error is linear in ``(c, k)`` and in ``P``, so its worst
-    lies at a corner of the set of consistent mappings and at an end of the panel interval asked: the targets'
-    span (0.25 to 0.75) or the whole panel (0 to 1). ``None`` when no mapping is consistent: then more than one
-    target was held off and nothing bounds the error.
+    ``points`` are the five targets' ``(P, u, s, f)``: the panel place, the median upright place, the precision it
+    was held to and how far it may have been held off if it is the one let go (each including its median's own
+    noise). ``fit`` is the solver's line ``panel = a + b * upright``. A camera mapping ``u = c + k (P + h)`` is
+    consistent with the matches when every target but at most one has ``|h| <= s`` and that one ``|h| <= f``: five
+    matches cannot tell an end target held outward from a wider footprint, so one target is let go, whichever it
+    is. A bottle truly at panel place ``P`` is then drawn at ``a + b (c + k P)``; the error is linear in ``(c, k)``
+    and in ``P``, so its worst lies at a corner of the set of consistent mappings and at an end of the panel
+    interval asked: the targets' span (0.25 to 0.75) or the whole panel (0 to 1). The bound is rounded up, so the
+    reported number is never below the computed one.
+
+    ``unbounded`` when the set has no far corner: if the five intervals ``[P - w, P + w]`` share a point ``t``,
+    every mapping with ``c = -k t`` and ``k`` as large as one likes is consistent (the widths have reached the
+    places' spacing, ``0.25`` for neighbours), and nothing bounds the error. ``None`` values without it when no
+    mapping is consistent: then more than one target was held off.
     """
     a, b = fit
-    corners = []
+    corners, unbounded = [], False
     for free in range(len(points)):
-        corners += _vertices([(place, upright, max(width, FREE_TARGET_LIMIT) if index == free else width)
-                              for index, (place, upright, width) in enumerate(points)])
-    if not corners:
-        return {"span": None, "edge": None}
+        constraints = [(place, upright, held_off if index == free else width)
+                       for index, (place, upright, width, held_off) in enumerate(points)]
+        if max(place - width for place, _, width in constraints) <= min(place + width for place, _, width in constraints):
+            unbounded = True
+        corners += _vertices(constraints)
+    if unbounded or not corners:
+        return {"span": None, "edge": None, "unbounded": unbounded}
 
     def worst(low, high):
-        return max(abs(a + b * (c + k * place) - place) for c, k in corners for place in (low, high))
-    return {"span": round(worst(0.25, 0.75), 4), "edge": round(worst(0.0, 1.0), 4)}
+        value = max(abs(a + b * (c + k * place) - place) for c, k in corners for place in (low, high))
+        return math.ceil(value * 10_000 - 1e-9) / 10_000
+    return {"span": worst(0.25, 0.75), "edge": worst(0.0, 1.0), "unbounded": False}
 
 
 def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTLE_SECONDS, end_seconds=END_SECONDS,
@@ -560,9 +582,11 @@ def solve(display, recognition, *, rotation=0, region=None, settle_seconds=SETTL
         # Worst, if one target was held off unnoticed: every camera mapping consistent with these matches when four
         # targets were held within the precision (widened by three times their medians' own error) and one up to
         # ``FREE_TARGET_LIMIT`` (``worst_landing``).
-        points = [(centre[index], matches[name][1][index], SLACK[index] + 3 * noise[name])
-                  for name, centre in TARGETS]
+        points = [(centre[index], matches[name][1][index], SLACK[index] + 3 * noise[name],
+                   FREE_TARGET_LIMIT + 3 * noise[name]) for name, centre in TARGETS]
         worst[axis] = worst_landing(points, fit[axis])
+        if worst[axis]["unbounded"]:
+            refusals.append(f"worst_case_{axis}_unbounded")
     (ax, bx), (ay, by) = fit["x"], fit["y"]
     upright = (-ax / bx, -ay / by, (1 - ax) / bx, (1 - ay) / by)
     footprint = raw_region(upright, rotation)
