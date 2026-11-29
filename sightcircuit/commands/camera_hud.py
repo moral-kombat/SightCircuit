@@ -956,9 +956,9 @@ def validate(helper=None, bridge=None):
 WINDOW_WORKER_FLAG, WINDOW_WORKER_FD_FLAG = "--window-worker", "--window-worker-fd"
 
 WINDOW_ONLY_OPTIONS = ("--hold-start", "--watch-seconds", "--report")  # Each with a value; the worker takes none.
-VALIDATION_WINDOW_LIMITS = {"fps": 5, "max_seconds": 6, "max_frames": 30}
+VALIDATION_WINDOW_LIMITS = {"fps": 5, "max_seconds": 10, "max_frames": 50}
 # The camera flows' timelines, shrunk to fit the validation's run: the same cues in the same order.
-VALIDATION_WINDOW_SCALE = {display_guide.FLOW_L_D4: 0.1, display_guide.FLOW_L_D5: 0.05}
+VALIDATION_WINDOW_SCALE = {display_guide.FLOW_L_D4: 0.2, display_guide.FLOW_L_D5: 0.1}
 
 
 def validation_cues(flow):

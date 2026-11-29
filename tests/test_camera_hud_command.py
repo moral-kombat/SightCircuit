@@ -558,7 +558,7 @@ class GuideAndTemplateTests(unittest.TestCase):
         for sentence in ("This guide is a procedure, not an approval.", "Nothing here has run on the Frame.",
                          "not a cryptographic one", "No screen showing the Frame's desktop, the replay window or the "
                          "SteamVR mirror may be in the cameras' view", "no software path in this checkout touches it",
-                         "white service LED", "the 30 seconds count from then", "G2 recovery ready",
+                         "white service LED", "its seconds count from then", "G2 recovery ready",
                          "It is not an approval, it creates no record and it opens nothing",
                          # The watch, the panel's steps and the helper's rebuild (work-order item B5).
                          "Every `--camera` run holds the presence watch, on either layout",

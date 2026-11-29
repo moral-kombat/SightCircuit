@@ -2617,7 +2617,7 @@ class HoldTests(unittest.TestCase):
         self.assertEqual(command.check_hold_path(private / "a..b", self.report), private / "a..b")  # A name, not a step.
 
     def test_the_reports_own_file_is_refused_by_whatever_name_it_is_given(self):
-        shared = self.place("shared", 0o777)
+        shared = self.place("shared", 0o770)  # Group-writable: beside the report it is accepted (others may not write).
         report = shared / "report.json"
         (self.root / "by-link").symlink_to(shared, target_is_directory=True)
         for name, path, against in (("the_same_text", report, report),
