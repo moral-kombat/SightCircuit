@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "review_date": "2026-11-28",
+  "review_date": "2026-11-29",
   "capabilities": [
     {
       "capability": "Arcturus SDK camera input, bounded recognition without display",
@@ -14,13 +14,13 @@
     },
     {
       "capability": "Presence stop from SteamVR's signal",
-      "state": "Frame-confirmed in a camera run without display: row G7 met and accepted by the owner on 2026-11-28; not yet run on the displayed path",
+      "state": "Frame-confirmed in a camera run without display: row G7 met and accepted by the owner on 2026-11-28; armed through the first displayed run, which ended on its bound; the stop itself not yet shown on the displayed path",
       "evidence": "The camera service kept delivering frames with the headset off, so the frame-gap stop did not fire ([E100](#e100-guided-window-recognition-run-on-frame-the-window-worked-the-bottle-was-not-detected-and-removal-did-not-end-the-run)). The watcher of #100 received SteamVR's standby event as a background application, within 3 ms of SteamVR's log and 5.03 s after interaction ended ([E101](#e101-presence-watcher-alone-on-frame-steamvrs-standby-event-reached-a-background-application)). Whether a worn, still headset goes to standby is not known. The watcher was to observe during the scan and did not run ([E103](#e103-scan-run-on-frame-both-detectors-found-the-bottle-with-the-camera-image-turned-a-quarter-turn)). Armed in the removal run, it ended the run on SteamVR's standby event 7.8 s after the wearer's click, the helper's end 20 ms after the signal with no frame after it ([E106](#e106-removal-run-on-frame-the-armed-presence-watch-ended-the-run-on-steamvrs-standby-signal-and-row-g7-is-met))"
     },
     {
       "capability": "Camera label display (`camera_hud`)",
-      "state": "Built and cloud-validated for the box panel, with the region and the presence watch; nothing camera-derived displayed on Frame; gates closed",
-      "evidence": "The camera stage, the bridge's real-output mode with expiry, the one-run scope record and the camera input gate are merged and independently reviewed in the cloud, as [current work](live-capture.md#camera-display-work-order-adopted-2026-11-16) records. Since 2026-11-26 the box panel, the region of view and the presence watch are in it, and a camera display record without the watch is refused (#114, #116); acceptance rows G8 to G10, restated for the box panel, have not run"
+      "state": "Shown on Frame once, outside the acceptance order: a camera box overlapped the bottle for 30 s; SteamVR's compositor crashed as the bridge disconnected, so displayed steps are stopped until the owner reopens them; gates closed",
+      "evidence": "The camera stage, the bridge's real-output mode with expiry, the one-run scope record and the camera input gate are merged and independently reviewed in the cloud, as [current work](live-capture.md#camera-display-work-order-adopted-2026-11-16) records. Since 2026-11-26 the box panel, the region of view and the presence watch are in it, and a camera display record without the watch is refused (#114, #116); acceptance rows G8 to G10, restated for the box panel, have not run. On 2026-11-28, on the owner's first-light shortcut, the synthetic boxes showed upright and transparent and ended at their pause on the bridge's same-instant hide check ([E108](#e108-first-light-synthetic-boxes-on-frame-the-panel-showed-upright-and-see-through-the-run-ended-at-its-pause-on-the-bridges-same-instant-hide-check)), and the first camera boxes ran their 30 s with capture to display at 179 ms p95 and the box overlapping the bottle, offset upward with no alignment; the compositor took a bus error within about 100 ms of the bridge's normal close ([E109](#e109-first-light-camera-boxes-on-frame-a-box-overlapped-the-bottle-above-its-place-and-steamvrs-compositor-crashed-as-the-bridge-disconnected)). The preparation and two camera checks on SteamOS 0.5.11 were clean ([E107](#e107-first-light-preparation-and-camera-checks-on-steamos-0511-clean-at-abd0ef2-the-provider-socket-returned-when-the-headset-was-worn)). The bridge's hide confirmation and retirement are being rebuilt (L23)"
     },
     {
       "capability": "Linux development setup and smoke check",
