@@ -1,4 +1,13 @@
-"""Show annotated file replay in Qt, optionally mirrored into a public OpenVR panel."""
+"""Show annotated file replay in Qt; ``--validate-overlay`` also feeds the bridge's validation stream.
+
+The replay's head-relative headset panel (``--overlay``, E47) is retired (owner
+decision of 2026-11-29, work-order item L24): it showed recording frames in the
+headset with no one-run scope record. ``--overlay`` is refused by name
+(``OVERLAY_REFUSAL``) before any window, recording or bridge is opened;
+``camera_hud`` under a one-run scope record is the only headset output.
+``--validate-overlay`` keeps the panel's controls and transport against the
+bridge's validation stream, which initializes no VR and shows nothing.
+"""
 import argparse
 import json
 import math
@@ -25,6 +34,8 @@ WORKER_JOIN_SECONDS = 5  # Shutdown wait; a worker still running afterwards fail
 
 
 RECORDED_SOURCE_REQUIRED = "replay_live_source_not_approved"
+# The retired headset panel (work-order item L24), refused by this name before anything is opened.
+OVERLAY_REFUSAL = "replay_window_overlay_retired"
 
 
 class ReplayWorker(threading.Thread):
@@ -165,8 +176,15 @@ def main(argv=None):
                         help="Decoder frame/slice threads; default 2. More decode faster but compete with inference")
     parser.add_argument("--preview", type=Path, help="Explicitly save the last displayed window as PNG")
     parser.add_argument("--report", type=Path, help="Explicitly save the final JSON summary")
-    parser.add_argument("--overlay", action="store_true", help="Also show a head-relative OpenVR panel; test the native panel first")
+    parser.add_argument("--overlay", action="store_true",
+                        help="Retired (refused by name): the headset panel showed recording frames with no one-run "
+                             "scope record; camera_hud under a one-run record is the only headset output")
+    parser.add_argument("--validate-overlay", action="store_true",
+                        help="Feed the panel controls and frames to the bridge's validation stream: no VR, nothing shown")
     args = parser.parse_args(argv)
+    if args.overlay:
+        parser.error(f"{OVERLAY_REFUSAL}: the replay's headset panel is retired (docs/poc-scope.md, 2026-11-29); "
+                     "--validate-overlay checks the panel's transport with nothing shown")
     if args.video_stream < 0 or args.max_frames < 0:
         parser.error("Stream ordinal and frame limit must be nonnegative")
     if not math.isfinite(args.threshold) or not 0 <= args.threshold <= 1:
@@ -178,7 +196,8 @@ def main(argv=None):
     report = {"report_kind": "annotated_file_replay", "status": "error",
               "video_stream_ordinal": args.video_stream, "frames_presented": 0,
               "labels_seen": [], "images_saved": False,
-              "overlay_requested": args.overlay, "detector_requested": args.detector,
+              "overlay_requested": False, "overlay_validation_requested": args.validate_overlay,
+              "detector_requested": args.detector,
               "scope": "File replay; live camera, HDR appearance, stereo alignment and VR overlay unvalidated"}
     worker = None
     overlay = None
@@ -204,9 +223,9 @@ def main(argv=None):
         except ImportError as error:
             raise RuntimeError(f"Window dependencies unavailable: {error}. Run bash scripts/setup_window.sh") from error
         check_display_libraries(QtCore)
-        if args.overlay:
+        if args.validate_overlay:
             from sightcircuit.overlay import PANEL_LIMITS, OverlayClient, OverlaySink, PanelSettings
-            overlay = OverlayClient()
+            overlay = OverlayClient(validation_only=True)  # The stream client starts no other mode (L24).
             overlay.start()
 
         class Canvas(QtWidgets.QWidget):
@@ -246,7 +265,7 @@ def main(argv=None):
             controls.addWidget(control)
         layout.addLayout(controls)
         if overlay:
-            panel = QtWidgets.QGroupBox("VR panel — follows your head")
+            panel = QtWidgets.QGroupBox("VR panel transport — validation bridge, nothing shown")
             grid = QtWidgets.QGridLayout(panel)
             visible = QtWidgets.QCheckBox("Show VR panel")
             visible.setChecked(True)

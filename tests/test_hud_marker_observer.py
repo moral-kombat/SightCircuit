@@ -1017,9 +1017,12 @@ class ObserverLifecycleTests(ObserverFixture, unittest.TestCase):
         for args in (["--observe-calibration"], ["--allow-mirror-observation"], ["--seconds", "21"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 observer.main(args)
-        with patch.object(mirror_check, "capture") as capture, self.assertRaises(ValueError):
-            observer.observe({}, 1, threading.Event(), backend_factory=None, marker_client=Mock(validation_only=False))
-        capture.assert_not_called()
+        for options in ({}, {"allow_mirror_observation": True, "allow_calibration_output": True}):
+            with self.subTest(options=options), patch.object(mirror_check, "capture") as capture, \
+                    self.assertRaisesRegex(ValueError, f"^{observer.OBSERVATION_REFUSAL}$"):
+                observer.observe({}, 1, threading.Event(), backend_factory=None,
+                                 marker_client=Mock(validation_only=False), **options)
+            capture.assert_not_called()
 
     def test_capture_pacing_default_and_absolute_deadline_guard(self):
         backend = Mock()
@@ -1074,20 +1077,33 @@ class ObserverLifecycleTests(ObserverFixture, unittest.TestCase):
                 else:
                     self.assertFalse(report["cleanup_ok"])
 
-    def test_maximum_trial_budget_and_reviewed_bridge_forwarding_without_execution(self):
-        with patch.object(observer, "discover", return_value={}), \
-                patch.object(observer, "select_candidate", return_value={"node": "verified-fixture"}), \
-                patch.object(observer, "supervise", return_value=observer.new_report()) as supervised, \
-                contextlib.redirect_stdout(io.StringIO()):
-            observer.main(["--observe-calibration", "--allow-mirror-observation", "--allow-calibration-output",
-                           "--device", "verified-fixture", "--seconds", "20", "--bridge", str(DEFAULT_BRIDGE)])
-        call = supervised.call_args
-        self.assertEqual(call.args[2], 32)
-        self.assertTrue(call.kwargs["descendants"])
-        options = json.loads(call.args[0][-1])
-        self.assertEqual(options["seconds"], 20)
-        self.assertEqual(Path(options["bridge"]), DEFAULT_BRIDGE.resolve())
-        self.assertEqual(options["approved_scope"], "marker_observation_only")
+    def test_the_device_trial_is_retired_and_refused_by_name_before_anything_opens(self):
+        # Work-order item L24: the complete opt-in, any one of its flags, --bridge or --record-session-tokens is
+        # refused by name at the argument check: no discovery, no supervisor, no worker, no bridge.
+        self.assertEqual(observer.OBSERVATION_REFUSAL, "hud_marker_observation_retired")
+        for args in ([*FULL_OPT_IN, "--seconds", "20", "--bridge", str(DEFAULT_BRIDGE)], FULL_OPT_IN,
+                     [*FULL_OPT_IN, "--record-session-tokens"], ["--observe-calibration"], ["--allow-calibration-output"],
+                     ["--device", "verified-fixture"], ["--bridge", str(DEFAULT_BRIDGE)], ["--record-session-tokens"],
+                     ["--device="], ["--device", ""]):  # An empty device value is refused by the same name.
+            stderr = io.StringIO()
+            with self.subTest(args=args), patch.object(observer, "discover") as discover, \
+                    patch.object(observer, "supervise") as supervised, patch.object(observer, "MarkerClient") as client, \
+                    contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()), \
+                    self.assertRaises(SystemExit) as raised:
+                observer.main(args)
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn(observer.OBSERVATION_REFUSAL, stderr.getvalue())
+            discover.assert_not_called()
+            supervised.assert_not_called()
+            client.assert_not_called()
+        # The worker refuses whatever options it is handed, before any client, signal handler or session exists.
+        options = {"approved_scope": "marker_observation_only", "candidate": {"node": "verified-fixture"},
+                   "seconds": 20, "bridge": None, "record_session_tokens": False}
+        with patch.object(observer, "MarkerClient") as client, patch.object(observer, "observe") as observe, \
+                self.assertRaisesRegex(ValueError, f"^{observer.OBSERVATION_REFUSAL}$"):
+            observer.main(["--worker", json.dumps(options)])
+        client.assert_not_called()
+        observe.assert_not_called()
 
 
 def documented_observer_commands():
@@ -1413,13 +1429,11 @@ class ObserverSessionTokenTests(ObserverFixture, unittest.TestCase):
                 self.assertEqual(supervised["session_tokens"], {"recorded": False,
                                                                 "reason": "session_tokens_not_reported"})
 
-    def test_record_session_tokens_requires_the_complete_opt_in(self):
-        flag_error = "--record-session-tokens requires the complete calibration opt-in"
-        partial_error = "calibration observation requires all three explicit flags and a verified --device"
-        for args, error in ((["--record-session-tokens"], flag_error),
-                            (["--record-session-tokens", "--seconds", "3"], flag_error),
-                            (["--record-session-tokens", *FULL_OPT_IN[:3]], partial_error),
-                            (["--record-session-tokens", *FULL_OPT_IN[3:]], partial_error)):
+    def test_record_session_tokens_is_refused_with_the_retired_trial(self):
+        # Since L24 the flag, alone or with any part of the opt-in, is refused by the trial's retirement name.
+        error = observer.OBSERVATION_REFUSAL
+        for args in (["--record-session-tokens"], ["--record-session-tokens", "--seconds", "3"],
+                     ["--record-session-tokens", *FULL_OPT_IN[:3]], ["--record-session-tokens", *FULL_OPT_IN[3:]]):
             stderr = io.StringIO()
             with self.subTest(args=args), patch.object(observer, "discover") as discover, \
                     patch.object(observer, "supervise") as supervised, contextlib.redirect_stderr(stderr), \
@@ -1434,76 +1448,47 @@ class ObserverSessionTokenTests(ObserverFixture, unittest.TestCase):
             observer.main(["--help"])
         self.assertIn("--record-session-tokens", stdout.getvalue())
 
-    def test_record_session_tokens_is_forwarded_to_the_worker_without_execution(self):
-        for extra, expected, base_reason in (([], False, "session_tokens_not_requested"),
-                                             (["--record-session-tokens"], True, "session_tokens_not_reported")):
-            with self.subTest(extra=extra), patch.object(observer, "discover", return_value={}), \
-                    patch.object(observer, "select_candidate", return_value={"node": "verified-fixture"}), \
-                    patch.object(observer, "supervise", return_value=observer.new_report()) as supervised, \
-                    contextlib.redirect_stdout(io.StringIO()):
-                observer.main([*FULL_OPT_IN, *extra])
-            call = supervised.call_args
-            options = json.loads(call.args[0][-1])
-            self.assertIs(options["record_session_tokens"], expected)
-            self.assertEqual(call.args[2], 32)  # The supervisor's bound is unchanged: --seconds 20 plus 12.
-            # A worker that never reports leaves the supervisor's base report, which records no tokens.
-            self.assertEqual(call.args[1]["session_tokens"], {"recorded": False, "reason": base_reason})
-
-    def test_the_worker_builds_session_providers_only_when_asked(self):
+    def test_the_retired_worker_builds_no_session_provider_whatever_its_options(self):
+        # Since L24 the worker that ran the trial refuses by name first: no provider is constructed or read, and
+        # neither the marker client nor the signal handler exists.
         base = {"approved_scope": "marker_observation_only", "candidate": {"node": "verified-fixture"},
                 "seconds": 20, "bridge": None}
-        for record in (False, True):
-            with self.subTest(record=record), ExitStack() as stack:
-                observe = stack.enter_context(patch.object(observer, "observe", return_value=observer.new_report()))
-                stack.enter_context(patch.object(observer, "stop_on_signals", return_value=threading.Event()))
-                stack.enter_context(patch.object(observer, "MarkerClient"))
-                stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-                # No provider reads anything here; without the option none is even constructed.
+        for options in (dict(base, record_session_tokens=True), dict(base, record_session_tokens=False), base,
+                        dict(base, record_session_tokens="yes"), dict(base, approved_scope="other")):
+            with self.subTest(options=options), ExitStack() as stack:
+                observe = stack.enter_context(patch.object(observer, "observe"))
+                client = stack.enter_context(patch.object(observer, "MarkerClient"))
                 for name in PROVIDERS:
+                    stack.enter_context(patch.object(observer, name, side_effect=AssertionError("provider built"),
+                                                     create=True))
                     for method in ("declare", "read", "report", "observe", "_find", "_observe"):
                         if hasattr(getattr(session_tokens, name), method):
                             stack.enter_context(patch.object(getattr(session_tokens, name), method,
                                                              side_effect=AssertionError("provider work")))
-                    if not record:
-                        stack.enter_context(patch.object(observer, name, side_effect=AssertionError("provider built"),
-                                                         create=True))
-                observer.main(["--worker", json.dumps(dict(base, record_session_tokens=record))])
-            session = observe.call_args.kwargs.get("session")
-            if not record:
-                self.assertIsNone(session)
-                continue
-            self.assertIsInstance(session, session_tokens.MirrorSession)
-            self.assertEqual([type(provider) for provider in session.providers],
-                             [session_tokens.HostClock, session_tokens.RuntimeProcess, session_tokens.TrackingObserver])
-            self.assertEqual([provider.proc_root for provider in session.providers[:2]], ["/proc", "/proc"])
-            self.assertEqual(session.providers[1].name, session_tokens.RUNTIME_PROCESS)  # The SteamVR server.
-            self.assertEqual(session.providers[2].events, 0)  # No reporter feeds it yet.
-        for options in ({key: value for key, value in base.items()}, dict(base, record_session_tokens="yes"),
-                        dict(base, record_session_tokens=1), dict(base, record_session_tokens=None)):
-            with self.subTest(options=options), patch.object(observer, "observe") as observe, \
-                    patch.object(observer, "stop_on_signals") as signals, patch.object(observer, "MarkerClient"), \
-                    contextlib.redirect_stdout(io.StringIO()), \
-                    self.assertRaisesRegex(ValueError, "observer_session_tokens_option_invalid"):
-                observer.main(["--worker", json.dumps(options)])
-            observe.assert_not_called()
-            signals.assert_not_called()
+                with self.assertRaisesRegex(ValueError, f"^{observer.OBSERVATION_REFUSAL}$"):
+                    observer.main(["--worker", json.dumps(options)])
+                observe.assert_not_called()
+                client.assert_not_called()
 
-    def test_documented_observer_commands_parse_and_record_no_session_tokens(self):
+    def test_documented_observer_commands_are_refused_or_file_only(self):
+        # The guide keeps the G3 command of the mirror route as a record; since L24 it is refused by name before
+        # any device, supervisor or bridge, and only --analyze-still runs.
         commands = documented_observer_commands()
         self.assertEqual(len([command for command in commands if "--analyze-still" not in command[2]]), 1)
         for document, line, arguments in commands:
-            with self.subTest(document=document, line=line), patch.object(observer, "discover", return_value={}), \
-                    patch.object(observer, "select_candidate", return_value={"node": "verified-fixture"}), \
-                    patch.object(observer, "supervise", return_value=observer.new_report()) as supervised, \
-                    contextlib.redirect_stdout(io.StringIO()):
-                observer.main(arguments)
+            with self.subTest(document=document, line=line), patch.object(observer, "discover") as discover, \
+                    patch.object(observer, "supervise") as supervised, \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as stderr:
                 if "--analyze-still" in arguments:
-                    # File-only analysis: never the supervised device run, so no device and no session tokens.
-                    supervised.assert_not_called()
-                    continue
-                # The approved G3 run is unchanged: it does not pass the new flag, so it reads nothing under /proc for session tokens.
-                self.assertNotIn("--record-session-tokens", arguments)
-                self.assertIs(json.loads(supervised.call_args.args[0][-1])["record_session_tokens"], False)
+                    observer.main(arguments)  # File-only analysis: never the supervised device run.
+                else:
+                    self.assertNotIn("--record-session-tokens", arguments)
+                    with self.assertRaises(SystemExit) as raised:
+                        observer.main(arguments)
+                    self.assertEqual(raised.exception.code, 2)
+                    self.assertIn(observer.OBSERVATION_REFUSAL, stderr.getvalue())
+                discover.assert_not_called()
+                supervised.assert_not_called()
 
 def native_synthetic_worker(seconds, tag_mismatch=False):
     """Test entry point: generated source plus actual no-VR marker process.

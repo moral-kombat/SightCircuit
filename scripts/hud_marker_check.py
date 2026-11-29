@@ -1,4 +1,4 @@
-"""Separately opted-in fixed calibration marker; no capture, inference or frame files.
+"""Fixed calibration marker in the bridge's validation mode; its real output is retired (L24).
 
 Thin wrapper: the command body is ``sightcircuit.commands.hud_marker_check`` (also the
 ``sightcircuit-hud-marker-check`` console entry point of an installed package).

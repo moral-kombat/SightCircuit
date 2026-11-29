@@ -2102,18 +2102,25 @@ class SignalTests(DeviceModeCase):
             self.assertTrue(self.log.exists() and "ShowOverlay" in self.log.read_text(), seen[-3000:])
             time.sleep(0.5)  # A few updates on the panel.
             act(master, shell)
+            # The terminal goes on being read, as a real one is, until the command has gone: the command prints its
+            # report after writing it, and a report larger than the terminal's buffer (about 19 KB unread) would
+            # otherwise hold the command in that print however cleanly the run ended.
+            def drain():
+                try:
+                    read_until(b"\x00", 0.05)
+                except (OSError, ValueError):  # The terminal was closed (the hang-up): nothing is left to read.
+                    time.sleep(0.05)
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline and not report_path.exists():
-                time.sleep(0.05)
+                drain()
             self.assertTrue(report_path.exists(), seen[-2000:])
-            time.sleep(0.2)  # The report is written before the command exits.
             pid = int(pid_file.read_text())
             for _ in range(100):
                 try:
                     os.kill(pid, 0)
                 except ProcessLookupError:
                     break
-                time.sleep(0.05)
+                drain()
             return json.loads(report_path.read_text()), [call["call"] for call in fake_vrclient.calls(self.log)], pid
         finally:
             with contextlib.suppress(OSError):

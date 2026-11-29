@@ -16,7 +16,12 @@ not proof of general Frame compatibility.
 ## Connect order, output and watchdog (package K, 2026-11-04)
 
 Every runtime mode (`--test-panel`, `--stdin`, `--fixed-hud`,
-`--calibration-marker`) joins an already running SteamVR only. (The read-only `--headset-view-record` mode
+`--calibration-marker`) joins an already running SteamVR only. Since 2026-11-29 only `--fixed-hud` is launched
+from Python, by `camera_hud` under a one-run scope record: the stream client's real output
+(`overlay_stream_real_output_retired`), the marker client's (`hud_marker_calibration_output_retired`) and
+`replay_window --overlay` (`replay_window_overlay_retired`) are retired and refused by name before any process
+exists, and the test panel follows (owner decision, work-order item L24,
+[scope](../poc-scope.md#architecture-decisions-2026-11-07)). The route guard in `tests/test_scope_record.py` (`route_violations`, held to its own mutations by `RouteGuardTests`) reads every Python file under `sightcircuit/` and `scripts/` and every shell script under `scripts/`. It fails when a Python file outside its lists spells a real-output mode (a str or bytes literal, a `+` of literals, or an f-string's literal text) or names the bridge (`DEFAULT_BRIDGE`, `BRIDGE`, `PINNED_BRIDGE`, `FIXED_HUD_MODE`, `VALIDATION_MODE`, `USE_BINARIES`, `PINNED_BINARIES`, or the binary's path); when, in a file that names the bridge or a mode, the number of direct calls changes of `subprocess`'s launchers, `os.exec*`, `os.spawn*`, `os.posix_spawn*`, `os.system`, `os.popen`, `asyncio`'s subprocesses, `pty.spawn` or the repository's own launchers (`supervise`, `supervise_owned`, `_supervise_owned`, `run_task`); when a class derives from the stream client or its subclasses outside `ObservedFrameClient` and `MarkerClient`; and when a shell line spells a mode, its stem or `--overlay`, builds a `--` option from a variable, or names the binary beyond the build's two lines. It does not catch a mode or path assembled at run time from non-literal pieces, or a client's `.binary` read, in a file that names neither; a launcher passed as a value, wrapped in `functools.partial` or loaded through `importlib`; a launcher or bridge name it does not list; or code outside those folders. (The read-only `--headset-view-record` mode
 stops after the Background probe; see
 [the prediction cross-check](../hud-qualification.md#geometric-prediction-cross-check-2026-11-04).)
 
@@ -41,10 +46,10 @@ Frame, step 2 is unnecessary. To test it, a runtime mode may end with
 connection and never connects as Overlay (`connect.sequence` is
 `background_only_opt_in`, `application_type` `VRApplication_Background`).
 `--connect-as overlay` is the default and is refused, like `background`, by
-the validation-only and view-record modes. The device check is a person-run
+the validation-only and view-record modes. The device check was to be a person-run
 `--test-panel --seconds 10 --connect-as background` with the owner wearing the
 headset, then the HUD, `SetOverlayRaw` and overlay-event checks listed below;
-it needs the owner's approval and has not run. Until a Frame result exists the
+it never ran, and the test panel is retired (L24). Until a Frame result exists the
 Python clients keep the default. The validation-only modes make no OpenVR
 call and carry no `connect` object.
 
@@ -632,6 +637,7 @@ line and one that ends mid-request. No runtime has produced an
 
 ## Marker mode input (fallback item F3a, 2026-11-08)
 
+(Since 2026-11-29 the marker client starts the validation marker only; its real output is retired, L24.)
 The marker modes (`--calibration-marker`, `--validate-calibration-marker`)
 read stdin for one packet kind only, the visibility request (opcode `5`), so
 that the F3 device measurements can hide and show the one tile the device has

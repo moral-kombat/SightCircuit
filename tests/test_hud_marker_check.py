@@ -85,30 +85,60 @@ class MarkerGateTests(unittest.TestCase):
                 marker.main(args)
             supervise.assert_not_called()
 
-    def test_maximum_budget_and_explicit_real_mode_forwarding_without_execution(self):
-        for args, validation in ((["--validate"], True), (["--calibrate", "--allow-calibration-output"], False)):
-            with self.subTest(args=args), patch.object(marker, "supervise", return_value=marker.new_report()) as supervised, \
-                    contextlib.redirect_stdout(io.StringIO()):
-                marker.main([*args, "--seconds", "20"])
-            call = supervised.call_args
-            options = json.loads(call.args[0][-1])
-            self.assertEqual(call.args[2], 32)
-            self.assertEqual(options["validation_only"], validation)
-            self.assertEqual(options["allow_calibration_output"], not validation)
-            self.assertTrue(call.kwargs["descendants"])
+    def test_the_calibration_output_is_retired_and_refused_by_name_before_anything_starts(self):
+        # Work-order item L24: --calibrate, with or without its opt-in, is refused by name at the argument check;
+        # no worker, no supervisor and no bridge.
+        self.assertEqual(marker_client.CALIBRATION_OUTPUT_REFUSAL, "hud_marker_calibration_output_retired")
+        for args in (["--calibrate", "--allow-calibration-output"], ["--calibrate"], ["--allow-calibration-output"],
+                     ["--calibrate", "--allow-calibration-output", "--seconds", "20"]):
+            stderr = io.StringIO()
+            with self.subTest(args=args), patch.object(marker, "supervise") as supervise, \
+                    patch.object(marker_client.subprocess, "Popen") as popen, contextlib.redirect_stderr(stderr), \
+                    self.assertRaises(SystemExit) as raised:
+                marker.main(args)
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn(marker_client.CALIBRATION_OUTPUT_REFUSAL, stderr.getvalue())
+            supervise.assert_not_called()
+            popen.assert_not_called()
+        # The worker refuses a real-output option before any client exists, whatever opt-in it carries.
+        for options in ({"seconds": 20, "validation_only": False},
+                        {"seconds": 20, "validation_only": False, "allow_calibration_output": True}):
+            with self.subTest(options=options), patch.object(marker, "MarkerClient") as client, \
+                    patch.object(marker, "stop_on_signals") as signals, \
+                    self.assertRaisesRegex(ValueError, f"^{marker_client.CALIBRATION_OUTPUT_REFUSAL}$"):
+                marker.worker(options)
+            client.assert_not_called()
+            signals.assert_not_called()
 
-    def test_client_requires_separate_real_opt_in_and_never_starts_image_writer(self):
-        client = marker.MarkerClient(validation_only=False)
-        with patch.object(marker_client.subprocess, "Popen") as popen, self.assertRaises(ValueError):
-            client.start_marker(1, threading.Event())
-        popen.assert_not_called()
+    def test_maximum_budget_and_validation_forwarding_without_execution(self):
+        with patch.object(marker, "supervise", return_value=marker.new_report()) as supervised, \
+                contextlib.redirect_stdout(io.StringIO()):
+            marker.main(["--validate", "--seconds", "20"])
+        call = supervised.call_args
+        options = json.loads(call.args[0][-1])
+        self.assertEqual(call.args[2], 32)
+        self.assertEqual(options, {"seconds": 20, "validation_only": True})
+        self.assertTrue(call.kwargs["descendants"])
+
+    def test_client_refuses_real_output_by_name_and_never_starts_image_writer(self):
+        # Work-order item L24: whatever the opt-in, a real-output client is refused before the build check and
+        # before any process; the validation client launches the validation marker mode only.
+        for allow in (False, True):
+            client = marker.MarkerClient(validation_only=False)
+            with self.subTest(allow=allow), patch.object(marker_client.subprocess, "Popen") as popen, \
+                    patch.object(marker.MarkerClient, "check_built") as built, \
+                    self.assertRaisesRegex(ValueError, f"^{marker_client.CALIBRATION_OUTPUT_REFUSAL}$"):
+                client.start_marker(20, threading.Event(), allow_calibration_output=allow)
+            popen.assert_not_called()
+            built.assert_not_called()
+            self.assertIsNone(client.process)
+        client = marker.MarkerClient(validation_only=True)
         client.ready.set()
         client.acknowledged = True
         with patch.object(Path, "is_file", return_value=True), patch.object(marker_client.os, "access", return_value=True), \
                 patch.object(marker_client.subprocess, "Popen") as popen, patch.object(marker_client.threading, "Thread"):
             client.start_marker(20, threading.Event(), allow_calibration_output=True)
-        self.assertEqual(popen.call_args.args[0][1:],
-                         ["--calibration-marker", "--seconds", "20", "--allow-calibration-output"])
+        self.assertEqual(popen.call_args.args[0][1:], ["--validate-calibration-marker", "--seconds", "20"])
         self.assertIsNone(client.writer)
 
     def test_production_hud_gate_remains_closed(self):
@@ -205,7 +235,8 @@ class MarkerStartupAndStopTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         binary = Path(temporary.name) / "fake-marker-bridge"
-        final = {"event": "error", "status": "error", "error": "watchdog_expired:connect", "mode": "--calibration-marker",
+        final = {"event": "error", "status": "error", "error": "watchdog_expired:connect",
+                 "mode": "--validate-calibration-marker",
                  "watchdog_phase": "connect", "watchdog_seconds": contract.BRIDGE_CONNECT_BUDGET_SECONDS,
                  "exit_code": 124, "cleanup_ok": False, "cleanup_skipped_by_watchdog": True,
                  "runtime_initialized": None, "physical_display_recovery_verified": False,
@@ -214,11 +245,11 @@ class MarkerStartupAndStopTests(unittest.TestCase):
                           f"print({json.dumps(final)!r}, flush=True)\nos._exit(124)\n")
         binary.chmod(0o700)
         self.assertGreater(marker_client.READY_TIMEOUT_SECONDS, contract.BRIDGE_CONNECT_BUDGET_SECONDS)
-        client = marker.MarkerClient(binary, validation_only=False)
+        client = marker.MarkerClient(binary, validation_only=True)  # Real output is retired (L24); the client is the same.
         self.addCleanup(reap, client)
         started = time.monotonic()
         with self.assertRaisesRegex(RuntimeError, "^watchdog_expired:connect$"):
-            client.start_marker(20, threading.Event(), allow_calibration_output=True)
+            client.start_marker(20, threading.Event())
         self.assertLess(time.monotonic() - started, marker_client.READY_TIMEOUT_SECONDS)
         report = client.close()
         self.assertFalse(report["forced_termination"], report)

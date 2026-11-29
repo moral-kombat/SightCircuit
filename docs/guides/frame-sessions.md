@@ -36,7 +36,7 @@ Choose stages explicitly when a full session is unnecessary:
 | `setup` | Pull current branch unless `SKIP_UPDATE` is set, set up replay dependencies, build bridge |
 | `regression` | Offscreen replay of 30 frames |
 | `pacing` | Offscreen 200-frame realtime runs with 2 and 4 decoder threads, then an unpaced baseline |
-| `overlay` | Realtime replay with a VR panel for up to 100 frames; ask about visibility and passthrough |
+| `overlay` | Retired (2026-11-29, work-order item L24, [scope](../poc-scope.md#architecture-decisions-2026-11-07)): it showed a recording in the headset with no one-run scope record. Named anywhere in the list, it stops the session with `replay_window_overlay_retired` before any stage runs |
 | `mirror` | Ten-second mirror recognition capped at 5 processed fps; save report and annotated preview |
 | `stills` | Five-second mirror captures, each with a raw still, capture report and manifest entry |
 | `evaluate` | Compare detectors on `evaluation/local/frame.json`; skip if that manifest is absent |
@@ -83,7 +83,7 @@ collects answers separately; it is not wired into shell or agent task approval.
 For pacing, inspect `realtime_ratio`, `processed_fps`, `decode_fps`, `catch_ups`,
 `frames_dropped`, `mean_processing_ms` and `max_input_age_ms`. A ratio near 1.0
 means recorded-time pacing; the offscreen stage cannot establish how replay
-looks in the headset. Use the explicit overlay stage for wearer observations.
+looks in the headset. The former overlay stage that showed it there is retired (L24).
 
 The stills stage pins the capture report's SHA-256 through
 `scripts/frame_session_manifest.py`. Evaluation verifies every supplied hash,
@@ -99,7 +99,7 @@ a digest for every entry, run the evaluator explicitly:
 Choose a default detector only from representative inspected Frame evidence.
 [E81](../evidence/e081.md) confirms regression/pacing, a direct 400-frame panel
 run and the mirror redo, with normal passthrough and tracking. The shell's
-`overlay` stage still uses 100 frames. Its five valid unboxed stills supported
+`overlay` stage, then 100 frames, is retired since 2026-11-29. Its five valid unboxed stills supported
 the owner's POC-object change to chair, not a detector default; WP2 remains
 open. The invalid initial attempt is excluded. [E80](../evidence/e080.md)
 reproduced the E61 TV miss in a file-only rerun without explaining it; WP1 also

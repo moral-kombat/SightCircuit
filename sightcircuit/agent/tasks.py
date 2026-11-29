@@ -41,6 +41,8 @@ WEARER_REFUSAL = ("needs a person wearing the headset and their approval; "
                   "not enabled until Phase 4 of docs/agent-on-frame.md")
 NEVER_REFUSAL = ("never run by an agent: a person runs it from SSH on another computer "
                  "after separate review and approval (docs/on-device.md)")
+RETIRED_REFUSAL = ("retired by the owner's decision of 2026-11-29 (work-order item L24): it showed something in the "
+                   "headset with no one-run scope record; camera_hud under a one-run record is the only headset output")
 
 TASKS = (
     _a("setup", "Create or update .venv-replay (pinned wheels only)",
@@ -80,7 +82,7 @@ TASKS = (
        requires=(VENV_PYTHON, "evaluation/local/frame.json")),
     Task("tier-b/mirror", "B", "Bounded mirror recognition (frame_session.sh mirror)", refusal=WEARER_REFUSAL),
     Task("tier-b/stills", "B", "Labelled evaluation stills from the mirror", refusal=WEARER_REFUSAL),
-    Task("tier-b/overlay", "B", "Replay with the head-relative VR panel", refusal=WEARER_REFUSAL),
+    Task("tier-b/overlay", "B", "Replay with the head-relative VR panel (retired)", refusal=RETIRED_REFUSAL),
     Task("tier-b/window-mirror", "B", "Desktop window in the SteamVR mirror", refusal=WEARER_REFUSAL),
     Task("tier-c/camera-probe", "C", "Public OpenVR camera probe (interrupted passthrough, E3)",
          refusal=NEVER_REFUSAL),
@@ -91,8 +93,8 @@ TASKS = (
     Task("tier-c/service-rehearsal", "C", "SteamVR stop/restart rehearsal (stopped the session, E63)",
          refusal=NEVER_REFUSAL),
     Task("tier-c/capture-layer-trial", "C", "Capture layer activation and rollback", refusal=NEVER_REFUSAL),
-    Task("tier-c/hud-calibration", "C", "Marker/observer calibration with --allow-* opt-ins",
-         refusal=NEVER_REFUSAL),
+    Task("tier-c/hud-calibration", "C", "Marker/observer calibration with --allow-* opt-ins (retired)",
+         refusal=RETIRED_REFUSAL),
 )
 
 TASKS_BY_ID = {task.id: task for task in TASKS}

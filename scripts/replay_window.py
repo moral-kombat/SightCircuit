@@ -1,4 +1,4 @@
-"""Show annotated file replay in Qt, optionally mirrored into a public OpenVR panel.
+"""Show annotated file replay in Qt; the headset panel is retired, its validation transport stays (L24).
 
 Thin wrapper: the command body is ``sightcircuit.commands.replay_window`` (also the
 ``sightcircuit-replay-window`` console entry point of an installed package).
