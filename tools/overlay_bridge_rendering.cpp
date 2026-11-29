@@ -82,6 +82,7 @@ void Overlay::configure(const Settings& s) {
     visibility();
 }
 void Overlay::visibility() {
+    if (retirement_attempted) throw std::runtime_error("show_or_hide_after_retirement");  // Nothing after it began.
     if (config.visible && has_image) {
         // A late SetOverlayRaw return must not initiate a new ShowOverlay.
         // A call that never returns still requires external containment.
@@ -92,6 +93,7 @@ void Overlay::visibility() {
     else check(api->HideOverlay(handle), "HideOverlay");
 }
 void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
+    if (retirement_attempted) throw std::runtime_error("upload_after_retirement");  // Nothing after it began.
     check(api->SetOverlayRaw(handle,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
 }
 void Overlay::present() {
@@ -105,16 +107,25 @@ void Overlay::frame(std::uint32_t w, std::uint32_t h, const void* rgba) {
 Withdrawal Overlay::withdraw() noexcept {
     Withdrawal result;
     has_image = false;
+    hidden_event_ns = 0;  // Only a hidden event polled after this hide settles it.
     result.hide_called_ns = monotonic_ns();
     const auto hidden = api->HideOverlay(handle);
     result.hide_returned_ns = monotonic_ns();
     result.hide_ok = hidden == vr::VROverlayError_None;
     if (!result.hide_ok) result.hide_error = api->GetOverlayErrorNameFromEnum(hidden);
-    // The return code alone is not the tile being down: ask the runtime, and drop the expired pixels so a
-    // later show has nothing of them to bring back.
+    // The return code alone is not the tile being down: ask the runtime (the instant answer is kept, and is
+    // settling only when it already says hidden), and drop the expired pixels so a later show has nothing of
+    // them to bring back.
     result.visible_after = api->IsOverlayVisible(handle);
+    if (!result.visible_after) result.api_hidden_ns = monotonic_ns();
     result.texture_cleared = api->ClearOverlayTexture(handle) == vr::VROverlayError_None;
     return result;
+}
+bool Overlay::settle_withdrawal(Withdrawal& withdrawal, std::uint64_t now) noexcept {
+    if (!withdrawal.api_hidden_ns && !api->IsOverlayVisible(handle)) withdrawal.api_hidden_ns = monotonic_ns();
+    if (!withdrawal.hidden_event_ns && hidden_event_ns >= withdrawal.hide_called_ns) withdrawal.hidden_event_ns = hidden_event_ns;
+    return (withdrawal.api_hidden_ns && withdrawal.hidden_event_ns) ||
+           now >= withdrawal.hide_returned_ns + contract::kVisibilityEventBoundNs;
 }
 std::vector<std::uint8_t> pattern() {
     constexpr unsigned w=256,h=128;

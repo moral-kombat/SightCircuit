@@ -41,6 +41,24 @@ struct Stopped {};
 constexpr unsigned kWatchdogConnectSeconds = contract::kBridgeConnectBudgetSeconds;
 constexpr unsigned kWatchdogStallSeconds = 5;  // any one loop step, re-armed per step
 constexpr unsigned kWatchdogCleanupSeconds = 5;
+constexpr int kWithdrawalPollMs = 2;  // The input poll while a withdrawal awaits its settling (the usual one is 20 ms).
+// The paced retirement (item L23, after the Frame's compositor crashed with SIGBUS about 100 ms after a close that
+// hid, cleared, destroyed and disconnected within 43 microseconds): nothing is cleared, destroyed or disconnected
+// until the runtime has said the overlay is hidden (IsOverlayVisible false or VREvent_OverlayHidden, awaited up to
+// kVisibilityEventBoundNs) and a settle has passed, and each later step waits its own settle. Cloud choices, on the
+// generous side the owner allowed (about a second in all at the end of a run): the worst case from the start of
+// the retirement to VR_Shutdown is 250 ms + 3 x 250 ms = 1 s plus the calls themselves, well inside the cleanup
+// watchdog's kWatchdogCleanupSeconds.
+constexpr std::uint64_t kRetireSettleAfterHideMs = 250, kRetireSettleAfterClearMs = 250, kRetireSettleAfterDestroyMs = 250;
+// When each step of the retirement was called and returned (0 when it did not run), how the hide was confirmed,
+// and the settles actually waited: the final report's retirement_times.
+struct RetirementTimes {
+    std::uint64_t hide_called_ns = 0, hide_returned_ns = 0, hide_confirmed_ns = 0;
+    std::uint64_t clear_called_ns = 0, clear_returned_ns = 0, destroy_called_ns = 0, destroy_returned_ns = 0;
+    std::uint64_t shutdown_called_ns = 0, shutdown_returned_ns = 0;
+    std::uint64_t settled_after_hide_ns = 0, settled_after_clear_ns = 0, settled_after_destroy_ns = 0;
+    const char* hide_confirmed_by = nullptr;  // "api_reading", "hidden_event", or null when the bound passed
+};
 
 struct Settings {
     float width = contract::kPanelDefaultWidth, distance = contract::kPanelDefaultDistance,
@@ -49,11 +67,24 @@ struct Settings {
 };
 
 // What withdraw() did and when (rendering unit); written on the frame_expired line.
+// One withdrawal of an expired tile. visible_after is the runtime's answer in the same instant the hide returned;
+// on the Frame the hide takes effect asynchronously, so that answer settles nothing. The withdrawal is settled
+// when IsOverlayVisible reads false or VREvent_OverlayHidden is polled, within kVisibilityEventBoundNs after the
+// hide returned (both are watched for the whole bound, so a run records each); superseded when the next frame is
+// presented first (its pixels take the tile's place, so the readings no longer say anything about the old one).
 struct Withdrawal {
     bool hide_ok = false, visible_after = false, texture_cleared = false;
     std::uint64_t hide_called_ns = 0, hide_returned_ns = 0;
+    std::uint64_t api_hidden_ns = 0, hidden_event_ns = 0;  // When each first said hidden; 0 when it did not.
+    bool concluded = false, superseded = false;
     std::string hide_error;
-    bool ok() const { return hide_ok && !visible_after; }
+    bool settled() const { return api_hidden_ns != 0 || hidden_event_ns != 0; }
+    const char* settled_by() const {
+        if (!settled()) return superseded ? "next_frame" : nullptr;
+        if (!hidden_event_ns || (api_hidden_ns && api_hidden_ns <= hidden_event_ns)) return "api_reading";
+        return "hidden_event";
+    }
+    bool ok() const { return hide_ok && (settled() || superseded); }
 };
 // One frame_expired line (reporting unit). outcome says what became of the tile: "hidden" (withdrawn at its
 // deadline), "replaced" (its successor's pixels took its place while an upload overran its deadline; no hide
@@ -77,7 +108,10 @@ public:
     bool active = false, probe_active = false, has_image = false;
     bool retirement_attempted = false, shutdown_returned = false;
     sightcircuit_overlay::Retirement retirement;
+    RetirementTimes retirement_times;
     bool overlay_shown_event_seen = false, overlay_hidden_event_seen = false;
+    std::uint64_t hidden_event_ns = 0;  // When VREvent_OverlayHidden was last polled; withdraw() clears it first.
+    bool withdrawal_pending = false;    // The input loop polls faster while a withdrawal awaits its settling.
     std::uint64_t calibration_show_deadline_ns = 0;
     Settings config;
     // The one visibility request (opcode visibility, stream or marker mode) whose runtime event is awaited, and
@@ -87,6 +121,12 @@ public:
     std::uint32_t visibility_cycle = 0;
     std::uint64_t visibility_request_ns = 0;
     std::uint32_t visibility_events_missing = 0;
+    // The API reading after a visibility request (item L23): IsOverlayVisible is read on every poll until it
+    // answers the requested state, the bound passes, the next request supersedes it or the run ends; one
+    // visibility_api_reading line says which, and when it turned.
+    bool api_turn_pending = false, api_turn_hide = false;
+    std::uint32_t api_turn_cycle = 0;
+    std::uint64_t api_turn_request_ns = 0;
     ~Overlay() { close(); }
     // Lifecycle: connect, error names and close.
     void check(vr::EVROverlayError e, const char* op);
@@ -101,10 +141,14 @@ public:
     // them, so an upload that returns late never leads to a ShowOverlay. upload() is SetOverlayRaw alone.
     void upload(std::uint32_t w, std::uint32_t h, const void* rgba);
     void present();
-    // Take the tile down at its deadline: HideOverlay, then IsOverlayVisible to confirm, then
-    // ClearOverlayTexture so the expired pixels are gone from the overlay. Never throws; the caller records
-    // the result and then ends the run when the hide failed or the overlay still reports visible.
+    // Take the tile down at its deadline: HideOverlay, then IsOverlayVisible at once (recorded, not judged), then
+    // ClearOverlayTexture so the expired pixels are gone from the overlay. Never throws; the caller settles the
+    // withdrawal (settle_withdrawal) and ends the run when the hide failed or the overlay is still visible after
+    // the bound.
     Withdrawal withdraw() noexcept;
+    // One look at a pending withdrawal: the API reading and the hidden event, each recorded the first time it
+    // says hidden. Returns whether the withdrawal is concluded: both seen, or the bound passed.
+    bool settle_withdrawal(Withdrawal& withdrawal, std::uint64_t now) noexcept;
     // Sensing: runtime events, visibility queries and the read-only view record.
     void events();
     void calibration_visibility(Json::Value& sample);
@@ -115,6 +159,7 @@ public:
     // ends in exactly one terminal line: overlay_hidden, overlay_shown or visibility_event_missing.
     void await_visibility(std::uint32_t cycle, bool hide, std::uint64_t request_ns);
     void settle_visibility(std::uint64_t now, bool force = false);
+    void settle_api_turn(std::uint64_t now, const char* forced = nullptr);
     // Sensing: one decoded visibility request (opcode visibility), shared by the stream and marker loops: the
     // request, returned and awaited-event lines, and the report counter. Returns the requested visibility.
     bool visibility_request(const std::vector<std::uint8_t>& payload, bool validate, Json::Value& report);
@@ -178,6 +223,8 @@ void emit_visibility_returned(bool hide, std::uint32_t cycle, std::uint64_t retu
                               const std::string& reason, bool validate);
 void emit_visibility_event(bool hide, std::uint32_t cycle, std::uint64_t observed_ns, bool validate);
 void emit_visibility_event_missing(std::uint32_t cycle, std::uint64_t waited_ns, bool validate);
+void emit_visibility_api_reading(bool hide, std::uint32_t cycle, std::uint64_t request_ns, std::uint64_t turned_ns,
+                                 const char* outcome, bool validate);
 void record_run_end(Json::Value& report, const Overlay& overlay, bool marker, std::uint64_t marker_deadline_ns);
 int record_cleanup(Json::Value& report, const Overlay& overlay, bool marker, bool watchdog_armed, bool ok,
                    int exit_code);

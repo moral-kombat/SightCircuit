@@ -39,7 +39,8 @@ import threading
 import time
 
 from .gates import LIVE_HUD_OUTPUT
-from .hud.contract import BRIDGE_READY_WAIT_SECONDS, FIXED_LAYOUTS, HUD_CONFIG, OPCODE_STOP, RGBA_BYTES, config_digest
+from .hud.contract import (BRIDGE_READY_WAIT_SECONDS, FIXED_LAYOUTS, HUD_CONFIG, OPCODE_STOP, RGBA_BYTES,
+                           VISIBILITY_EVENT_BOUND_NS, config_digest)
 from .overlay import (DEFAULT_BRIDGE, OverlayClient, bridge_closed_cleanly, observed_frame_packet, packet,
                       visibility_packet)
 from .runtime.manifest import BRIDGE as PINNED_BRIDGE
@@ -60,8 +61,15 @@ MAX_EXPIRY_EVENTS = 1024  # ``frame_expired`` lines kept; later ones are counted
 # What the client keeps of a ``frame_expired`` line: times, identities, flags and the bridge's outcome word.
 EXPIRY_EVENT_FIELDS = ("deadline_ns", "observed_ns", "validation_only", "content_current", "frame_id",
                        "frame_observed_ns", "outcome", "hide_called_ns", "hide_returned_ns", "hide_ok", "hide_error",
-                       "api_visible_after_hide", "texture_cleared")
+                       "api_visible_after_hide", "texture_cleared", "api_hidden_ns", "hidden_event_ns",
+                       "api_hidden_after_hide_ms", "hidden_event_after_hide_ms", "withdrawal_settled", "settled_by",
+                       "settle_bound_ms")
 FIRST_FRAME_LINES = ("frame_validated", "frame_submitted")
+# Each hide and show request with what answered it (item L23): the request, the runtime's event and the moment the
+# API reading turned, on the bridge's monotonic clock. Counts and times only; at most this many are kept.
+MAX_VISIBILITY_RECORDS = 4096
+VISIBILITY_KINDS = {"hide_requested": "hide", "show_requested": "show"}
+VISIBILITY_EVENTS = {"overlay_hidden": "hide", "overlay_shown": "show"}
 # The bridge's answer to each observed frame: presented (its calls returned) or refused, with the reason.
 PRESENTED_LINE, REFUSED_LINE = "frame_presented", "frame_refused"
 REFUSAL_REASONS = ("stale", "expired_on_arrival", "retransmission", "expired_before_show")
@@ -330,6 +338,7 @@ class ObservedFrameClient(OverlayClient):
         self.first_frame = None  # The bridge's first-frame line, with ``read_ns``.
         self.frames_sent_before_first_frame_line = None
         self.expiry_events, self.expiry_event_count = [], 0
+        self.visibility_records = []
         self.line_counts = {}
         self._close_lock = threading.Lock()
         self._closed_report = None
@@ -434,6 +443,27 @@ class ObservedFrameClient(OverlayClient):
             self.frames_sent_before_first_frame_line = self.frames_sent
             self.first_frame = {"event": event, "width": message.get("width"), "height": message.get("height"),
                                 "read_ns": time.monotonic_ns()}
+        elif event in VISIBILITY_KINDS and type(message.get("request_ns")) is int:
+            if len(self.visibility_records) < MAX_VISIBILITY_RECORDS:
+                self.visibility_records.append({"kind": VISIBILITY_KINDS[event], "request_ns": message["request_ns"],
+                                                "event_ns": None, "missing_waited_ns": None, "api_ns": None,
+                                                "api_outcome": None})
+        elif event in VISIBILITY_EVENTS or event == "visibility_event_missing":
+            kind = VISIBILITY_EVENTS.get(event)
+            for record in reversed(self.visibility_records):  # The latest request still awaiting its event.
+                if record["event_ns"] is None and record["missing_waited_ns"] is None and kind in (None, record["kind"]):
+                    if kind is None:
+                        record["missing_waited_ns"] = message.get("waited_ns") if type(message.get("waited_ns")) is int else 0
+                    elif type(message.get("observed_ns")) is int:
+                        record["event_ns"] = message["observed_ns"]
+                    break
+        elif event == "visibility_api_reading":
+            for record in reversed(self.visibility_records):
+                if record["request_ns"] == message.get("request_ns") and record["api_outcome"] is None:
+                    record["api_outcome"] = message.get("outcome") if isinstance(message.get("outcome"), str) else None
+                    turned = message.get("api_turned_ns")
+                    record["api_ns"] = turned if type(turned) is int else None
+                    break
         elif event == "frame_expired":
             self.expiry_event_count += 1
             if len(self.expiry_events) < MAX_EXPIRY_EVENTS:
@@ -460,6 +490,33 @@ class ObservedFrameClient(OverlayClient):
                     self.refused[frame_id] = reason
         if event in LISTENER_LINES:
             self._notify("bridge_line", line=message)
+
+    def visibility_latency(self):
+        """Per kind (hide, show): how long each request took to be answered by the runtime's event and by its API
+        reading turning, in ms after the request (count, minimum, median, maximum), and how many requests the next
+        request settled before either came. Counts and times only."""
+        def summary(values):
+            values = sorted(values)
+            if not values:
+                return {"count": 0, "min": None, "median": None, "max": None}
+            middle = len(values) // 2
+            median = values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
+            return {"count": len(values), "min": round(values[0], 3), "median": round(median, 3),
+                    "max": round(values[-1], 3)}
+        block = {"clock": "bridge_monotonic_ns", "bound_ms": VISIBILITY_EVENT_BOUND_NS / 1e6}
+        for kind in ("hide", "show"):
+            records = [record for record in self.visibility_records if record["kind"] == kind]
+            block[kind] = {
+                "requests": len(records),
+                "event_after_request_ms": summary([(r["event_ns"] - r["request_ns"]) / 1e6 for r in records
+                                                   if r["event_ns"] is not None]),
+                "api_after_request_ms": summary([(r["api_ns"] - r["request_ns"]) / 1e6 for r in records
+                                                 if r["api_ns"] is not None]),
+                "settled_by_next_request": sum(1 for r in records if r["event_ns"] is None and r["api_ns"] is None
+                                               and r["api_outcome"] == "superseded"),
+                "neither_within_bound": sum(1 for r in records if r["event_ns"] is None and r["api_ns"] is None
+                                            and r["api_outcome"] == "bound_passed")}
+        return block
 
     @property
     def expiry_events_dropped(self):

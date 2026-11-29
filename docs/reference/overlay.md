@@ -291,17 +291,36 @@ what the bridge would; `ObservedFrameClient` (L8) is its only sender.
   partial packet. `Overlay::withdraw()` then calls `HideOverlay`, asks
   `IsOverlayVisible`, and calls `ClearOverlayTexture` so the expired pixels
   are gone from the overlay.
+- **The withdrawal settles within a bound.** On the Frame (SteamVR 2.19.5,
+  2026-11-28) the hide takes effect after it returns: `IsOverlayVisible`
+  asked in the same instant still answered true, and the bridge then ended
+  the run although the panel went. So the instant answer is kept but not
+  judged. The withdrawal is settled when `IsOverlayVisible` reads false or
+  `VREvent_OverlayHidden` is polled, within `kVisibilityEventBoundNs`
+  (250 ms) after the hide returned. That is the bound the visibility path
+  already gives the hidden event, and the allowance row G9 gives the hide
+  after the deadline; no Frame measurement of the delay exists yet, and the
+  first run's lines will give one. The input loop looks every 2 ms while it
+  waits and keeps reading. A frame that arrives meanwhile is presented at
+  once, as after a completed hide, and ends the wait (`settled_by`
+  `next_frame`). Both readings are watched for the whole bound, so one run
+  records each.
 - **The record says when the tile went.** One `frame_expired` line per
   deadline: `deadline_ns`, `observed_ns` (when the bridge saw the deadline had
   passed), the frame's `frame_id` and `frame_observed_ns`, and in real output
   `outcome`, `hide_called_ns`, `hide_returned_ns`, `hide_ok` (with
-  `hide_error`), `api_visible_after_hide` and `texture_cleared`. The earliest
-  the tile can be said to be down is `hide_returned_ns`, and only with
-  `hide_ok` true and `api_visible_after_hide` false; a device criterion
-  should be read against that time, not `observed_ns`. A failed hide, or an
-  overlay still reported visible, ends the run after the line is written
-  (`HideOverlay:<error>` or `overlay_visible_after_hide`), and cleanup hides,
-  clears and destroys the overlay.
+  `hide_error`), `api_visible_after_hide` (the instant answer) and
+  `texture_cleared`. After a successful hide the line also carries what
+  settled it: `api_hidden_ns` and `hidden_event_ns` with their
+  `..._after_hide_ms`, `withdrawal_settled`, `settled_by` (`api_reading`,
+  `hidden_event` or `next_frame`) and `settle_bound_ms`. The line is written
+  once the withdrawal is settled or its bound has passed. The earliest the
+  tile can be said to be down is the first of `api_hidden_ns` and
+  `hidden_event_ns`; a device criterion should be read against that time,
+  not `observed_ns`. A failed hide ends the run at once
+  (`HideOverlay:<error>`). An overlay still visible when the bound passes
+  ends the run after the line is written (`overlay_visible_after_hide`). In
+  both cases cleanup hides, clears and destroys the overlay.
 - **A late upload is never shown.** A frame is judged on arrival but its
   deadline is committed only once its pixels are presented. After
   `SetOverlayRaw` returns, both deadlines are read again before any
@@ -311,8 +330,52 @@ what the bridge would; `ObservedFrameClient` (L8) is its only sender.
   recorded under that tile's deadline with outcome `replaced` and the time it
   was noticed.
 - **End of input clears the tile.** Stop, end of file, a ten-second silence
-  (`stdin_timeout`), a signal and the parent's death all end in the cleanup
-  that hides, clears and destroys the overlay.
+  (`stdin_timeout`), SIGINT, SIGTERM, SIGQUIT, SIGHUP (a closed terminal's
+  hang-up reaches the bridge in the foreground group) and the parent's death
+  all end in the cleanup that hides, clears and destroys the overlay.
+  SIGTSTP, SIGTTIN and SIGTTOU are ignored, so Ctrl-Z never leaves the
+  bridge stopped with the tile up.
+- **The retirement is paced.** On the Frame (2026-11-28) SteamVR's
+  compositor died with SIGBUS in its render thread about 100 ms after a
+  close that hid, cleared, destroyed and disconnected within 43
+  microseconds. One crash and one survival cannot tell a race from a state
+  left by the run's hide and show cycling, so every end of a session
+  (`--fixed-hud`, `--stdin` and `--test-panel`; the
+  bound, a stop packet, end of input, a signal, an error, the parent's death)
+  now runs the same sequence:
+  1. `HideOverlay`, as fast as before: the acceptance rows time the hide.
+  2. Wait for the runtime to say the overlay is hidden (`IsOverlayVisible`
+     false or `VREvent_OverlayHidden`, up to 250 ms).
+  3. Wait 250 ms, then `ClearOverlayTexture`.
+  4. Wait 250 ms, then `DestroyOverlay`.
+  5. Wait 250 ms, then `VR_Shutdown`.
+
+  The settles are cloud choices, generous by the owner's allowance: about a
+  second in all, inside the five-second cleanup watchdog. A second signal
+  does not shorten them. Nothing is uploaded or shown once the retirement
+  has begun (`upload_after_retirement`, `show_or_hide_after_retirement`).
+  The final report's `retirement_times` carries each step's called and
+  returned time, `hide_confirmed_by` and `hide_confirmed_after_ms`, and the
+  settles waited. The client now waits up to 4 s for the bridge to exit
+  after its stop, and again after SIGTERM (`BRIDGE_EXIT_SECONDS`). The
+  pinned OpenVR header says only that `ClearOverlayTexture` releases the
+  overlay's texture set and that interface pointers are invalid after
+  `VR_Shutdown`. It says nothing of how long the runtime may use the
+  buffer behind `SetOverlayRaw`.
+- **Each visibility request says when the runtime answered.** After every
+  hide or show request the bridge reads `IsOverlayVisible` on each poll
+  until it answers the requested state. It then writes one
+  `visibility_api_reading` line (`hide`, `request_ns`, `api_turned_ns`,
+  `api_turned_after_request_ms`, `outcome`: `turned`, `bound_passed`,
+  `superseded` or `run_ended`), beside the existing `overlay_hidden` or
+  `overlay_shown` event line. The client pairs each request with both. The
+  camera and synthetic reports' `bridge.visibility_latency` then gives, per
+  kind, the requests and the event's and the API reading's milliseconds
+  after the request (count, minimum, median, maximum). It also counts the
+  requests the next request settled before either came, and those neither
+  answered within the 250 ms bound. Counts and times only. SIGSTOP and SIGKILL cannot be answered:
+  the tile then stays until the runtime drops a dead client's overlay
+  (unverified on the Frame).
 
 **Staying connected with nothing to show.** Settings are refused, so there is
 no heartbeat, and ten seconds without a complete packet ends the bridge. A

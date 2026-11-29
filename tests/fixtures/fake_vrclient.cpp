@@ -4,7 +4,11 @@
 // (the bridge's clock), so a test can order the bridge's calls against its own protocol lines.
 //   FAKE_VR_<Call>_DELAY_MS  comma-separated milliseconds, one per call of that name in order (then none)
 //   FAKE_VR_<Call>_FAIL      comma-separated 1-based call numbers that return VROverlayError_RequestFailed
-//   FAKE_VR_STICKY_VISIBLE   when set, HideOverlay returns success and the overlay stays visible
+//   FAKE_VR_STICKY_VISIBLE   when set, HideOverlay returns success and the overlay stays visible (no hidden event)
+//   FAKE_VR_HIDE_LAG_MS      a successful HideOverlay takes effect this long after it returns, as the Frame's runtime
+//                            does: until then IsOverlayVisible answers true and no hidden event is handed out
+//   FAKE_VR_HIDE_EVENT_ONLY  when set, a hide takes effect only as VREvent_OverlayHidden (after the lag, if one is
+//                            set): IsOverlayVisible keeps answering true
 //   FAKE_VR_RAW_DUMP         a path: each SetOverlayRaw writes the bytes it was handed there (the last upload stays)
 // For the presence watcher's tests (tools/presence_watcher.cpp), all relative to the first Init:
 //   FAKE_VR_EVENTS           comma-separated ms:eventType[:device[:button]] entries PollNextEvent hands out when due
@@ -85,10 +89,22 @@ struct Call {
 
 struct Overlay final : FakeOverlayStubs {
     bool created = false, visible = false, textured = false;
+    std::uint64_t hide_due_ns = 0;  // A hide that takes effect later (FAKE_VR_HIDE_LAG_MS); 0 when none is due.
     std::deque<vr::EVREventType> events;
     void set_visible(bool wanted) {
         if (wanted != visible) events.push_back(wanted ? vr::VREvent_OverlayShown : vr::VREvent_OverlayHidden);
         visible = wanted;
+    }
+    // A hide taking effect: the overlay goes, or, event-only, only its hidden event is handed out.
+    void take_effect() {
+        if (std::getenv("FAKE_VR_HIDE_EVENT_ONLY")) {
+            if (visible) events.push_back(vr::VREvent_OverlayHidden);
+        } else {
+            set_visible(false);
+        }
+    }
+    void apply_due() {
+        if (hide_due_ns && now_ns() >= hide_due_ns) { hide_due_ns = 0; take_effect(); }
     }
     vr::EVROverlayError CreateOverlay(const char*, const char*, vr::VROverlayHandle_t* handle) override {
         Call call("CreateOverlay");
@@ -130,15 +146,21 @@ struct Overlay final : FakeOverlayStubs {
     }
     vr::EVROverlayError ShowOverlay(vr::VROverlayHandle_t) override {
         Call call("ShowOverlay");
-        if (!call.fail) set_visible(true);
+        if (!call.fail) { hide_due_ns = 0; set_visible(true); }
         return call.done(visible);
     }
     vr::EVROverlayError HideOverlay(vr::VROverlayHandle_t) override {
         Call call("HideOverlay");
-        if (!call.fail && !std::getenv("FAKE_VR_STICKY_VISIBLE")) set_visible(false);
+        if (!call.fail && !std::getenv("FAKE_VR_STICKY_VISIBLE")) {
+            if (const long lag = nth("FAKE_VR_HIDE_LAG_MS", 1); lag > 0) {
+                if (!hide_due_ns) hide_due_ns = now_ns() + std::uint64_t(lag) * 1000000ULL;
+            } else {
+                take_effect();
+            }
+        }
         return call.done(visible);
     }
-    bool IsOverlayVisible(vr::VROverlayHandle_t) override { return visible; }
+    bool IsOverlayVisible(vr::VROverlayHandle_t) override { apply_due(); return visible; }
     bool IsDashboardVisible() override { return false; }
     vr::EVROverlayError SetOverlayRaw(vr::VROverlayHandle_t, void* buffer, uint32_t width, uint32_t height,
                                       uint32_t depth) override {
@@ -162,6 +184,7 @@ struct Overlay final : FakeOverlayStubs {
         return call.done(visible);
     }
     bool PollNextOverlayEvent(vr::VROverlayHandle_t, vr::VREvent_t* event, uint32_t size) override {
+        apply_due();
         if (events.empty()) return false;
         std::memset(event, 0, size);
         event->eventType = events.front();

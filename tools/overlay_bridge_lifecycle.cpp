@@ -3,6 +3,7 @@
 // order and the retirement sequence themselves are the OpenVR-free helpers in
 // overlay_lifecycle.hpp and overlay_frame.hpp; this unit binds them to the SDK.
 #include "overlay_bridge.hpp"
+#include <algorithm>
 #include <chrono>
 #include <stdexcept>
 #include <string>
@@ -76,18 +77,68 @@ void Overlay::init(bool calibration, bool background_only, Json::Value& report) 
               "SetOverlayFlag:VisibleInDashboard");
     configure(config);
 }
+namespace {
+// Sleep until the monotonic time ``until``; a signal that lands meanwhile does not shorten the settle (the run is
+// already ending, and the retirement must finish as paced). Returns when it ended.
+std::uint64_t settle_until(std::uint64_t until) noexcept {
+    for (auto now = monotonic_ns(); now < until; now = monotonic_ns())
+        std::this_thread::sleep_for(std::chrono::nanoseconds(std::min<std::uint64_t>(until - now, 2000000ULL)));
+    return monotonic_ns();
+}
+}  // namespace
 bool Overlay::close() noexcept {
+    // Every end of real output comes here (the bound, a stop packet, a signal, an error, the parent's death, the
+    // presence stop): the stream loops have returned, so no upload or show can follow, and the last upload has
+    // returned (the loop is one thread). retirement_attempted also refuses any later upload or show.
     bool ok = true;
+    auto& times = retirement_times;
     if (api && handle != vr::k_ulOverlayHandleInvalid) {
         retirement_attempted = true;
         retirement = sightcircuit_overlay::retire_overlay(
-            [&] { return api->HideOverlay(handle) == vr::VROverlayError_None; },
-            [&] { return api->ClearOverlayTexture(handle) == vr::VROverlayError_None; },
-            [&] { return api->DestroyOverlay(handle) == vr::VROverlayError_None; });
+            [&] {
+                // Events already queued (an earlier hide's) must not confirm this one.
+                vr::VREvent_t stale{};
+                while (api->PollNextOverlayEvent(handle, &stale, sizeof(stale))) {}
+                times.hide_called_ns = monotonic_ns();
+                const bool hidden = api->HideOverlay(handle) == vr::VROverlayError_None;
+                times.hide_returned_ns = monotonic_ns();
+                return hidden;
+            },
+            [&] {
+                // The hide takes effect asynchronously on the Frame: await the runtime's word, then the settle.
+                const auto bound = times.hide_returned_ns + contract::kVisibilityEventBoundNs;
+                vr::VREvent_t e{};
+                for (auto now = monotonic_ns(); !times.hide_confirmed_by && now < bound; now = monotonic_ns()) {
+                    if (!api->IsOverlayVisible(handle)) { times.hide_confirmed_by = "api_reading"; break; }
+                    while (api->PollNextOverlayEvent(handle, &e, sizeof(e)))
+                        if (e.eventType == vr::VREvent_OverlayHidden) times.hide_confirmed_by = "hidden_event";
+                    if (!times.hide_confirmed_by) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+                times.hide_confirmed_ns = times.hide_confirmed_by ? monotonic_ns() : 0;
+                times.settled_after_hide_ns = settle_until(monotonic_ns() + kRetireSettleAfterHideMs * 1000000ULL);
+                times.clear_called_ns = monotonic_ns();
+                const bool cleared = api->ClearOverlayTexture(handle) == vr::VROverlayError_None;
+                times.clear_returned_ns = monotonic_ns();
+                return cleared;
+            },
+            [&] {
+                times.settled_after_clear_ns = settle_until(times.clear_returned_ns + kRetireSettleAfterClearMs * 1000000ULL);
+                times.destroy_called_ns = monotonic_ns();
+                const bool destroyed = api->DestroyOverlay(handle) == vr::VROverlayError_None;
+                times.destroy_returned_ns = monotonic_ns();
+                return destroyed;
+            });
         ok = retirement.ok();
         handle = vr::k_ulOverlayHandleInvalid;
+        times.settled_after_destroy_ns =
+            settle_until(times.destroy_returned_ns + kRetireSettleAfterDestroyMs * 1000000ULL);
     }
-    if (active || probe_active) { vr::VR_Shutdown(); active = probe_active = false; shutdown_returned = true; }
+    if (active || probe_active) {
+        times.shutdown_called_ns = monotonic_ns();
+        vr::VR_Shutdown();
+        times.shutdown_returned_ns = monotonic_ns();
+        active = probe_active = false; shutdown_returned = true;
+    }
     system = nullptr; api = nullptr;
     return ok;
 }

@@ -182,7 +182,7 @@ REPORT_BLOCKS = {
     "bridge": (*CLOSE_REPORT_FIELDS, "started", "mode", "frames_submitted", "frames_replaced", "frames_withdrawn",
                "frames_expired_before_send", "frames_retransmitted", "take_downs", "shows", "keepalives",
                "visibility_requests", "settings_sent", "frames_presented", "frames_refused", "error", "lines",
-               "first_frame", "final_report"),
+               "first_frame", "final_report", "visibility_latency"),
     # The presence watch on the displayed path (item L17): SteamVR's headset-off signal beside the bridge and the
     # helper. Counts, closed names and times on the host's monotonic clock; no text from the watcher.
     "presence_watch": PRESENCE_KEYS,
@@ -1277,7 +1277,9 @@ class CameraHudStage:
     def _client_reason(self):
         """A code for the client's error: the bridge's own word when it is one, else which side failed."""
         gone = self.client.final_report is None or self.client.forced_termination
-        return _identifier(self.client.error, "overlay_bridge_failed" if gone else "overlay_client_failed")
+        native = (self.client.final_report or {}).get("error") if isinstance(self.client.final_report, dict) else None
+        return (_identifier(native, None) or  # The bridge's own word first (its retirement is paced, item L23).
+                _identifier(self.client.error, "overlay_bridge_failed" if gone else "overlay_client_failed"))
 
     def _signalled(self):
         """Whether a stop signal ended this run: the helper's supervision took one, or the caller recorded one."""
@@ -1299,14 +1301,17 @@ class CameraHudStage:
         this side's writer is still writing; the write then fails. That run
         was cancelled, not failed, and its bridge cleaned up.
         """
-        return bool(self.client.error) and self._signalled() and self._bridge_retired_itself()
+        # Also a bridge that ended cleanly while it was still starting (the client saw it end, without an error).
+        return ((bool(self.client.error) or self.client.done.is_set()) and self._signalled()
+                and self._bridge_retired_itself())
 
     def _outcome(self):
         source, pipeline, failure = self.source, self.pipeline, self.failure
         excused = self._excused()
         if self.client.error and not excused:
             return "error", self._client_reason()
-        if failure is not None and not (excused and str(failure) == str(self.client.error)):
+        if failure is not None and not (excused and (str(failure) == str(self.client.error) or
+                                                     (self.client.error is None and self.client.done.is_set()))):
             return "error", (_identifier(getattr(failure, "reason", None), None)
                              or _identifier(str(failure), "camera_hud_run_failed"))
         if source.status == "presence_ended":
@@ -1483,6 +1488,9 @@ class CameraHudStage:
             bridge_block["first_frame"] = None if first is None else {
                 "event": first["event"], "width": first["width"], "height": first["height"], "read_ns": first["read_ns"]}
             bridge_block["final_report"] = report_value({**native, "bridge_error": native.get("error")}, withheld)
+            # Each take-down's and show's answer from the runtime: event and API reading, after the request.
+            bridge_block["visibility_latency"] = (report_value(client.visibility_latency(), withheld)
+                                                  if hasattr(client, "visibility_latency") else None)
         source_ok = source_report.get("cleanup_ok") is True or self._nothing_launched
         # Confirmed by the client, or the bridge retired itself cleanly on the signal that ended the run.
         bridge_ok = bridge is not None and (bridge.get("cleanup_confirmed") is True or self._excused())

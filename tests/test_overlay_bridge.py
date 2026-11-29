@@ -393,8 +393,17 @@ class FixedHudModeTests(unittest.TestCase):
         expire = loop.split("const auto expire = [&] {", 1)[1].split("};", 1)[0]
         self.assertIn('if (const auto passed = deadline.due(now)) expired(passed, now, "hidden", true);', expire)
         record = loop.split("const auto expired = [&]", 1)[1].split("};", 1)[0]
-        order = [record.index(text) for text in ("withdrawal = overlay.withdraw();", "emit_frame_expired(record);",
-                                                 "if (record.withdrawal && !withdrawal.ok())", "throw")]
+        # A failed hide: the record, then the end of the run. A hide that returned OK waits for its settling
+        # (item L23: the Frame's runtime hides asynchronously), and its line is written when it settles or its
+        # bound passes, before the run ends on a panel still visible.
+        at = 0
+        for text in ("Withdrawal withdrawal = overlay.withdraw();", "if (!withdrawal.hide_ok)",
+                     "emit_frame_expired(record);", "throw"):
+            at = record.index(text, at)  # Each after the one before (validation writes its record earlier).
+        self.assertLess(record.index("pending = withdrawal; overlay.withdrawal_pending = true;"), len(record))
+        conclude = loop.split("const auto conclude = [&]", 1)[1].split("};", 1)[0]
+        order = [conclude.index(text) for text in ("emit_frame_expired(pending_record);", "if (!pending.ok())",
+                                                   'throw std::runtime_error("overlay_visible_after_hide")')]
         self.assertEqual(order, sorted(order))
         # The withdrawal: hide, ask the runtime, clear the texture; the times around the hide call itself.
         withdraw = self.units["overlay_bridge_rendering.cpp"].split("Withdrawal Overlay::withdraw() noexcept {", 1)[1]

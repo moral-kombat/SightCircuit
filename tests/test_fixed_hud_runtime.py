@@ -55,6 +55,7 @@ class Run:
                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, bufsize=0)
         case.addCleanup(self.kill)
         self.lines, self.arrived = [], threading.Condition()
+        self.received = []  # When each line was read here (this clock is the bridge's monotonic clock too).
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
         ready = self.wait("ready")
@@ -64,8 +65,12 @@ class Run:
     def read(self):
         for line in self.process.stdout:
             with self.arrived:
+                self.received.append(time.monotonic_ns())
                 self.lines.append(json.loads(line))
                 self.arrived.notify_all()
+
+    def line_received_ns(self, line):
+        return next(at for candidate, at in zip(self.lines, self.received) if candidate is line)
 
     def kill(self):
         if self.process.poll() is None:
@@ -270,6 +275,10 @@ class FixedHudRuntimeTests(unittest.TestCase):
                 code, report = run.finish(stop=False)
                 self.assertEqual((expired["hide_ok"], expired["api_visible_after_hide"]),
                                  (error == "overlay_visible_after_hide", True))
+                if expired["hide_ok"]:  # Never settled within the bound: judged only once the bound had passed.
+                    self.assertEqual((expired["withdrawal_settled"], expired["settled_by"], expired["api_hidden_ns"],
+                                      expired["hidden_event_ns"]), (False, None, None, None))
+                    self.assertGreaterEqual(run.line_received_ns(expired) - expired["hide_returned_ns"], 250 * MS)
                 if not expired["hide_ok"]:
                     self.assertEqual(expired["hide_error"], "VROverlayError_RequestFailed")
                 self.assertEqual((code, report["status"], report["error"]), (1, "error", error))
@@ -279,6 +288,155 @@ class FixedHudRuntimeTests(unittest.TestCase):
                                  ["HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
                 self.assertTrue(report["destroy_returned_ok"])
                 self.assertEqual(len(run.calls("ShowOverlay")), 1)
+
+    def test_a_hide_that_takes_effect_later_is_settled_by_the_api_reading_or_by_the_hidden_event(self):
+        # The Frame's runtime: HideOverlay returns OK and IsOverlayVisible answers true in that instant. The tile is
+        # down once the API reading goes false or the hidden event comes, within 250 ms after the hide returned;
+        # the line keeps the instant answer and says what settled it and when, each after the hide returned.
+        for fake, settled_by in (({"FAKE_VR_HIDE_LAG_MS": "80"}, "api_reading"),
+                                 ({"FAKE_VR_HIDE_LAG_MS": "80", "FAKE_VR_HIDE_EVENT_ONLY": "1"}, "hidden_event"),
+                                 ({}, "api_reading")):
+            with self.subTest(fake=fake):
+                run = Run(self, **fake)
+                run.send(tile(1, time.monotonic_ns(), 200 * MS))
+                expired = run.wait("frame_expired")
+                code, report = run.finish()
+                lagging = "FAKE_VR_HIDE_LAG_MS" in fake
+                self.assertEqual((expired["hide_ok"], expired["api_visible_after_hide"], expired["withdrawal_settled"],
+                                  expired["settled_by"], expired["settle_bound_ms"]),
+                                 (True, lagging, True, settled_by, 250.0))
+                self.assertIsNotNone(expired["hidden_event_after_hide_ms"])  # Both are recorded, whichever settled.
+                if settled_by == "hidden_event":
+                    self.assertIsNone(expired["api_hidden_ns"])
+                else:
+                    self.assertLess(expired["api_hidden_after_hide_ms"], 250)
+                if lagging:
+                    self.assertGreaterEqual(expired["hidden_event_after_hide_ms"], 75)
+                    self.assertLess(expired["hidden_event_after_hide_ms"], 250)
+                self.assertEqual((code, report["expired_frames"]), (0, 1))
+                self.assert_retired(run, report)
+
+    def test_a_frame_arriving_while_a_hide_settles_is_presented_at_once_and_ends_the_wait(self):
+        # The hide takes effect 300 ms late; a new frame 50 ms after the expiry is shown as after a completed hide,
+        # not after the wait, and the old tile's line says its pixels were replaced before anything settled.
+        run = Run(self, FAKE_VR_HIDE_LAG_MS="300")
+        run.send(tile(1, time.monotonic_ns(), 200 * MS, mark=1))
+        run.wait("frame_submitted")
+        time.sleep(0.25)
+        sent = time.monotonic_ns()
+        run.send(tile(2, sent, 600 * MS, mark=2))
+        expired = run.wait("frame_expired")
+        presented = run.wait("frame_presented", 2)
+        code, report = run.finish()
+        self.assertEqual((expired["frame_id"], expired["withdrawal_settled"], expired["settled_by"]),
+                         (1, False, "next_frame"))
+        self.assertEqual(presented["frame_id"], 2)
+        self.assertLess(presented["presented_ns"] - sent, 100 * MS)
+        self.assertLess(run.line_received_ns(expired), run.line_received_ns(presented))  # The lines stay in order.
+        self.assertEqual(code, 0)
+        self.assert_retired(run, report)
+
+    def assert_paced(self, calls, report, confirmed=True):
+        """The paced retirement: hide, its confirmation, 250 ms, clear, 250 ms, destroy, 250 ms, shutdown."""
+        names = [call["call"] for call in calls]
+        hide, clear, destroy = (calls[len(names) - 3], calls[len(names) - 2], calls[len(names) - 1])
+        self.assertEqual([hide["call"], clear["call"], destroy["call"]],
+                         ["HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
+        times = report["retirement_times"]
+        if confirmed:
+            self.assertIn(times["hide_confirmed_by"], ("api_reading", "hidden_event"))
+        else:  # The runtime never said hidden: the bound passed, and the retirement went on, paced as ever.
+            self.assertEqual((times["hide_confirmed_by"], times["hide_confirmed_after_ms"]), (None, None))
+            self.assertGreaterEqual(times["settle_after_hide_ms"], 250 + 250)
+        self.assertLessEqual(times["hide_called_ns"], hide["start_ns"])  # The bridge's times bracket the call.
+        self.assertLessEqual(hide["end_ns"], times["hide_returned_ns"])
+        self.assertGreaterEqual(clear["start_ns"] - hide["end_ns"], 250 * MS)
+        self.assertGreaterEqual(destroy["start_ns"] - clear["end_ns"], 250 * MS)
+        self.assertGreaterEqual(times["shutdown_called_ns"] - destroy["end_ns"], 250 * MS)
+        self.assertGreaterEqual(times["shutdown_returned_ns"], times["shutdown_called_ns"])
+        self.assertEqual(times["settle_targets_ms"], [250, 250, 250])
+        self.assertGreaterEqual(times["settle_after_hide_ms"], 250)
+        self.assertGreaterEqual(times["settle_after_clear_ms"], 250)
+        self.assertGreaterEqual(times["settle_after_destroy_ms"], 250)
+        # Nothing was uploaded or shown once the retirement began.
+        self.assertFalse([call for call in calls if call["start_ns"] >= hide["start_ns"]
+                          and call["call"] in ("SetOverlayRaw", "ShowOverlay")])
+
+    def test_every_end_of_a_session_retires_the_overlay_paced(self):
+        # The Frame's compositor crashed with SIGBUS about 100 ms after a close that hid, cleared, destroyed and
+        # disconnected within 43 microseconds. Every end (stop packet, end of input, SIGTERM, SIGHUP, the fatal
+        # expiry, and a second signal landing in a settle) now waits for the hide's confirmation and a settle
+        # before each later step, and still exits well inside the client's wait.
+        cases = (("stop", {}), ("eof", {}), ("sigterm", {}), ("sighup", {}), ("second_signal", {}),
+                 ("fatal", {"FAKE_VR_STICKY_VISIBLE": "1"}), ("lagging_hide", {"FAKE_VR_HIDE_LAG_MS": "100"}))
+        for end, fake in cases:
+            with self.subTest(end=end):
+                run = Run(self, **fake)
+                run.send(tile(1, time.monotonic_ns(), 900 * MS if end != "fatal" else 200 * MS))
+                run.wait("frame_submitted")
+                started = time.monotonic()
+                if end == "fatal":
+                    run.wait("frame_expired")
+                    code, report = run.finish(stop=False)
+                elif end == "eof":
+                    run.process.stdin.close()
+                    code, report = run.finish(stop=False)
+                elif end in ("sigterm", "sighup", "second_signal"):
+                    run.process.send_signal(signal.SIGHUP if end == "sighup" else signal.SIGTERM)
+                    if end == "second_signal":
+                        time.sleep(0.4)  # Inside the settles: a further signal changes nothing.
+                        run.process.send_signal(signal.SIGINT)
+                    code, report = run.finish(stop=False)
+                else:
+                    code, report = run.finish()
+                self.assertLess(time.monotonic() - started, 3.0)  # The client waits BRIDGE_EXIT_SECONDS (4 s).
+                self.assertEqual(code, 1 if end == "fatal" else 0, report)
+                self.assertTrue(report["destroy_returned_ok"])
+                calls = fake_vrclient.calls(run.log)
+                self.assert_paced(calls, report, confirmed=end != "fatal")
+                if end == "lagging_hide":
+                    self.assertGreaterEqual(report["retirement_times"]["hide_confirmed_after_ms"], 90)
+
+    def test_the_test_panel_retires_paced_too(self):
+        env = {**os.environ, **self.runtime_env, "FAKE_VR_LOG": str(Path(self.directory.name) / "panel.jsonl")}
+        result = subprocess.run([str(DEFAULT_BRIDGE), "--test-panel", "--seconds", "1"], capture_output=True,
+                                text=True, env=env, timeout=30)
+        report = json.loads(result.stdout.splitlines()[-1])
+        self.assertEqual((result.returncode, report["destroy_returned_ok"]), (0, True), report)
+        self.assert_paced(fake_vrclient.calls(Path(env["FAKE_VR_LOG"])), report)
+
+    def test_each_visibility_request_says_when_its_api_reading_turned_and_the_client_summarises_it(self):
+        # The Frame's report kept only counts for the hidden and shown events (E108, E109): each request now has a
+        # visibility_api_reading line, and the client pairs every request with its event and API reading.
+        from sightcircuit.observed_frames import ObservedFrameClient
+        run = Run(self, FAKE_VR_HIDE_LAG_MS="60")
+        run.send(tile(1, time.monotonic_ns(), 900 * MS))
+        run.wait("frame_submitted")
+        run.send(visibility_packet(1, False))  # A take-down: the hide takes effect 60 ms later.
+        hidden = run.wait("overlay_hidden")
+        run.send(visibility_packet(2, True))
+        shown = run.wait("overlay_shown")
+        readings = [run.wait("visibility_api_reading", count) for count in (1, 2)]
+        code, report = run.finish()
+        self.assertEqual(code, 0)
+        hide_reading, show_reading = readings
+        self.assertEqual((hide_reading["hide"], hide_reading["outcome"], show_reading["hide"], show_reading["outcome"]),
+                         (True, "turned", False, "turned"))
+        self.assertGreaterEqual(hide_reading["api_turned_after_request_ms"], 55)
+        self.assertLess(hide_reading["api_turned_after_request_ms"], 250)
+        client = ObservedFrameClient(DEFAULT_BRIDGE, validation_only=True)
+        for line in run.lines:
+            if line["event"] != "ready":  # This client was made for validation; the lines after ready are the same.
+                client._line(line)
+        latency = client.visibility_latency()
+        self.assertEqual((latency["hide"]["requests"], latency["show"]["requests"], latency["bound_ms"]), (1, 1, 250.0))
+        self.assertEqual(latency["hide"]["event_after_request_ms"]["count"], 1)
+        self.assertEqual(latency["hide"]["api_after_request_ms"]["min"],
+                         round(hide_reading["api_turned_after_request_ms"], 3))
+        self.assertAlmostEqual(latency["hide"]["event_after_request_ms"]["max"],
+                               (hidden["observed_ns"] - hide_reading["request_ns"]) / 1e6, places=2)
+        self.assertGreaterEqual(shown["observed_ns"], show_reading["request_ns"])
+        self.assertEqual((latency["hide"]["settled_by_next_request"], latency["hide"]["neither_within_bound"]), (0, 0))
 
     def test_only_a_newer_observation_renews_a_deadline(self):
         # A producer whose send loop outlives its detector: the same picture and the same observation, with a
