@@ -87,7 +87,9 @@ TEXT_RUNNING = "The run is on."
 TEXT_WAITING_FOR_DISPLAY = "Starting the display. The questions appear when the headset shows something"
 TEXT_STOPPING = "Stopping. Please wait"
 TEXT_PAUSED = "The watch is paused while the headset is off. Press Headset back on when it is on again"
-TEXT_AFTER_REMOVAL = "The run ended when the headset came off. Put it back on, then press Headset back on"
+# Said after a cued removal however the run then ended (the presence stop, Stop, its bound), so it agrees with the
+# result page's words for each.
+TEXT_AFTER_REMOVAL = "The run asked you to take the headset off. Put it back on, then press Headset back on"
 TEXT_SCROLL = "Scroll to the end of the notice to go on"
 HOLD_POLL_MS = guidance.HOLD_POLL_MS
 
@@ -320,7 +322,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.offer(TEXT_PANEL_SHOWN, TEXT_PANEL_GONE)
             elif phase == PHASE_QUESTIONS:
                 self.title.setText(QUESTIONS_TITLE)
-                self.show_rows(tuple(name for name, _, _, _ in flows.FLOW_QUESTIONS[config.flow]))
+                self.show_rows(tuple(name for name, _, _, _ in self.answers.questions()))
                 self.offer(TEXT_NEXT)
             elif phase == PHASE_WATCH:
                 self.title.setText(WATCH_QUESTION)
@@ -438,8 +440,9 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                     self.terminated_ns = now
                     self.worker.terminate()
                 elif self.terminated_ns is not None and (now - self.terminated_ns) / 1e9 > config.stop_grace_seconds:
-                    # SIGTERM was not enough: the worker's whole process group is killed and reaped, and the
-                    # wearer is asked about the panel and watches, as after any run that may have shown something.
+                    # SIGTERM was not enough: the worker alone is killed and reaped, its bridge given time to
+                    # retire on its own death signal (``RunWorker.kill``), and the wearer is asked about the panel
+                    # and watches, as after any run that may have shown something.
                     self.ended_by, self.end_reason = flows.ENDED_UNRESPONSIVE, flows.WORKER_UNRESPONSIVE
                     self.worker.kill()
                     self.report_seen, self.report = True, None
@@ -592,6 +595,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             elif self.started_ns is None:
                 self.finish_unstarted(guidance.DECLINED if ended_by != flows.ENDED_SIGNAL else "signal", ended_by)
             elif self.report_seen:  # After the run: the watch is left unanswered, the report is saved.
+                if ended_by == flows.ENDED_CLOSED:
+                    self.leave = True  # Closed on a page after the run: the report is written now, no second Close.
                 if self.watch_state is None:
                     self.watch_state = (flows.WATCH_NOT_FINISHED if self.phase in (PHASE_WATCH, PHASE_CONFIRM)
                                         else flows.WATCH_SKIPPED)
@@ -599,6 +604,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
 
         # ---- the worker ----------------------------------------------------------------------------------------------
         def on_event(self, event):
+            if self.report_seen and event == ("report", None):
+                return  # The reader's own end of stream after the run's end: not an event of the worker's.
             if self.report_seen and event[0] in ("display", "cue", "report"):
                 self.late_events += 1  # After the run's end (an unresponsive worker's): recorded, no page changes.
                 return
@@ -661,7 +668,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
 
         def after_run(self):
             """The pages after a run that may have shown something: the flow's questions, then the watch."""
-            asked_after = any(not asked for _, _, _, asked in flows.FLOW_QUESTIONS[config.flow])
+            asked_after = any(not asked for _, _, _, asked in self.answers.questions())
             self.show_phase(PHASE_QUESTIONS if asked_after or config.flow == flows.FLOW_BOXES else PHASE_WATCH)
 
         # ---- the end -------------------------------------------------------------------------------------------------
@@ -796,11 +803,11 @@ def drive_validation(config, *, size=(1280, 800), timeout_seconds=90.0, pause_wa
                         widget.click()
                         answered.add(place["index"])
                 driver.pump()
-        driver.wait(lambda: window.phase in (PHASE_QUESTIONS, PHASE_WATCH, PHASE_RESULT))
+        driver.wait(lambda: window.phase in (PHASE_PANEL, PHASE_QUESTIONS, PHASE_WATCH, PHASE_RESULT))
         if window.phase == PHASE_PANEL:
             driver.press(TEXT_PANEL_GONE)
         if window.phase == PHASE_QUESTIONS:
-            for question, _, offered, during in flows.FLOW_QUESTIONS[config.flow]:
+            for question, _, offered, during in window.answers.questions():
                 if not during:
                     driver.answer(question, offered[0])
             driver.press(TEXT_NEXT)

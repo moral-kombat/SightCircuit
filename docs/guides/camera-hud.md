@@ -860,7 +860,8 @@ The window, screen by screen:
    the run as Ctrl-C does: the display is taken down by the run's own end,
    and the report says `cancelled` with reason `stop_button`. A worker that
    does not end within 15 s of Stop is sent SIGTERM, and if it still gives
-   no report the window ends `window_worker_unresponsive`; a run silent past
+   no report it alone is killed (its bridge then takes the panel down on its
+   own) and the window ends `window_worker_unresponsive`; a run silent past
    its bound and margins is stopped the same way.
 5. For L-D3, the four questions after the run (the counter and the pauses
    are asked only here, once they have happened), each Yes or No.
@@ -876,33 +877,50 @@ The window, screen by screen:
 8. The result in words, and Close.
 
 The timelines, counted from the first camera frame. Each line is a cue of
-the run, shown as text and recorded as a cue mark; the run's bound counts
-from the helper's start, and the first frame can come up to the bridge's
-ready wait (8 s) after it.
+the run, shown as text and recorded as a cue mark. The run's bound counts
+from the bridge's launch: the output deadline is set before the bridge
+starts and before its ready wait (8 s at most), and the helper is launched
+only after the bridge is ready. So the first frame can come as late as the
+bridge's whole ready wait plus the helper's own start-up, which has not been
+measured; on the Frame (evidence E109) the bridge connected about 50 ms after
+its start.
 
 | L-D4 (40 s bound) | | L-D5 (laid for 100 s) | |
 | --- | --- | --- | --- |
-| 0 s centre: hold the bottle, asked 2 to 6 s | | 0 s centre: hold it still, asked 10 to 61 s; the 60-second window | |
-| 6 s out of view: turn away (3 s) | | 61 s left, asked 62.2 to 65.2 s | |
-| 9 s in view: turn back | | 65.2 s right, asked to 69.4 s | |
-| 11 s out of view (3 s) | | 69.4 s up, asked to 73.6 s | |
-| 14 s in view | | 73.6 s down, asked to 77.8 s | |
-| 16 s out of view (3 s) | | 77.8 s out of view (5 s) | |
-| 19 s in view | | 82.8 s in view | |
-| 21 s remove the headset | | 84 s remove the headset | |
+| 0 s centre: hold the bottle, asked 2 to 5 s | | 0 s centre: hold it still, asked 10 to 61 s; the 60-second window | |
+| 5 s out of view: turn away (3 s) | | 61 s left, asked 62.2 to 65.2 s | |
+| 8 s in view: turn back (2 s) | | 65.2 s right, asked to 69.4 s | |
+| 10 s out of view (3 s) | | 69.4 s up, asked to 73.6 s | |
+| 13 s in view (2 s) | | 73.6 s down, asked to 77.8 s | |
+| 15 s out of view (3 s) | | 77.8 s out of view (5 s) | |
+| 18 s in view (2 s) | | 82.8 s in view | |
+| 20 s remove the headset | | 84 s remove the headset | |
 
-Every place that asks is live at least 3 s after its guard. The removal plus
-SteamVR's 8 s fits the bound less the bridge's 8 s ready wait: L-D4
-21 + 8 = 29 s ≤ 40 − 8 = 32 s; L-D5 84 + 8 = 92 s ≤ 100 − 8 = 92 s. L-D4's
-bound is 40 s since the owner's decision of 2026-11-29 ("Yes, add 10 s to
-each (Recommended)"). The same decision raises L-D5 to 100 s, which waits for
-the camera helper's export contract, whose runs end at 90 s: until then an
-L-D5 run is bounded at 90 s and, with a late first frame, can reach that bound
-before SteamVR's signal (92 s > 82 s). L-D4 asks where the box is only while
-the bottle is held, because three answer windows of 3 s between the turns
-would push the removal past the bound; its turns are checked by the questions
-after the run. The 60-second window is held at the centre, before the moves,
-so a box lost at a move cannot break it.
+Every place that asks is live at least 3 s after its guard. The margin is
+the bound less the bridge's start, the removal's offset and SteamVR's
+signal (up to 8 s after the headset comes off); the wearer's reaction to the
+removal's cue is a named allowance of 2 s that the worst-case margin must
+hold, and every second of the helper's start-up comes off each margin:
+
+| Step | Worst case (bridge 8 s) | Typical (bridge 0.05 s) |
+| --- | --- | --- |
+| L-D4, 40 s | 40 − 8 − 20 − 8 = 4 s: the 2 s allowance and 2 s for the helper | 40 − 0.05 − 20 − 8 = 11.95 s |
+| L-D5, 100 s | 100 − 8 − 84 − 8 = 0 s: 2 s short of the allowance | 100 − 0.05 − 84 − 8 = 7.95 s |
+
+L-D4's bound is 40 s since the owner's decision of 2026-11-29 ("Yes, add
+10 s to each (Recommended)"). The same decision raises L-D5 to 100 s, which
+waits for the camera helper's export contract (item L25: contract version 3
+with `max_seconds` 100, and a helper rebuild), whose runs end at 90 s. L-D5's
+timeline cannot be shortened without cutting a part of its row, so its
+worst-case margin at 100 s stays short of the allowance, a question put to
+the owner. **L-D5 by window waits for item L25**: until the step's record
+allows its 100 s, `--window --step L-D5` is refused by name
+(`window_l_d5_waits_for_contract_100_s`), because at 90 s the removal's cue
+and signal can fall past the run's end. L-D4 asks where the box is only
+while the bottle is held, because three answer windows of 3 s between the
+turns would push the removal past the bound; its turns are checked by the
+questions after the run. The 60-second window is held at the centre, before
+the moves, so a box lost at a move cannot break it.
 
 After the run, before the watch, the wearer answers the row's own checks
 (Yes or No): for L-D4 whether the bottle was boxed and named, whether the
@@ -910,8 +928,11 @@ box went within about 2 s at each turn away, and whether the panel was blank
 when the headset went back on; for L-D5 whether the bottle stayed boxed and
 named through the minute at the centre, whether the box went when it left
 view and came back with it, and whether the panel was blank after the
-removal. Once the removal's cue has been shown, the watch waits for
-"Headset back on" however the run ended.
+removal. A question about a part of the timeline is asked only if that
+part's cue was shown (a run stopped before the removal is not asked about
+the removal; the report records it `not_asked`). Once the removal's cue has
+been shown, the watch waits for "Headset back on" however the run ended.
+Closing the window on a page after the run writes the report at once.
 
 The report is the terminal path's with a `window` block: the flow and the
 step, `confirmation: operator_window` (also in `command.confirmation`), the
@@ -963,33 +984,9 @@ ROTATION=90
   --report artifacts/camera-hud/l-d4-window-panel.json
 ```
 
-The acceptance run on the panel (L-D5) needs its own record:
-
-```bash
-ROTATION=90
-.venv-replay/bin/python scripts/checkpoint_manifest.py \
-  --verify artifacts/camera-hud/checkpoint-manifest.json &&
-.venv-replay/bin/python scripts/stage_scope_record.py --step L-D5 \
-  --layout head-fixed-box-panel-v1 --presence-watch required \
-  --region 0.25,0.25,0.75,0.75 --rotation "$ROTATION" --alignment 1,1,0,0,0 \
-  --approval OWNER-APPROVAL-IDENTIFIER --valid-minutes 60 \
-  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \
-  --out artifacts/camera-hud/scope-L-D5-panel.json
-```
-
-```bash
-ROTATION=90
-.venv-replay/bin/python scripts/camera_hud.py --camera \
-  --allow-camera-input --allow-hud-output \
-  --scope-record artifacts/camera-hud/scope-L-D5-panel.json \
-  --manifest artifacts/camera-hud/checkpoint-manifest.json \
-  --step L-D5 --seconds 90 --fps 5 \
-  --layout head-fixed-box-panel-v1 \
-  --region 0.25,0.25,0.75,0.75 --rotation "$ROTATION" --alignment 1,1,0,0,0 \
-  --target-label bottle \
-  --window --watch-seconds 30 --hold-start artifacts/camera-hud/l-d5-window-panel.go \
-  --report artifacts/camera-hud/l-d5-window-panel.json
-```
+The acceptance run on the panel (L-D5) by window waits for item L25 (the
+export contract's 100 s and the helper rebuilt on the Frame): until then the
+window refuses it by name, and its command is not given here.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
@@ -997,7 +994,6 @@ command names:
 ```bash
 touch artifacts/camera-hud/l-d3-window-panel.go
 touch artifacts/camera-hud/l-d4-window-panel.go
-touch artifacts/camera-hud/l-d5-window-panel.go
 ```
 
 Each `touch` is run only for the window that is open, once the companion

@@ -1675,6 +1675,9 @@ def main(argv=None):
             try:
                 flow = display_guide.flow_for(prepared)
             except ValueError as error:
+                if str(error) == display_guide.WINDOW_L_D5_WAITS:
+                    parser.error(f"{error}: L-D5 by window waits for the helper's export contract to allow its 100 s "
+                                 "(item L25)")
                 parser.error(f"{error}: --window drives --synthetic-boxes, and --camera --step L-D4 or L-D5 on the "
                              "box panel")
             # The headset window (item L20): its Start in place of the typed answer, the same run in a worker.

@@ -465,9 +465,9 @@ class GuideAndTemplateTests(unittest.TestCase):
         # Validate; the strip's L-D3, L-D4 and L-D5; the panel's synthetic step and its camera step; the panel's
         # alignment targets (B4) and the solver, which reads two reports and launches nothing
         # (``tests/test_synthetic_targets.py`` checks both further); the canary's picture (L-D2,
-        # ``tests/test_synthetic_picture.py`` checks it further); and the headset window's three flows (item L20:
-        # the boxes, L-D4 and L-D5 on the panel; ``tests/test_display_window.py`` checks them further).
-        self.assertEqual(len(commands), 12)
+        # ``tests/test_synthetic_picture.py`` checks it further); and the headset window's two flows given (item L20:
+        # the boxes and L-D4 on the panel; L-D5 by window waits for item L25; ``tests/test_display_window.py``).
+        self.assertEqual(len(commands), 11)
         modes = []
         for arguments in commands:
             with self.subTest(arguments=arguments[:1]), contextlib.redirect_stderr(io.StringIO()):
@@ -508,7 +508,7 @@ class GuideAndTemplateTests(unittest.TestCase):
                     plan = synthetic_rows.schedule(args.seconds, args.stops, args.stop_seconds)
                     self.assertGreaterEqual(sum(value for kind, value in plan if kind == "rows"), 375)  # Row G9.
         self.assertEqual(modes, ["validate", "rows", "camera", "camera", "boxes", "panel", "targets", "solve",
-                                 "picture", "boxes", "panel", "panel"])
+                                 "picture", "boxes", "panel"])
         # No documented command names a watcher or turns the watch off: there is no such option.
         # (``--watch-seconds`` is the headset window's passthrough watch after the run, 10 or 30 s, not the presence
         # watch; nothing else may say "watch".)
@@ -585,8 +585,7 @@ class GuideAndTemplateTests(unittest.TestCase):
         from sightcircuit.hud.contract import fixed_layout
         expected = (("L-D3", "fixed-edge-hud-v1", "rows"), ("L-D4", "fixed-edge-hud-v1", "camera"),
                     ("L-D3", "head-fixed-box-panel-v1", "boxes"), ("L-D4", "head-fixed-box-panel-v1", "camera"),
-                    ("B4", "head-fixed-box-panel-v1", "targets"), ("L-D2", "head-fixed-box-panel-v1", "picture"),
-                    ("L-D5", "head-fixed-box-panel-v1", "camera"))
+                    ("B4", "head-fixed-box-panel-v1", "targets"), ("L-D2", "head-fixed-box-panel-v1", "picture"))
         for rotation in (90, 270, 0, 180):
             staged = self.commands("scripts/stage_scope_record.py", ROTATION=rotation)
             # Each run command by what it draws for: the boxes' and the targets' layout is the panel by the mode
@@ -599,8 +598,8 @@ class GuideAndTemplateTests(unittest.TestCase):
                 for args in (camera_hud.build_parser().parse_args(arguments)
                              for arguments in self.commands("scripts/camera_hud.py", ROTATION=rotation)[1:])
                 if not args.solve_alignment)}
-            self.assertEqual(len(runs), 8)  # The window's boxes and L-D4 runs ask what the terminal's ask.
-            self.assertEqual(len(staged), 7)
+            self.assertEqual(len(runs), 7)  # The window's boxes and L-D4 runs ask what the terminal's ask.
+            self.assertEqual(len(staged), 6)  # L-D5's panel record waits with its window command (item L25).
             for arguments, (step, layout_id, mode) in zip(staged, expected):
                 with self.subTest(step=step, layout=layout_id, rotation=rotation):
                     args = stage_scope_record.build_parser().parse_args(arguments)
@@ -1805,6 +1804,20 @@ class OperatorDefectTests(DeviceModeCase):
                 self.assertEqual((report["status"], report["reason"], seen, run_scope.status, self.ledger()),
                                  ("error", reason, [], "not_consulted", []))
         self.assertIsNone(camera_hud.runtime_dir_refusal())
+
+    def test_the_window_learns_of_the_first_frame_once_and_content_free_with_a_detector_that_finds_nothing(self):
+        # ``display: first_frame`` (the window block's ``first_presented_ns`` in a camera flow) is the first frame
+        # the stage took, whatever it held: a detector that never finds anything still starts the answers.
+        class FindsNothing(camera_hud.ValidationDetector):
+            def detect(self, image, threshold):
+                return camera_hud.DetectionResult((), 0.0)
+        calls = []
+        report = camera_hud.run_camera(dict(LIMITS), helper=self.helper, bridge=DEFAULT_BRIDGE, confirmed=True,
+                                       detector_factory=FindsNothing, validation_only=True,
+                                       on_first_frame=lambda: calls.append(time.monotonic_ns()))
+        self.assertEqual((report["status"], len(calls)), ("completed", 1))
+        self.assertGreater(report["pipeline"]["frames_processed"], 1)
+        self.assertEqual(report["results"]["results_with_rows"], 0)
 
     def test_a_report_that_does_not_fit_its_schema_is_replaced_and_keeps_the_cleanup_and_the_scope(self):
         failure = ValueError("camera_hud_report_field_invalid:report.frames.sent")

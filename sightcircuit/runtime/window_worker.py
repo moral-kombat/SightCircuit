@@ -26,6 +26,22 @@ import time
 
 HANDSHAKE_SECONDS = 5.0
 JOIN_SECONDS = 5.0  # How long the window waits for the worker's reader thread after the report.
+RETIRE_SECONDS = 10.0  # After a killed worker: how long its group (the bridge) has to retire on its death signal.
+
+
+def group_retired(group, seconds):
+    """Whether process group ``group`` has no member left within ``seconds`` (polled; nothing is signalled)."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            pass  # A member is there, not ours to signal: still waited for.
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
 MIN_UNIT = 10  # The smallest body text, in pixels.
 
 
@@ -186,6 +202,7 @@ class RunWorker:
         self.token = secrets.token_hex(16) if token is None else token
         self.process = self.thread = None
         self.unexpected_lines = 0
+        self.retired = None  # After ``kill``: whether the worker's group emptied (``None``: not waited for).
         self.lock = threading.Lock()
 
     def start(self):
@@ -248,21 +265,30 @@ class RunWorker:
         except (OSError, ValueError):
             pass
 
-    def kill(self, wait_seconds=JOIN_SECONDS):
-        """SIGKILL to the worker (its whole process group when it has a session of its own), then reap it."""
+    def kill(self, wait_seconds=JOIN_SECONDS, retire_seconds=RETIRE_SECONDS):
+        """SIGKILL to the worker alone, then reap it, then wait for what it launched in its group to retire.
+
+        Never to the whole group: the overlay bridge shares the worker's group
+        and retires itself, paced, on the SIGTERM its parent's death sends it
+        (``PR_SET_PDEATHSIG``); a group SIGKILL would skip that retirement, the
+        unpaced end evidence E109 is about. The camera helper and the presence
+        watcher have groups of their own and end on their own bounds. With a
+        session of its own, the worker's group is waited for up to
+        ``retire_seconds`` (whatever is still in it then is left to its own
+        death signal); ``retired`` says whether it emptied.
+        """
         if self.process is None:
             return
         try:
-            if self.new_session:
-                os.killpg(self.process.pid, signal.SIGKILL)
-            else:
-                self.process.kill()
+            self.process.kill()
         except (OSError, ValueError):
             pass
         try:
             self.process.wait(timeout=wait_seconds)
         except subprocess.TimeoutExpired:
             pass
+        if self.new_session:
+            self.retired = group_retired(self.process.pid, retire_seconds)
         self.close()
 
     def close(self):

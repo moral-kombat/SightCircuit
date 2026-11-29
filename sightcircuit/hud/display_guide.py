@@ -42,7 +42,8 @@ presses that it is back on.
 """
 from ..camera import guide as guidance
 from ..camera.marks import check_cues
-from .contract import HUD_CONFIG
+from ..runtime import scope
+from .contract import BRIDGE_READY_WAIT_SECONDS, HUD_CONFIG
 
 MS = 1_000_000
 FLOW_BOXES, FLOW_L_D4, FLOW_L_D5 = FLOWS = ("synthetic_boxes", "camera_l_d4", "camera_l_d5")
@@ -76,19 +77,25 @@ FLOW_QUESTIONS = {
                  False)),
 }
 PLACE_QUESTION = "box_on_bottle"
+# The questions after the run that ask about a part of the timeline: asked only if that part's cue was shown, and
+# otherwise recorded ``not_asked`` (a run stopped or ended before the removal is never asked about the removal).
+QUESTION_CUES = {"boxed_and_named": "centre", "gone_on_turn_away": "out_of_view", "boxed_through_the_minute": "centre",
+                 "gone_out_of_view": "out_of_view", "back_in_view": "in_view", "panel_gone_after_removal": "remove"}
+NOT_ASKED = "not_asked"
 # A camera flow's timeline: (offset from the first frame in ms, the cue's label, what the window says, whether the
 # wearer is asked where the box is). Every offset is a cue of the run and a recorded mark. Laid out (2026-11-29) so
-# that every place that asks stays live at least ``MIN_LIVE_MS`` after its guard, and the removal plus SteamVR's
-# 8 s fits the step's bound less the bridge's ready wait (``tests/test_display_window.py`` checks both).
+# that every place that asks stays live at least ``MIN_LIVE_MS`` after its guard, and so that the removal, SteamVR's
+# signal and the wearer's reaction fit the step's bound in the worst case where the row's parts allow it
+# (``margin_ms``; ``tests/test_display_window.py`` checks both).
 TIMELINES = {
     FLOW_L_D4: ((0, "centre", "Hold the bottle in front of you, about half a metre away", True),
-                (6_000, "out_of_view", "Turn your head away from the bottle", False),
-                (9_000, "in_view", "Turn back to the bottle", False),
-                (11_000, "out_of_view", "Turn your head away again", False),
-                (14_000, "in_view", "Turn back to the bottle", False),
-                (16_000, "out_of_view", "Turn your head away a third time", False),
-                (19_000, "in_view", "Turn back to the bottle", False),
-                (21_000, "remove", "Take the headset off now, and put it back on when you are ready", False)),
+                (5_000, "out_of_view", "Turn your head away from the bottle", False),
+                (8_000, "in_view", "Turn back to the bottle", False),
+                (10_000, "out_of_view", "Turn your head away again", False),
+                (13_000, "in_view", "Turn back to the bottle", False),
+                (15_000, "out_of_view", "Turn your head away a third time", False),
+                (18_000, "in_view", "Turn back to the bottle", False),
+                (20_000, "remove", "Take the headset off now, and put it back on when you are ready", False)),
     FLOW_L_D5: ((0, "centre", "Keep your head still. Hold the bottle straight ahead and keep it there for a minute",
                  True),
                 (61_000, "left", "Hold the bottle to your left", True),
@@ -101,6 +108,20 @@ TIMELINES = {
 }
 MIN_LIVE_MS = 3_000  # Each place that asks stays answerable at least this long after its guard.
 REMOVAL_SIGNAL_MS = 8_000  # SteamVR's standby signal comes 5 to 8 s after the headset comes off.
+# The run's bound counts from the bridge's launch (the client sets its output deadline before it starts the bridge
+# and waits for its ready), and the pipeline's clock and the helper's launch come only after the bridge is ready. So
+# the first frame can come as late as the bridge's whole ready wait plus the helper's own start-up, which is not
+# measured: it is left out of ``margin_ms``, and each second of it comes off the margin.
+BRIDGE_READY_MS = round(BRIDGE_READY_WAIT_SECONDS * 1000)  # The worst case: the bridge's whole ready wait.
+TYPICAL_BRIDGE_MS = 50  # Typical: on the Frame in evidence E109 the bridge connected about 50 ms after its start.
+REACTION_MS = 2_000  # The wearer's reaction to the removal's cue, a named allowance the worst-case margin must hold.
+
+
+def margin_ms(flow, bound_seconds, *, bridge_ms=BRIDGE_READY_MS):
+    """What is left of the bound after the bridge's start (``bridge_ms``), the timeline up to the removal's cue and
+    SteamVR's signal, before the wearer's reaction and the helper's unmeasured start-up."""
+    removal = next(offset for offset, label, _, _ in TIMELINES[flow] if label == "remove")
+    return bound_seconds * 1000 - bridge_ms - removal - REMOVAL_SIGNAL_MS
 GUARD_MS = guidance.GUARD_MS
 # How long after a place appears its buttons stay dead: the guard interval, and at the start of a camera run long
 # enough for the box to be up and steady after the first frame.
@@ -127,6 +148,7 @@ STEP_OF = {FLOW_BOXES: "L-D3", FLOW_L_D4: "L-D4", FLOW_L_D5: "L-D5"}
 # owner's decision of the same day, which waits for the helper's export contract (its runs end at 90 s).
 STEP_SECONDS = {FLOW_L_D4: 40, FLOW_L_D5: 100}
 FLOW_UNSUPPORTED = "window_flow_unsupported"
+WINDOW_L_D5_WAITS = "window_l_d5_waits_for_contract_100_s"  # Until item L25 (export contract version 3, 100 s).
 # The window's ends, beyond the run's own.
 ENDED_BY = (ENDED_RUN, ENDED_STOP, ENDED_CANCEL, ENDED_CLOSED, ENDED_SIGNAL, ENDED_NOT_STARTED, ENDED_HOLD_TIMEOUT,
             ENDED_UNRESPONSIVE) = ("run", "stop_button", "cancel_button", "window_closed", "signal", "not_started",
@@ -162,8 +184,17 @@ def flow_for(prepared):
         if prepared.step == "L-D4":
             return FLOW_L_D4
         if prepared.step == "L-D5":
+            if l_d5_waits():
+                raise ValueError(WINDOW_L_D5_WAITS)
             return FLOW_L_D5
     raise ValueError(FLOW_UNSUPPORTED)
+
+
+def l_d5_waits():
+    """Whether L-D5 by window still waits for its 100 s: its timeline is laid for that bound, and while the step's
+    record allows less (the helper's export contract ends runs at 90 s until item L25) the removal's cue and
+    signal can fall past the run's end, so the window refuses the step by name."""
+    return scope.STEPS["L-D5"][1] < STEP_SECONDS[FLOW_L_D5]
 
 
 def cues(flow):
@@ -246,7 +277,7 @@ class Answers:
             raise ValueError("window_answer_invalid")
         offered = {name: choices for name, _, choices, _ in FLOW_QUESTIONS[self.flow]}
         if question in offered:
-            if answer not in offered[question] or place_index is not None:
+            if answer not in offered[question] or place_index is not None or not self.asked(question):
                 raise ValueError("window_answer_invalid")
             self.box_answers[question] = answer
             place = None
@@ -263,9 +294,21 @@ class Answers:
                               "place": None if place is None else place["index"],
                               "place_label": None if place is None else place["label"], "monotonic_ns": monotonic_ns})
 
+    def asked(self, question):
+        """Whether a question is put to the wearer: always for the boxes, and for a camera flow's question about a
+        part of the timeline only once that part's cue was shown (``QUESTION_CUES``)."""
+        cue = QUESTION_CUES.get(question) if self.flow != FLOW_BOXES else None
+        return cue is None or any(place["label"] == cue for place in self.places)
+
+    def questions(self):
+        """The flow's questions that are put to the wearer, as ``FLOW_QUESTIONS`` gives them."""
+        return tuple(entry for entry in FLOW_QUESTIONS[self.flow] if self.asked(entry[0]))
+
     def final(self):
-        """Every question or place reached, with its last answer or ``unanswered``."""
-        final = {name: self.box_answers.get(name, UNANSWERED) for name, _, _, _ in FLOW_QUESTIONS[self.flow]}
+        """Every question or place reached, with its last answer, ``unanswered``, or ``not_asked`` for a question
+        whose part of the timeline was never reached."""
+        final = {name: self.box_answers.get(name, UNANSWERED) if self.asked(name) else NOT_ASKED
+                 for name, _, _, _ in FLOW_QUESTIONS[self.flow]}
         final.update({f"{PLACE_QUESTION}_{place['index']}_{place['label']}": place["answer"] or UNANSWERED
                       for place in self.places if place["asks"]})
         return final
@@ -282,7 +325,11 @@ def watch_block(seconds, *, state, answer=None, confirmed=None, started_after=No
 def window_block(flow, answers, *, starting_state, notices_shown, started_ns, ended_by, start_hold, watch,
                  first_presented_ns=None, panel_gone=None, late_events=0, confirmation=guidance.OPERATOR_WINDOW):
     """The report's ``window`` block (``WINDOW_KEYS``): what the window showed, when Start was pressed, the places
-    and the wearer's answers with their times, the start hold and the watch. Closed values and times only."""
+    and the wearer's answers with their times, the start hold and the watch. Closed values and times only.
+
+    ``first_presented_ns`` is when the display started, on which the answers come on: for the synthetic boxes the
+    first frame the bridge presented, and for a camera flow the first frame the stage took, whatever it held (the
+    key keeps its first meaning's name; nothing in it says whether anything was detected)."""
     return {"schema_version": WINDOW_SCHEMA_VERSION, "flow": flow, "step": STEP_OF[flow],
             "confirmation": confirmation if started_ns is not None else None, "starting_state": starting_state,
             "notices_shown": list(notices_shown), "started_ns": started_ns, "ended_by": ended_by,

@@ -12,7 +12,9 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import tempfile
+import textwrap
 import time
 import unittest
 
@@ -109,36 +111,72 @@ class FlowModelTests(unittest.TestCase):
                 flows.check_watch_seconds(value)
 
     def test_the_timelines_carry_their_rows_inside_the_steps_bounds_with_three_live_seconds_per_place(self):
-        # The arithmetic of the pull request body, on the unshrunk timelines. Offsets count from the first frame; the
-        # bound counts from the helper's start, and the first frame can come as late as the bridge's ready wait.
+        # The arithmetic of the pull request body, on the unshrunk timelines. Offsets count from the first frame. The
+        # bound counts from the bridge's launch (``observed_frames`` sets its output deadline before the bridge and
+        # its ready wait; the helper starts after that), so the first frame can come as late as the bridge's whole
+        # ready wait plus the helper's own start-up, which is not measured and comes off every margin below.
         from sightcircuit.hud.contract import BRIDGE_READY_WAIT_SECONDS
         from sightcircuit.runtime import scope
-        late = BRIDGE_READY_WAIT_SECONDS * 1000
+        self.assertEqual(flows.BRIDGE_READY_MS, BRIDGE_READY_WAIT_SECONDS * 1000)
         self.assertEqual((scope.STEPS["L-D4"][1], flows.STEP_SECONDS[flows.FLOW_L_D4]), (40, 40))
-        self.assertEqual(flows.STEP_SECONDS[flows.FLOW_L_D5], 100)  # The owner's 100 s, waiting for the helper.
+        self.assertEqual(flows.STEP_SECONDS[flows.FLOW_L_D5], 100)  # The owner's 100 s, waiting for item L25.
+        boxes = flows.Answers(flows.FLOW_BOXES)
+        boxes.press("right_way_up", "yes", 1)
+        self.assertEqual(boxes.final(), {"right_way_up": "yes", "see_through": "unanswered",
+                                         "counter_advances": "unanswered", "blank_in_each_pause": "unanswered"})
+        self.assertEqual((flows.Answers(flows.FLOW_L_D5).settle_ms({"index": 1}),
+                          flows.Answers(flows.FLOW_L_D5).settle_ms({"index": 2})), (10_000, flows.GUARD_MS))
         for flow in (flows.FLOW_L_D4, flows.FLOW_L_D5):
             timeline = flows.TIMELINES[flow]
-            ends = [entry[0] for entry in timeline[1:]] + [flows.STEP_SECONDS[flow] * 1000 - late]
+            ends = [entry[0] for entry in timeline[1:]] + [flows.STEP_SECONDS[flow] * 1000 - flows.BRIDGE_READY_MS]
             with self.subTest(flow=flow):
                 for index, ((offset, label, _, asks), end) in enumerate(zip(timeline, ends)):
                     if asks:  # Live from its guard (or settle) to the next cue: at least three seconds.
                         settle = flows.ANSWER_SETTLE_MS.get((flow, index), flows.GUARD_MS)
                         self.assertGreaterEqual(end - offset - settle, flows.MIN_LIVE_MS, (label, offset))
-                removal = next(offset for offset, label, _, _ in timeline if label == "remove")
-                self.assertLessEqual(removal + flows.REMOVAL_SIGNAL_MS, flows.STEP_SECONDS[flow] * 1000 - late)
-        # L-D4: three turns away of 3 s each (the box must go within about 2 s), then the removal at 21 s.
+        # L-D4: three turns away of 3 s each (the box must go within about 2 s), 2 s back between them, the removal
+        # at 20 s. Worst case 40 - 8 - 20 - 8 = 4 s, which holds the wearer's 2 s and leaves 2 s of the helper's
+        # start-up; typical (the bridge in about 50 ms, E109) 11.95 s.
         l_d4 = flows.TIMELINES[flows.FLOW_L_D4]
         aways = [later[0] - earlier[0] for earlier, later in zip(l_d4, l_d4[1:]) if earlier[1] == "out_of_view"]
-        self.assertEqual((aways, l_d4[-1][:2]), ([3_000] * 3, (21_000, "remove")))
-        # L-D5: the centre held 61 s, four places, out of view 5 s, back, the removal at 84 s.
+        backs = [later[0] - earlier[0] for earlier, later in zip(l_d4, l_d4[1:]) if earlier[1] == "in_view"]
+        self.assertEqual((aways, backs, l_d4[-1][:2]), ([3_000] * 3, [2_000] * 3, (20_000, "remove")))
+        self.assertEqual(flows.margin_ms(flows.FLOW_L_D4, 40), 4_000)
+        self.assertGreaterEqual(flows.margin_ms(flows.FLOW_L_D4, 40), flows.REACTION_MS)
+        self.assertEqual(flows.margin_ms(flows.FLOW_L_D4, 40, bridge_ms=flows.TYPICAL_BRIDGE_MS), 11_950)
+        # L-D5: the centre held 61 s, four places of 4.2 s, out of view 5 s, back 1.2 s, the removal at 84 s: none
+        # of it can be shortened without cutting a part of the row. Worst case at 100 s: 100 - 8 - 84 - 8 = 0 s,
+        # short of the wearer's 2 s (a question for the owner: a larger bound or a shorter part); typical 7.95 s.
         l_d5 = flows.TIMELINES[flows.FLOW_L_D5]
         self.assertEqual(l_d5[1][0] - l_d5[0][0], 61_000)
         self.assertEqual(l_d5[6][0] - l_d5[5][0], 5_000)
         self.assertEqual(l_d5[-1][:2], (84_000, "remove"))
-        # What does not fit until the helper's runs may last 100 s: at today's 90 s the removal's signal can come
-        # after the bound when the first frame is late.
-        self.assertGreater(l_d5[-1][0] + flows.REMOVAL_SIGNAL_MS, scope.STEPS["L-D5"][1] * 1000 - late)
-        self.assertEqual(scope.STEPS["L-D5"][1], 90)
+        self.assertEqual(flows.margin_ms(flows.FLOW_L_D5, 100), 0)
+        self.assertLess(flows.margin_ms(flows.FLOW_L_D5, 100), flows.REACTION_MS)
+        self.assertEqual(flows.margin_ms(flows.FLOW_L_D5, 100, bridge_ms=flows.TYPICAL_BRIDGE_MS), 7_950)
+        # At today's 90 s the removal's cue and signal fall past the bound, so L-D5 by window is refused by name.
+        self.assertLess(flows.margin_ms(flows.FLOW_L_D5, scope.STEPS["L-D5"][1]), 0)
+        self.assertEqual((scope.STEPS["L-D5"][1], flows.l_d5_waits()), (90, True))
+        from sightcircuit.hud.contract import BOX_PANEL_CONFIG
+        prepared = type("Prepared", (), {"synthetic": None, "layout_id": BOX_PANEL_CONFIG.layout_id, "step": "L-D5"})()
+        with self.assertRaisesRegex(ValueError, "^window_l_d5_waits_for_contract_100_s$"):
+            flows.flow_for(prepared)
+        prepared.step = "L-D4"
+        self.assertEqual(flows.flow_for(prepared), flows.FLOW_L_D4)
+
+    def test_a_question_about_a_part_of_the_timeline_is_asked_only_once_its_cue_was_shown(self):
+        answers = flows.Answers(flows.FLOW_L_D4)
+        answers.cue("centre", 10)
+        answers.cue("out_of_view", 20)  # Stopped here: never back in view, never told to take the headset off.
+        self.assertEqual([name for name, _, _, _ in answers.questions()], ["boxed_and_named", "gone_on_turn_away"])
+        with self.assertRaisesRegex(ValueError, "window_answer_invalid"):
+            answers.press("panel_gone_after_removal", "yes", 30)
+        self.assertEqual(answers.final()["panel_gone_after_removal"], flows.NOT_ASKED)
+        answers.cue("remove", 40)
+        self.assertEqual(len(answers.questions()), 3)
+        self.assertEqual(answers.final()["panel_gone_after_removal"], flows.UNANSWERED)
+        boxes = flows.Answers(flows.FLOW_BOXES)  # The boxes have no timeline: all four are always asked.
+        self.assertEqual(boxes.questions(), flows.BOX_QUESTIONS)
 
     def test_answers_belong_to_their_place_and_an_unanswered_place_is_recorded_so(self):
         answers = flows.Answers(flows.FLOW_L_D5)
@@ -183,6 +221,47 @@ class FlowModelTests(unittest.TestCase):
                                          "counter_advances": "unanswered", "blank_in_each_pause": "unanswered"})
         self.assertEqual((flows.Answers(flows.FLOW_L_D5).settle_ms({"index": 1}),
                           flows.Answers(flows.FLOW_L_D5).settle_ms({"index": 2})), (10_000, flows.GUARD_MS))
+
+
+class RunWorkerKillTests(unittest.TestCase):
+    """An unresponsive worker is killed alone: the bridge in its group retires on its own death signal."""
+
+    def test_a_killed_worker_leaves_its_bridge_to_run_its_sigterm_retirement(self):
+        from sightcircuit.runtime.window_worker import RunWorker
+        with tempfile.TemporaryDirectory() as directory:
+            up, retired = Path(directory) / "up", Path(directory) / "retired"
+            # A stand-in for the overlay bridge: launched by the worker without a session of its own, so in the
+            # worker's group, with the bridge's ``PR_SET_PDEATHSIG, SIGTERM`` and a paced SIGTERM retirement.
+            bridge = textwrap.dedent(f"""
+                import ctypes, signal, sys, time
+                from pathlib import Path
+                def retire(number, frame):
+                    time.sleep(0.3)
+                    Path({str(retired)!r}).write_text("retired on SIGTERM")
+                    sys.exit(0)
+                signal.signal(signal.SIGTERM, retire)
+                ctypes.CDLL(None).prctl(1, signal.SIGTERM)
+                Path({str(up)!r}).write_text("up")
+                while True:
+                    time.sleep(0.05)
+            """)
+            worker = textwrap.dedent(f"""
+                import signal, subprocess, sys, time
+                signal.signal(signal.SIGTERM, signal.SIG_IGN)  # Unresponsive, as the window's last resort finds it.
+                subprocess.Popen([sys.executable, "-c", {bridge!r}])
+                while True:
+                    time.sleep(1)
+            """)
+            run = RunWorker({}, lambda event: None, command=[sys.executable, "-c", worker], new_session=True)
+            run.start()
+            deadline = time.monotonic() + 20
+            while not up.exists():
+                self.assertLess(time.monotonic(), deadline, "the stand-in bridge did not start")
+                time.sleep(0.05)
+            run.terminate()  # Ignored, as by a hung worker.
+            run.kill(retire_seconds=10)
+            self.assertEqual((run.process.returncode, run.retired), (-9, True))
+            self.assertEqual(retired.read_text(), "retired on SIGTERM")
 
 
 class FakeWorker:
@@ -400,6 +479,8 @@ class WindowTests(unittest.TestCase):
     def test_after_a_planned_removal_the_watch_waits_for_the_headset_and_the_end_reads_as_planned(self):
         window, worker = self.started(flows.FLOW_L_D4)
         worker.on_event(("display", "first_presented", self.now))
+        for label in ("centre", "out_of_view", "in_view", "remove"):  # The parts its questions ask about.
+            worker.on_event(("cue", label, self.now))
         worker.on_event(("report", run_report("presence_ended", "standby")))
         self.advance(50)
         self.assertEqual(window.phase, "questions")  # L-D4's own checks come first, then the watch.
@@ -436,6 +517,40 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(window.final_answers() if hasattr(window, "final_answers") else
                          window.answers.final()["box_on_bottle_1_centre"], "no_box")
 
+    def test_a_run_stopped_before_the_removal_is_not_asked_about_the_removal_and_the_watch_does_not_wait(self):
+        window, worker = self.started(flows.FLOW_L_D4)
+        worker.on_event(("display", "first_frame", self.now))
+        worker.on_event(("cue", "centre", self.now))
+        self.press(display_window.TEXT_STOP)
+        worker.on_event(("report", run_report("cancelled", "stop_button")))
+        self.advance(50)
+        shown = sorted(name for name, (prompt, _) in window.rows.items() if prompt.isVisibleTo(window))
+        self.assertEqual((window.phase, shown), ("questions", ["boxed_and_named"]))
+        self.press(display_window.TEXT_NEXT)
+        self.assertEqual((window.phase, window.watch_started_after), ("watch", "run_end"))
+        self.advance(11_000)
+        self.press(display_window.TEXT_UNCHANGED)
+        final = window.final["window"]["final_answers"]
+        self.assertEqual((final["boxed_and_named"], final["gone_on_turn_away"], final["panel_gone_after_removal"]),
+                         ("unanswered", "not_asked", "not_asked"))
+
+    def test_after_a_cued_removal_the_watch_and_the_result_say_the_same_however_the_run_ended(self):
+        for status, reason, result in (("completed", "seconds", "The run ended on its bound."),
+                                       ("cancelled", "stop_button", "The run was stopped with Stop."),
+                                       ("presence_ended", "presence_ended", "came off, as planned")):
+            with self.subTest(status=status):
+                window, worker = self.started(flows.FLOW_L_D4)
+                worker.on_event(("cue", "remove", self.now))
+                worker.on_event(("report", run_report(status, reason)))
+                self.advance(50)
+                self.press(display_window.TEXT_NEXT)
+                self.assertEqual(window.body.text(), display_window.TEXT_AFTER_REMOVAL)
+                self.assertNotIn("ended", window.body.text())  # The watch does not say how the run ended.
+                self.press(display_window.TEXT_HEADSET_ON)
+                self.advance(11_000)
+                self.press(display_window.TEXT_UNCHANGED)
+                self.assertIn(result, window.body.text())
+
     def test_closing_during_the_run_writes_the_report_without_a_second_close(self):
         window, worker = self.started()
         window.close()
@@ -443,6 +558,25 @@ class WindowTests(unittest.TestCase):
         worker.on_event(("report", run_report("cancelled", "stop_button")))
         self.advance(50)
         self.assertEqual((window.phase, window.leave, window.final["reason"]), ("result", True, "window_closed"))
+        # Closed on a page after the run (the questions, the watch, the confirmation, the panel question): the
+        # report is written at once, with the watch recorded as it stood, and no second Close is waited for.
+        for page in ("questions", "watch", "confirm", "panel"):
+            with self.subTest(page=page):
+                window, worker = self.started(flows.FLOW_L_D4)
+                worker.on_event(("cue", "centre", self.now))
+                worker.on_event(("report", run_report("cancelled", "stop_button", cleanup_ok=page != "panel")))
+                self.advance(50)
+                if page in ("watch", "confirm"):
+                    self.press(display_window.TEXT_NEXT)
+                if page == "confirm":
+                    self.press(display_window.TEXT_CHANGED)
+                self.assertEqual(window.phase, page)
+                window.close()
+                self.advance(50)
+                self.assertEqual((window.phase, window.leave, window.final["window"]["ended_by"],
+                                  window.final["window"]["watch"]["state"]),
+                                 ("result", True, "window_closed",
+                                  "watch_not_finished" if page in ("watch", "confirm") else "watch_skipped"))
 
     def test_the_places_answers_follow_the_runs_cues_and_wait_for_the_display(self):
         window, worker = self.started(flows.FLOW_L_D5)
@@ -546,11 +680,13 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(worker.terminated, 1)
         self.assertIsNone(window.final)
         self.advance(15_100)
-        # SIGTERM was not enough: the worker's group is killed and reaped, and the panel may still be up, so the
-        # wearer is asked about it and watches.
+        # SIGTERM was not enough: the worker alone is killed and reaped (its bridge retires on its own death
+        # signal, ``RunWorkerKillTests``), and the panel may still be up, so the wearer is asked about it and
+        # watches.
         self.assertEqual((getattr(worker, "killed", 0), window.phase), (1, "panel"))
         worker.on_event(("report", run_report()))  # Too late: recorded, and no page changes.
         worker.on_event(("cue", "centre", self.now))
+        worker.on_event(("report", None))  # The reader's own end of stream: not counted as a late event.
         self.advance(50)
         self.assertEqual(window.phase, "panel")
         self.press(display_window.TEXT_PANEL_SHOWN)
@@ -810,8 +946,10 @@ class CommandLineTests(unittest.TestCase):
                      "window_flow_unsupported"),  # The strip: part 1 drives the box panel only.
                     ([*panel, "--window", "--report", report, "--cue", "5:left"], "no --cue"),
                     ([*panel, "--window", "--report", report, "--key-marks"], "no --cue, --key-marks"),
-                    ([*panel[:-6], "--seconds", "30", "--step", "L-D5", "--layout", PANEL.layout_id, "--alignment",
-                      "1,1,0,0,0", "--window", "--report", report], "within the run's 30 seconds"),
+                    ([*panel[:-6], "--seconds", "15", "--step", "L-D4", "--layout", PANEL.layout_id, "--alignment",
+                      "1,1,0,0,0", "--window", "--report", report], "within the run's 15 seconds"),
+                    # L-D5's timeline is laid for its 100 s, which waits for the helper's contract (item L25).
+                    ([*panel, "--window", "--report", report], "window_l_d5_waits_for_contract_100_s"),
                     (["--validate", "--window"], "--window belongs to a device mode"),
                     (["--solve-alignment", "a.json", "b.json", "--window"], "--window belongs to a device mode"),
                     ([*boxes, "--win", "--report", report], "unrecognized arguments: --win"),  # No abbreviations.
@@ -840,7 +978,7 @@ class CommandLineTests(unittest.TestCase):
         windows = [arguments for arguments in commands(reader, "scripts/camera_hud.py") if "--window" in arguments]
         parsed = [camera_hud.build_parser().parse_args(arguments) for arguments in windows]
         self.assertEqual([("boxes" if args.synthetic_boxes else args.step) for args in parsed],
-                         ["boxes", "L-D4", "L-D5"])
+                         ["boxes", "L-D4"])  # L-D5 by window waits for item L25.
         for arguments, args in zip(windows, parsed):
             with self.subTest(step=args.step or "boxes"):
                 self.assertTrue(args.window and args.report and args.hold_start and args.allow_hud_output)

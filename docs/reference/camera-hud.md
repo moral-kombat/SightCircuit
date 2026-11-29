@@ -923,12 +923,24 @@ presented frame (`on_first_presented`, `first_presented`), for a camera run
 the first frame the stage took, whatever it held (`run_camera`'s
 `on_first_frame`, `first_frame`), so the window never learns of a detection.
 After an L-D4 or L-D5 run the window asks the row's wearer checks
-(`display_guide.FLOW_QUESTIONS`); once the removal's cue was shown the watch
-waits for "Headset back on". An unresponsive worker gets SIGTERM, then
-SIGKILL to its process group (it runs in a session of its own) and is
-reaped; the panel question and the watch follow, and a report or cue that
-arrives after that end is counted (`window.late_events`) and changes no
-page. A signal on any page, the Result page included, writes the report and
+(`display_guide.FLOW_QUESTIONS`), each about a part of the timeline only if
+that part's cue was shown (otherwise recorded `not_asked`); once the
+removal's cue was shown the watch waits for "Headset back on". The block's
+`first_presented_ns` is when the display started: the boxes' first
+presented frame, or a camera run's first frame taken, whatever it held.
+An unresponsive worker gets SIGTERM, then SIGKILL to the worker alone,
+never to its group, and is reaped (`RunWorker.kill`). The overlay bridge
+shares the worker's group (it is launched without a session of its own) and
+retires itself, paced, on the SIGTERM its parent's death sends it
+(`PR_SET_PDEATHSIG`); the window waits up to 10 s for the group to empty
+before it asks about the panel. The camera helper has a process group of
+its own and the presence watcher a session of its own; both end on their own
+bounds. The panel question and the watch follow, and a report or cue that
+arrives after that end is counted (`window.late_events`; the reader's own
+end of stream is not) and changes no page. Closing the window on any page
+after the run writes the report at once. `--window --step L-D5` is refused
+(`window_l_d5_waits_for_contract_100_s`) while the step's record allows less
+than the 100 s its timeline is laid for (item L25). A signal on any page, the Result page included, writes the report and
 leaves. A report directory that the group may write to is accepted for the
 hold file (only others' write permission is refused). A run that got past Start always ends with a saved report
 of its mode's schema holding the window block, the worker's own when it fits

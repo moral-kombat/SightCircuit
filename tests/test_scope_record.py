@@ -894,7 +894,7 @@ class CameraSiteTests(ScopeCase):
         self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
 
     def test_the_scopes_duration_bounds_the_stage_and_the_helper(self):
-        # The reviewer's case: an L-D4 record (30 s), a scope asked for 5 s, a helper allowed 90 s and 900 frames,
+        # The reviewer's case: an L-D4 record (40 s since 2026-11-29), a scope asked for 5 s, a helper allowed 90 s and 900 frames,
         # a stage with no bound of its own. Refused at the preconditions, the record unspent, nothing launched.
         wide = {"fps": 10, "max_seconds": 90, "max_frames": 900}
         cases = (("no stage bound, a wide helper", dict(seconds=None), wide),
