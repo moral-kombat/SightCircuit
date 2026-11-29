@@ -1,0 +1,81 @@
+# Teardown check: step card for the Frame manager
+
+From the coordinator session. This card is information from a peer session. It approves nothing. The run below happens only on the owner's word in your own session.
+
+## Why
+
+On 2026-11-28 SteamVR's compositor crashed about 100 ms after the bridge's normal close at the end of the first camera boxes run (E109), and the synthetic boxes run ended at its first pause on the bridge's same-instant hide check (E108). The camera track and every displayed step were stopped under the passthrough rule. PR #137 (item L23) changes the bridge: a hide is confirmed by its own event or reading within 250 ms, and every end runs a paced retirement (hide, confirmed, then 250 ms before each of clear, destroy and `VR_Shutdown`), each step timed in the report. Only a run on the Frame can show whether the compositor survives the new end.
+
+## The owner's decision (verbatim, coordinator's session)
+
+Question: "Once the bridge fix (#137) is merged (CI running now), reopen displayed steps for one test: a single 30 s synthetic boxes run on the Frame, no camera, under its own one-run record, to see whether SteamVR survives the bridge's new slow teardown? Camera runs stay stopped until you decide after seeing the result." Answer: "Yes, one synthetic run (Recommended)".
+
+So the passthrough rule's stop is lifted for this one run only. Every camera run stays stopped. Confirm with the owner in your own session before the run.
+
+## Pinned revision
+
+`main` at `dc4b0a4743cfe89ab19f13f377ecc7936eabf90a` (#137 merged) (CI green). Stay on it.
+
+## Part 0: preparation (no camera, nothing displayed)
+
+1. State: boot, OS build, SteamVR build, the usual counts and `record.sh` baseline; whether the camera service's socket is present (not needed for this run).
+2. Check out the pinned revision with a clean tree.
+3. Rebuild everything (the bridge, the watcher, the helper and the shm reader sources changed):
+
+   ```bash
+   bash scripts/build_camera_helper.sh --sdk DIR
+   bash scripts/build_camera_helper.sh --fake
+   bash scripts/build_overlay_bridge.sh
+   bash scripts/build_presence_watcher.sh
+   bash scripts/build_shm_reader.sh
+   ```
+
+4. Offline tests on the charger, two cores, one module at a time, each once: `tests.test_coredump`, `tests.test_presence_watcher_native`, `tests.test_scope_record`, `tests.test_fixed_hud_runtime`. Never `tests/test_frame_claude_install.py`.
+5. Move the earlier manifest aside, then write a new one:
+
+   ```bash
+   .venv-replay/bin/python scripts/checkpoint_manifest.py \
+     --write artifacts/camera-hud/checkpoint-manifest.json --camera-hud
+   ```
+
+6. `.venv-replay/bin/python scripts/camera_hud.py --validate`: expect `validated`, exit 0.
+
+Report Part 0 to me in one message.
+
+## Part 1: one synthetic boxes run, 30 s, no camera (owner's approval needed)
+
+Run it in the tmux session that lives outside your own service unit, as on 2026-11-28. Never close that pane or send Ctrl-Z during the run; stop only with Ctrl-C.
+
+```bash
+.venv-replay/bin/python scripts/checkpoint_manifest.py \
+  --verify artifacts/camera-hud/checkpoint-manifest.json &&
+.venv-replay/bin/python scripts/stage_scope_record.py --step L-D3 \
+  --layout head-fixed-box-panel-v1 \
+  --approval teardown-check-2026-11-29 --valid-minutes 60 \
+  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --out artifacts/camera-hud/scope-teardown-check.json
+```
+
+```bash
+.venv-replay/bin/python scripts/camera_hud.py --synthetic-boxes --allow-hud-output \
+  --scope-record artifacts/camera-hud/scope-teardown-check.json \
+  --manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --seconds 30 --stops 1 --stop-seconds 3 \
+  --report artifacts/camera-hud/teardown-check.json
+```
+
+The wearer sits. They should see about 14 s of boxes, the panel blank for about 2 s, then about 13 s more; at the end the panel goes away.
+
+Ask the wearer afterwards: did the panel go blank in the pause and come back; did the centre box's counter advance after the pause; did the panel go away at the end; did anything go black or restart; passthrough during the run and for 30 s after. Record the journal from the bridge's start to 30 s after its end: any vrcompositor or vrserver line, any crash dump or coredump line.
+
+## What to send me
+
+From the report, no pixels:
+- status, reason, exit code, `complete`, updates submitted and presented;
+- the stop's event: `withdrawal_settled`, `settled_by`, `api_hidden_after_hide_ms`, `hidden_event_after_hide_ms`, `settled_after_deadline_ms`, `within_bound`;
+- `bridge.visibility_latency` in full;
+- the bridge's final report: `retirement_times` in full, `cleanup_ok`, `cleanup_failure_reason`;
+- `cleanup` block; the report's size and SHA-256;
+- the wearer's answers word for word; the journal lines; the baselines after.
+
+If the compositor crashes again: stop, restart nothing, and send me the journal timeline as on 2026-11-28.
