@@ -272,8 +272,8 @@ class RunExportTests(unittest.TestCase):
         self.assertTrue(report["cleanup_ok"])
 
     def test_limits_and_cameras_are_checked_before_launch(self):
-        for limits in ({"fps": 11, "max_seconds": 1, "max_frames": 1}, {"fps": 1, "max_seconds": 91, "max_frames": 1},
-                       {"fps": 1, "max_seconds": 1, "max_frames": 901}, {"fps": 1, "max_seconds": 1},
+        for limits in ({"fps": 11, "max_seconds": 1, "max_frames": 1}, {"fps": 1, "max_seconds": 101, "max_frames": 1},
+                       {"fps": 1, "max_seconds": 1, "max_frames": 1001}, {"fps": 1, "max_seconds": 1},
                        {"fps": True, "max_seconds": 1, "max_frames": 1}, "fast"):
             with self.subTest(limits=limits):
                 report = camera_helper.run_export(self.binary, limits, (0,), on_frame=lambda frame: None)
@@ -591,7 +591,7 @@ class CameraHelperSourceTests(unittest.TestCase):
             with self.subTest(cameras=cameras), self.assertRaises(ValueError):
                 camera_helper.CameraHelperSource(self.binary, LIMITS, cameras=cameras)
         with self.assertRaises(ValueError):
-            camera_helper.CameraHelperSource(self.binary, dict(LIMITS, max_seconds=91))
+            camera_helper.CameraHelperSource(self.binary, dict(LIMITS, max_seconds=101))
         # The pinned context refuses a right-camera frame on its own, whatever the source checks.
         right = list(ExportReader(io.BytesIO(fake_export.valid_stream(1, cameras=(1,)))).frames())[0]
         self.assertEqual(right.source, "arcturus_camera_right")

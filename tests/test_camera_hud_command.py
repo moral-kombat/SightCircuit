@@ -182,7 +182,7 @@ class BoundaryTests(unittest.TestCase):
                       "or as boxes drawn around them, and saves only the report you name (counts, labels, boxes and "
                       "timings)", contract.EXPORT_NOTICE)  # The clause the owner revised on 2026-11-25 for the panel.
         self.assertNotIn("saves nothing", contract.EXPORT_NOTICE)
-        self.assertEqual(contract.VERSION, 2)  # The layout is unchanged; only the digest moved.
+        self.assertEqual(contract.VERSION, 3)  # The notice and the layout are unchanged; v3 (item L25) raised the run limits.
         self.assertIn("No camera is opened", confirmation.SYNTHETIC_NOTICE)
         self.assertIn("shows no camera image", confirmation.DISPLAY_NOTICE)
         # The recognition command's start is byte for byte what it was: the export notice and the bounds.

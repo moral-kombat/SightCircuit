@@ -150,7 +150,7 @@ class WriterTests(ScopeCase):
         self.assertEqual((record["report_kind"], record["schema_version"], record["step"], record["runner"],
                           record["source"], record["hud_config_id"], record["max_seconds"], record["approval"]),
                          ("one_run_scope_record", 2, "L-D5", "camera_hud", "arcturus_camera_left",
-                          "fixed-edge-hud-v1", 90, "owner-2026-11-16-a1"))
+                          "fixed-edge-hud-v1", 100, "owner-2026-11-16-a1"))
         # Schema 2: the layout by id and digest, and the view. A camera step's record always states its region
         # and rotation (here the whole frame, unturned); the strip takes no alignment.
         self.assertEqual((record["hud_config_sha256"], record["region"], record["rotation"], record["alignment"],
