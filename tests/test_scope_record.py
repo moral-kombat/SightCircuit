@@ -184,7 +184,7 @@ class WriterTests(ScopeCase):
             ("scope_approval_invalid", dict(approval="the owner said yes on the phone")),
             ("scope_approval_invalid", dict(approval="")),
             ("scope_approval_invalid", dict(approval=True)),
-            ("scope_duration_over_bound", dict(step="L-D4", max_seconds=31)),
+            ("scope_duration_over_bound", dict(step="L-D4", max_seconds=41)),  # 40 s since 2026-11-29.
             ("scope_duration_over_bound", dict(step="L-D5", max_seconds=91)),
             ("scope_duration_over_bound", dict(step="L-D3", max_seconds=0)),
             ("scope_duration_over_bound", dict(max_seconds=True)),
@@ -608,12 +608,12 @@ class RefusalTests(ScopeCase):
         self.assertEqual(self.ledger(), [])
 
     def test_a_duration_over_the_bound(self):
-        for step, source, over in (("L-D3", scope.SYNTHETIC, 121), ("L-D4", scope.CAMERA_LEFT, 31),
+        for step, source, over in (("L-D3", scope.SYNTHETIC, 121), ("L-D4", scope.CAMERA_LEFT, 41),
                                    ("L-D5", scope.CAMERA_LEFT, 91)):
             with self.subTest(step=step):
                 self.assert_refused(self.run_scope(self.forged(step, max_seconds=over), source=source, seconds=1),
                                     "scope_duration_over_bound")
-        self.assert_refused(self.run_scope(self.staged("L-D4")[0], seconds=30.5), "scope_duration_over_record")
+        self.assert_refused(self.run_scope(self.staged("L-D4")[0], seconds=40.5), "scope_duration_over_record")
         self.assert_refused(self.run_scope(self.staged("L-D4", max_seconds=10)[0], seconds=11), "scope_duration_over_record")
         for seconds in (0, -1, float("inf"), float("nan"), True, "20", None):
             with self.subTest(seconds=seconds):
