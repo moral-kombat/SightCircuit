@@ -103,7 +103,7 @@ def hold_released(path):
         return False
 
 
-def worker_handshake(descriptor):
+def worker_handshake(descriptor, patience_seconds=None):
     """The token the launching window wrote for this worker, or None: the worker then runs nothing.
 
     The descriptor must be a pipe this process inherited, carrying one JSON
@@ -114,7 +114,8 @@ def worker_handshake(descriptor):
     try:
         if type(descriptor) is not int or descriptor < 3 or not stat.S_ISFIFO(os.fstat(descriptor).st_mode):
             return None
-        data, deadline = b"", time.monotonic() + HANDSHAKE_SECONDS
+        patience = HANDSHAKE_SECONDS if patience_seconds is None else patience_seconds
+        data, deadline = b"", time.monotonic() + patience
         while len(data) < 4096:
             if not select.select([descriptor], [], [], max(0.0, deadline - time.monotonic()))[0]:
                 return None  # The writer never finished: not a window's handover.

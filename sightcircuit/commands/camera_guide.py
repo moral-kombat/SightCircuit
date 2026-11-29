@@ -141,7 +141,7 @@ from sightcircuit.errors import SightCircuitError
 from sightcircuit.frame import Detection, DetectionResult
 from sightcircuit.runtime import coredump, guard, window_worker
 from sightcircuit.runtime.window_worker import (MIN_UNIT, check_hold_path, check_report_path, hold_released,  # noqa: F401
-                                                unit_for, worker_handshake)
+                                                unit_for)
 from sightcircuit.sources import camera_helper
 
 MAX_SECONDS, MAX_FRAMES, MAX_FPS = camera_recognize.MAX_SECONDS, camera_recognize.MAX_FRAMES, camera_recognize.MAX_FPS
@@ -424,6 +424,14 @@ def worker_main(descriptor, stdin=None, stdout=None):
     report["window_marks_refused"] = state["marks_refused"]
     emit({"event": "report", "report": report})
     return 0
+
+
+HANDSHAKE_SECONDS = window_worker.HANDSHAKE_SECONDS  # How long the worker waits for its window's token.
+
+
+def worker_handshake(descriptor):
+    """``window_worker.worker_handshake`` with this command's patience (``HANDSHAKE_SECONDS``)."""
+    return window_worker.worker_handshake(descriptor, HANDSHAKE_SECONDS)
 
 
 class Worker(window_worker.RunWorker):
