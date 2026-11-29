@@ -52,36 +52,58 @@ DEFAULT_WATCH_SECONDS = 10
 YES, NO, UNANSWERED = "yes", "no", "unanswered"
 ON, TOUCHING, OFF, NO_BOX = PLACEMENTS = ("on", "touching", "off", "no_box")
 ANSWER_TEXT = {YES: "Yes", NO: "No", ON: "On the bottle", TOUCHING: "Touching it", OFF: "Off it", NO_BOX: "No box"}
-# L-D3's questions: (id, the words shown, the answers offered, whether it can be answered during the run).
+# Each flow's questions: (id, the words shown, the answers offered, whether it can be answered during the run).
+# Those that cannot are asked on a page after the run, before the watch, when what they describe has happened: for
+# L-D3 the counter and the pauses; for L-D4 and L-D5 the wearer's own confirmations of the row (rows L-D4 and G10).
 BOX_QUESTIONS = (("right_way_up", "Is the largest box, wider than tall, at the top left?", (YES, NO), True),
                  ("see_through", "Can you see the room between and inside the boxes?", (YES, NO), True),
                  ("counter_advances", "After the first pause, did the centre box's counter go up?", (YES, NO), False),
                  ("blank_in_each_pause", "Did the panel go blank in each pause?", (YES, NO), False))
+SEEN, NOT_SEEN = "seen", "not_seen"
+FLOW_QUESTIONS = {
+    FLOW_BOXES: BOX_QUESTIONS,
+    FLOW_L_D4: (("boxed_and_named", "Was the bottle boxed and named while you held it?", (YES, NO), False),
+                ("gone_on_turn_away", "Each time you turned away, was the box gone within about 2 seconds?",
+                 (YES, NO), False),
+                ("panel_gone_after_removal", "When you put the headset back on, was the panel blank?", (YES, NO),
+                 False)),
+    FLOW_L_D5: (("boxed_through_the_minute", "During the minute at the centre, was the bottle boxed and named "
+                                             "nearly all the time?", (YES, NO), False),
+                ("gone_out_of_view", "When the bottle left view, was the box gone within about a second?", (YES, NO),
+                 False),
+                ("back_in_view", "When you brought the bottle back, did the box come back?", (YES, NO), False),
+                ("panel_gone_after_removal", "When you put the headset back on, was the panel blank?", (YES, NO),
+                 False)),
+}
 PLACE_QUESTION = "box_on_bottle"
 # A camera flow's timeline: (offset from the first frame in ms, the cue's label, what the window says, whether the
-# wearer is asked where the box is). Every offset is a cue of the run and a recorded mark.
+# wearer is asked where the box is). Every offset is a cue of the run and a recorded mark. Laid out (2026-11-29) so
+# that every place that asks stays live at least ``MIN_LIVE_MS`` after its guard, and the removal plus SteamVR's
+# 8 s fits the step's bound less the bridge's ready wait (``tests/test_display_window.py`` checks both).
 TIMELINES = {
     FLOW_L_D4: ((0, "centre", "Hold the bottle in front of you, about half a metre away", True),
-                (3_000, "out_of_view", "Turn your head away from the bottle", False),
-                (6_000, "in_view", "Turn back to the bottle", True),
-                (8_000, "out_of_view", "Turn your head away again", False),
-                (11_000, "in_view", "Turn back to the bottle", True),
-                (13_000, "out_of_view", "Turn your head away a third time", False),
-                (16_000, "in_view", "Turn back to the bottle", True),
-                (18_000, "remove", "Take the headset off now, and put it back on when you are ready", False)),
+                (6_000, "out_of_view", "Turn your head away from the bottle", False),
+                (9_000, "in_view", "Turn back to the bottle", False),
+                (11_000, "out_of_view", "Turn your head away again", False),
+                (14_000, "in_view", "Turn back to the bottle", False),
+                (16_000, "out_of_view", "Turn your head away a third time", False),
+                (19_000, "in_view", "Turn back to the bottle", False),
+                (21_000, "remove", "Take the headset off now, and put it back on when you are ready", False)),
     FLOW_L_D5: ((0, "centre", "Keep your head still. Hold the bottle straight ahead and keep it there for a minute",
                  True),
                 (61_000, "left", "Hold the bottle to your left", True),
-                (64_000, "right", "Hold the bottle to your right", True),
-                (67_000, "up", "Hold the bottle up high", True),
-                (70_000, "down", "Hold the bottle down low", True),
-                (73_000, "out_of_view", "Take the bottle out of view", False),
-                (78_000, "in_view", "Bring the bottle back in front of you", False),
-                (80_000, "remove", "Take the headset off now, and put it back on when you are ready", False)),
+                (65_200, "right", "Hold the bottle to your right", True),
+                (69_400, "up", "Hold the bottle up high", True),
+                (73_600, "down", "Hold the bottle down low", True),
+                (77_800, "out_of_view", "Take the bottle out of view", False),
+                (82_800, "in_view", "Bring the bottle back in front of you", False),
+                (84_000, "remove", "Take the headset off now, and put it back on when you are ready", False)),
 }
+MIN_LIVE_MS = 3_000  # Each place that asks stays answerable at least this long after its guard.
+REMOVAL_SIGNAL_MS = 8_000  # SteamVR's standby signal comes 5 to 8 s after the headset comes off.
 GUARD_MS = guidance.GUARD_MS
 # How long after a place appears its buttons stay dead: the guard interval, and at the start of a camera run long
-# enough for the box to be up and steady (the first frame, the detector, the bridge).
+# enough for the box to be up and steady after the first frame.
 ANSWER_SETTLE_MS = {(FLOW_L_D4, 0): 2_000, (FLOW_L_D5, 0): 10_000}
 PLACE_WORDS = {"centre": "with the bottle in front of you", "in_view": "with the bottle back in view",
                "left": "with the bottle to your left", "right": "with the bottle to your right",
@@ -90,18 +112,20 @@ PLANS = {
     FLOW_BOXES: ("The headset shows five named boxes on a see-through panel, with pauses in which it goes blank.",
                  "Two questions can be answered during the run, and all four are asked after it.",
                  "Press Stop at any passthrough change, any green input, or if you want to stop."),
-    FLOW_L_D4: ("Hold the bottle in front of you. The headset draws a box with a name around it.",
+    FLOW_L_D4: ("Hold the bottle in front of you. The headset draws a box with a name around it; say where it is "
+                "with the buttons.",
                 "The screen says when to turn your head away and back, three times, and when to take the headset "
-                "off at the end.",
-                "Each time the bottle is in view, say where the box is with the buttons.",
+                "off at the end. Three questions follow the run.",
                 "Press Stop at any passthrough change, any green input, or if you want to stop."),
     FLOW_L_D5: ("Keep your head still. Hold the bottle straight ahead for a minute, then at four more places the "
                 "screen names, then out of view and back, then take the headset off.",
-                "At each place, say where the box is with the buttons.",
+                "At each place, say where the box is with the buttons. Four questions follow the run.",
                 "Press Stop at any passthrough change, any green input, or if you want to stop."),
 }
 STEP_OF = {FLOW_BOXES: "L-D3", FLOW_L_D4: "L-D4", FLOW_L_D5: "L-D5"}
-STEP_SECONDS = {FLOW_L_D4: 30, FLOW_L_D5: 90}  # The steps' bounds, which the timelines must fit (not changed here).
+# The steps' bounds the timelines are laid for: L-D4's 40 s (scope.STEPS since 2026-11-29) and L-D5's 100 s, the
+# owner's decision of the same day, which waits for the helper's export contract (its runs end at 90 s).
+STEP_SECONDS = {FLOW_L_D4: 40, FLOW_L_D5: 100}
 FLOW_UNSUPPORTED = "window_flow_unsupported"
 # The window's ends, beyond the run's own.
 ENDED_BY = (ENDED_RUN, ENDED_STOP, ENDED_CANCEL, ENDED_CLOSED, ENDED_SIGNAL, ENDED_NOT_STARTED, ENDED_HOLD_TIMEOUT,
@@ -121,7 +145,7 @@ STOP_REASONS = {"stop_button": "stop_button", "signal": "signal", "window_closed
 MAX_ANSWERS = 64  # Answers kept in the report; the count covers them all.
 WINDOW_KEYS = ("schema_version", "flow", "step", "confirmation", "starting_state", "notices_shown", "started_ns",
                "ended_by", "start_hold", "first_presented_ns", "cues_shown", "places", "answers", "answers_recorded",
-               "answers_dropped", "final_answers", "panel_gone", "watch")
+               "answers_dropped", "final_answers", "panel_gone", "late_events", "watch")
 WATCH_KEYS = ("seconds", "state", "answer", "confirmed", "started_after", "paused_ms", "pauses")
 
 
@@ -159,11 +183,16 @@ def check_watch_seconds(value):
     return value
 
 
-def planned_removal(report):
-    """Whether the run ended because the headset came off: the presence stop, the row's planned end."""
-    return report.get("status") == "presence_ended"
+def planned_removal(report, answers=None):
+    """Whether the headset came off as planned: the run ended on the presence stop, or the removal's cue was
+    shown (the run may then have reached its bound before SteamVR's signal)."""
+    return ((report or {}).get("status") == "presence_ended"
+            or (answers is not None and any(place["label"] == "remove" for place in answers.places)))
 
 
+# The worker's one message besides the cues, content-free: the synthetic boxes' first frame the bridge presented,
+# or a camera run's first frame processed, whatever it held (the window learns nothing of any detection).
+DISPLAY_LABELS = ("first_presented", "first_frame")
 WORKER_FAILED = "window_worker_failed"  # The worker's run raised: something may have been shown.
 
 
@@ -194,24 +223,30 @@ class Answers:
         self.box_answers = {}  # The boxes: question -> answer.
 
     def cue(self, label, monotonic_ns):
-        """A cue the run announced: a new place, answerable or not, with its own answer state."""
+        """A cue the run announced: a new place, answerable or not, with its own answer state. It is matched to
+        the first entry of the timeline with its label after the last one matched, so a cue that never arrived
+        does not shift every later place."""
         timeline = TIMELINES.get(self.flow, ())
-        index = len(self.places)
-        entry = timeline[index] if index < len(timeline) and timeline[index][1] == label else None
-        self.places.append({"index": index + 1, "label": label, "shown_ns": monotonic_ns,
-                            "asks": bool(entry and entry[3]), "answer": None})
+        start = self.places[-1]["entry"] + 1 if self.places and self.places[-1]["entry"] is not None else 0
+        entry = next((index for index in range(start, len(timeline)) if timeline[index][1] == label), None)
+        self.places.append({"index": len(self.places) + 1, "label": label, "shown_ns": monotonic_ns,
+                            "entry": entry, "asks": entry is not None and timeline[entry][3], "answer": None})
         return self.places[-1]
 
+    def words(self, place):
+        timeline = TIMELINES.get(self.flow, ())
+        return timeline[place["entry"]][2] if place["entry"] is not None else place["label"]
+
     def settle_ms(self, place):
-        return ANSWER_SETTLE_MS.get((self.flow, place["index"] - 1), GUARD_MS)
+        return ANSWER_SETTLE_MS.get((self.flow, place.get("entry", place["index"] - 1)), GUARD_MS)
 
     def press(self, question, answer, monotonic_ns, place_index=None):
         """Record one press; ``ValueError`` for a question, answer or place outside the flow's closed choices."""
         if type(monotonic_ns) is not int:
             raise ValueError("window_answer_invalid")
-        if self.flow == FLOW_BOXES:
-            offered = {name: choices for name, _, choices, _ in BOX_QUESTIONS}
-            if question not in offered or answer not in offered[question] or place_index is not None:
+        offered = {name: choices for name, _, choices, _ in FLOW_QUESTIONS[self.flow]}
+        if question in offered:
+            if answer not in offered[question] or place_index is not None:
                 raise ValueError("window_answer_invalid")
             self.box_answers[question] = answer
             place = None
@@ -230,10 +265,10 @@ class Answers:
 
     def final(self):
         """Every question or place reached, with its last answer or ``unanswered``."""
-        if self.flow == FLOW_BOXES:
-            return {name: self.box_answers.get(name, UNANSWERED) for name, _, _, _ in BOX_QUESTIONS}
-        return {f"{PLACE_QUESTION}_{place['index']}_{place['label']}": place["answer"] or UNANSWERED
-                for place in self.places if place["asks"]}
+        final = {name: self.box_answers.get(name, UNANSWERED) for name, _, _, _ in FLOW_QUESTIONS[self.flow]}
+        final.update({f"{PLACE_QUESTION}_{place['index']}_{place['label']}": place["answer"] or UNANSWERED
+                      for place in self.places if place["asks"]})
+        return final
 
 
 def watch_block(seconds, *, state, answer=None, confirmed=None, started_after=None, pauses=()):
@@ -245,7 +280,7 @@ def watch_block(seconds, *, state, answer=None, confirmed=None, started_after=No
 
 
 def window_block(flow, answers, *, starting_state, notices_shown, started_ns, ended_by, start_hold, watch,
-                 first_presented_ns=None, panel_gone=None, confirmation=guidance.OPERATOR_WINDOW):
+                 first_presented_ns=None, panel_gone=None, late_events=0, confirmation=guidance.OPERATOR_WINDOW):
     """The report's ``window`` block (``WINDOW_KEYS``): what the window showed, when Start was pressed, the places
     and the wearer's answers with their times, the start hold and the watch. Closed values and times only."""
     return {"schema_version": WINDOW_SCHEMA_VERSION, "flow": flow, "step": STEP_OF[flow],
@@ -253,7 +288,8 @@ def window_block(flow, answers, *, starting_state, notices_shown, started_ns, en
             "notices_shown": list(notices_shown), "started_ns": started_ns, "ended_by": ended_by,
             "start_hold": start_hold, "first_presented_ns": first_presented_ns,
             "cues_shown": [{"label": place["label"], "monotonic_ns": place["shown_ns"]} for place in answers.places][:16],
-            "places": [dict(place) for place in answers.places][:16],
+            "places": [{key: value for key, value in place.items() if key != "entry"} for place in answers.places][:16],
             "answers": list(answers.recorded), "answers_recorded": len(answers.recorded),
             "answers_dropped": answers.dropped, "final_answers": answers.final(), "panel_gone": panel_gone,
+            "late_events": late_events,
             "watch": watch}

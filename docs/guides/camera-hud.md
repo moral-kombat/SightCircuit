@@ -139,7 +139,7 @@ the approval by an identifier; it is not the approval.
 `stage_scope_record.py` is not an operator command and `camera_hud` cannot
 write a record. The record is bound to the commit, the manifest's digest, a
 single-use run id, an absolute UTC deadline (the whole run must end before
-it), a duration bound (at most 120 s for L-D3 and B4, 30 s for L-D4, 90 s for L-D5),
+it), a duration bound (at most 120 s for L-D3 and B4, 40 s for L-D4 since the owner's decision of 2026-11-29, 90 s for L-D5, 180 s for L-D2),
 the source, the step, and since its schema version 2 exactly what the run
 shows and through which view: the layout (`--layout`, which has no default),
 and for a camera step the region and rotation, the alignment where the
@@ -302,7 +302,7 @@ brings nothing back.
 
 ## Steps L-D4 and L-D5: the left camera
 
-L-D4, the first displayed labels: at most 30 s on the bottle, the wearer
+L-D4, the first displayed labels: at most 40 s on the bottle, the wearer
 turning away at least three times, the headset removed once at the end.
 
 ```bash
@@ -310,7 +310,7 @@ turning away at least three times, the headset removed once at the end.
   --allow-camera-input --allow-hud-output \
   --scope-record artifacts/camera-hud/scope-L-D4.json \
   --manifest artifacts/camera-hud/checkpoint-manifest.json \
-  --step L-D4 --seconds 30 --fps 5 --names-only --orientation identity \
+  --step L-D4 --seconds 40 --fps 5 --names-only --orientation identity \
   --target-label bottle \
   --mark-labels out_of_view,in_view,out_of_view,in_view,out_of_view,in_view,remove \
   --report artifacts/camera-hud/l-d4.json
@@ -558,7 +558,7 @@ ROTATION=90
   --allow-camera-input --allow-hud-output \
   --scope-record artifacts/camera-hud/scope-L-D4-panel.json \
   --manifest artifacts/camera-hud/checkpoint-manifest.json \
-  --step L-D4 --seconds 30 --fps 5 \
+  --step L-D4 --seconds 40 --fps 5 \
   --layout head-fixed-box-panel-v1 \
   --region 0.25,0.25,0.75,0.75 --rotation "$ROTATION" --alignment 1,1,0,0,0 \
   --target-label bottle \
@@ -880,26 +880,38 @@ the run, shown as text and recorded as a cue mark; the run's bound counts
 from the helper's start, and the first frame can come up to the bridge's
 ready wait (8 s) after it.
 
-| L-D4 (30 s bound) | | L-D5 (90 s bound) | |
+| L-D4 (40 s bound) | | L-D5 (laid for 100 s) | |
 | --- | --- | --- | --- |
-| 0 s centre: hold the bottle, asked from 2 s | | 0 s centre: hold it still, asked from 10 s; the 60-second window | |
-| 3 s out of view: turn away (3 s) | | 61 s left, asked | |
-| 6 s in view: turn back, asked | | 64 s right, asked | |
-| 8 s out of view (3 s) | | 67 s up, asked | |
-| 11 s in view, asked | | 70 s down, asked | |
-| 13 s out of view (3 s) | | 73 s out of view (5 s) | |
-| 16 s in view, asked | | 78 s in view | |
-| 18 s remove the headset | | 80 s remove the headset | |
+| 0 s centre: hold the bottle, asked 2 to 6 s | | 0 s centre: hold it still, asked 10 to 61 s; the 60-second window | |
+| 6 s out of view: turn away (3 s) | | 61 s left, asked 62.2 to 65.2 s | |
+| 9 s in view: turn back | | 65.2 s right, asked to 69.4 s | |
+| 11 s out of view (3 s) | | 69.4 s up, asked to 73.6 s | |
+| 14 s in view | | 73.6 s down, asked to 77.8 s | |
+| 16 s out of view (3 s) | | 77.8 s out of view (5 s) | |
+| 19 s in view | | 82.8 s in view | |
+| 21 s remove the headset | | 84 s remove the headset | |
 
-Both fit their bounds even with the latest first frame (18 s ≤ 22 s and
-80 s ≤ 82 s), but SteamVR's signal comes 5 to 8 s after the removal, so
-with a late first frame the run can end on its bound before the presence
-stop (18 + 8 = 26 s > 22 s; 80 + 8 = 88 s > 82 s). The panel is taken down
-either way; whether the row's "panel hidden on removal" may be met by the
-bound's end is a question for the owner. The places hold 3 s each, so the
-wearer has about 1.8 s to answer after the guard; the 60-second window is
-held at the centre, before the moves, because a lost box at a move would
-break a window that spans it.
+Every place that asks is live at least 3 s after its guard. The removal plus
+SteamVR's 8 s fits the bound less the bridge's 8 s ready wait: L-D4
+21 + 8 = 29 s ≤ 40 − 8 = 32 s; L-D5 84 + 8 = 92 s ≤ 100 − 8 = 92 s. L-D4's
+bound is 40 s since the owner's decision of 2026-11-29 ("Yes, add 10 s to
+each (Recommended)"). The same decision raises L-D5 to 100 s, which waits for
+the camera helper's export contract, whose runs end at 90 s: until then an
+L-D5 run is bounded at 90 s and, with a late first frame, can reach that bound
+before SteamVR's signal (92 s > 82 s). L-D4 asks where the box is only while
+the bottle is held, because three answer windows of 3 s between the turns
+would push the removal past the bound; its turns are checked by the questions
+after the run. The 60-second window is held at the centre, before the moves,
+so a box lost at a move cannot break it.
+
+After the run, before the watch, the wearer answers the row's own checks
+(Yes or No): for L-D4 whether the bottle was boxed and named, whether the
+box went within about 2 s at each turn away, and whether the panel was blank
+when the headset went back on; for L-D5 whether the bottle stayed boxed and
+named through the minute at the centre, whether the box went when it left
+view and came back with it, and whether the panel was blank after the
+removal. Once the removal's cue has been shown, the watch waits for
+"Headset back on" however the run ended.
 
 The report is the terminal path's with a `window` block: the flow and the
 step, `confirmation: operator_window` (also in `command.confirmation`), the
@@ -908,8 +920,11 @@ first frame was presented, how the window ended, the start hold, the cues
 and places shown, every answer with its time and place, the final answers,
 the answer about the panel when it was asked, and the watch with how it
 began and its pauses. Closed values and times only; no image, no free text.
-The window itself shows nothing derived from a camera frame: the run screen
-is the flow, the cues and the clock. The window always saves the report it
+The window itself shows nothing derived from what a camera frame holds: the
+run screen is the flow, the cues, the clock and one content-free signal that
+the display has started (for the boxes the bridge's first presented frame,
+for a camera run the first frame the stage took, whatever it held), on which
+the answers come on; "No box" can therefore be given. The window always saves the report it
 ends with, whatever ended it (an unstarted end included, so a second launch
 needs a new `--report` path); a run that got past Start ends with that
 block in a report of its mode's schema even if the worker failed or gave
@@ -940,7 +955,7 @@ ROTATION=90
   --allow-camera-input --allow-hud-output \
   --scope-record artifacts/camera-hud/scope-L-D4-panel.json \
   --manifest artifacts/camera-hud/checkpoint-manifest.json \
-  --step L-D4 --seconds 30 --fps 5 \
+  --step L-D4 --seconds 40 --fps 5 \
   --layout head-fixed-box-panel-v1 \
   --region 0.25,0.25,0.75,0.75 --rotation "$ROTATION" --alignment 1,1,0,0,0 \
   --target-label bottle \
@@ -972,7 +987,7 @@ ROTATION=90
   --layout head-fixed-box-panel-v1 \
   --region 0.25,0.25,0.75,0.75 --rotation "$ROTATION" --alignment 1,1,0,0,0 \
   --target-label bottle \
-  --window --hold-start artifacts/camera-hud/l-d5-window-panel.go \
+  --window --watch-seconds 30 --hold-start artifacts/camera-hud/l-d5-window-panel.go \
   --report artifacts/camera-hud/l-d5-window-panel.json
 ```
 

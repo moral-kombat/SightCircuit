@@ -516,7 +516,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                threshold=POC_THRESHOLD, directions=True, orientation="identity", target_label=None, cues=(),
                mark_labels=(), key_fd=None, terminal=None, confirmed=False, validation_only=False, client_env=None,
                extra_args=(), stop=None, signals=None, mode="camera", layout=HUD_CONFIG, region=None, alignment=None,
-               presence_watcher=None, on_presented=None):
+               presence_watcher=None, on_first_frame=None):
     """One bounded camera HUD run; returns the report (the stage's plus this command's blocks). Main thread only.
 
     ``layout`` is the fixed layout the run draws for (the strip unless the
@@ -554,6 +554,15 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
         presence_watcher = pinned(manifest.PRESENCE_WATCHER)  # No displayed camera run without the watch.
     stop = threading.Event() if stop is None else stop  # The watch sets it; the stage and the helper wait on it.
     clock = marks.Clock()
+    seen_frame = []
+
+    def first_frame(frame):
+        """Each frame's acquire time to the marks (the cues' origin), and ``on_first_frame()`` once, at the first
+        frame the stage took, whatever it held: the headset window learns only that the camera is running."""
+        session.first_frame(frame.observed_ns)
+        if on_first_frame is not None and not seen_frame:
+            seen_frame.append(True)
+            on_first_frame()
     session = marks.MarkSession(clock, cues, mark_labels, key_fd, sys.stderr if terminal is None else terminal)
     command = command_block(mode, confirmation=confirmation.OPERATOR_TERMINAL if confirmed else None,
                             seconds_requested=limits.get("max_seconds"), fps_requested=limits.get("fps"),
@@ -594,10 +603,9 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
         presence_watcher, limits["max_seconds"], stop, on_signal=session.freeze)
     stage = CameraHudStage(source, model, client, threshold=threshold, directions=directions, orientation=orientation,
                            max_fps=limits["fps"], seconds=limits["max_seconds"], config=layout, region=region,
-                           alignment=alignment, on_frame=lambda frame: session.first_frame(frame.observed_ns),
+                           alignment=alignment, on_frame=lambda frame: first_frame(frame),
                            target_label=target_label if refusal is None else None, signalled=lambda: bool(signals),
                            watch=watch)
-    on_first_presented(client, on_presented)
     status = invalid = None
     if refusal is not None:
         status = ("error", refusal)
@@ -1074,8 +1082,8 @@ def window_worker_main(descriptor, stdin=None, stdout=None):
     threading.Thread(target=listen, name="camera-hud-window-worker-input", daemon=True).start()
     relay, scopes = CueRelay(emit), []
 
-    def presented():
-        emit({"event": "display", "label": "first_presented"})
+    def presented(label):
+        emit({"event": "display", "label": label})
     with guard.cancellation() as recorded:
         try:
             report = run(recorded, relay, window_stop, presented, scopes)
@@ -1099,8 +1107,8 @@ def validation_window_run(spec):
     def run(recorded, relay, window_stop, presented, _scopes):
         if flow == display_guide.FLOW_BOXES:
             report = run_synthetic_rows(validation_only=True, bridge=bridge, mode="validate", boxes=True,
-                                        stop=RecordedStop(recorded, window_stop), on_presented=presented,
-                                        **VALIDATION_WINDOW_BOXES)
+                                        stop=RecordedStop(recorded, window_stop),
+                                        on_presented=lambda: presented("first_presented"), **VALIDATION_WINDOW_BOXES)
         else:
             with relayed_stop(recorded, window_stop) as stop:
                 report = run_camera(VALIDATION_WINDOW_LIMITS, helper=helper, bridge=bridge,
@@ -1108,7 +1116,7 @@ def validation_window_run(spec):
                                     extra_args=VALIDATION_HELPER_ARGS, target_label="bottle", mode="validate",
                                     presence_watcher=standin, layout=camera_stage.box_layout(),
                                     region=VALIDATION_REGION, alignment=Alignment(),
-                                    cues=validation_cues(flow), on_presented=presented,
+                                    cues=validation_cues(flow), on_first_frame=lambda: presented("first_frame"),
                                     terminal=relay, stop=stop, signals=recorded)
         return window_ended(report, window_stop, confirmation.OPERATOR_WINDOW)
     return run
@@ -1162,8 +1170,7 @@ def validate_window(flow, helper, bridge, standin):
             "answers_recorded": block.get("answers_recorded"), "cues_shown": len(block.get("cues_shown") or []),
             "watch_state": watch.get("state"), "complete": report.get("complete")}
     timeline = display_guide.TIMELINES.get(flow, ())
-    expected_answers = (len(display_guide.BOX_QUESTIONS) if flow == display_guide.FLOW_BOXES
-                        else sum(1 for entry in timeline if entry[3]))
+    expected_answers = len(display_guide.FLOW_QUESTIONS[flow]) + sum(1 for entry in timeline if entry[3])
     part["ok"] = (part["status"] == "completed" and part["flow"] == flow and part["ended_by"] == "run"
                   and part["confirmation"] == confirmation.OPERATOR_WINDOW
                   and (report.get("command") or {}).get("confirmation") == confirmation.OPERATOR_WINDOW
@@ -1548,7 +1555,9 @@ def prepare(parser, args):
         does; ``cue_output`` takes the camera run's cue announcements in place
         of the terminal; ``confirmed_by`` names the informed start in the
         report (the terminal's typed answer unless the window's Start).
-        ``on_presented`` is called once at the bridge's first presented frame;
+        ``on_presented(label)`` is called once, content-free: a synthetic run's
+        first frame the bridge presented (``first_presented``), a camera run's
+        first frame the stage took whatever it held (``first_frame``);
         ``scopes`` (a list) receives the run's ``RunScope`` as soon as it is
         built, so that a caller whose run fails after it can still report it.
         """
@@ -1570,7 +1579,8 @@ def prepare(parser, args):
                                         run_scope=run_scope, confirmed=True, stop=stop,
                                         boxes=args.synthetic_boxes, targets=args.synthetic_targets,
                                         dwell_seconds=dwell_seconds, picture=args.synthetic_picture,
-                                        image_id=image_id, mode=mode, on_presented=on_presented)
+                                        image_id=image_id, mode=mode,
+                                        on_presented=on_presented and (lambda: on_presented("first_presented")))
         else:
             # The scope is asked for exactly what the stage is built from; each is compared with the
             # record before anything is launched (the scope's steps 1 and 3, which consume nothing).
@@ -1590,7 +1600,7 @@ def prepare(parser, args):
                                     key_fd=(marks.terminal_fd() if (args.key_marks or mark_labels) and window_stop is None
                                             else None),
                                     terminal=cue_output, confirmed=True, stop=stop, signals=recorded,
-                                    on_presented=on_presented)
+                                    on_first_frame=on_presented and (lambda: on_presented("first_frame")))
         return window_ended(report, window_stop, confirmed_by)
 
     return Prepared(mode=mode, blocks=blocks, kind=kind, notices=notices, bounds=bounds, ask=ask_on_terminal,

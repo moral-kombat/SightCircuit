@@ -168,7 +168,7 @@ class WriterTests(ScopeCase):
         self.assertNotEqual(self.staged("L-D5")[1]["run_id"], record["run_id"])
 
     def test_the_steps_sources_and_bounds_are_the_work_orders(self):
-        self.assertEqual(scope.STEPS, {"L-D3": ("synthetic", 120), "L-D4": ("arcturus_camera_left", 30),
+        self.assertEqual(scope.STEPS, {"L-D3": ("synthetic", 120), "L-D4": ("arcturus_camera_left", 40),
                                        "L-D5": ("arcturus_camera_left", 90), "B4": ("synthetic", 120),
                                        "L-D2": ("synthetic", 180)})
         self.assertEqual(scope.USES, {"synthetic": ("hud_output",), "arcturus_camera_left": ("hud_output", "camera_input")})

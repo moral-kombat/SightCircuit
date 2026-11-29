@@ -42,9 +42,13 @@ The run is in a second process of ``camera_hud`` (``--window-worker``), on
 its main thread, launched with a token on an inherited descriptor
 (``runtime.window_worker``). It calls ``camera_hud.prepare`` on the same
 arguments and runs the same ``execute``. During the run it tells the window
-one kind of thing, a cue's label from the closed vocabulary; the report
-reaches the window only after the run has ended. Nothing camera-derived is
-shown while the run is active, and no image is ever shown, saved or written.
+two kinds of thing, both content-free: a cue's label from the closed
+vocabulary, and once that the display has started (the synthetic boxes'
+first frame the bridge presented, or a camera run's first frame the stage
+took, whatever it held: never whether anything was detected). The report
+reaches the window only after the run has ended. Nothing derived from what a
+camera frame shows reaches the window while the run is active, and no image
+is ever shown, saved or written.
 
 A pointer interface that cannot be worked by accident, as ``camera_guide``'s:
 no key starts, answers or stops anything; every button is dead for a guard
@@ -144,7 +148,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
         def worker_factory(spec, on_event):
             return RunWorker(spec, on_event, command=config.worker_command, env=config.worker_env,
                              name="camera-hud-window-worker", fd_flag="--window-worker-fd",
-                             labelled_events={"cue": VOCABULARY, "display": ("first_presented",)})
+                             labelled_events={"cue": VOCABULARY, "display": flows.DISPLAY_LABELS},
+                             new_session=True)
 
     class Label(QtWidgets.QLabel):
         """A label that asks for a new layout when its font changes (a style sheet, a larger text setting)."""
@@ -196,7 +201,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             self.close_requested = self.signal_number = None
             self.signal_count = 0
             self.place, self.place_ns = None, None  # The camera flows' place the buttons are offered for.
-            self.first_presented_ns = self.panel_gone = None
+            self.first_presented_ns = self.panel_gone = self.end_reason = None
+            self.late_events, self.place_prompt = 0, ""
             self.leave = False  # After a signal: leave as soon as the report is final, without waiting for Close.
             self.signals_seen = 0
             left_top = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
@@ -217,12 +223,13 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             for widget in (self.title, self.notice_area, self.body, self.big, self.count):
                 content.addWidget(widget)
             content.setStretchFactor(self.notice_area, 100)  # The notice takes the page's room before the stretch.
-            # The answers: for the boxes one row per question, for a camera flow one row for the place shown.
+            # The answers: one row per question of the flow, and for a camera flow one row for the place shown.
             self.questions = QtWidgets.QWidget()
             grid = QtWidgets.QGridLayout(self.questions)
             self.rows, self.answer_buttons = {}, {}
-            rows = (tuple((name, words, offered) for name, words, offered, _ in flows.BOX_QUESTIONS)
-                    if config.flow == flows.FLOW_BOXES else ((flows.PLACE_QUESTION, "", flows.PLACEMENTS),))
+            rows = tuple((name, words, offered) for name, words, offered, _ in flows.FLOW_QUESTIONS[config.flow])
+            if config.flow != flows.FLOW_BOXES:
+                rows += ((flows.PLACE_QUESTION, "", flows.PLACEMENTS),)
             for row, (question, words, offered) in enumerate(rows):
                 prompt = label(words, "body", align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
                 grid.addWidget(prompt, row, 0)
@@ -313,7 +320,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.offer(TEXT_PANEL_SHOWN, TEXT_PANEL_GONE)
             elif phase == PHASE_QUESTIONS:
                 self.title.setText(QUESTIONS_TITLE)
-                self.show_rows(tuple(name for name, _, _, _ in flows.BOX_QUESTIONS))
+                self.show_rows(tuple(name for name, _, _, _ in flows.FLOW_QUESTIONS[config.flow]))
                 self.offer(TEXT_NEXT)
             elif phase == PHASE_WATCH:
                 self.title.setText(WATCH_QUESTION)
@@ -362,9 +369,12 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 except queue.Empty:
                     break
                 self.on_event(event)
-            if self.signal_number is not None and self.final is None and self.signals_seen < self.signal_count:
+            if self.signal_number is not None and self.signals_seen < self.signal_count:
                 self.signals_seen = self.signal_count
-                self.end_early(flows.ENDED_SIGNAL)
+                if self.final is not None:  # On the Result page: the report is final; leave without Close.
+                    self.leave = True
+                else:
+                    self.end_early(flows.ENDED_SIGNAL)
             if self.close_requested and self.final is None:
                 self.close_requested = False  # Taken up once; the pages after a run may still ask the wearer.
                 self.end_early(flows.ENDED_CLOSED)
@@ -428,12 +438,25 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                     self.terminated_ns = now
                     self.worker.terminate()
                 elif self.terminated_ns is not None and (now - self.terminated_ns) / 1e9 > config.stop_grace_seconds:
-                    self.ended_by = flows.ENDED_UNRESPONSIVE
-                    self.watch_state = guidance.WATCH_NOT_STARTED
-                    self.finish_run(reason=flows.WORKER_UNRESPONSIVE)
+                    # SIGTERM was not enough: the worker's whole process group is killed and reaped, and the
+                    # wearer is asked about the panel and watches, as after any run that may have shown something.
+                    self.ended_by, self.end_reason = flows.ENDED_UNRESPONSIVE, flows.WORKER_UNRESPONSIVE
+                    self.worker.kill()
+                    self.report_seen, self.report = True, None
+                    self.place = None
+                    self.watch_started_after = ("headset_back_on" if flows.planned_removal(None, self.answers)
+                                                else "run_end")
+                    self.show_phase(PHASE_PANEL)
                     return
             if self.first_presented_ns is None:  # Nothing shown yet: nothing is asked yet.
                 return
+            if self.place is not None and self.place_ns is not None:  # The buttons say whether they are live yet.
+                since = max(self.place_ns, self.first_presented_ns)
+                live = (now - since) / 1e6 >= self.answers.settle_ms(self.place) * config.settle_scale
+                prompt = self.rows[flows.PLACE_QUESTION][0]
+                text = self.place_prompt + ("" if live else " (the buttons come on in a moment)")
+                if prompt.text() != text:
+                    prompt.setText(text)
             if config.flow == flows.FLOW_BOXES:
                 live = (now - self.first_presented_ns) / 1e9 >= config.guard_seconds and self.stop_ns is None
                 for (question, _), widget in self.answer_buttons.items():
@@ -537,11 +560,11 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             widget = self.answer_buttons[(question, answer)]
             allowed = widget.isEnabled() and (
                 (self.phase == PHASE_RUN and self.stop_ns is None and self.final is None)
-                or (self.phase == PHASE_QUESTIONS and config.flow == flows.FLOW_BOXES))
+                or self.phase == PHASE_QUESTIONS)
             if not allowed:
                 widget.setChecked(False)
                 return
-            place = None if config.flow == flows.FLOW_BOXES else self.place["index"]
+            place = None if question != flows.PLACE_QUESTION else self.place["index"]
             self.answers.press(question, answer, clock(), place)
             for (other_question, other), other_widget in self.answer_buttons.items():
                 if other_question == question:
@@ -576,30 +599,32 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
 
         # ---- the worker ----------------------------------------------------------------------------------------------
         def on_event(self, event):
+            if self.report_seen and event[0] in ("display", "cue", "report"):
+                self.late_events += 1  # After the run's end (an unresponsive worker's): recorded, no page changes.
+                return
             if event[0] == "display":
                 if self.first_presented_ns is None and self.phase == PHASE_RUN:
                     self.first_presented_ns = event[2]
                     self.body.setText(TEXT_RUNNING)
-                    if config.flow == flows.FLOW_BOXES and self.stop_ns is None:
-                        self.show_rows(tuple(name for name, _, _, during in flows.BOX_QUESTIONS if during))
+                    if self.stop_ns is None:
+                        during = tuple(name for name, _, _, asked in flows.FLOW_QUESTIONS[config.flow] if asked)
+                        self.show_rows(during + ((flows.PLACE_QUESTION,) if self.place is not None else ()))
                 return
             if event[0] == "cue":
                 _, label_, at = event
                 place = self.answers.cue(label_, at)
-                timeline = dict((cue[1], cue[2]) for cue in flows.TIMELINES.get(config.flow, ()))
-                entry = flows.TIMELINES.get(config.flow, ())
-                words = (entry[place["index"] - 1][2] if place["index"] <= len(entry)
-                         else timeline.get(label_, label_))
-                self.big.setText(words)
+                self.big.setText(self.answers.words(place))
                 prompt, widgets = self.rows[flows.PLACE_QUESTION] if config.flow != flows.FLOW_BOXES else (None, ())
                 for widget in widgets:
                     widget.setChecked(False)  # A new place: its own answer, nothing carried over.
                     widget.setEnabled(False)
                 if place["asks"] and self.phase == PHASE_RUN and self.stop_ns is None:
                     self.place, self.place_ns = place, clock()
-                    prompt.setText(f"Place {place['index']}, {flows.PLACE_WORDS.get(label_, label_)}: "
-                                   "where is the box?")
-                    self.show_rows((flows.PLACE_QUESTION,))
+                    self.place_prompt = (f"Place {place['index']}, {flows.PLACE_WORDS.get(label_, label_)}: "
+                                         "where is the box?")
+                    prompt.setText(self.place_prompt)
+                    # Before the first frame the place's question waits, and the run screen says so.
+                    self.show_rows((flows.PLACE_QUESTION,) if self.first_presented_ns is not None else ())
                 else:
                     self.place = None
                     self.show_rows(())
@@ -615,6 +640,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                     widget.setEnabled(False)
                 closed_clean = (self.ended_by == flows.ENDED_CLOSED and self.report is not None
                                 and flows.cleanup_confirmed(self.report))
+                if closed_clean:
+                    self.leave = True  # Closed: the report is written now, without a second Close.
                 if self.ended_by == flows.ENDED_SIGNAL or closed_clean:
                     # A signal: the report now, no watch, no Close. A closed window whose run confirms the panel
                     # was taken down: the report now. (An unconfirmed cleanup still asks and watches, below.)
@@ -625,16 +652,17 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                     self.watch_state = guidance.WATCH_NOT_STARTED
                     self.finish_run()
                 else:
-                    self.watch_started_after = ("headset_back_on" if self.report is not None
-                                                and flows.planned_removal(self.report) else "run_end")
+                    self.watch_started_after = ("headset_back_on" if flows.planned_removal(self.report, self.answers)
+                                                else "run_end")
                     if self.report is None or not flows.cleanup_confirmed(self.report):
                         self.show_phase(PHASE_PANEL)  # The panel may still be showing: ask, then the watch.
                     else:
                         self.after_run()
 
         def after_run(self):
-            """The pages after a run that may have shown something: the boxes' questions, then the watch."""
-            self.show_phase(PHASE_QUESTIONS if config.flow == flows.FLOW_BOXES else PHASE_WATCH)
+            """The pages after a run that may have shown something: the flow's questions, then the watch."""
+            asked_after = any(not asked for _, _, _, asked in flows.FLOW_QUESTIONS[config.flow])
+            self.show_phase(PHASE_QUESTIONS if asked_after or config.flow == flows.FLOW_BOXES else PHASE_WATCH)
 
         # ---- the end -------------------------------------------------------------------------------------------------
         def hold_block(self):
@@ -651,7 +679,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             return flows.window_block(config.flow, self.answers, starting_state=self.starting_state,
                                       notices_shown=self.notices_shown, started_ns=self.started_ns,
                                       ended_by=ended_by, start_hold=self.hold_block(), watch=watch,
-                                      first_presented_ns=self.first_presented_ns, panel_gone=self.panel_gone)
+                                      first_presented_ns=self.first_presented_ns, panel_gone=self.panel_gone,
+                                      late_events=self.late_events)
 
         def finish_unstarted(self, reason, ended_by):
             self.final = config.finish(config.unstarted(reason), self.block(ended_by), None)
@@ -661,7 +690,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             ended_by = ended_by or self.ended_by
             report = self.report
             if reason is None and report is None:
-                reason = flows.WORKER_NO_REPORT
+                reason = self.end_reason or flows.WORKER_NO_REPORT
             if (report is not None and report.get("status") == "cancelled" and report.get("reason") == "stop_button"
                     and ended_by in flows.STOP_REASONS):  # Each way the window stopped the run, by its own name.
                 report = dict(report, reason=flows.STOP_REASONS[ended_by])
@@ -768,8 +797,10 @@ def drive_validation(config, *, size=(1280, 800), timeout_seconds=90.0, pause_wa
                         answered.add(place["index"])
                 driver.pump()
         driver.wait(lambda: window.phase in (PHASE_QUESTIONS, PHASE_WATCH, PHASE_RESULT))
+        if window.phase == PHASE_PANEL:
+            driver.press(TEXT_PANEL_GONE)
         if window.phase == PHASE_QUESTIONS:
-            for question, _, offered, during in flows.BOX_QUESTIONS:
+            for question, _, offered, during in flows.FLOW_QUESTIONS[config.flow]:
                 if not during:
                     driver.answer(question, offered[0])
             driver.press(TEXT_NEXT)

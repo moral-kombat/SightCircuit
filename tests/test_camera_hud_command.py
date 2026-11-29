@@ -806,7 +806,7 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(picture["tile_sha256"], still_panel.seed_tile(layout=BOX_PANEL_CONFIG)[1]["tile_sha256"])
         self.assertGreater(picture["presented_span_ms"], 2000)  # Fifteen updates and a stop of two seconds.
         # The headset window's three flows (item L20), offscreen: Start, the answers, the run, the watch, Close.
-        for name, answers, cues in (("window_boxes", 4, 0), ("window_l_d4", 4, 8), ("window_l_d5", 5, 8)):
+        for name, answers, cues in (("window_boxes", 4, 0), ("window_l_d4", 4, 8), ("window_l_d5", 9, 8)):
             part = report[name]
             self.assertEqual((part["status"], part["ended_by"], part["confirmation"], part["answers_recorded"],
                               part["cues_shown"], part["watch_state"], part["ok"]),

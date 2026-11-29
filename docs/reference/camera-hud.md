@@ -376,7 +376,7 @@ operator commands are unchanged.
 | `manifest_sha256` | the SHA-256 of the [checkpoint manifest](hud-development.md#checkpoint-manifest-identity-and-verification) file, which must be of schema version 4 and carry the `camera_hud` group, and so pins the camera helper, the presence watcher, the bridge, the models, every module, the inference runtime's version and the camera HUD's scripts, and records each fixed layout's digest |
 | `run_id` | 32 random hexadecimal characters; single-use through the ledger |
 | `created_utc`, `deadline_utc` | absolute UTC times; the deadline is at most 240 minutes after creation, and the whole run must fit before it |
-| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 30 s for L-D4, 90 s for L-D5 |
+| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 40 s for L-D4 (30 s until the owner's decision of 2026-11-29), 90 s for L-D5 (raised to 100 s by the same decision once the helper's export contract allows it), 180 s for L-D2 |
 | `approval` | a reference to the owner's approval: an identifier of at most 64 characters, never free text |
 | `statement` | the fixed sentence that the record is a procedural control, opens no gate and is not an approval |
 
@@ -917,9 +917,20 @@ Since the review of #133 the camera flows are timelines that carry their
 rows (`display_guide.TIMELINES`: L-D4's three turns away and the removal,
 L-D5's 60-second centre hold, four places, out of view for 5 s and back, and
 the removal), every line a cue and a mark; answers belong to a place, start
-unanswered and are offered only after the worker's one other message, the
-bridge's first presented frame (`on_first_presented`, a `display` event
-`first_presented`). A run that got past Start always ends with a saved report
+unanswered and are offered only after the worker's one other message, a
+content-free `display` event: for the synthetic boxes the bridge's first
+presented frame (`on_first_presented`, `first_presented`), for a camera run
+the first frame the stage took, whatever it held (`run_camera`'s
+`on_first_frame`, `first_frame`), so the window never learns of a detection.
+After an L-D4 or L-D5 run the window asks the row's wearer checks
+(`display_guide.FLOW_QUESTIONS`); once the removal's cue was shown the watch
+waits for "Headset back on". An unresponsive worker gets SIGTERM, then
+SIGKILL to its process group (it runs in a session of its own) and is
+reaped; the panel question and the watch follow, and a report or cue that
+arrives after that end is counted (`window.late_events`) and changes no
+page. A signal on any page, the Result page included, writes the report and
+leaves. A report directory that the group may write to is accepted for the
+hold file (only others' write permission is refused). A run that got past Start always ends with a saved report
 of its mode's schema holding the window block, the worker's own when it fits
 (`command.confirmation` set to `operator_window`), else one of the window's
 naming why (`window_worker_failed`, with the scope the run had built;

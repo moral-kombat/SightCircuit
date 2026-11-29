@@ -175,12 +175,14 @@ class RunWorker:
     """
 
     def __init__(self, spec, on_event, *, command, env=None, token=None, name="window-worker", fd_flag="--worker-fd",
-                 labelled_events=None):
+                 labelled_events=None, new_session=False):
         self.spec, self.on_event = spec, on_event
         self.env = dict(os.environ, **(env or {}))
         self.command, self.name, self.fd_flag = list(command), name, fd_flag
         # Further events a worker may send, each with one label from a closed vocabulary: event -> vocabulary.
         self.labelled_events = dict(labelled_events or {})
+        # In a session of its own, the worker and what it launches can be killed as one group (``kill``).
+        self.new_session = new_session
         self.token = secrets.token_hex(16) if token is None else token
         self.process = self.thread = None
         self.unexpected_lines = 0
@@ -191,7 +193,7 @@ class RunWorker:
         try:
             self.process = subprocess.Popen([*self.command, self.fd_flag, str(read_fd)], stdin=subprocess.PIPE,
                                             stdout=subprocess.PIPE, text=True, bufsize=1, env=self.env,
-                                            pass_fds=(read_fd,))
+                                            pass_fds=(read_fd,), start_new_session=self.new_session)
         except OSError:
             os.close(write_fd)
             raise
@@ -245,6 +247,23 @@ class RunWorker:
             self.process.send_signal(signal.SIGTERM)
         except (OSError, ValueError):
             pass
+
+    def kill(self, wait_seconds=JOIN_SECONDS):
+        """SIGKILL to the worker (its whole process group when it has a session of its own), then reap it."""
+        if self.process is None:
+            return
+        try:
+            if self.new_session:
+                os.killpg(self.process.pid, signal.SIGKILL)
+            else:
+                self.process.kill()
+        except (OSError, ValueError):
+            pass
+        try:
+            self.process.wait(timeout=wait_seconds)
+        except subprocess.TimeoutExpired:
+            pass
+        self.close()
 
     def close(self):
         """After the report: close the pipes and collect the process."""
