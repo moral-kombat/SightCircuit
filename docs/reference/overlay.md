@@ -317,7 +317,16 @@ what the bridge would; `ObservedFrameClient` (L8) is its only sender.
   of its kind. A reading that answers a call leaves that call's event owed,
   and the owed event is consumed when it comes, never counted for a later
   call. So a reading or an event left over from an earlier show or hide
-  cannot settle a later hide. A hide called when nothing was outstanding
+  cannot settle a later hide. A reading that answers no call changes no
+  state. After an event answers a call, readings answer nothing until one
+  shows that answered state again: on the Frame the reading lags the event
+  by hundreds of ms. A hidden answer to a hide also answers the hides called
+  right after it with no show between (the client's take-down, then the
+  retirement's hide). An event clears the owed events of the other kind,
+  since events arrive in call order. A show or hide that changes nothing
+  (the overlay already answered in that state, nothing outstanding) is
+  answered at once. The withdrawal and the retirement each take one reading
+  and one event poll at or after the bound before judging. A hide called when nothing was outstanding
   and the overlay was already answered hidden is recorded as
   `already_not_visible: true`: its own state, not a confirmation. A signal
   or a stop packet that arrives while a withdrawal waits gives the same

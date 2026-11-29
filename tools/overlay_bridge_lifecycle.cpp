@@ -130,6 +130,15 @@ bool Overlay::close() noexcept {
                     if (times.api_hidden_ns && times.hidden_event_ns) break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(kWithdrawalPollMs));
                 }
+                // One reading and one event poll at or after the bound before judging (the loop's last look can
+                // fall about one poll short of it).
+                read_visible();
+                poll_overlay_events_quietly();
+                deferred_events.clear();
+                if (hide_seq && hide_seq == latest_hide_seq) {
+                    if (!times.api_hidden_ns) times.api_hidden_ns = latest_hide_api_ns;
+                    if (!times.hidden_event_ns) times.hidden_event_ns = latest_hide_event_ns;
+                }
                 const auto first = std::min(times.api_hidden_ns ? times.api_hidden_ns : UINT64_MAX,
                                             times.hidden_event_ns ? times.hidden_event_ns : UINT64_MAX);
                 times.hide_confirmed_by = first == UINT64_MAX ? (times.already_not_visible ? "already_not_visible" : nullptr)

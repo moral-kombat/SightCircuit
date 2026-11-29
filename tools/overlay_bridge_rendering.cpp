@@ -109,6 +109,7 @@ Withdrawal Overlay::withdraw() noexcept {
     Withdrawal result;
     has_image = false;
     poll_overlay_events_quietly();  // What was already answered is counted before this hide's own answers.
+    read_visible();  // And a reading, so the state is known caught up (or not) before the hide.
     result.already_not_visible = nothing_outstanding_and_hidden();
     result.hide_seq = note_hide_call();  // Only a reading or an event that belongs to this hide settles it.
     result.hide_called_ns = monotonic_ns();

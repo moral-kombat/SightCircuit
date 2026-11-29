@@ -15,6 +15,8 @@
 //                            set); IsOverlayVisible answers false only this many ms later (650 when not a number, as
 //                            the Frame read it)
 //   FAKE_VR_LOG_QUERIES      when set, IsOverlayVisible and PollNextOverlayEvent are logged too
+//   FAKE_VR_EVENTS_ON_CHANGE_ONLY  with a lag: an event only when the state changes, not for every call
+//   FAKE_VR_SHOW_READING_LAG_MS    a show's event comes when it takes effect, its true reading this much later
 //   FAKE_VR_RAW_DUMP         a path: each SetOverlayRaw writes the bytes it was handed there (the last upload stays)
 // For the presence watcher's tests (tools/presence_watcher.cpp), all relative to the first Init:
 //   FAKE_VR_EVENTS           comma-separated ms:eventType[:device[:button]] entries PollNextEvent hands out when due
@@ -98,17 +100,25 @@ struct Overlay final : FakeOverlayStubs {
     // Hides and shows still due (FAKE_VR_HIDE_LAG_MS, FAKE_VR_ORDERED_LAG_MS): when, and whether a show.
     std::deque<std::pair<std::uint64_t, bool>> due;
     std::uint64_t reading_false_ns = 0;  // Event-only: when IsOverlayVisible starts answering false; 0 when not due.
+    std::uint64_t reading_true_ns = 0;   // FAKE_VR_SHOW_READING_LAG_MS: when it starts answering true; 0 when not due.
+    bool logical = false;  // The state the events describe; `visible` is what IsOverlayVisible answers.
     std::deque<vr::EVREventType> events;
     static bool lagging() { return nth("FAKE_VR_HIDE_LAG_MS", 1) > 0 || nth("FAKE_VR_ORDERED_LAG_MS", 1) > 0; }
+    static bool per_call() { return lagging() && !std::getenv("FAKE_VR_EVENTS_ON_CHANGE_ONLY"); }
     void set_visible(bool wanted) {
-        // Synchronous: an event when the state changes. Lagging: an event for every hide and show.
-        if (wanted != visible || lagging()) events.push_back(wanted ? vr::VREvent_OverlayShown : vr::VREvent_OverlayHidden);
-        visible = wanted;
+        // Synchronous: an event when the state changes. Lagging: an event for every hide and show (unless
+        // FAKE_VR_EVENTS_ON_CHANGE_ONLY). A show's reading may lag its event (FAKE_VR_SHOW_READING_LAG_MS).
+        if (wanted != logical || per_call()) events.push_back(wanted ? vr::VREvent_OverlayShown : vr::VREvent_OverlayHidden);
+        logical = wanted;
+        const long show_lag = nth("FAKE_VR_SHOW_READING_LAG_MS", 1);
+        if (wanted && show_lag > 0) { reading_true_ns = now_ns() + std::uint64_t(show_lag) * 1000000ULL; }
+        else { visible = wanted; reading_true_ns = 0; }
     }
     // A hide taking effect: the overlay goes, or, event-only, its hidden event now and the reading later.
     void take_effect() {
         if (const char* text = std::getenv("FAKE_VR_HIDE_EVENT_ONLY")) {
-            events.push_back(vr::VREvent_OverlayHidden);
+            if (logical || per_call()) events.push_back(vr::VREvent_OverlayHidden);
+            logical = false; reading_true_ns = 0;
             const long ms = std::strtol(text, nullptr, 10);
             reading_false_ns = now_ns() + std::uint64_t(ms > 0 ? ms : 650) * 1000000ULL;
         } else {
@@ -122,6 +132,7 @@ struct Overlay final : FakeOverlayStubs {
             if (show) { reading_false_ns = 0; set_visible(true); } else take_effect();
         }
         if (reading_false_ns && now_ns() >= reading_false_ns) { reading_false_ns = 0; visible = false; }
+        if (reading_true_ns && now_ns() >= reading_true_ns) { reading_true_ns = 0; visible = true; }
     }
     void query(const char* name) {
         if (std::getenv("FAKE_VR_LOG_QUERIES")) Call(name).done(visible);
@@ -133,7 +144,7 @@ struct Overlay final : FakeOverlayStubs {
     }
     vr::EVROverlayError DestroyOverlay(vr::VROverlayHandle_t) override {
         Call call("DestroyOverlay");
-        if (!call.fail) { created = false; visible = false; }
+        if (!call.fail) { created = false; visible = logical = false; reading_true_ns = 0; }
         return call.done(visible);
     }
     const char* GetOverlayErrorNameFromEnum(vr::EVROverlayError error) override {

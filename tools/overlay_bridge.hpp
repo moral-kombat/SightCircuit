@@ -138,8 +138,11 @@ public:
     // A later hide with no show called since answers an earlier one too (a no-image keepalive hides again).
     bool answers_hide(std::uint64_t seq) const noexcept { return seq && seq <= latest_hide_seq && last_show_seq < seq; }
     bool latest_hide_answered = false, known_visible = false;
+    // Whether the readings have caught up with the last answer: an event answers a call while IsOverlayVisible may
+    // lag it by hundreds of ms on the Frame, so until a reading shows the answered state again, readings answer
+    // nothing. A reading that answers no call changes no state.
+    bool readings_caught_up = true;
     unsigned owed_shown_events = 0, owed_hidden_events = 0;
-    bool show_outstanding() const noexcept;
     bool nothing_outstanding_and_hidden() const noexcept { return outstanding.empty() && !known_visible; }
     std::vector<vr::VREvent_t> deferred_events;  // Read for the bookkeeping, before events() reports them.
     bool withdrawal_pending = false;    // The input loop polls faster while a withdrawal awaits its settling.

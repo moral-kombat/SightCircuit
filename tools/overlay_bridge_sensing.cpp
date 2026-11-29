@@ -92,68 +92,73 @@ void Overlay::calibration_visibility(Json::Value& sample) {
     before_query();
     sample["sampled"] = true;
 }
-bool Overlay::show_outstanding() const noexcept {
-    for (const auto& call : outstanding) if (call.show) return true;
-    return false;
-}
 void Overlay::note_show_call() noexcept {
     // A show on an overlay answered visible, with nothing outstanding, changes nothing: no event or reading is
     // owed to it (a frame presented over a frame), so it is not outstanding.
-    if (outstanding.empty() && known_visible) return;
+    if (outstanding.empty() && known_visible) {  // Its event, if the runtime sends one, is owed (at most one).
+        if (!owed_shown_events) owed_shown_events = 1;
+        return;
+    }
     last_show_seq = next_call_seq;
     outstanding.push_back({true, next_call_seq++});
 }
 std::uint64_t Overlay::note_hide_call() noexcept {
     latest_hide_seq = next_call_seq++;
-    latest_hide_api_ns = latest_hide_event_ns = 0; latest_hide_answered = false;
-    outstanding.push_back({false, latest_hide_seq});
+    latest_hide_api_ns = latest_hide_event_ns = 0;
+    // A hide on an overlay answered hidden, with nothing outstanding, changes nothing: it is answered at once
+    // (already not visible; the caller records that state), and no event or reading is awaited for it.
+    latest_hide_answered = outstanding.empty() && !known_visible;
+    if (!latest_hide_answered) outstanding.push_back({false, latest_hide_seq});
+    else if (!owed_hidden_events) owed_hidden_events = 1;  // Its event, if the runtime sends one (at most one owed).
     return latest_hide_seq;
 }
 void Overlay::forget_last_call() noexcept {
-    if (outstanding.empty()) return;
-    if (!outstanding.back().show && outstanding.back().seq == latest_hide_seq) latest_hide_seq = 0;
-    outstanding.pop_back();
+    // The refused hide (only hides are forgotten): out of the record if it was entered, and no longer the latest.
+    if (!outstanding.empty() && !outstanding.back().show && outstanding.back().seq == latest_hide_seq) outstanding.pop_back();
+    latest_hide_seq = 0; latest_hide_answered = false;
 }
 void Overlay::note_overlay_event(const vr::VREvent_t& e) noexcept {
     const bool shown = e.eventType == vr::VREvent_OverlayShown;
     if (!shown && e.eventType != vr::VREvent_OverlayHidden) return;
     (shown ? overlay_shown_event_seen : overlay_hidden_event_seen) = true;
+    // The latest hide's second answer: recorded beside its first while nothing has been called since.
+    const auto second_answer = [&] {
+        if (!shown && latest_hide_answered && outstanding.empty() && last_show_seq < latest_hide_seq && !latest_hide_event_ns)
+            latest_hide_event_ns = monotonic_ns();
+    };
+    // Events arrive in call order: once one arrives, every event an earlier call of the other kind would send has
+    // arrived, so nothing of that kind is owed any more (a no-op call may never send one).
+    (shown ? owed_hidden_events : owed_shown_events) = 0;
     unsigned& owed = shown ? owed_shown_events : owed_hidden_events;
-    if (owed) {
-        // The event of a call a reading already answered: never counted for a later call. When it is the latest
-        // hide's and nothing has been called since, it is that hide's event, recorded beside its reading.
-        --owed;
-        if (!shown && latest_hide_answered && outstanding.empty() && !latest_hide_event_ns) latest_hide_event_ns = monotonic_ns();
-        return;
+    if (owed) { --owed; second_answer(); return; }  // The event of a call already answered.
+    if (outstanding.empty() || outstanding.front().show != shown) { second_answer(); return; }  // Answers no call.
+    // The first outstanding call, and the calls of the same kind right after it: a hidden answer to a hide with no
+    // show called since answers the later hides too (a take-down then the retirement's hide).
+    while (!outstanding.empty() && outstanding.front().show == shown) {
+        if (!shown && outstanding.front().seq == latest_hide_seq) { latest_hide_answered = true; latest_hide_event_ns = monotonic_ns(); }
+        outstanding.pop_front();
     }
-    // The first outstanding call of this kind; the calls before it (of the other kind, without an event) passed.
-    auto it = outstanding.begin();
-    while (it != outstanding.end() && it->show != shown) ++it;
-    if (it == outstanding.end()) {
-        // Nothing of this kind outstanding: a call the bridge did not make, or the latest hide's second answer.
-        if (!shown && latest_hide_answered && outstanding.empty() && !latest_hide_event_ns) latest_hide_event_ns = monotonic_ns();
-        return;
-    }
-    const auto seq = it->seq;
-    outstanding.erase(outstanding.begin(), it + 1);
     known_visible = shown;
-    if (!shown && seq == latest_hide_seq) { latest_hide_answered = true; latest_hide_event_ns = monotonic_ns(); }
+    readings_caught_up = false;  // The reading may lag this answer.
 }
 bool Overlay::read_visible() noexcept {
     if (!api || handle == vr::k_ulOverlayHandleInvalid) return false;
     const bool visible = api->IsOverlayVisible(handle);
-    // The reading answers the calls at the front that asked for this state; their events are owed.
-    bool answered = false;
+    if (visible == known_visible) readings_caught_up = true;  // The reading shows the last answered state again.
+    if (!readings_caught_up) return visible;  // A lagging reading answers nothing and changes nothing.
+    // The reading answers the calls at the front that asked for this state; only their events are owed now (an
+    // owed event of an earlier call is dropped, so no-op hides answered by readings cannot pile owed events up).
+    unsigned answered = 0;
     while (!outstanding.empty() && outstanding.front().show == visible) {
-        const auto seq = outstanding.front().seq;
+        if (!visible && outstanding.front().seq == latest_hide_seq) { latest_hide_answered = true; latest_hide_api_ns = monotonic_ns(); }
         outstanding.pop_front();
-        ++(visible ? owed_shown_events : owed_hidden_events);
-        answered = true;
-        if (!visible && seq == latest_hide_seq) { latest_hide_answered = true; latest_hide_api_ns = monotonic_ns(); }
+        ++answered;
     }
-    if (outstanding.empty()) {
+    if (answered) {
+        (visible ? owed_shown_events : owed_hidden_events) = answered;
         known_visible = visible;
-        if (!visible && !answered && latest_hide_answered && !latest_hide_api_ns) latest_hide_api_ns = monotonic_ns();
+    } else if (!visible && latest_hide_answered && outstanding.empty() && last_show_seq < latest_hide_seq && !latest_hide_api_ns) {
+        latest_hide_api_ns = monotonic_ns();  // The latest hide's second answer.
     }
     return visible;
 }

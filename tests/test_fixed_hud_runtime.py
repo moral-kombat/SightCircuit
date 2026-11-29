@@ -474,6 +474,80 @@ class FixedHudRuntimeTests(unittest.TestCase):
         self.assertLessEqual(len(readings), 30)
         self.assertTrue(run.calls("PollNextOverlayEvent"))
 
+    def test_a_reading_that_answers_no_call_changes_no_state(self):
+        # Re-review A: readings lag events on the Frame. A reading that answers no call must not mark the overlay
+        # visible or hidden, or a later show goes unrecorded, an expiry is taken as already hidden, or a hide that
+        # did nothing is confirmed.
+        with self.subTest(case="lagging_true_reading"):
+            # The first withdrawal is answered by its event while the reading still says visible for 100 ms; the
+            # next frame expires before its own show takes effect, and its withdrawal waits for its own answer.
+            run = Run(self, FAKE_VR_ORDERED_LAG_MS="180", FAKE_VR_HIDE_EVENT_ONLY="100")
+            run.send(tile(1, time.monotonic_ns(), 60 * MS, mark=1))
+            first = run.wait("frame_expired")
+            run.send(tile(2, time.monotonic_ns(), 60 * MS, mark=2))
+            second = run.wait("frame_expired", 2)
+            run.finish()
+            self.assertEqual((first["frame_id"], second["frame_id"], second["already_not_visible"]), (1, 2, False))
+            for name in ("api_hidden_after_hide_ms", "hidden_event_after_hide_ms"):
+                if second[name] is not None:
+                    self.assertGreaterEqual(second[name], 130, (name, second))
+        with self.subTest(case="lagging_false_reading_expiry"):
+            # A show's true reading lags its event by 400 ms: the stale false readings do not make the expiry at
+            # 300 ms "already not visible"; its hide is answered by its own event.
+            run = Run(self, FAKE_VR_SHOW_READING_LAG_MS="400")
+            run.send(tile(1, time.monotonic_ns(), 300 * MS))
+            expired = run.wait("frame_expired")
+            code, report = run.finish()
+            self.assertEqual((expired["already_not_visible"], expired["withdrawal_settled"], expired["settled_by"]),
+                             (False, True, "hidden_event"), expired)
+            self.assertEqual(code, 0, report)
+        with self.subTest(case="lagging_false_reading_stop"):
+            # The same lag, and a hide that does nothing: the stale false readings do not confirm the retirement.
+            run = Run(self, FAKE_VR_SHOW_READING_LAG_MS="400", FAKE_VR_STICKY_VISIBLE="1")
+            run.send(tile(1, time.monotonic_ns(), 900 * MS))
+            run.wait("frame_submitted")
+            code, report = run.finish()
+            self.assertEqual((code, report["retirement_hide_confirmed"]), (1, False), report)
+
+    def test_a_hidden_answer_confirms_the_hides_after_it_and_the_last_look_is_at_the_bound(self):
+        # Re-review B, on a runtime that sends an event only when the state changes and whose reading turns false
+        # 650 ms after the event.
+        changes = {"FAKE_VR_EVENTS_ON_CHANGE_ONLY": "1", "FAKE_VR_HIDE_EVENT_ONLY": "650"}
+        with self.subTest(case="take_down_then_stop"):
+            # Every observed-frame run's normal end: the client's take-down, then the stop. The retirement's hide
+            # changes nothing and gets no event; the take-down's hidden event confirms it too.
+            run = Run(self, FAKE_VR_HIDE_LAG_MS="100", **changes)
+            run.send(tile(1, time.monotonic_ns(), 900 * MS))
+            run.wait("frame_submitted")
+            run.send(visibility_packet(1, False))
+            run.wait("hide_returned")
+            code, report = run.finish()
+            self.assertEqual((code, report["retirement_hide_confirmed"]), (0, True), report)
+            self.assertIn(report["retirement_times"]["hide_confirmed_by"], ("hidden_event", "already_not_visible"))
+        with self.subTest(case="e109_sequence"):
+            # Take-down, expiry on the hidden panel (a no-op hide a reading answers, whose event never comes), a
+            # show, then an expiry while visible: its hidden event is not absorbed by the no-op hide's.
+            run = Run(self, FAKE_VR_HIDE_LAG_MS="100", **changes)
+            run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
+            run.wait("frame_submitted")
+            run.send(visibility_packet(1, False))
+            first = run.wait("frame_expired")
+            run.send(tile(2, time.monotonic_ns(), 300 * MS, mark=2))
+            run.send(visibility_packet(2, True))  # The show request: after a take-down a frame stays down until it.
+            second = run.wait("frame_expired", 2)
+            code, report = run.finish()
+            self.assertEqual((first["frame_id"], second["frame_id"], second["withdrawal_settled"],
+                              second["settled_by"]), (1, 2, True, "hidden_event"), second)
+            self.assertEqual(code, 0, report)
+        with self.subTest(case="event_at_245_ms"):
+            # The retirement's hidden event comes 245 ms after its hide: the look at the bound still sees it.
+            run = Run(self, FAKE_VR_HIDE_LAG_MS="245", **changes)
+            run.send(tile(1, time.monotonic_ns(), 900 * MS))
+            run.wait("frame_submitted")
+            code, report = run.finish()
+            self.assertEqual((code, report["retirement_hide_confirmed"],
+                              report["retirement_times"]["hide_confirmed_by"]), (0, True, "hidden_event"), report)
+
     def test_an_unconfirmed_retirement_is_not_clean_and_the_client_says_so(self):
         # The overlay never answers hidden (FAKE_VR_STICKY_VISIBLE) and the run ends by a stop packet, not by the
         # fatal expiry: the retirement runs paced, but the report and the client's check call it unclean.

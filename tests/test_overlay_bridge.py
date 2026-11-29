@@ -412,7 +412,8 @@ class FixedHudModeTests(unittest.TestCase):
         order = [withdraw.index(text) for text in (
             "has_image = false;", "poll_overlay_events_quietly();", "result.already_not_visible =", "note_hide_call();",
             "result.hide_called_ns = monotonic_ns();", "api->HideOverlay(handle)",
-            "result.hide_returned_ns = monotonic_ns();", "read_visible()", "result.texture_cleared = false;")]
+            "result.hide_returned_ns = monotonic_ns();", "result.visible_after = read_visible();",
+            "result.texture_cleared = false;")]
         self.assertEqual(order, sorted(order))
         self.assertNotIn("ClearOverlayTexture", withdraw)
         # The marker modes still take the visibility request alone, expiring frames included in the refusal.
