@@ -169,7 +169,7 @@ class WriterTests(ScopeCase):
 
     def test_the_steps_sources_and_bounds_are_the_work_orders(self):
         self.assertEqual(scope.STEPS, {"L-D3": ("synthetic", 120), "L-D4": ("arcturus_camera_left", 30),
-                                       "L-D5": ("arcturus_camera_left", 90), "B4": ("synthetic", 120),
+                                       "L-D5": ("arcturus_camera_left", 100), "B4": ("synthetic", 120),
                                        "L-D2": ("synthetic", 180)})
         self.assertEqual(scope.USES, {"synthetic": ("hud_output",), "arcturus_camera_left": ("hud_output", "camera_input")})
         self.assertEqual((scope.RUNNER, scope.MAX_VALID_MINUTES), ("camera_hud", 240))
@@ -185,7 +185,7 @@ class WriterTests(ScopeCase):
             ("scope_approval_invalid", dict(approval="")),
             ("scope_approval_invalid", dict(approval=True)),
             ("scope_duration_over_bound", dict(step="L-D4", max_seconds=31)),
-            ("scope_duration_over_bound", dict(step="L-D5", max_seconds=91)),
+            ("scope_duration_over_bound", dict(step="L-D5", max_seconds=101)),
             ("scope_duration_over_bound", dict(step="L-D3", max_seconds=0)),
             ("scope_duration_over_bound", dict(max_seconds=True)),
             ("scope_validity_invalid", dict(valid_minutes=0)),
@@ -516,7 +516,7 @@ class RefusalTests(ScopeCase):
         self.assertEqual(self.ledger(), [])
 
     def test_a_record_for_another_step_or_another_steps_source(self):
-        # The run names its step, and the record must be for that step: an L-D5 record (90 s) never serves an
+        # The run names its step, and the record must be for that step: an L-D5 record (100 s) never serves an
         # L-D4-shaped run, though both read the left camera, nor an L-D4 record an L-D5 run.
         self.assert_refused(self.run_scope(self.staged("L-D5")[0], step="L-D4", seconds=30), "scope_step_mismatch")
         self.assert_refused(self.run_scope(self.staged("L-D4")[0], step="L-D5", seconds=30), "scope_step_mismatch")
@@ -609,7 +609,7 @@ class RefusalTests(ScopeCase):
 
     def test_a_duration_over_the_bound(self):
         for step, source, over in (("L-D3", scope.SYNTHETIC, 121), ("L-D4", scope.CAMERA_LEFT, 31),
-                                   ("L-D5", scope.CAMERA_LEFT, 91)):
+                                   ("L-D5", scope.CAMERA_LEFT, 101)):
             with self.subTest(step=step):
                 self.assert_refused(self.run_scope(self.forged(step, max_seconds=over), source=source, seconds=1),
                                     "scope_duration_over_bound")
@@ -894,9 +894,9 @@ class CameraSiteTests(ScopeCase):
         self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
 
     def test_the_scopes_duration_bounds_the_stage_and_the_helper(self):
-        # The reviewer's case: an L-D4 record (30 s), a scope asked for 5 s, a helper allowed 90 s and 900 frames,
+        # The reviewer's case: an L-D4 record (30 s), a scope asked for 5 s, a helper allowed 100 s and 1000 frames,
         # a stage with no bound of its own. Refused at the preconditions, the record unspent, nothing launched.
-        wide = {"fps": 10, "max_seconds": 90, "max_frames": 900}
+        wide = {"fps": 10, "max_seconds": 100, "max_frames": 1000}
         cases = (("no stage bound, a wide helper", dict(seconds=None), wide),
                  ("a stage bound over the scope's", dict(seconds=6), LIMITS),
                  ("a helper bound over the scope's", dict(seconds=5), {"fps": 5, "max_seconds": 6, "max_frames": 8}),

@@ -269,8 +269,8 @@ temporary directory. Besides the metadata modes, the helper has
 export protocol (version 2; `tools/camera_export_protocol.hpp` is the header
 the S7 camera contract generates, taken as is and pinned by
 `tests/test_camera_export.py`),
-paced at 1 to 10 frames a second by dropping frame sets, for at most 90 seconds
-or 900 frames (version 2's bounds; version 1 had 60 and 600), and ends on its own when frames stop (the headset removed, by
+paced at 1 to 10 frames a second by dropping frame sets, for at most 100 seconds
+or 1000 frames (version 3's bounds, work-order item L25; version 2 had 90 and 900, version 1 60 and 600), and ends on its own when frames stop (the headset removed, by
 inference from a two-second gap), when the camera service reports not ready or
 unavailable (standby), or when the parent stops reading the pipe for two
 seconds (`consumer_stalled`; the writes are non-blocking and deadline-aware).

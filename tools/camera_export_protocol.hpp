@@ -7,9 +7,9 @@
 namespace sightcircuit_camera_export {
 
 // Packet prefix: sightcircuit.camera.contract PREFIX_FIELDS, little-endian
-constexpr char kProtocol[] = "camera-export/2";
+constexpr char kProtocol[] = "camera-export/3";
 constexpr char kMagic[] = "SCCF";
-constexpr std::uint32_t kVersion = 2;
+constexpr std::uint32_t kVersion = 3;
 constexpr std::uint32_t kPrefixMagicOffset = 0;
 constexpr std::uint32_t kPrefixVersionOffset = 4;
 constexpr std::uint32_t kPrefixHeaderBytesOffset = 8;
@@ -86,10 +86,10 @@ constexpr char kSha256HexPattern[] = "[0-9a-f]{64}";
 constexpr std::uint32_t kMinFps = 1;
 constexpr std::uint32_t kMaxFps = 10;
 constexpr std::uint32_t kMinSeconds = 1;
-constexpr std::uint32_t kMaxSeconds = 90;
+constexpr std::uint32_t kMaxSeconds = 100;
 constexpr std::uint32_t kMinFrames = 1;
-constexpr std::uint32_t kMaxFrames = 900;
+constexpr std::uint32_t kMaxFrames = 1000;
 
 // SHA-256 of every value above; the helper may report it in ready.build.
-constexpr char kContractDigest[] = "9ff5ff5ff024a3acdf666dbda38e3686fffc6760d9e734239bcd0ff8be9e3196";
+constexpr char kContractDigest[] = "2dfaec4a04ccd40de1788a39234f5cb420dbb1b2058f9a347658d692be277b6d";
 } // namespace sightcircuit_camera_export

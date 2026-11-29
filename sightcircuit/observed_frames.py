@@ -65,7 +65,7 @@ FIRST_FRAME_LINES = ("frame_validated", "frame_submitted")
 # The bridge's answer to each observed frame: presented (its calls returned) or refused, with the reason.
 PRESENTED_LINE, REFUSED_LINE = "frame_presented", "frame_refused"
 REFUSAL_REASONS = ("stale", "expired_on_arrival", "retransmission", "expired_before_show")
-MAX_ACKNOWLEDGEMENTS = 4096  # Presented and refused lines kept, each; a run is at most 900 frames.
+MAX_ACKNOWLEDGEMENTS = 4096  # Presented and refused lines kept, each; a run is at most 1000 frames.
 # The bridge's lines handed to the listener as they are read (``bridge_line``): what was presented, refused,
 # expired, hidden or shown, in the bridge's own order and on its clock.
 LISTENER_LINES = (PRESENTED_LINE, REFUSED_LINE, "frame_expired", "hide_returned", "show_returned")

@@ -100,32 +100,41 @@ class RunExportTests(unittest.TestCase):
         self.assertEqual(report["stream"]["end"]["reason"], "max_seconds")
         self.assertLessEqual(len(frames), 3)
 
-    def test_ninety_seconds_at_five_frames_a_second_is_450_frames_ending_on_the_time_bound(self):
-        """Contract v2's full time bound on the stand-in's virtual clock: nothing here sleeps 90 s."""
+    def test_a_hundred_seconds_at_five_frames_a_second_is_500_frames_ending_on_the_time_bound(self):
+        """Contract v3's full time bound (item L25) on the stand-in's virtual clock: nothing here sleeps 100 s."""
         limits = {"fps": 5, "max_seconds": contract.LIMITS["max_seconds"][1], "max_frames": contract.LIMITS["max_frames"][1]}
-        self.assertEqual(limits, {"fps": 5, "max_seconds": 90, "max_frames": 900})
+        self.assertEqual(limits, {"fps": 5, "max_seconds": 100, "max_frames": 1000})
         sequences = []
         started = time.monotonic()
         report, _ = self.run_export(limits=limits, cameras=(0,), clock="virtual",
                                     on_frame=lambda frame: sequences.append(frame.sequence))
         self.assertLess(time.monotonic() - started, 30)
-        self.assertEqual((report["status"], report["cleanup_ok"], report["frames_read"]), ("exported", True, 450))
-        self.assertEqual(sequences, list(range(1, 451)))
-        self.assertEqual(report["protocol"], "camera-export/2")
+        self.assertEqual((report["status"], report["cleanup_ok"], report["frames_read"]), ("exported", True, 500))
+        self.assertEqual(sequences, list(range(1, 501)))
+        self.assertEqual(report["protocol"], "camera-export/3")
         self.assertEqual((report["stream"]["end"]["reason"], report["stream"]["end"]["counts"]["exported"]),
-                         ("max_seconds", 450))
+                         ("max_seconds", 500))
         self.assertEqual(report["stream"]["ready"]["limits"], limits)
-        self.assertEqual(report["helper"]["arguments"][1:6], ["--fps", "5", "--max-seconds", "90", "--max-frames"])
-        # The frame bound, the other way: 900 frames at 10 a second are 90 s of periods, and the frame bound ends it.
+        self.assertEqual(report["helper"]["arguments"][1:6], ["--fps", "5", "--max-seconds", "100", "--max-frames"])
+        # The frame bound, the other way: 1000 frames at 10 a second are 100 s of periods, and the frame bound ends it.
         report, _ = self.run_export(limits=dict(limits, fps=10), cameras=(0,), clock="virtual", on_frame=lambda frame: None)
         self.assertEqual((report["status"], report["frames_read"], report["stream"]["end"]["reason"]),
-                         ("exported", 900, "max_frames"))
+                         ("exported", 1000, "max_frames"))
+
+    def test_a_version_2_helper_is_refused_by_name_and_stopped(self):
+        """A Frame whose helper was not rebuilt after item L25 fails closed: no frame, a named reason, a clean stop."""
+        report, frames = self.run_export("invalid:version_2_helper", limits=CATALOGUE_LIMITS)
+        self.assertEqual((report["status"], report["reason"], frames), ("refused", "unsupported_version", []))
+        self.assertIn("declares camera export version 2", report["error"])
+        self.assertIn("accepts only version 3 (camera-export/3)", report["error"])
+        self.assertIn("rebuild the helper", report["error"])
+        self.assertTrue(report["cleanup_ok"])
 
     def test_a_version_1_helper_is_refused_by_name_and_stopped(self):
         report, frames = self.run_export("invalid:version_1_helper", limits=CATALOGUE_LIMITS)
         self.assertEqual((report["status"], report["reason"], frames), ("refused", "unsupported_version", []))
         self.assertIn("declares camera export version 1", report["error"])
-        self.assertIn("accepts only version 2 (camera-export/2)", report["error"])
+        self.assertIn("accepts only version 3 (camera-export/3)", report["error"])
         self.assertIn("rebuild the helper", report["error"])
         self.assertTrue(report["cleanup_ok"])
 
@@ -406,7 +415,7 @@ class CommandLineTests(unittest.TestCase):
                          {"fps": 1, "max_seconds": 1, "max_frames": 1})
         self.assertEqual(camera_helper.check_cameras([0, 1]), (0, 1))
         self.assertEqual(camera_helper.helper_command("/h", camera_helper.check_limits(
-            {name: high for name, (_, high) in contract.LIMITS.items()}), (0, 1))[3::2][:3], ["10", "90", "900"])
+            {name: high for name, (_, high) in contract.LIMITS.items()}), (0, 1))[3::2][:3], ["10", "100", "1000"])
 
 
 class StandInDetector:
@@ -502,7 +511,7 @@ class CameraHelperSourceTests(unittest.TestCase):
     library only. ``self.end`` records what was true when the source accepted
     the end packet, and ``self.pid`` is the helper's process id.
     """
-    FULL = {"fps": 10, "max_seconds": 90, "max_frames": 900}
+    FULL = {"fps": 10, "max_seconds": 100, "max_frames": 1000}
     SLOW = {"fps": 2, "max_seconds": 3, "max_frames": 5}  # Two frames 500 ms apart in the ``end:`` scenarios.
 
     @classmethod
@@ -596,7 +605,7 @@ class CameraHelperSourceTests(unittest.TestCase):
         self.assertEqual((caught.exception.reason, source.frames_refused, emitted), ("camera_frame_not_left", 1, []))
 
     def test_a_long_single_camera_stream_is_admitted(self):
-        """The contract's full frame bound, 900 frames of the left camera, on the stand-in's virtual clock."""
+        """The contract's full frame bound, 1000 frames of the left camera, on the stand-in's virtual clock."""
         source = self.source(limits=self.FULL, fake=("--fake-clock", "virtual"))
         started = time.monotonic()
         stats, error = self.drive(source)
@@ -605,19 +614,19 @@ class CameraHelperSourceTests(unittest.TestCase):
         self.assertEqual((source.status, source.reason, source.end_reason, source.cleanup_ok),
                          ("completed", None, "max_frames", True))
         self.assertEqual((source.frames_emitted, source.frames_refused, source.frames_after_stop, stats.frames_received),
-                         (900, 0, 0, 900))
+                         (1000, 0, 0, 1000))
         self.assertGreaterEqual(stats.frames_processed, 1)
         self.assertEqual(stats.frames_received, stats.frames_processed + stats.pending_replaced + stats.stale_inputs_skipped)
         frames = [processed.frame for processed in self.sink.processed]
         self.assertEqual({frame.source for frame in frames}, {"arcturus_camera_left"})
         sequences = [frame.sequence for frame in frames]
         self.assertEqual(sequences, sorted(set(sequences)))
-        self.assertLessEqual(sequences[-1], 900)
+        self.assertLessEqual(sequences[-1], 1000)
         report = source.report()
         self.assertEqual((report["kind"], report["source_id"], report["camera_index"], report["protocol"]),
-                         ("arcturus_camera", "arcturus_camera_left", 0, "camera-export/2"))
+                         ("arcturus_camera", "arcturus_camera_left", 0, "camera-export/3"))
         self.assertEqual(report["export"]["stream"]["frames_per_camera"],
-                         {"arcturus_camera_left": 900, "arcturus_camera_right": 0})
+                         {"arcturus_camera_left": 1000, "arcturus_camera_right": 0})
         self.assertEqual(report["export"]["stream"]["ready"]["cameras"], [0])
         self.assertEqual(report["export"]["helper"]["arguments"][7:9], ["--cameras", "0"])
         self.assertFalse(self.capture_thread_alive)
@@ -750,7 +759,7 @@ class CameraHelperSourceTests(unittest.TestCase):
                          ("stopped", "stop_requested", True, 0))
 
     def test_frames_that_arrive_after_the_stop_are_counted_and_not_emitted(self):
-        """A 900-frame burst against a pipeline that stops after one frame: every frame read is either emitted
+        """A 1000-frame burst against a pipeline that stops after one frame: every frame read is either emitted
         before the stop or counted after it, and the pipeline received exactly the emitted ones."""
         source = self.source(limits=self.FULL, fake=("--fake-clock", "virtual"))
         stats, error = self.drive(source, max_frames=1)
@@ -807,6 +816,7 @@ class CameraHelperSourceTests(unittest.TestCase):
     def test_everything_else_is_a_source_error_with_the_helpers_reason(self):
         cases = (("invalid:bad_magic", CATALOGUE_LIMITS, "bad_magic"), ("invalid:version_1_helper", CATALOGUE_LIMITS,
                                                                         "unsupported_version"),
+                 ("invalid:version_2_helper", CATALOGUE_LIMITS, "unsupported_version"),
                  ("wrong_limits", LIMITS, "limits_differ_from_requested"), ("no_end", LIMITS, "stream_ended_without_end"),
                  ("refuse", LIMITS, "helper_exit_code"), ("exit_failure", LIMITS, "helper_exit_code"),
                  ("undecided", LIMITS, "watchdog"), ("end:stop_signal", LIMITS, "helper_exit_code"))

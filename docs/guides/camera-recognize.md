@@ -103,8 +103,8 @@ the report's `core_limit_zero` and `not_dumpable`).
 
 Both bounds are required and both are checked by the helper and the command:
 `--seconds` is at most 30, `--max-frames` at most 300, `--fps` at most 10
-(default 5). The helper's own bounds are wider (90 seconds, 900 frames,
-camera export v2, work-order items S6 and L4); the command never asks for more than its own. `--allow-camera-input` is the opt-in, named like the observer's
+(default 5). The helper's own bounds are wider (100 seconds, 1000 frames,
+camera export v3, work-order items S6, L4 and L25); the command never asks for more than its own. `--allow-camera-input` is the opt-in, named like the observer's
 flags; without it nothing is launched.
 
 **Rebuild the helper first.** The checkout speaks camera export v2. A helper
@@ -545,9 +545,9 @@ the confirmation; no payload). The helper's stderr carries JSON diagnostic lines
 `sightcircuit/camera/contract.py` is the protocol as data: the prefix layout,
 the bounds, the exact fields of each kind with types and bounds, the end
 reasons, the format vocabulary (the helper's spelling of the SDK enumerators)
-and the helper's run limits (`fps` 1 to 10, `max_seconds` 1 to 90,
-`max_frames` 1 to 900, the bounds of work-order item S6 as raised by L4;
-version 1 had 60 and 600, and the two versions refuse each other by the
+and the helper's run limits (`fps` 1 to 10, `max_seconds` 1 to 100,
+`max_frames` 1 to 1000, the bounds of work-order item S6 as raised by L4 and
+L25; version 1 had 60 and 600, version 2 90 and 900, and the versions refuse each other by the
 prefix version, `unsupported_version`). `python3 scripts/camera_contract_header.py --write` generates
 `tools/camera_export_protocol.hpp` for the helper and `--check` fails when it
 is stale (CI runs it; `tests/test_camera_contract.py` pins it). The reader

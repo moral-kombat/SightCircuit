@@ -387,7 +387,7 @@ class ArgumentTests(unittest.TestCase):
              "neither has a default"),
             ((*self.CAMERA, "--directions"), "not allowed with"),
             ((*self.CAMERA[:-3], "sideways", "--step", "L-D4"), "invalid choice"),
-            ((*self.CAMERA[:8], "91", *self.CAMERA[9:]), "--seconds must be 1..90"),
+            ((*self.CAMERA[:8], "101", *self.CAMERA[9:]), "--seconds must be 1..100"),
             ((*self.CAMERA, "--target-label", "unicorn"), "--target-label must be a class"),
             ((*self.CAMERA, "--cue", "5:turn_away"), ""),
             ((*self.CAMERA, "--helper", "/tmp/helper"), "--helper is for --validate"),
@@ -420,7 +420,7 @@ class ArgumentTests(unittest.TestCase):
                               "--orientation", "--target-label", "--cue", "--key-marks", "--mark-labels", "--report"},
                              options)
         self.assertEqual(camera_hud.G10_WINDOW, {"window_seconds": 60.0, "fraction": 0.9, "max_gap_seconds": 2.0})
-        self.assertEqual((camera_hud.MAX_SECONDS, camera_hud.RUNNER), (90, "camera_hud"))
+        self.assertEqual((camera_hud.MAX_SECONDS, camera_hud.RUNNER), (100, "camera_hud"))
 
 
 @unittest.skipUnless(RUNNABLE, NEEDS)
@@ -511,7 +511,7 @@ class GuideAndTemplateTests(unittest.TestCase):
         final = camera_hud.build_parser().parse_args(commands[3])
         cued = dict((label, offset_ms / 1000) for offset_ms, label in
                     (camera_marks.parse_cue(text, final.seconds) for text in final.cue))
-        self.assertEqual((final.step, final.seconds, sorted(cued)), ("L-D5", 90, ["in_view", "out_of_view"]))
+        self.assertEqual((final.step, final.seconds, sorted(cued)), ("L-D5", 100, ["in_view", "out_of_view"]))
         for late in (0.0, float(BRIDGE_READY_WAIT_SECONDS)):  # The cues count from the first frame.
             ideal = [(late, late + cued["out_of_view"]), (late + cued["in_view"], float(final.seconds))]
             verdict = camera_stage.window_verdict(ideal, float(final.seconds), **camera_hud.G10_WINDOW)

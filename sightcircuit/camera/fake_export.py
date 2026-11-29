@@ -1,6 +1,6 @@
 """Fake camera export streams: valid ones, and one deliberately invalid stream per contract rule.
 
-``valid_stream`` writes a complete camera export v2 stream (``ready``, frames,
+``valid_stream`` writes a complete camera export v3 stream (``ready``, frames,
 ``end``) with deterministic pixels; ``INVALID`` maps a name to a builder of a
 stream that violates exactly one rule and the reason ``ExportReader`` must
 refuse it with. ``camera_recognize --validate`` runs the reader over all of
@@ -136,6 +136,8 @@ INVALID = {
     "unsupported_version": (lambda: encode(ready_header(), version=contract.VERSION + 1), "unsupported_version"),
     # A helper built from a version 1 checkout: its prefix and its ready both say 1.
     "version_1_helper": (lambda: encode(ready_header(protocol=1), version=1), "unsupported_version"),
+    # A helper built from a version 2 checkout (90 s, 900 frames), not rebuilt after item L25: refused the same way.
+    "version_2_helper": (lambda: encode(ready_header(protocol=2), version=2), "unsupported_version"),
     "header_empty": (lambda: encode(ready_header(), header_bytes=0), "header_empty"),
     "header_too_large_prefix": (lambda: encode(ready_header(), header_bytes=contract.MAX_HEADER_BYTES + 1),
                                 "header_too_large"),
@@ -168,6 +170,7 @@ INVALID = {
     "ready_unexpected_field": (lambda: _ready(camera="left"), "unexpected_field:camera"),
     "ready_protocol": (lambda: _ready(protocol=contract.VERSION + 1), "invalid_field:protocol"),
     "ready_protocol_1": (lambda: _ready(protocol=1), "invalid_field:protocol"),
+    "ready_protocol_2": (lambda: _ready(protocol=2), "invalid_field:protocol"),
     "ready_protocol_bool": (lambda: _ready(protocol=True), "invalid_field:protocol"),
     "ready_backend": (lambda: _ready(backend="real"), "invalid_field:backend"),
     "ready_pixel_path": (lambda: _ready(pixel_path="cpu"), "invalid_field:pixel_path"),

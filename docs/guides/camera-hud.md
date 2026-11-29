@@ -43,7 +43,7 @@ configuration value or typed answer opens a gate or creates a record.
 | `--synthetic-targets` | Step B4 on the box panel: one plain target at a time (centre, left, right, up, down) five times a second, a stop after each whole cycle; at least one stop. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step B4, naming the panel |
 | `--synthetic-picture` | Step L-D2's canary on the box panel: the letterboxed public seed picture (`--image-id`, default `darknet-horses`, verified by its SHA-256 before it is decoded) five times a second, a megabyte per update, each with its one-second deadline; stops allowed, none by default. Opaque over the middle of the view: the wearer sits. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D2, naming the panel |
 | `--solve-alignment` | Offline: the alignment from a `--synthetic-targets` report and the `camera_guide --script targets` report made beside it. Launches nothing | none |
-| `--camera` | Steps L-D4 and L-D5: the left camera through the stage (detector, rows or boxes, one observed frame per result), at most 90 s, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4 or L-D5, presence watch required |
+| `--camera` | Steps L-D4 and L-D5: the left camera through the stage (detector, rows or boxes, one observed frame per result), at most 100 s, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4 or L-D5, presence watch required |
 
 A device mode has no option to name another bridge, helper, watcher, camera
 or source, and none that turns the presence watch off. It launches only the
@@ -139,7 +139,7 @@ the approval by an identifier; it is not the approval.
 `stage_scope_record.py` is not an operator command and `camera_hud` cannot
 write a record. The record is bound to the commit, the manifest's digest, a
 single-use run id, an absolute UTC deadline (the whole run must end before
-it), a duration bound (at most 120 s for L-D3 and B4, 30 s for L-D4, 90 s for L-D5),
+it), a duration bound (at most 120 s for L-D3 and B4, 30 s for L-D4, 100 s for L-D5),
 the source, the step, and since its schema version 2 exactly what the run
 shows and through which view: the layout (`--layout`, which has no default),
 and for a camera step the region and rotation, the alignment where the
@@ -313,10 +313,10 @@ turning away at least three times, the headset removed once at the end.
   --report artifacts/camera-hud/l-d4.json
 ```
 
-L-D5, row G10: the 90 s bound, the bottle within 1 m, head turns, the bottle
+L-D5, row G10: the 100 s bound, the bottle within 1 m, head turns, the bottle
 out of view for 5 seconds and back. The pause is cued at 70 s, after the
 60-second window: G10 needs a contiguous 60 s with no gap over 2 s, so a
-5-second pause in the middle of a 90 s run would leave no such window on
+5-second pause in the middle of a 100 s run would leave no such window on
 either side. The cues count from the first camera frame, which leaves room
 for the bridge's start before the window and for the return after the pause.
 
@@ -325,7 +325,7 @@ for the bridge's start before the window and for the return after the pause.
   --allow-camera-input --allow-hud-output \
   --scope-record artifacts/camera-hud/scope-L-D5.json \
   --manifest artifacts/camera-hud/checkpoint-manifest.json \
-  --step L-D5 --seconds 90 --fps 5 --names-only --orientation identity \
+  --step L-D5 --seconds 100 --fps 5 --names-only --orientation identity \
   --target-label bottle --cue 70:out_of_view --cue 75:in_view \
   --report artifacts/camera-hud/l-d5.json
 ```
@@ -573,7 +573,7 @@ notice: a box sits on its object only while the head is still and trails
 when the head turns, and it is taken down about one second after the camera
 frame it came from unless a newer frame shows it again. L-D5 on the panel is
 the same pair of commands with `--step L-D5`, its own file names and
-`--seconds 90`; the numbers its acceptance asks for on the panel are not
+`--seconds 100`; the numbers its acceptance asks for on the panel are not
 settled here (work-order item B6).
 
 Expect `report_kind: camera_hud_stage` with `config.hud_config_id:
