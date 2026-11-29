@@ -272,6 +272,20 @@ class OverlayBridgeTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "run bash scripts/build_overlay_bridge.sh"):
             absent.start()
         self.assertIsNone(absent.process)
+        # A validation bridge that fails before its ready line: start closes the client and raises the bridge's
+        # own reason (the path the real stream's runtime error used to take here), leaving no process running.
+        failing = Path(self.temporary.name) / "failing-bridge"
+        failing.write_text(f"#!{sys.executable}\nimport json\n"
+                           "print(json.dumps({'event': 'error', 'error': 'fake_bridge_failed_before_ready'}), flush=True)\n"
+                           "print(json.dumps({'event': 'closed', 'exit_code': 1, 'cleanup_ok': True, "
+                           "'error': 'fake_bridge_failed_before_ready'}), flush=True)\n")
+        failing.chmod(0o755)
+        client = OverlayClient(failing, validation_only=True, env=self.env)
+        with self.assertRaisesRegex(RuntimeError, "^fake_bridge_failed_before_ready$"):
+            client.start()
+        self.assertIsNotNone(client.process)
+        self.assertIsNotNone(client.process.poll())
+        self.assertIsNone(client.writer)
 
 
 @unittest.skipUnless(DEFAULT_BRIDGE.is_file(), "Build scripts/build_overlay_bridge.sh first")

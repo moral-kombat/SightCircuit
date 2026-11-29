@@ -13,7 +13,7 @@ capabilities; the [current plan](live-capture.md) owns the next proposed work.
 | Discover the mirror, recognize objects, or collect stills | [Mirror recognition](guides/mirror-recognition.md) |
 | Run a guided session or collect wearer observations | [Frame sessions](guides/frame-sessions.md) |
 | Read the record of the calibration checkpoint (its marker output retired 2026-11-29, L24) | [HUD checkpoint](guides/hud-checkpoint.md) |
-| Measure the fallback's device terms with the marker (F3, approval needed) | [Fallback measurement](guides/fallback-measurement.md) |
+| Read the record of the fallback measurement (F3; its device run retired 2026-11-29, L24, `--validate` stays) | [Fallback measurement](guides/fallback-measurement.md) |
 | Test the agent guard's enforcement (Phase 2) | [Agent guard enforcement test](guides/agent-enforcement-test.md) |
 | Probe the camera SDK's handshake and frame metadata, no pixels (lane S Phase A and B, approval each) | [Camera SDK probe](guides/camera-probe.md) |
 | Walk the wearer through a bounded camera recognition run in a window (`camera_guide`; a procedure, a device run needs its own approval) | [Camera guide window](guides/camera-guide.md) |

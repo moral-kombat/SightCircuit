@@ -297,7 +297,9 @@ class CommandLineTests(unittest.TestCase):
         full = ["--measure-fallback", "--allow-mirror-observation", "--allow-calibration-output",
                 "--device", "/dev/video99"]
         for argv in (full, [*full, "--manifest", "absent-manifest.json"], ["--measure-fallback"],
-                     ["--allow-calibration-output"], ["--validate", "--measure-fallback"]):
+                     ["--allow-calibration-output"], ["--validate", "--measure-fallback"],
+                     # An empty device value is a device flag too, alone or beside --validate.
+                     ["--device="], ["--validate", "--device="], ["--validate", "--device", ""]):
             stderr = io.StringIO()
             with self.subTest(argv=argv), patch.object(fallback_measure, "verify_manifest") as verify, \
                     patch.object(fallback_measure, "MarkerClient") as client, contextlib.redirect_stderr(stderr), \
@@ -488,9 +490,11 @@ class FakeBridgeMeasurementTests(unittest.TestCase):
     The fake writes the lines the cloud's validation bridge never can
     (``overlay_hidden``, ``overlay_shown``). It drove the device run's
     bookkeeping in the bridge's real marker mode until that run was retired
-    (work-order item L24); it now shows that the retired run is refused before
-    the fake bridge or the fixture mirror is started, while a validation run
-    on the same fake still starts. No runtime, no device.
+    (work-order item L24). It now shows that the retired run is refused before
+    the fake bridge or the fixture mirror is started, and drives the validation
+    run's own paths that the cloud's validation bridge cannot reach on its
+    clock: the cycle reserve, the bridge's own deadline when its ready line is
+    late, the request-margin refusal and the verdict. No runtime, no device.
     """
 
     def setUp(self):
@@ -617,6 +621,82 @@ emit({{"event": "closed", "status": "validated_marker" if validate else "marker_
         self.assertEqual((report["core_limit_zero"], report["not_dumpable"]), (True, False))
         self.assertIsNone(client.process)
         fallback_measure.validate_worker_report(report, 1)
+
+    def validate(self, client, seconds, cycles):
+        return fallback_measure.measure(None, seconds, cycles, threading.Event(), backend_factory=None,
+                                        marker_client=client, validation_only=True)
+
+    def test_validation_cycles_stop_before_the_display_deadline_and_no_request_enters_the_margin(self):
+        # Restored from the device run's test on the validation path (L24). Twenty cycles cannot fit in four seconds:
+        # the run completes what fits, counts the rest, and every request the bridge logged lies at least the
+        # last-request margin before its display deadline.
+        client = MarkerClient(self.fake_bridge(), validation_only=True)
+        report = self.validate(client, 4, fallback_measure.MAX_CYCLES)
+        self.assertEqual((report["status"], report["exit_code"], report["reason"]),
+                         ("measurement_incomplete", 1, "display_timer_left_no_room_for_every_cycle"), report)
+        self.assertGreaterEqual(report["cycles_completed"], 1)
+        self.assertEqual(report["cycles_completed"] + report["cycles_not_started"], fallback_measure.MAX_CYCLES)
+        self.assertTrue(report["cleanup_ok"], report)
+        deadline = report["bridge"]["native_report"]["display_deadline_ns"]
+        requests = [phase["request_ns"] for cycle in report["cycles"] for phase in (cycle["hide"], cycle["show"])]
+        self.assertEqual(len(requests), 2 * report["cycles_completed"])
+        self.assertLessEqual(max(requests), deadline - fallback_measure.LAST_REQUEST_MARGIN_NS)
+        self.assertEqual(report["bridge"]["native_report"]["visibility_requests_received"], len(requests))
+        self.assertEqual(report["bridge"]["native_report"]["mode"], "--validate-calibration-marker")
+        fallback_measure.validate_worker_report(report, 1)
+
+    def test_validation_takes_the_bridges_own_deadline_when_its_ready_line_is_late(self):
+        # Restored on the validation path (L24). The bridge's timer starts before its ready line, which names the
+        # deadline on its own clock. With the ready line a second late, the client's own bound is a second too
+        # generous, so every margin must come from the bridge's display_deadline_ns: no logged request may enter
+        # the margin, and the run ends incomplete, never rejected.
+        client = MarkerClient(self.fake_bridge(ready_delay_ms=1_000), validation_only=True)
+        report = self.validate(client, 4, fallback_measure.MAX_CYCLES)
+        self.assertEqual((report["status"], report["exit_code"]), ("measurement_incomplete", 1), report)
+        self.assertTrue(report["cleanup_ok"], report)
+        deadline = report["bridge"]["native_report"]["display_deadline_ns"]
+        self.assertEqual(report["display_deadline_ns"], deadline)
+        self.assertGreaterEqual(report["client_deadline_ns"] - deadline, 900_000_000)
+        requests = [phase["request_ns"] for cycle in report["cycles"] for phase in (cycle["hide"], cycle["show"])]
+        self.assertGreaterEqual(len(requests), 2)
+        self.assertLessEqual(max(requests), deadline - fallback_measure.LAST_REQUEST_MARGIN_NS)
+        self.assertEqual(report["bridge"]["native_report"]["visibility_requests_received"], len(requests))
+
+    def test_a_validation_request_that_would_enter_the_margin_is_refused_not_sent(self):
+        # With the reserve disabled and a 150 ms pacing floor (the validation run waits for no mirror, so the floor
+        # alone paces it), twenty cycles cannot end in three seconds and a cycle starts inside the margin before
+        # the deadline; the defensive check rejects the run instead of sending its request. The hide before it was
+        # capped at its slack, so every completed cycle's show was sent.
+        client = MarkerClient(self.fake_bridge(), validation_only=True)
+        with patch.object(fallback_measure, "CYCLE_RESERVE_NS", 0), \
+                patch.object(fallback_measure, "REQUEST_GAP_NS", 150_000_000):
+            report = self.validate(client, 3, fallback_measure.MAX_CYCLES)
+        self.assertEqual((report["status"], report["exit_code"], report["reason"]),
+                         ("rejected", 1, "request_inside_display_deadline_margin"), report)
+        deadline = report["bridge"]["native_report"]["display_deadline_ns"]
+        requests = [phase["request_ns"] for cycle in report["cycles"] for phase in (cycle["hide"], cycle["show"])]
+        self.assertGreaterEqual(len(requests), 2)
+        self.assertLessEqual(max(requests), deadline - fallback_measure.LAST_REQUEST_MARGIN_NS)
+        self.assertEqual(report["bridge"]["native_report"]["visibility_requests_received"], len(requests))
+        self.assertLess(report["cycles_completed"], fallback_measure.MAX_CYCLES)
+
+    def test_the_validation_verdict_is_measured_only_when_every_cycle_ran(self):
+        # Two cycles fit in four seconds: "measured", exit 0, every requested cycle completed. The incomplete and
+        # rejected verdicts are the two tests above; the verdict is the run's, not a constant.
+        client = MarkerClient(self.fake_bridge(), validation_only=True)
+        report = self.validate(client, 4, 2)
+        self.assertEqual((report["status"], report["exit_code"], report["cycles_completed"],
+                          report["cycles_not_started"]), ("measured", 0, 2, 0), report)
+        self.assertTrue(report["cleanup_ok"], report)
+        self.assertEqual(report["bridge"]["native_report"]["visibility_requests_received"], 4)
+        fallback_measure.validate_worker_report(report, 0)
+        cancelled = threading.Event()
+        cancelled.set()
+        client = MarkerClient(self.fake_bridge(), validation_only=True)
+        report = fallback_measure.measure(None, 4, 2, cancelled, backend_factory=None, marker_client=client,
+                                          validation_only=True)
+        self.assertNotEqual(report["status"], "measured", report)
+        self.assertNotEqual(report["exit_code"], 0, report)
 
     def test_the_retired_device_run_starts_neither_the_fake_bridge_nor_the_fixture_mirror(self):
         bridge = self.fake_bridge()

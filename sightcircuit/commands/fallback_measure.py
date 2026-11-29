@@ -583,7 +583,9 @@ def main(argv=None):
                          marker_client=client, validation_only=True)
         print(json.dumps(report, indent=2))
         return report["exit_code"]
-    device = (args.measure_fallback, args.allow_mirror_observation, args.allow_calibration_output, bool(args.device))
+    # An empty --device= is a device flag too: refused by the same name (L24).
+    device = (args.measure_fallback, args.allow_mirror_observation, args.allow_calibration_output,
+              args.device is not None)
     if any(device):
         parser.error(f"{DEVICE_RUN_REFUSAL}: the device run shows the calibration marker in the headset and is "
                      "retired (docs/poc-scope.md, 2026-11-29); --validate runs the cycles with nothing shown")

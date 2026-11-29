@@ -309,7 +309,9 @@ def main(argv=None):
     if args.worker:
         # The device trial's worker ran the marker's real output; it is retired and refused before anything (L24).
         raise ValueError(OBSERVATION_REFUSAL)
-    opted = (args.observe_calibration, args.allow_mirror_observation, args.allow_calibration_output, bool(args.device),
+    # An empty --device= is a device flag too: refused by the same name.
+    opted = (args.observe_calibration, args.allow_mirror_observation, args.allow_calibration_output,
+             args.device is not None,
              bool(args.bridge), args.record_session_tokens)
     if any(opted):
         parser.error(f"{OBSERVATION_REFUSAL}: the marker observation showed the calibration marker in the headset "

@@ -228,8 +228,11 @@ line arrives within 10 ms of the bound, inside the 20 ms stream poll the
 counts, nanoseconds and digests only. Cloud checks (`tests/test_fallback_measure.py`):
 the `--validate` run end to end through the guard against the real validation
 bridge (every hide missing, every show `no_image`, nothing read); a scripted
-fake marker bridge that confirms every transition and a fixture mirror whose
-frames follow it, giving bounds on every transition; the bookkeeping
+fake marker bridge in its validation mode for the cycle reserve, the bridge's own
+deadline under a late ready line, the request-margin refusal and the verdict
+(the fake-bridge tests of the device run, bounds on every transition through a
+fixture mirror, were removed when that run was retired on 2026-11-29, work-order
+item L24, [scope](../poc-scope.md#architecture-decisions-2026-11-07)); the bookkeeping
 (`transition_bounds`, `repeat_counts`, `sections`); the report contract; the
 opt-in rules; and the manifest check refusing a dirty tree and a rebuilt
 bridge. The confirmed paths are exercised by the fake only; no runtime has
@@ -341,6 +344,12 @@ is not opened.
 
 ## Device evidence needed
 
+Retired (2026-11-29): the device run below showed the calibration marker in the
+headset with no one-run scope record and is refused by name
+(`fallback_measure_device_run_retired`; work-order item L24,
+[scope](../poc-scope.md#architecture-decisions-2026-11-07)). No route now produces these four measurements; the rows
+are kept as the record of what the fallback design needed.
+
 Each is a separately approved device step; none has run. Each would be recorded
 as a numbered evidence entry with the checkpoint manifest, which now records
 the kernel, OS build and SteamVR package. The first four are produced by one
@@ -348,8 +357,8 @@ run of `scripts/fallback_measure.py` (F3b; the
 [operator guide](../guides/fallback-measurement.md) has the procedure and the
 approval boundary), whose report has one section per row, named in the
 "Measured by" column: the "high-contrast test tile" of the original design is
-the calibration marker in the bridge's marker mode, the one tile the device is
-approved to show and the one pattern `locate_copies` reads from the mirror
+the calibration marker in the bridge's marker mode, then the one tile the device
+was approved to show (its real output is retired since 2026-11-29) and the one pattern `locate_copies` reads from the mirror
 ([E90](../evidence/e090.md) decoded a complete copy at scale 0.885), driven by
 F1's visibility opcode (accepted by the marker mode since F3a) through the F2
 request and outcome reading, while the mirror is read at the capture thread's

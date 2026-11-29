@@ -1083,7 +1083,8 @@ class ObserverLifecycleTests(ObserverFixture, unittest.TestCase):
         self.assertEqual(observer.OBSERVATION_REFUSAL, "hud_marker_observation_retired")
         for args in ([*FULL_OPT_IN, "--seconds", "20", "--bridge", str(DEFAULT_BRIDGE)], FULL_OPT_IN,
                      [*FULL_OPT_IN, "--record-session-tokens"], ["--observe-calibration"], ["--allow-calibration-output"],
-                     ["--device", "verified-fixture"], ["--bridge", str(DEFAULT_BRIDGE)], ["--record-session-tokens"]):
+                     ["--device", "verified-fixture"], ["--bridge", str(DEFAULT_BRIDGE)], ["--record-session-tokens"],
+                     ["--device="], ["--device", ""]):  # An empty device value is refused by the same name.
             stderr = io.StringIO()
             with self.subTest(args=args), patch.object(observer, "discover") as discover, \
                     patch.object(observer, "supervise") as supervised, patch.object(observer, "MarkerClient") as client, \
