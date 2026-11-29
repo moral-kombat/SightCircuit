@@ -167,7 +167,8 @@ STOP_REASONS = {"stop_button": "stop_button", "signal": "signal", "window_closed
 MAX_ANSWERS = 64  # Answers kept in the report; the count covers them all.
 WINDOW_KEYS = ("schema_version", "flow", "step", "confirmation", "starting_state", "notices_shown", "started_ns",
                "ended_by", "start_hold", "first_presented_ns", "cues_shown", "places", "answers", "answers_recorded",
-               "answers_dropped", "final_answers", "panel_gone", "late_events", "watch")
+               "answers_dropped", "final_answers", "panel_gone", "late_events", "start_up", "watch")
+START_UP_KEYS = ("basis", "bridge_ready_ms", "first_frame_ms")
 WATCH_KEYS = ("seconds", "state", "answer", "confirmed", "started_after", "paused_ms", "pauses")
 
 
@@ -314,6 +315,24 @@ class Answers:
         return final
 
 
+def start_up(report):
+    """How long a camera run took to start, from its own report, counted from the run's start (the bridge's launch,
+    where the output bound begins): when the bridge was ready, and when the first camera frame was acquired. The
+    margins of the timelines assume the bridge's whole 8 s and leave the helper's start-up out; the first device
+    runs measure both here. ``None`` for a run without those times (the boxes, a run that launched nothing)."""
+    bridge = (report or {}).get("bridge") if isinstance((report or {}).get("bridge"), dict) else {}
+    marks = (report or {}).get("marks") if isinstance((report or {}).get("marks"), dict) else {}
+    launched, ready = bridge.get("launched_ns"), bridge.get("ready_ns")
+    first = marks.get("first_frame") if isinstance(marks.get("first_frame"), dict) else {}
+    first = first.get("monotonic_ns")
+    if type(launched) is not int:
+        return None
+
+    def after(value):
+        return round((value - launched) / MS, 3) if type(value) is int else None
+    return {"basis": "after_bridge_launch", "bridge_ready_ms": after(ready), "first_frame_ms": after(first)}
+
+
 def watch_block(seconds, *, state, answer=None, confirmed=None, started_after=None, pauses=()):
     """The watch's part of the window block: its length, whether it was held, the answer, how it began, pauses."""
     pauses = [{"off_ns": off, "on_ns": on} for off, on in pauses][:8]
@@ -323,7 +342,8 @@ def watch_block(seconds, *, state, answer=None, confirmed=None, started_after=No
 
 
 def window_block(flow, answers, *, starting_state, notices_shown, started_ns, ended_by, start_hold, watch,
-                 first_presented_ns=None, panel_gone=None, late_events=0, confirmation=guidance.OPERATOR_WINDOW):
+                 first_presented_ns=None, panel_gone=None, late_events=0, start_up=None,
+                 confirmation=guidance.OPERATOR_WINDOW):
     """The report's ``window`` block (``WINDOW_KEYS``): what the window showed, when Start was pressed, the places
     and the wearer's answers with their times, the start hold and the watch. Closed values and times only.
 
@@ -338,5 +358,5 @@ def window_block(flow, answers, *, starting_state, notices_shown, started_ns, en
             "places": [{key: value for key, value in place.items() if key != "entry"} for place in answers.places][:16],
             "answers": list(answers.recorded), "answers_recorded": len(answers.recorded),
             "answers_dropped": answers.dropped, "final_answers": answers.final(), "panel_gone": panel_gone,
-            "late_events": late_events,
+            "late_events": late_events, "start_up": start_up,
             "watch": watch}

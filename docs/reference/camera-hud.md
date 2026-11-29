@@ -938,7 +938,12 @@ its own and the presence watcher a session of its own; both end on their own
 bounds. The panel question and the watch follow, and a report or cue that
 arrives after that end is counted (`window.late_events`; the reader's own
 end of stream is not) and changes no page. Closing the window on any page
-after the run writes the report at once. `--window --step L-D5` is refused
+after the run writes the report at once. The block's `start_up` holds a
+camera run's `bridge_ready_ms` and `first_frame_ms` counted from the
+bridge's launch (`basis: after_bridge_launch`), from the run's own report:
+the stage's `bridge` block now records `launched_ns` (set just after the
+output deadline, before the bridge starts) and `ready_ns` (its ready line
+taken); it is null for the boxes. `--window --step L-D5` is refused
 (`window_l_d5_waits_for_contract_100_s`) while the step's record allows less
 than the 100 s its timeline is laid for (item L25). A signal on any page, the Result page included, writes the report and
 leaves. A report directory that the group may write to is accepted for the

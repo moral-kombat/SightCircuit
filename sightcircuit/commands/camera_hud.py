@@ -1200,7 +1200,8 @@ def window_config(prepared, flow, worker_argv, *, hold=None, watch_seconds=displ
         schema; else a report of the window's, status ``error``, that keeps the block and names why (``reason``,
         or ``window_worker_report_invalid`` with the worker's own status and reason in the command block)."""
         if report is not None and reason is None:
-            report = {**report, "window": block}
+            # The run's start-up, from its own report (the bridge's ready and the first frame after its launch).
+            report = {**report, "window": {**block, "start_up": display_guide.start_up(report)}}
             if block.get("started_ns") is not None and isinstance(report.get("command"), dict):
                 report["command"] = {**report["command"], "confirmation": confirmation.OPERATOR_WINDOW}
             try:

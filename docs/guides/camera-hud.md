@@ -1005,9 +1005,16 @@ L-D4's bound is 40 s since the owner's decision of 2026-11-29 ("Yes, add
 10 s to each (Recommended)"). The same decision raises L-D5 to 100 s, which
 waits for the camera helper's export contract (item L25: contract version 3
 with `max_seconds` 100, and a helper rebuild), whose runs end at 90 s. L-D5's
-timeline cannot be shortened without cutting a part of its row, so its
-worst-case margin at 100 s stays short of the allowance, a question put to
-the owner. **L-D5 by window waits for item L25**: until the step's record
+timeline is kept as laid and no part of its row is cut (the coordinator,
+2026-11-29, for the owner to override): the 0 s worst case assumes the
+bridge's whole 8 s, while on the Frame the bridge connected in about 50 ms
+and the first bottle box came 478 ms after the run's start (E109), so the
+helper's start-up there is well under a second and the margin about 7.5 s. A
+run whose start is that slow ends on its bound, which takes the panel down
+and is recorded as such. The report of a camera window run carries its own
+start-up in `window.start_up`: `bridge_ready_ms` and `first_frame_ms`, both
+counted from the bridge's launch (the bound's origin), so the first device
+runs measure it. **L-D5 by window waits for item L25**: until the step's record
 allows its 100 s, `--window --step L-D5` is refused by name
 (`window_l_d5_waits_for_contract_100_s`), because at 90 s the removal's cue
 and signal can fall past the run's end. L-D4 asks where the box is only

@@ -1818,6 +1818,13 @@ class OperatorDefectTests(DeviceModeCase):
         self.assertEqual((report["status"], len(calls)), ("completed", 1))
         self.assertGreater(report["pipeline"]["frames_processed"], 1)
         self.assertEqual(report["results"]["results_with_rows"], 0)
+        # The run's start-up, as a window run's block carries it: the bridge's ready and the first frame, after the
+        # bridge's launch, where the output bound begins.
+        from sightcircuit.hud import display_guide
+        start_up = display_guide.start_up(report)
+        self.assertEqual(start_up["basis"], "after_bridge_launch")
+        self.assertLessEqual(0, start_up["bridge_ready_ms"])
+        self.assertLessEqual(start_up["bridge_ready_ms"], start_up["first_frame_ms"])
 
     def test_a_report_that_does_not_fit_its_schema_is_replaced_and_keeps_the_cleanup_and_the_scope(self):
         failure = ValueError("camera_hud_report_field_invalid:report.frames.sent")

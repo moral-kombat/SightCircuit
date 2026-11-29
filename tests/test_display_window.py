@@ -164,6 +164,16 @@ class FlowModelTests(unittest.TestCase):
         prepared.step = "L-D4"
         self.assertEqual(flows.flow_for(prepared), flows.FLOW_L_D4)
 
+    def test_the_start_up_is_counted_from_the_bridges_launch_out_of_the_runs_own_report(self):
+        report = {"bridge": {"launched_ns": 10 * MS, "ready_ns": 60 * MS},
+                  "marks": {"first_frame": {"monotonic_ns": 488 * MS, "utc_ns": 1}}}
+        self.assertEqual(flows.start_up(report),
+                         {"basis": "after_bridge_launch", "bridge_ready_ms": 50.0, "first_frame_ms": 478.0})
+        self.assertEqual(flows.start_up({"bridge": {"launched_ns": 10 * MS, "ready_ns": None}, "marks": None}),
+                         {"basis": "after_bridge_launch", "bridge_ready_ms": None, "first_frame_ms": None})
+        for nothing in (None, {}, {"bridge": None}, {"bridge": {"launched_ns": None}}):  # The boxes; no launch.
+            self.assertIsNone(flows.start_up(nothing))
+
     def test_a_question_about_a_part_of_the_timeline_is_asked_only_once_its_cue_was_shown(self):
         answers = flows.Answers(flows.FLOW_L_D4)
         answers.cue("centre", 10)
