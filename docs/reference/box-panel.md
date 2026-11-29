@@ -292,6 +292,17 @@ in the [camera HUD guide](../guides/camera-hud.md#the-alignment-targets-step-b4-
 `camera_boxes` and checks that each bottle's box lands on its target, at
 rotations 0, 90 and 270.
 
+What five matches cannot show: with three places per axis, an end target held
+outward looks exactly like a wider footprint, and no check on five matches
+refuses it reliably. The solver's `landing_estimate` is therefore a worst
+case, not a typical error: for each axis, the largest landing error of any
+camera mapping consistent with the matches when one target may have been held
+off by up to its width plus the assumed holding precision (0.139) and the
+other four within that precision (0.03), within the targets' span and over
+the whole panel (`worst_landing`). A solve's numbers are for a scope record
+only when the span estimate is under the bottle's size on the panel on both
+axes (0.0994, 0.3125), the size under which a box still overlaps its object.
+
 ### The mapping
 
 Exact rational arithmetic (`fractions.Fraction`), rounded once at the end.

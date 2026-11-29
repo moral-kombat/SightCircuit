@@ -16,6 +16,7 @@ from pathlib import Path
 import random
 import tempfile
 import unittest
+from unittest import mock
 
 from sightcircuit import gates
 from sightcircuit.camera import confirmation
@@ -341,7 +342,8 @@ class Pair:
             x0, y0, x1, y1 = synthetic_targets.target_box(name)
             events.append({"index": index + 1, "target": name, "label": name,
                            "box_fraction": {"x0": x0 / 512, "y0": y0 / 512, "x1": x1 / 512, "y1": y1 / 512},
-                           "updates": int(dwell * 5), "presented": int(dwell * 5), "first_presented_ns": first,
+                           "planned_updates": int(dwell * 5), "updates": int(dwell * 5),
+                           "presented": int(dwell * 5), "first_presented_ns": first,
                            "last_presented_ns": last})
             centre = dict(synthetic_targets.TARGETS)[name]
             offset = (bias or {}).get(name, (0.0, 0.0))
@@ -585,9 +587,9 @@ class SolverTests(unittest.TestCase):
                          ("solved", {"sha256": "a" * 64, "bytes": 10, "validation_only": False}, 20, 3.0))
         cases = (
             ("display", {"validation_only": True}, "display_report_validation_only"),
-            ("display", {"status": "error"}, "display_report_not_complete"),
-            ("display", {"status": "stopped"}, "display_report_not_complete"),
-            ("display", {"complete": False}, "display_report_not_complete"),
+            ("display", {"status": "error"}, "display_report_status_not_usable"),
+            ("display", {"status": "cancelled"}, "display_report_status_not_usable"),
+            ("display", {"status": "refused"}, "display_report_status_not_usable"),
             ("recognition", {"status": "error"}, "recognition_report_not_recognized"),
             ("recognition", {"status": "cancelled"}, "recognition_report_not_recognized"),
             ("recognition", {"guide": {"script": "targets", "validation_only": True}},
@@ -607,7 +609,10 @@ class SolverTests(unittest.TestCase):
                           solved["inputs"]["recognition"]["validation_only"], solved["for_scope_record"]),
                          ("rehearsal_solved", True, True, True, False))
         self.assertTrue(solved["clipped"]["alignment"])  # The strings stay: the rehearsal can go on.
-        self.assertIs(solver.solve(pair.display, pair.recognition, rotation=90)["for_scope_record"], True)
+        # A real solve's numbers are for a scope record only when its landing estimate is small enough.
+        real = solver.solve(pair.display, pair.recognition, rotation=90)
+        self.assertEqual((real["status"], real["for_scope_record"], real["not_for_scope_record"]),
+                         ("solved", False, "landing_estimate_over_bound"))
         # Two boots: the anchors' offsets differ by far more than the bound.
         rebooted = copy.deepcopy(pair.recognition)
         rebooted["timebase"]["anchor"]["utc_ns"] += 3 * SECOND
@@ -634,7 +639,10 @@ class SolverTests(unittest.TestCase):
 
     def test_every_field_the_solver_reads_mistyped_is_a_named_refusal_never_an_exception(self):
         pair = Pair((0.2, 0.15, 0.8, 0.75), 0, cycles=1)
-        paths = (("display", ("report_kind",)), ("display", ("status",)), ("display", ("complete",)),
+        paths = (("display", ("report_kind",)), ("display", ("status",)),
+                 ("display", ("segments", "events", 0, "planned_updates")),
+                 ("display", ("segments", "events", 0, "updates")),
+                 ("display", ("segments", "events", 0, "presented")),
                  ("display", ("validation_only",)), ("display", ("segments",)), ("display", ("segments", "timebase")),
                  ("display", ("segments", "events")), ("display", ("segments", "anchor")),
                  ("display", ("segments", "anchor", "monotonic_ns")), ("display", ("segments", "anchor", "utc_ns")),
@@ -765,30 +773,127 @@ class BoundsAcceptanceTests(unittest.TestCase):
             rotation=90)["status"] != "solved"]
         self.assertLessEqual(len(refused), 2, refused)
 
-    def test_every_probe_and_any_one_target_held_a_tenth_off_is_refused(self):
-        probes = [("right", (0.15, 0.0)), ("right", (0.17, 0.0)), ("down", (0.0, 0.20)), ("left", (-0.10, 0.0))]
-        probes += [(name, offset) for name, _ in synthetic_targets.TARGETS
-                   for offset in ((0.10, 0.0), (-0.10, 0.0), (0.0, 0.10), (0.0, -0.10))]
-        for name, offset in probes:
-            pair = Pair(FOOTPRINT, 90, noise=0.002, bias={name: offset}, cycles=1)
-            solved = solver.solve(pair.display, pair.recognition, rotation=90)
-            with self.subTest(target=name, offset=offset):
-                self.assertEqual(solved["status"], "refused")
-                self.assertTrue(set(solved["refusals"]) <= {f"targets_{axis}_not_evenly_spaced" for axis in "xy"}
-                                | {f"middle_targets_{axis}_disagree" for axis in "xy"}, solved["refusals"])
+    def test_the_seeded_table_what_five_matches_refuse_and_the_estimate_covers_every_accepted_run(self):
+        # The reviewers' experiment, deterministic: 300 fixed seeds per case, every target held within +-0.03 of
+        # its place and, in all but the first case, one target held 0.10 of the panel further off. Frame noise
+        # 0.004, one cycle. The refusal rates are asserted as bounds around the counts measured when this was
+        # written (in the comments); the point of the table is the last column: in every accepted run, on each
+        # axis, the true landing error (a bottle at the place, through the solution's line) is within the
+        # solution's ``landing_estimate``, within the targets' span and at the panel's edge.
+        cases = {"honest": None, "end outward on x": ("right", (0.10, 0.0)), "end outward on y": ("down", (0.0, 0.10)),
+                 "end inward on x": ("right", (-0.10, 0.0)), "end inward on y": ("down", (0.0, -0.10)),
+                 "middle on x": ("up", (0.10, 0.0)), "middle on y": ("left", (0.0, 0.10))}
+        # case: (refused at most, refused at least) of 300; measured 7, 182, 162, 261, 254, 290, 286.
+        bounds = {"honest": (15, 0), "end outward on x": (300, 150), "end outward on y": (300, 130),
+                  "end inward on x": (300, 240), "end inward on y": (300, 230), "middle on x": (300, 280),
+                  "middle on y": (300, 275)}
+        upright = solver.upright_rectangle(FOOTPRINT, 90)
+        table = {}
+        for name, case in cases.items():
+            refused, accepted, recorded, uncovered = 0, 0, 0, []
+            for seed in range(300):
+                rng = random.Random(10_000 + seed)
+                bias = {target: (rng.uniform(-0.03, 0.03), rng.uniform(-0.03, 0.03))
+                        for target, _ in synthetic_targets.TARGETS}
+                if case:
+                    bias[case[0]] = (bias[case[0]][0] + case[1][0], bias[case[0]][1] + case[1][1])
+                pair = Pair(FOOTPRINT, 90, noise=0.004, seed=seed, bias=bias, cycles=1)
+                solved = solver.solve(pair.display, pair.recognition, rotation=90)
+                if solved["status"] != "solved":
+                    refused += 1
+                    continue
+                accepted += 1
+                recorded += solved["for_scope_record"]
+                for index, axis in enumerate("xy"):
+                    low, high = upright[index], upright[index + 2]
+                    line = solved["fit"][axis]
 
-    def test_the_landing_estimate_is_reported_from_the_slack_and_the_spread(self):
-        pair = Pair(FOOTPRINT, 90, noise=0.004, cycles=1)
+                    def error(place, line=line, low=low, high=high):
+                        return abs(line["intercept"] + line["slope"] * (low + place * (high - low)) - place)
+                    estimate = solved["landing_estimate"][axis]
+                    if (estimate["span"] is None or max(error(0.25), error(0.75)) > estimate["span"] + 1e-6
+                            or max(error(0.0), error(1.0)) > estimate["edge"] + 1e-6):
+                        uncovered.append((seed, axis))
+            table[name] = (refused, accepted, recorded, uncovered)
+            with self.subTest(case=name):
+                self.assertLessEqual(refused, bounds[name][0])
+                self.assertGreaterEqual(refused, bounds[name][1])
+                self.assertEqual(uncovered, [])  # The estimate covers what the checks cannot see.
+        # Under the assumed precision of 0.03 the estimate is rarely small enough for a box to overlap its object
+        # (13 of 293 honest accepted runs measured); an accepted run with a target held 0.10 outward on x was never
+        # for a scope record in this table.
+        self.assertLessEqual(table["honest"][2], 30)
+        self.assertLessEqual(table["end outward on x"][2], 5)
+
+    def test_a_scope_record_needs_an_estimate_that_overlaps_the_object(self):
+        # Perfect matches (every target exactly on its place, no noise) under the assumed 0.03: the worst case with
+        # one target let go is 0.118 within the span on each axis, above the bottle's 0.0994 on x.
+        pair = Pair(FOOTPRINT, 90, cycles=1)
         solved = solver.solve(pair.display, pair.recognition, rotation=90)
-        estimate = solved["landing_estimate"]
-        # At least the slack's share: 2 * slack / sqrt(3) * sqrt(1/5 + 0.25 / 0.125), and more with the spread.
-        for index, axis in enumerate("xy"):
-            floor = 2 * solver.SLACK[index] / math.sqrt(3) * math.sqrt(0.2 + 2)
-            self.assertGreaterEqual(estimate[axis], round(floor, 4))
-            self.assertLess(estimate[axis], floor * 1.2)
-        noisy = Pair(FOOTPRINT, 90, noise=0.02, cycles=1)
-        louder = solver.solve(noisy.display, noisy.recognition, rotation=90, max_spread=1.0)["landing_estimate"]
-        self.assertGreater(louder["x"], estimate["x"])
+        self.assertEqual((solved["status"], solved["for_scope_record"], solved["not_for_scope_record"]),
+                         ("solved", False, "landing_estimate_over_bound"))
+        self.assertAlmostEqual(solved["landing_estimate"]["x"]["span"], 0.1184, delta=0.002)
+        self.assertEqual(solver.USEFUL_LANDING_BOUND, (0.0994, 0.3125))
+        self.assertTrue(solved["clipped"]["alignment"])  # The numbers are still given, to read, not to stage.
+        # With a measured precision of 0.015 the same matches are for a scope record.
+        with mock.patch.object(solver, "SLACK", (0.015, 0.015)), \
+                mock.patch.object(solver, "FREE_TARGET_LIMIT", 7 / 64 + 0.015):
+            tighter = solver.solve(pair.display, pair.recognition, rotation=90)
+        self.assertEqual((tighter["status"], tighter["for_scope_record"], tighter["not_for_scope_record"]),
+                         ("solved", True, None))
+        self.assertLess(tighter["landing_estimate"]["x"]["span"], 0.0994)
+
+    def test_the_worst_landing_error_on_one_axis(self):
+        places = (0.5, 0.25, 0.75, 0.5, 0.5)
+        # All five on their places, a line u = P: within +-0.03 for all five, 0.034 in the span and 0.068 at the
+        # edge; with one target let go (up to the limit) 0.118 and 0.197; nothing consistent when two are far off.
+        with mock.patch.object(solver, "FREE_TARGET_LIMIT", 0.03):
+            self.assertEqual(solver.worst_landing([(p, p, 0.03) for p in places], (0.0, 1.0)),
+                             {"span": 0.0341, "edge": 0.0682})
+        self.assertEqual(solver.worst_landing([(p, p, 0.03) for p in places], (0.0, 1.0)),
+                         {"span": 0.1184, "edge": 0.1974})
+        far = [(0.5, 0.5, 0.03), (0.25, 0.05, 0.03), (0.75, 0.95, 0.03), (0.5, 0.2, 0.03), (0.5, 0.8, 0.03)]
+        self.assertEqual(solver.worst_landing(far, (0.0, 1.0)), {"span": None, "edge": None})
+
+    def test_a_run_that_lost_updates_or_ended_on_a_stop_is_solved_from_its_intact_segments(self):
+        pair = Pair(FOOTPRINT, 90, noise=0.002, cycles=2)
+        events = pair.display["segments"]["events"]
+        damaged = copy.deepcopy(pair.display)
+        damaged.update(complete=False, stops={"within_bound": False})
+        found = damaged["segments"]["events"]
+        found[0]["presented"] = found[0]["planned_updates"] - 1  # One update lost: still intact.
+        found[1]["presented"] = found[1]["planned_updates"] - 3  # Three lost: skipped.
+        found[2]["last_presented_ns"] = events[2]["first_presented_ns"] + 1_000_000_000  # Off the cadence: skipped.
+        solved = solver.solve(damaged, pair.recognition, rotation=90)
+        self.assertEqual(solved["status"], "solved")
+        self.assertEqual(solved["segments_skipped"], [{"index": 2, "target": "left", "reason": "updates_missing"},
+                                                      {"index": 3, "target": "right", "reason": "span_off_cadence"}])
+        self.assertEqual(solved["display_notes"], ["display_not_complete", "stops_not_within_bound"])
+        self.assertEqual({entry["target"]: entry["segments"] for entry in solved["targets"]},
+                         {"centre": 2, "left": 1, "right": 1, "up": 2, "down": 2})
+        # A run stopped after its first cycle's last segment was cut short: solved from what it has, and said so.
+        stopped = copy.deepcopy(pair.display)
+        stopped.update(status="stopped", complete=False)
+        stopped["segments"]["events"] = stopped["segments"]["events"][:6]
+        stopped["segments"]["events"][5].update(updates=4, presented=4)
+        solved = solver.solve(stopped, pair.recognition, rotation=90)
+        self.assertEqual((solved["status"], solved["display_notes"], solved["segments_skipped"]),
+                         ("solved", ["display_not_complete", "display_stopped_early"],
+                          [{"index": 6, "target": "centre", "reason": "updates_missing"}]))
+        # When a target is left without an intact segment, the solve is refused by that target's name.
+        lost = copy.deepcopy(pair.display)
+        for event in lost["segments"]["events"]:
+            if event["target"] == "up":
+                event["presented"] = 0
+        self.assertEqual(solver.solve(lost, pair.recognition, rotation=90)["refusals"], ["target_up_too_few_frames"])
+
+    def test_segment_intact_is_the_planned_cadence_less_at_most_one_update(self):
+        second = 1_000_000_000
+        self.assertIsNone(solver.segment_intact(20, 20, int(3.8 * second)))
+        self.assertIsNone(solver.segment_intact(20, 19, int(3.6 * second)))  # One lost at an end.
+        self.assertEqual(solver.segment_intact(20, 18, int(3.8 * second)), "updates_missing")
+        self.assertEqual(solver.segment_intact(20, 20, int(3.5 * second)), "span_off_cadence")
+        self.assertEqual(solver.segment_intact(20, 20, int(4.1 * second)), "span_off_cadence")
 
 
 @unittest.skipUnless(RUNNABLE, NEEDS)
@@ -835,6 +940,28 @@ class DocumentedCommandTests(unittest.TestCase):
         import re
         released = re.findall(r"^\s*touch (\S+)$", hud_tests.GuideAndTemplateTests.GUIDE.read_text(), re.M)
         self.assertIn(str(guide.hold_start), released)
+
+
+    def test_the_worked_staging_example_from_a_solution_parses_and_is_a_given_solution(self):
+        # The guide's one ``sh`` block: the L-D4 record staged from a solution's ``given`` part, through the
+        # staging tool's own parser and the alignment's own check. (A ``sh`` block, so the camera HUD's guide test,
+        # which counts the ``bash`` blocks' staging commands, is not changed by it.)
+        import re
+        import shlex
+        from scripts import stage_scope_record
+        blocks = re.findall(r"```sh\n(.*?)```", hud_tests.GuideAndTemplateTests.GUIDE.read_text(), re.S)
+        (block,) = blocks
+        tokens = shlex.split(block.replace("\\\n", " "))
+        args = stage_scope_record.build_parser().parse_args(tokens[tokens.index("scripts/stage_scope_record.py") + 1:])
+        self.assertEqual((args.step, args.layout, args.presence_watch, args.region, args.rotation),
+                         ("L-D4", PANEL.layout_id, "required", [0.07, 0.33, 0.93, 0.97], 90))
+        alignment = ",".join(str(value) for value in args.alignment.values())
+        self.assertEqual(camera_hud.parse_alignment(alignment), Alignment(**args.alignment))
+        # It is the shape of a solution's ``given`` part: the same region string and an alignment string.
+        pair = Pair(FOOTPRINT, 90, noise=0.002, cycles=1)
+        solved = solver.solve(pair.display, pair.recognition, rotation=90, region=tuple(args.region))
+        self.assertEqual(regions.parse_region(solved["given"]["region"]), tuple(args.region))
+        self.assertEqual(len(solved["given"]["alignment"].split(",")), 5)
 
 
 if __name__ == "__main__":
