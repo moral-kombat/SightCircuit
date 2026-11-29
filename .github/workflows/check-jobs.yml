@@ -197,8 +197,12 @@ jobs:
     # The decoder-only and the full replay-window environments, each exercised
     # by one run of the suite; the window run pins the modules its setup
     # satisfies, then the smoke environment on x86_64.
+    # The limit covers both runs of the suite: tests/time_budget.json allows the
+    # budgeted run alone 1500 s. At 30 minutes the job was cancelled in that run on
+    # x86_64 for main at 5346e9d and 1eec70b (2026-11-29), and took 29 min 44 s and
+    # 29 min 55 s on ARM64.
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
