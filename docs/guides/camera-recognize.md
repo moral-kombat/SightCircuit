@@ -107,8 +107,8 @@ Both bounds are required and both are checked by the helper and the command:
 camera export v3, work-order items S6, L4 and L25); the command never asks for more than its own. `--allow-camera-input` is the opt-in, named like the observer's
 flags; without it nothing is launched.
 
-**Rebuild the helper first.** The checkout speaks camera export v2. A helper
-built from an earlier checkout writes version 1, and the reader refuses its
+**Rebuild the helper first.** The checkout speaks camera export v3. A helper
+built from an earlier checkout writes version 2 (or 1), and the reader refuses its
 first packet (`refused`, `unsupported_version`) before any frame is read, so
 the operator rebuilds the helper on the Frame
 (`bash scripts/build_camera_helper.sh --sdk DIR`, the build step of the [probe guide](camera-probe.md#preparation))
@@ -523,10 +523,10 @@ standard library only. Expect `status: validated` and exit 0.
 | `gate_statement`, `production_live_input_enabled`, `production_camera_input_enabled`, `mapping_qualified`, `production_hud_enabled` | The owner's 2026-11-09 classification in one sentence, and `gates.claims()`, all `false` |
 | `cleanup_ok`, `images_saved`, `pixels_in_report`, `display_started`, `overlay_requested` | The primitive's cleanup verdict and the processing thread's exit; the last four are always `false` |
 
-## The wire protocol, camera export v2
+## The wire protocol, camera export v3
 
 The helper's stdout is a sequence of packets and nothing else. A packet is a
-16-byte little-endian prefix (the magic `SCCF`, the version 2, the header size,
+16-byte little-endian prefix (the magic `SCCF`, the version 3, the header size,
 the payload size), then the header (UTF-8 JSON, one object, at most 16384
 bytes), then the payload (at most 33554432 bytes). The header's `kind` is
 `ready` (first, once; backend, pixel path, build facts, the delivered format

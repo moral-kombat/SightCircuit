@@ -266,7 +266,7 @@ table and never touches a camera; the helper tests build it again into a
 temporary directory. Besides the metadata modes, the helper has
 `--export-frames`, which delivers BGR3 frames of the cameras named by
 `--cameras 0|1|0,1` to its parent process over stdout as packets of the camera
-export protocol (version 2; `tools/camera_export_protocol.hpp` is the header
+export protocol (version 3; `tools/camera_export_protocol.hpp` is the header
 the S7 camera contract generates, taken as is and pinned by
 `tests/test_camera_export.py`),
 paced at 1 to 10 frames a second by dropping frame sets, for at most 100 seconds
@@ -506,7 +506,7 @@ See [Generated HUD contract header](reference/hud-development.md#generated-hud-c
 `sightcircuit/camera/contract.py` by `python3 scripts/camera_contract_header.py --write`
 (`--check` fails when it is stale; CI runs the check) through the renderer
 both contract headers share, `sightcircuit/native_header.py`. The
-[camera recognition guide](guides/camera-recognize.md#the-wire-protocol-camera-export-v2)
+[camera recognition guide](guides/camera-recognize.md#the-wire-protocol-camera-export-v3)
 describes the protocol; `tests/test_camera_contract.py` pins the header.
 
 ## Presence watcher build (2026-11-20)

@@ -51,7 +51,7 @@ What the helper is and is not:
 | `tools/camera_backend_fake.cpp` | The fake backend, built with `-DSIGHTCIRCUIT_CAMERA_BACKEND_FAKE=1`: a scenario table that drives every outcome (success in three pixel formats, permission denied at connect, at the first control read and at the reader, protocol too new and too old, client already connected, resource denied, provider unreachable, out of memory at connect, invalid metadata at connect and an oversized calibration, server timeout then frames, a server timeout on the reader call, not ready, unavailable, an internal error, an invalid argument, transport lost mid-run, a failed release, a standby gap, a format change, a control change mid-run, a sequence gap, bad camera and plane counts, invalid timestamps, a hang in acquire and in release). Records each call in order for the final record's `fake_calls`. Every record it produces says `backend: "fake"`. |
 | `tools/camera_helper.cpp` | The entry point and the session: arguments and their bounds, the typed confirmation, the runtime-directory lock, signals, the watchdog, the records. C++17; includes `overlay_lifecycle.hpp` unchanged for stdout isolation and the SIGALRM watchdog. |
 | `tools/camera_sha256.hpp` | SHA-256 for the calibration and control-state digests, original code, header-only, so the SDK-linked binary links only the Client Library archive, pthread and `dl`. |
-| `tools/camera_export_protocol.hpp` | The constants of camera export protocol version 2 (magic, version, size bounds, the exact field list of each header kind, the vocabulary, the run limits): the header `scripts/camera_contract_header.py` generates from `sightcircuit/camera/contract.py` (work item S7), taken as is. |
+| `tools/camera_export_protocol.hpp` | The constants of camera export protocol version 3 (magic, version, size bounds, the exact field list of each header kind, the vocabulary, the run limits): the header `scripts/camera_contract_header.py` generates from `sightcircuit/camera/contract.py` (work item S7), taken as is. |
 | `tools/camera_ycbcr.hpp` | The full-range YCbCr-to-BGR formula in Q16 fixed point for BT.601, 709 and 2020, shared by the CPU path and (as GLSL) the GPU path's shader. C++11. |
 | `tools/camera_pixels.hpp` | The pixel-path interface: `SourceFrame` (one camera of a held frame set, with its borrowed descriptor), `BgrImage`, the row-stride rule and the `PixelPath` class. C++11. |
 | `tools/camera_pixels_cpu.cpp` | `cpu_linear`: maps a linear buffer read-only with `DMA_BUF_IOCTL_SYNC` around the read and converts on the CPU. C++11. |
@@ -151,13 +151,13 @@ by row against the vendored headers by `tests/fixtures/camera_status_map_fixture
 
 ## The export mode (S6)
 
-`--export-frames` writes packets of **camera export protocol version 2** to
+`--export-frames` writes packets of **camera export protocol version 3** to
 the real standard output and nothing else there; every record and note the
 helper would otherwise print becomes a JSON line on standard error. Standard
 output must be a pipe or a socket (a file or a terminal is refused, exit 5,
 `stdout_not_a_pipe`), so a pixel can leave the process only through the pipe
 to its parent; the helper writes no file. A packet is the magic `SCCF`, then
-three little-endian `u32` fields (protocol version 2, `header_bytes`,
+three little-endian `u32` fields (protocol version 3, `header_bytes`,
 `payload_bytes`), then `header_bytes` of UTF-8 JSON (one object, at most
 16384 bytes) and `payload_bytes` of payload (at most 33554432). The header's
 `kind` is `ready`, `frame` or `end`; only `frame` carries a payload. Each
@@ -206,11 +206,15 @@ is 1 to 1000 (was 900; 100 s at the highest `--fps`, 10; a frame's `sequence`
 has the same bound), so that step L-D5's run can be 100 s and SteamVR's
 standby signal, 5 to 8 s after the headset comes off, lands inside it. The
 layout, the header fields and the notice text are unchanged. The prefix
-version and `ready.protocol` are 3 (`camera-export/3`), so this checkout's
-reader refuses a version 2 helper on its first packet, before any frame
-(`unsupported_version`: "declares camera export version 2; this reader
-accepts only version 3 (camera-export/3): rebuild the helper"), and a Frame
-whose helper was not rebuilt fails closed. The contract digest moved from
+version and `ready.protocol` are 3 (`camera-export/3`). A Frame whose
+helper was not rebuilt fails closed in either of two ways, with nothing read:
+asked for at most 90 s, the version 2 helper writes its first packet and this
+checkout's reader refuses it before any frame (`unsupported_version`:
+"declares camera export version 2; this reader accepts only version 3
+(camera-export/3): rebuild the helper"); asked for more than 90 s (L-D5's
+100 s), it refuses its own arguments and exits 64 before any packet
+("--max-seconds needs an integer between 1 and 90"), and the source reports
+`error` with `helper_exit_code` (`stream_ended_without_ready`). The contract digest moved from
 `9ff5ff5ff024a3acdf666dbda38e3686fffc6760d9e734239bcd0ff8be9e3196` to
 `2dfaec4a04ccd40de1788a39234f5cb420dbb1b2058f9a347658d692be277b6d`.
 **The operator rebuilds the helper on the Frame before its next use with a
@@ -636,7 +640,8 @@ bash scripts/build_camera_helper.sh --shader                    # regenerate the
 (`--sdk DIR`) before any run with a checkout whose contract is
 `camera-export/3` (work-order item L25): a binary built earlier writes
 version 2 (or 1) and the reader refuses its first packet
-(`unsupported_version`), before any frame.
+(`unsupported_version`), before any frame; a version 2 binary asked for more
+than 90 s exits 64 on its arguments before any packet (`helper_exit_code`).
 
 **Rebuild for the notice of 2026-11-25.** The export notice is compiled into
 the helper (`kExportNotice` in the generated header) and is part of the

@@ -80,7 +80,7 @@ All of this is preparation. None of it opens the camera or shows anything.
 
 1. Check out the approved revision with a clean tree.
 2. Rebuild the helper, the bridge and the presence watcher on the Frame from
-   that revision. The helper speaks camera export v2, and the bridge on the
+   that revision. The helper speaks camera export v3, and the bridge on the
    Frame predates `--fixed-hud`, so both must be rebuilt; the watcher is
    pinned by the manifest of step 4 since its schema version 4, and every
    camera run launches it. **A helper built before 2026-11-25 must be
