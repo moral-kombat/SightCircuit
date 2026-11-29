@@ -837,10 +837,12 @@ seed picture letterboxed into the panel by `still_panel.seed_tile` (the
 picture opaque, the bars transparent), a megabyte at 5 Hz, each observed
 when it is sent and due one second later, so the bridge's own expiry takes
 the picture down about a second after updates stop, however they stop. The
-only input is `--image-id`, an id of `evaluation/seed.json` (default
-`darknet-horses`), verified by its SHA-256 before it is decoded when the
-driver is made and, on the command line, before anything is asked; there is
-no path, source or device argument. `--stops` (default 0) and
+picture is always `darknet-horses` of `evaluation/seed.json` (the L-D2
+record does not name a picture, so the mode takes no `--image-id`), verified
+by its SHA-256 before it is decoded when the driver is made and, on the
+command line, before anything is asked; a picture that changes between the
+two ends the run by name with a report, nothing launched and the record
+unspent. There is no path, source or device argument. `--stops` (default 0) and
 `--stop-seconds` add scheduled pauses, as in the rows; none are required.
 `--seconds` is at most 170: the L-D2 record's 180 less the command's 10 for
 the bridge's start. The report kind is `camera_hud_synthetic_picture`,
@@ -924,19 +926,31 @@ thread, the helper under the supervision primitive, and never routed through
 `ReplayWorker` or the live runner.
 
 **Signals.** In every device mode, from the typed `yes` until the report is
-printed, SIGINT, SIGTERM and SIGHUP are recorded and never raised
-(`guard.cancellation`). The run stops at the next 50 ms poll, its teardown
-finishes, and the report is the run's own, `cancelled` with reason `signal`,
-however many signals arrive and whenever (during the record's verification,
-the bridge's start, the run or the teardown). The previous handlers are
+printed, SIGINT, SIGTERM, SIGHUP, SIGQUIT and SIGTSTP are recorded and never
+raised (`guard.cancellation`). The run stops at the next 50 ms poll, its teardown
+finishes, and the report is the run's own, `cancelled` with reason `signal`
+and exit 128 plus the first signal, however many signals arrive and whenever
+(during the record's verification, the bridge's start, the run or the
+teardown). Ctrl-Z (SIGTSTP) therefore ends the run instead of suspending it,
+and the bridge ignores it, so it is still there to take the tile down; a
+closed terminal's SIGHUP reaches the command and the bridge, and both take it
+like SIGTERM. SIGSTOP and SIGKILL cannot be caught: a stopped command leaves
+the tile to the bridge's one-second expiry, and a stopped or killed bridge
+leaves it to the runtime. The previous handlers are
 restored afterwards and no thread or descriptor is left behind. A terminal's
 Ctrl-C also reaches the bridge, which shares the foreground process group:
 it retires its overlay and exits 0 by itself, and this side's next write
 fails. A run that saw a signal and whose bridge reported a clean retirement
 of its own is `cancelled` with `cleanup.bridge_ok` true
 (`camera_stage.bridge_retired_itself`; `end.bridge_left_on_signal` or
-`end.bridge_left_on_stop` says so). Without a signal the same bridge exit is
-still an error. That judgement is the stage's and the driver's; the client's
+`end.bridge_left_on_stop` says so) in two cases only: this side's write
+failed because the bridge had gone, or the bridge ended without an error
+while it was still starting (it never acknowledged its ready, or no frame
+had been sent to it). A failure of the run's own driving (the detector, the
+tile) always wins: the status is `error` with that failure's reason, and
+the signal is still reported (`end.signal_recorded` in the stage's report,
+`end.stop_requested` in the synthetic rows' report). Without a signal the same
+bridge exit is still an error. That judgement is the stage's and the driver's; the client's
 own `cleanup_confirmed` is unchanged.
 
 **Preconditions before the record.** The `--report` path (before the

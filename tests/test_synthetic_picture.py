@@ -12,6 +12,7 @@ import contextlib
 import io
 from pathlib import Path
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -125,6 +126,24 @@ class PictureBridgeTests(unittest.TestCase):
             return submit(number, observed_ns, expires_ns, width, height, rgba, **more)
         driver.client.submit_observed = record
         return driver, sent
+
+    def test_a_tile_failure_with_the_stop_set_stays_an_error(self):
+        # Python review of L23, item 2: the stop is set and the bridge then retires cleanly, but the driver's own
+        # tile failed on frame 4, after frames were sent. That failure wins; the stop is still reported.
+        driver, sent = self.driver()
+        stop, tile = threading.Event(), driver._tile
+
+        def failing(number):
+            if number == 4:
+                stop.set()
+                raise RuntimeError("the tile failed on purpose")
+            return tile(number)
+        driver._tile = failing
+        report = driver.run(stop)
+        self.assertEqual((report["status"], report["reason"], report["error_type"], report["end"]["stop_requested"]),
+                         ("error", "synthetic_rows_failed", "RuntimeError", True))
+        self.assertIs(report["end"]["bridge_left_on_stop"], False)
+        self.assertEqual(len(sent), 3)
 
     def test_the_picture_its_bytes_its_deadlines_its_presented_times_and_the_expiry_in_the_stop(self):
         driver, sent = self.driver()
@@ -249,9 +268,13 @@ class PictureBridgeTests(unittest.TestCase):
             return real(client)
         with mock.patch.object(ObservedFrameClient, "start", start):
             for image_id in ("frame-still-1", "../../etc/passwd", "", None):
-                with self.subTest(image_id=image_id), self.assertRaisesRegex(ValueError, "seed_manifest"):
-                    camera_hud.run_synthetic_rows(5, stops=1, stop_seconds=2.0, validation_only=True, picture=True,
-                                                  image_id=image_id, mode="validate")
+                with self.subTest(image_id=image_id):  # A named refusal with a report (finding 6 of L23).
+                    report = camera_hud.run_synthetic_rows(5, stops=1, stop_seconds=2.0, validation_only=True,
+                                                           picture=True, image_id=image_id, mode="validate")
+                    self.assertEqual((report["status"], report["command"]["refusal"]),
+                                     ("error", report["reason"]))
+                    self.assertIn("seed_manifest", report["reason"])
+                    self.assertEqual(launched, [])
             with tempfile.TemporaryDirectory() as directory:
                 (Path(directory) / HORSES.name).write_bytes(HORSES.read_bytes() + b"\0")
                 client = ObservedFrameClient(DEFAULT_BRIDGE, validation_only=True, layout=PANEL)
@@ -390,8 +413,8 @@ class PictureScopeTests(hud_tests.DeviceModeCase):
         # What the command line refuses before it asks anything, the record unread.
         base = ["--synthetic-picture", "--allow-hud-output", "--scope-record", l_d2, "--manifest", self.path]
         for extra, said in ((["--seconds", "171"], "--seconds must be 1..170 for --synthetic-picture"),
-                            (["--seconds", "30", "--image-id", "frame-still-1"],
-                             "--image-id: still_panel_image_not_in_seed_manifest"),
+                            # The record does not name a picture: no option chooses another (finding 7 of L23).
+                            (["--seconds", "30", "--image-id", "darknet-person"], "unrecognized arguments: --image-id"),
                             (["--seconds", "30", "--dwell-seconds", "4"], "--dwell-seconds belongs to --synthetic-targets"),
                             (["--seconds", "30", "--layout", PANEL.layout_id], "takes no camera arguments"),
                             (["--seconds", "30", "--step", "L-D4"], "takes no camera arguments"),
@@ -403,8 +426,8 @@ class PictureScopeTests(hud_tests.DeviceModeCase):
                 self.assertIn(said, shown)
         for arguments, said in (
                 (["--synthetic-boxes", "--allow-hud-output", "--scope-record", l_d3, "--manifest", self.path,
-                  "--seconds", "20", "--image-id", "darknet-horses"], "--image-id belongs to --synthetic-picture"),
-                (["--validate", "--image-id", "darknet-horses"], "--validate takes no run arguments"),
+                  "--seconds", "20", "--image-id", "darknet-horses"], "unrecognized arguments: --image-id"),
+                (["--validate", "--image-id", "darknet-horses"], "unrecognized arguments: --image-id"),
                 (["--step", "L-D2", "--camera"], "invalid choice")):
             code, _, shown = hud_tests.run_main(arguments)
             with self.subTest(arguments=arguments[0]):
@@ -422,11 +445,27 @@ class PictureScopeTests(hud_tests.DeviceModeCase):
             self.assertIn("camera_hud_report_field_invalid", shown)
         # The bounds line names the picture and the stops.
         terminal = hud_tests.Terminal(answer="no\n")
-        code, report, shown = hud_tests.run_main([*base, "--seconds", "30", "--image-id", "darknet-dog",
-                                                  "--stops", "1"], terminal)
-        self.assertIn("Bounds: 30 seconds, 5 updates a second, picture darknet-dog, 1 scheduled pause, no camera.",
+        code, report, shown = hud_tests.run_main([*base, "--seconds", "30", "--stops", "1"], terminal)
+        self.assertIn("Bounds: 30 seconds, 5 updates a second, picture darknet-horses, 1 scheduled pause, no camera.",
                       shown)
         self.assertEqual((code, report["command"]["refusal"]), (1, "confirmation_declined"))
+        self.assertEqual(self.ledger(), [])
+        # A picture that changes between the command's check and the run's own (after the typed yes): a named
+        # refusal with a report, nothing launched and the record unspent (finding 6 of L23).
+        real, made = synthetic_picture.SyntheticPicture, []
+
+        def changed(*arguments, **options):
+            made.append(options.get("image_id"))
+            if len(made) > 1:
+                raise ValueError("still_panel_seed_image_digest_mismatch")
+            return real(*arguments, **options)
+        terminal = hud_tests.Terminal()
+        with self.launches() as seen, mock.patch.object(synthetic_picture, "SyntheticPicture", side_effect=changed):
+            code, report, shown = hud_tests.run_main([*base, "--seconds", "30"], terminal)
+        self.assertEqual((code, report["status"], report["reason"], report["command"]["refusal"], seen, len(made)),
+                         (1, "error", "still_panel_seed_image_digest_mismatch",
+                          "still_panel_seed_image_digest_mismatch", [], 2), shown)
+        self.assertEqual(terminal.asked, 1)
         self.assertEqual(self.ledger(), [])
 
     def test_the_staging_tool_refuses_an_l_d2_record_for_the_strip(self):
@@ -461,8 +500,8 @@ class DocumentedCommandTests(unittest.TestCase):
                          (PANEL.layout_id, None, None, None, None, None, 60))
         self.assertTrue(display.allow_hud_output)
         self.assertEqual(display.scope_record.name, stage.out.name)
-        self.assertEqual((display.seconds, display.stops, display.stop_seconds, display.image_id),
-                         (130, None, None, None))
+        self.assertEqual((display.seconds, display.stops, display.stop_seconds), (130, None, None))
+        self.assertFalse(hasattr(display, "image_id"))  # The one documented picture: no option chooses another.
         self.assertLessEqual(display.seconds + camera_hud.SYNTHETIC_ALLOWANCE_SECONDS, scope.STEPS["L-D2"][1])
         # The acceptance row: at least 600 acknowledged updates over at least 120 s.
         plan = synthetic_picture.picture_schedule(display.seconds, 0, 3.0)

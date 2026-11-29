@@ -67,6 +67,33 @@ class SignalPolicyTests(unittest.TestCase):
             self.assertEqual(handlers.count, 2)
             handlers.resume(handlers.hold())  # Never raises in record mode.
 
+    def test_a_nested_record_block_passes_every_signal_to_the_enclosing_one_in_order(self):
+        # The helper's supervision inside a run's guard: the first signal lands in the inner block, the second after
+        # it; the outer block's list must still start with the first (the run's exit code names it).
+        with Signals(RECORD_AND_POLL) as outer:
+            with Signals(RECORD_AND_POLL) as inner:
+                os.kill(os.getpid(), signal.SIGTERM)
+                time.sleep(0.05)
+            os.kill(os.getpid(), signal.SIGINT)
+            time.sleep(0.05)
+            self.assertEqual(inner.recorded, [signal.SIGTERM])
+            self.assertEqual((outer.number, outer.recorded), (signal.SIGTERM, [signal.SIGTERM, signal.SIGINT]))
+        # A raise-mode block outside is never called from inside: the agent runner keeps its own delivery.
+        with Signals(RAISE_ON_SIGNAL) as raising:
+            with Signals(RECORD_AND_POLL) as inner:
+                os.kill(os.getpid(), signal.SIGTERM)
+                time.sleep(0.05)
+            self.assertEqual((inner.recorded, raising.recorded), ([signal.SIGTERM], []))
+
+    @unittest.skipUnless(hasattr(signal, "SIGTSTP"), "SIGTSTP")
+    def test_the_guard_takes_ctrl_z_as_a_stop_and_the_agent_runner_does_not(self):
+        self.assertEqual(RECORD_AND_POLL.numbers[-2:], (signal.SIGQUIT, signal.SIGTSTP))
+        self.assertNotIn(signal.SIGTSTP, RAISE_ON_SIGNAL.numbers)
+        with Signals(RECORD_AND_POLL) as handlers:
+            os.kill(os.getpid(), signal.SIGTSTP)  # Recorded, so this process is not stopped.
+            time.sleep(0.05)
+            self.assertEqual(handlers.recorded, [signal.SIGTSTP])
+
     def test_a_freshly_entered_handler_is_held_and_a_signal_then_is_delivered_once_on_arm(self):
         # The window between installing the handlers and the first hold() would otherwise raise with no report.
         policy = SignalPolicy("raise", "override")

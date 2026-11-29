@@ -92,6 +92,84 @@ void Overlay::calibration_visibility(Json::Value& sample) {
     before_query();
     sample["sampled"] = true;
 }
+void Overlay::note_show_call() noexcept {
+    // A show on an overlay answered visible, with nothing outstanding, changes nothing: no event or reading is
+    // owed to it (a frame presented over a frame), so it is not outstanding.
+    if (outstanding.empty() && known_visible) {  // Its event, if the runtime sends one, is owed (at most one).
+        if (!owed_shown_events) owed_shown_events = 1;
+        return;
+    }
+    last_show_seq = next_call_seq;
+    outstanding.push_back({true, next_call_seq++});
+}
+std::uint64_t Overlay::note_hide_call() noexcept {
+    latest_hide_seq = next_call_seq++;
+    latest_hide_api_ns = latest_hide_event_ns = 0;
+    // A hide on an overlay answered hidden, with nothing outstanding, changes nothing: it is answered at once
+    // (already not visible; the caller records that state), and no event or reading is awaited for it.
+    latest_hide_answered = outstanding.empty() && !known_visible;
+    if (!latest_hide_answered) outstanding.push_back({false, latest_hide_seq});
+    else if (!owed_hidden_events) owed_hidden_events = 1;  // Its event, if the runtime sends one (at most one owed).
+    return latest_hide_seq;
+}
+void Overlay::forget_last_call() noexcept {
+    // The refused hide (only hides are forgotten): out of the record if it was entered, and no longer the latest.
+    if (!outstanding.empty() && !outstanding.back().show && outstanding.back().seq == latest_hide_seq) outstanding.pop_back();
+    latest_hide_seq = 0; latest_hide_answered = false;
+}
+void Overlay::note_overlay_event(const vr::VREvent_t& e) noexcept {
+    const bool shown = e.eventType == vr::VREvent_OverlayShown;
+    if (!shown && e.eventType != vr::VREvent_OverlayHidden) return;
+    (shown ? overlay_shown_event_seen : overlay_hidden_event_seen) = true;
+    // The latest hide's second answer: recorded beside its first while nothing has been called since.
+    const auto second_answer = [&] {
+        if (!shown && latest_hide_answered && outstanding.empty() && last_show_seq < latest_hide_seq && !latest_hide_event_ns)
+            latest_hide_event_ns = monotonic_ns();
+    };
+    // Events arrive in call order: once one arrives, every event an earlier call of the other kind would send has
+    // arrived, so nothing of that kind is owed any more (a no-op call may never send one).
+    (shown ? owed_hidden_events : owed_shown_events) = 0;
+    unsigned& owed = shown ? owed_shown_events : owed_hidden_events;
+    if (owed) { --owed; second_answer(); return; }  // The event of a call already answered.
+    if (outstanding.empty() || outstanding.front().show != shown) { second_answer(); return; }  // Answers no call.
+    // The first outstanding call, and the calls of the same kind right after it: a hidden answer to a hide with no
+    // show called since answers the later hides too (a take-down then the retirement's hide).
+    while (!outstanding.empty() && outstanding.front().show == shown) {
+        if (!shown && outstanding.front().seq == latest_hide_seq) { latest_hide_answered = true; latest_hide_event_ns = monotonic_ns(); }
+        outstanding.pop_front();
+    }
+    known_visible = shown;
+    readings_caught_up = false;  // The reading may lag this answer.
+}
+bool Overlay::read_visible() noexcept {
+    if (!api || handle == vr::k_ulOverlayHandleInvalid) return false;
+    const bool visible = api->IsOverlayVisible(handle);
+    if (visible == known_visible) readings_caught_up = true;  // The reading shows the last answered state again.
+    if (!readings_caught_up) return visible;  // A lagging reading answers nothing and changes nothing.
+    // The reading answers the calls at the front that asked for this state; only their events are owed now (an
+    // owed event of an earlier call is dropped, so no-op hides answered by readings cannot pile owed events up).
+    unsigned answered = 0;
+    while (!outstanding.empty() && outstanding.front().show == visible) {
+        if (!visible && outstanding.front().seq == latest_hide_seq) { latest_hide_answered = true; latest_hide_api_ns = monotonic_ns(); }
+        outstanding.pop_front();
+        ++answered;
+    }
+    if (answered) {
+        (visible ? owed_shown_events : owed_hidden_events) = answered;
+        known_visible = visible;
+    } else if (!visible && latest_hide_answered && outstanding.empty() && last_show_seq < latest_hide_seq && !latest_hide_api_ns) {
+        latest_hide_api_ns = monotonic_ns();  // The latest hide's second answer.
+    }
+    return visible;
+}
+void Overlay::poll_overlay_events_quietly() noexcept {
+    if (!api || handle == vr::k_ulOverlayHandleInvalid) return;
+    vr::VREvent_t e{};
+    while (api->PollNextOverlayEvent(handle,&e,sizeof(e))) {
+        note_overlay_event(e);
+        deferred_events.push_back(e);  // events() still sees it: the visibility lines, quit, closed, failed.
+    }
+}
 void Overlay::events() {
     if (!system) return;
     vr::VREvent_t e{};
@@ -100,9 +178,14 @@ void Overlay::events() {
             system->AcknowledgeQuit_Exiting(); throw Stopped{};
         }
     }
-    while (api->PollNextOverlayEvent(handle,&e,sizeof(e))) {
-        overlay_shown_event_seen |= e.eventType == vr::VREvent_OverlayShown;
-        overlay_hidden_event_seen |= e.eventType == vr::VREvent_OverlayHidden;
+    std::vector<vr::VREvent_t> queued;
+    queued.swap(deferred_events);
+    std::size_t next = 0;
+    // The events read earlier (their bookkeeping is done), then the queue's.
+    while (next < queued.size() || api->PollNextOverlayEvent(handle,&e,sizeof(e))) {
+        const bool fresh = next >= queued.size();
+        if (!fresh) e = queued[next++];
+        else note_overlay_event(e);
         if (visibility_pending &&
                 e.eventType == (visibility_pending_hide ? vr::VREvent_OverlayHidden : vr::VREvent_OverlayShown)) {
             // The event confirms the pending request; observed_ns is the poll time, on the same clock as
@@ -115,11 +198,31 @@ void Overlay::events() {
     }
 }
 void Overlay::await_visibility(std::uint32_t cycle, bool hide, std::uint64_t request_ns) {
+    settle_api_turn(request_ns, "superseded");
     settle_visibility(request_ns, true);  // A still pending hide is reported missing: its event can no longer be told apart.
     visibility_pending = true; visibility_pending_hide = hide;
     visibility_cycle = cycle; visibility_request_ns = request_ns;
+    if (!validation_only && api) {  // In validation there is no runtime to read.
+        api_turn_pending = true; api_turn_hide = hide; api_turn_cycle = cycle; api_turn_request_ns = request_ns;
+        settle_api_turn(monotonic_ns());
+    }
+}
+void Overlay::settle_api_turn(std::uint64_t now, const char* forced) {
+    if (!api_turn_pending) return;
+    if (api && handle != vr::k_ulOverlayHandleInvalid && read_visible() == !api_turn_hide) {
+        api_turn_pending = false;
+        emit_visibility_api_reading(api_turn_hide, api_turn_cycle, api_turn_request_ns, monotonic_ns(), "turned",
+                                    validation_only);
+    } else if (forced || now >= api_turn_request_ns + contract::kVisibilityEventBoundNs) {
+        api_turn_pending = false;
+        emit_visibility_api_reading(api_turn_hide, api_turn_cycle, api_turn_request_ns, 0,
+                                    forced ? forced : "bound_passed", validation_only);
+    }
 }
 void Overlay::settle_visibility(std::uint64_t now, bool force) {
+    // Forced (input ended, or a new request): the API reading's watch ends too, so every request still gets its
+    // visibility_api_reading line, whether or not its event was still pending (L23 review, item 12).
+    settle_api_turn(now, force ? "run_ended" : nullptr);
     if (!visibility_pending) return;
     if (!force && now < visibility_request_ns + contract::kVisibilityEventBoundNs) return;
     // Fail closed: a request without its matching event is reported once, so the Python side sees exactly one
@@ -139,6 +242,7 @@ bool Overlay::visibility_request(const std::vector<std::uint8_t>& payload, bool 
     const bool hide = requested == 0;
     report["visibility_requests_received"] = report["visibility_requests_received"].asUInt()+1;
     const auto request_ns = monotonic_ns();
+    settle_api_turn(request_ns, "superseded");  // The previous request's API reading, before the new lines.
     settle_visibility(request_ns, true);  // A superseded request is settled before the new lines.
     emit_visibility_requested(hide, cycle, request_ns, validate);
     config.visible = !hide;
@@ -171,7 +275,9 @@ bool read_exact(std::uint8_t* data, std::size_t size, bool eof_allowed, Overlay&
         overlay.events();
         if (Clock::now() >= deadline) throw std::runtime_error("stdin_timeout");
         pollfd input{STDIN_FILENO,POLLIN,0};
-        const auto available = poll(&input,1,20);
+        // A withdrawal awaiting its settling is looked at every 2 ms, so its times are recorded finely; input is
+        // read as before in between, and nothing waits on it.
+        const auto available = overlay.withdrawal_pending ? poll(&input,1,kWithdrawalPollMs) : poll(&input,1,20);
         if (available < 0) {
             if (errno == EINTR) continue;
             throw std::runtime_error("stdin_poll_failed");
@@ -204,8 +310,27 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
     // (hide, confirm, clear) unless its successor's pixels already replaced it; the line is written after
     // the hide returned and carries both times. A hide that failed, or an overlay the runtime still reports
     // visible, ends the run once the line is written, and cleanup then retires the overlay.
+    // A withdrawal whose hide returned OK waits here, with its line, until it settles (or the bound passes, or the
+    // next frame is presented): the frame_expired line is written then, with the instant reading and what settled
+    // it. Input keeps being read meanwhile; a frame arriving is presented as after a completed hide.
+    ExpiryRecord pending_record;
+    Withdrawal pending;
+    const auto conclude = [&](bool superseded) {
+        overlay.withdrawal_pending = false;
+        pending.concluded = true;
+        pending.superseded = superseded && !pending.settled();
+        pending_record.withdrawal = &pending;
+        emit_frame_expired(pending_record);
+        // Still visible after the bound: the run ends and cleanup retires the overlay, as before.
+        if (!pending.ok()) throw std::runtime_error("overlay_visible_after_hide");
+    };
+    const auto settle = [&](std::uint64_t now, bool superseded = false) {
+        if (!overlay.withdrawal_pending) return;
+        if (overlay.settle_withdrawal(pending, now) || superseded) conclude(superseded);
+    };
     const auto expired = [&](std::uint64_t passed, std::uint64_t now, const char* outcome, bool withdraw,
                              const sightcircuit_overlay::FrameView* frame = nullptr) {
+        settle(now, true);  // An earlier withdrawal still pending is concluded first: lines stay in order.
         ExpiryRecord record;
         record.deadline_ns = passed; record.observed_ns = now; record.validate = validate; record.outcome = outcome;
         if (frame ? frame->observed : deadline.names(passed)) {
@@ -214,25 +339,43 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
             record.frame_observed_ns = frame ? frame->observed_ns : deadline.observed_ns;
         }
         current = false;
-        Withdrawal withdrawal;
-        if (validate) overlay.has_image = false;
-        else if (withdraw) { withdrawal = overlay.withdraw(); record.withdrawal = &withdrawal; }
         count("expired_frames");
-        emit_frame_expired(record);
-        if (record.withdrawal && !withdrawal.ok())
-            throw std::runtime_error(withdrawal.hide_ok ? "overlay_visible_after_hide" :
-                                     "HideOverlay:" + withdrawal.hide_error);
+        if (validate) overlay.has_image = false;
+        if (validate || !withdraw) { emit_frame_expired(record); return; }
+        Withdrawal withdrawal = overlay.withdraw();
+        if (!withdrawal.hide_ok) {  // A failed hide is fatal at once.
+            record.withdrawal = &withdrawal;
+            emit_frame_expired(record);
+            throw std::runtime_error("HideOverlay:" + withdrawal.hide_error);
+        }
+        pending_record = record; pending = withdrawal; overlay.withdrawal_pending = true;
+        settle(monotonic_ns());
     };
     // Polled on every input wait, so the stdin loop keeps reading while a hidden event is awaited: the
     // expiry of the presented frame, then the bound on a pending visibility request. Neither blocks.
     const auto expire = [&] {
         const auto now = monotonic_ns();
         if (const auto passed = deadline.due(now)) expired(passed, now, "hidden", true);
+        settle(now);
         overlay.settle_visibility(now);
         report["visibility_events_missing"] = overlay.visibility_events_missing;
         report["content_current"] = current;
         report["presentation_visible"] = current && visible;
     };
+    // A withdrawal still settling when the loop ends, however it ends (a stop packet, end of input, a signal, an
+    // error): it is given the rest of its bound and judged, and its line is written. Returns whether the panel was
+    // still visible at the bound, so the same state ends the run the same way, by stop or by signal.
+    const auto finish_pending = [&] {
+        bool visible = false;
+        while (overlay.withdrawal_pending) {
+            overlay.poll_overlay_events_quietly();
+            try { settle(monotonic_ns()); }
+            catch (const std::runtime_error&) { visible = true; }  // conclude() wrote the line first
+            if (overlay.withdrawal_pending) std::this_thread::sleep_for(std::chrono::milliseconds(kWithdrawalPollMs));
+        }
+        return visible;
+    };
+    try {
     while (read_exact(header.data(),header.size(),true,overlay,expire)) {
         if (std::memcmp(header.data()+contract::kPacketHeaderMagicOffset, contract::kPacketMagic,
                         sizeof contract::kPacketMagic - 1))
@@ -289,6 +432,7 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
                                          validate);
                 }
             } else if (!expiring) {
+                settle(monotonic_ns(), true);  // Its pixels take the old tile's place: the wait ends here.
                 sightcircuit_overlay::dispatch_frame(overlay, frame);
                 deadline.commit(frame, expiring);
                 current = true;
@@ -297,6 +441,7 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
                 // loop is one thread; the step watchdog bounds it), so both deadlines are re-read when it
                 // returns, before any show: the old tile's, which is recorded under its own deadline, and the
                 // new frame's, which is committed only if it has not passed.
+                settle(monotonic_ns(), true);  // Its pixels take the old tile's place: the wait ends here.
                 overlay.upload(w, h, frame.rgba);
                 const auto now = monotonic_ns();
                 const bool late = frame.expiry <= now;
@@ -321,6 +466,13 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
         }
         expire();
     }
+    } catch (...) {
+        if (finish_pending()) throw std::runtime_error("overlay_visible_after_hide");
+        // A signal or an error with a request still pending: its lines are written before the run ends.
+        try { overlay.settle_visibility(monotonic_ns(), true); } catch (...) {}
+        throw;
+    }
+    if (finish_pending()) throw std::runtime_error("overlay_visible_after_hide");
     // Input ended (stop or EOF) with a request still pending: it is reported missing, fail closed.
     overlay.settle_visibility(monotonic_ns(), true);
     report["visibility_events_missing"] = overlay.visibility_events_missing;

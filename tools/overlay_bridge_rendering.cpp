@@ -82,16 +82,19 @@ void Overlay::configure(const Settings& s) {
     visibility();
 }
 void Overlay::visibility() {
+    if (retirement_attempted) throw std::runtime_error("show_or_hide_after_retirement");  // Nothing after it began.
     if (config.visible && has_image) {
         // A late SetOverlayRaw return must not initiate a new ShowOverlay.
         // A call that never returns still requires external containment.
         if (calibration_show_deadline_ns && monotonic_ns()>=calibration_show_deadline_ns)
             throw std::runtime_error("calibration_deadline_before_show");
         check(api->ShowOverlay(handle), "ShowOverlay");
+        note_show_call();
     }
-    else check(api->HideOverlay(handle), "HideOverlay");
+    else { note_hide_call(); check(api->HideOverlay(handle), "HideOverlay"); }  // A refusal ends the run.
 }
 void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
+    if (retirement_attempted) throw std::runtime_error("upload_after_retirement");  // Nothing after it began.
     check(api->SetOverlayRaw(handle,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
 }
 void Overlay::present() {
@@ -105,16 +108,37 @@ void Overlay::frame(std::uint32_t w, std::uint32_t h, const void* rgba) {
 Withdrawal Overlay::withdraw() noexcept {
     Withdrawal result;
     has_image = false;
+    poll_overlay_events_quietly();  // What was already answered is counted before this hide's own answers.
+    read_visible();  // And a reading, so the state is known caught up (or not) before the hide.
+    result.already_not_visible = nothing_outstanding_and_hidden();
+    result.hide_seq = note_hide_call();  // Only a reading or an event that belongs to this hide settles it.
     result.hide_called_ns = monotonic_ns();
     const auto hidden = api->HideOverlay(handle);
     result.hide_returned_ns = monotonic_ns();
     result.hide_ok = hidden == vr::VROverlayError_None;
-    if (!result.hide_ok) result.hide_error = api->GetOverlayErrorNameFromEnum(hidden);
-    // The return code alone is not the tile being down: ask the runtime, and drop the expired pixels so a
-    // later show has nothing of them to bring back.
-    result.visible_after = api->IsOverlayVisible(handle);
-    result.texture_cleared = api->ClearOverlayTexture(handle) == vr::VROverlayError_None;
+    if (!result.hide_ok) {
+        result.hide_error = api->GetOverlayErrorNameFromEnum(hidden);
+        forget_last_call();  // A refused hide is not outstanding: nothing will answer it.
+    }
+    // The return code alone is not the tile being down: ask the runtime (the instant answer is kept, and is
+    // settling only when it answers this hide: hidden, with no show called before it still unanswered). The texture is no longer cleared
+    // here (L23 review: no texture call microseconds after a hide during a run): nothing is shown without a
+    // fresh upload (has_image), and the retirement clears it, paced.
+    result.visible_after = read_visible();
+    if (result.hide_ok && result.hide_seq == latest_hide_seq) result.api_hidden_ns = latest_hide_api_ns;
+    result.texture_cleared = false;
     return result;
+}
+bool Overlay::settle_withdrawal(Withdrawal& withdrawal, std::uint64_t now) noexcept {
+    // The reading first, then the events: a reading and an event that change together are recorded in that order.
+    read_visible();
+    poll_overlay_events_quietly();
+    if (answers_hide(withdrawal.hide_seq)) {
+        if (!withdrawal.api_hidden_ns) withdrawal.api_hidden_ns = latest_hide_api_ns;
+        if (!withdrawal.hidden_event_ns) withdrawal.hidden_event_ns = latest_hide_event_ns;
+    }
+    return (withdrawal.api_hidden_ns && withdrawal.hidden_event_ns) ||
+           now >= withdrawal.hide_returned_ns + contract::kVisibilityEventBoundNs;
 }
 std::vector<std::uint8_t> pattern() {
     constexpr unsigned w=256,h=128;
