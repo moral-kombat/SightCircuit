@@ -183,7 +183,7 @@ REPORT_BLOCKS = {
     "bridge": (*CLOSE_REPORT_FIELDS, "started", "mode", "frames_submitted", "frames_replaced", "frames_withdrawn",
                "frames_expired_before_send", "frames_retransmitted", "take_downs", "shows", "keepalives",
                "visibility_requests", "settings_sent", "frames_presented", "frames_refused", "error", "lines",
-               "first_frame", "final_report", "visibility_latency"),
+               "first_frame", "launched_ns", "ready_ns", "final_report", "visibility_latency"),
     # The presence watch on the displayed path (item L17): SteamVR's headset-off signal beside the bridge and the
     # helper. Counts, closed names and times on the host's monotonic clock; no text from the watcher.
     "presence_watch": PRESENCE_KEYS,
@@ -1502,6 +1502,8 @@ class CameraHudStage:
             first = client.first_frame
             bridge_block["first_frame"] = None if first is None else {
                 "event": first["event"], "width": first["width"], "height": first["height"], "read_ns": first["read_ns"]}
+            bridge_block["launched_ns"] = getattr(client, "launched_ns", None)  # The output bound's origin.
+            bridge_block["ready_ns"] = getattr(client, "ready_ns", None)
             bridge_block["final_report"] = report_value({**native, "bridge_error": native.get("error")}, withheld)
             # Each take-down's and show's answer from the runtime: event and API reading, after the request.
             bridge_block["visibility_latency"] = (report_value(client.visibility_latency(), withheld)

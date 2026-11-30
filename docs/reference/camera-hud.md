@@ -376,7 +376,7 @@ operator commands are unchanged.
 | `manifest_sha256` | the SHA-256 of the [checkpoint manifest](hud-development.md#checkpoint-manifest-identity-and-verification) file, which must be of schema version 4 and carry the `camera_hud` group, and so pins the camera helper, the presence watcher, the bridge, the models, every module, the inference runtime's version and the camera HUD's scripts, and records each fixed layout's digest |
 | `run_id` | 32 random hexadecimal characters; single-use through the ledger |
 | `created_utc`, `deadline_utc` | absolute UTC times; the deadline is at most 240 minutes after creation, and the whole run must fit before it |
-| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 30 s for L-D4, 90 s for L-D5 |
+| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 40 s for L-D4 (30 s until the owner's decision of 2026-11-29), 90 s for L-D5 (raised to 100 s by the same decision once the helper's export contract allows it), 180 s for L-D2 |
 | `approval` | a reference to the owner's approval: an identifier of at most 64 characters, never free text |
 | `statement` | the fixed sentence that the record is a procedural control, opens no gate and is not an approval |
 
@@ -735,7 +735,7 @@ and presented, in the cycle's order, else `synthetic_targets_failed`; the
 picture's part needs the default seed picture, every update presented and a
 positive span from the first presented to the last, else
 `synthetic_picture_failed`, and the seed images fetched). The report's
-schema version is 5 since the picture's part (4 since the targets', 3 since
+schema version is 6 since the window's flows (5 since the picture's part, 4 since the targets', 3 since
 the watch's and the boxes' parts, 2 since the panel's). The presence watcher needs a running
 SteamVR, which a validation has not, so the camera passes hold their watch
 on a stand-in (`sightcircuit/camera/presence_standin.py`): the watcher's
@@ -880,6 +880,102 @@ sentence of 2026-11-28, "The approval record is marked as used (run id,
 step and time; no camera data)." The scope's ledger entry
 (`artifacts/scope-ledger/<run id>.json`, written when the record verifies)
 holds `run_id`, `step`, `consumed_utc` and `process_id`.
+
+**`--window`** (work-order item L20, part 1) is not a mode but a front end
+of three: `--synthetic-boxes`, and `--camera --step L-D4` or `L-D5` on the box
+panel (`display_guide.flow_for`; any other is refused by name,
+`window_flow_unsupported`, before anything is asked). `main` checks the
+arguments with `prepare`, the function the terminal path uses, then opens
+the window (`sightcircuit/hud/display_window.py`, PySide6) instead of
+asking for the typed yes. The window shows every notice the terminal would
+print, each through `confirmation.window_notice`, which replaces only the
+keyboard sentences (the Ctrl-C sentence by "Stop by pressing Stop ...", the
+typed-yes sentence by "Pressing Start starts this one run ...", the export
+notice's "Type yes to continue." by "Press Start to continue.") and refuses a
+notice that no longer holds them once each. Pressing Start launches the
+worker, `camera_hud --window-worker --window-worker-fd N`, which takes a token
+on the inherited descriptor (`runtime/window_worker.py`, moved out of
+`camera_guide` with the report and hold path checks), re-parses the same
+command line less the window's own options (`worker_arguments`, with L-D5's
+five places added as `--cue`s), runs `prepare` and then `execute`: the scope
+built and verified, the record consumed, the driver run, exactly as after a
+typed yes. Its only messages before the report are cue labels of the closed
+vocabulary (`CueRelay` turns the mark session's `CUE label` lines into
+them). Stop sets the worker's stop (`RecordedStop` and `relayed_stop` take
+it beside the signals), and `window_ended` makes such a run `cancelled` with
+reason `stop_button`, exit code 1; `command.confirmation` is
+`operator_window`. The report gains a `window` block
+(`display_guide.WINDOW_KEYS`) and is checked with it. `--hold-start PATH`
+(checked as `camera_guide` checks it) and `--watch-seconds` (10 or 30) belong
+to `--window`, which needs `--report` and takes no `--cue`, `--key-marks` or
+`--mark-labels`. `--validate` runs the three flows offscreen
+(`window_boxes`, `window_l_d4`, `window_l_d5`; validation schema 6): each
+window's worker runs on the validation bridge, the camera flows with the fake
+helper and the presence stand-in, and a part passes when the run completed
+from the window's Start with every answer and cue recorded and the watch
+held.
+
+Since the review of #133 the camera flows are timelines that carry their
+rows (`display_guide.TIMELINES`: L-D4's three turns away and the removal,
+L-D5's 60-second centre hold, four places, out of view for 5 s and back, and
+the removal), every line a cue and a mark; answers belong to a place, start
+unanswered and are offered only after the worker's one other message, a
+content-free `display` event: for the synthetic boxes the bridge's first
+presented frame (`on_first_presented`, `first_presented`), for a camera run
+the first frame the stage took, whatever it held (`run_camera`'s
+`on_first_frame`, `first_frame`), so the window never learns of a detection.
+After an L-D4 or L-D5 run the window asks the row's wearer checks
+(`display_guide.FLOW_QUESTIONS`), each about a part of the timeline only if
+that part's cue was shown (otherwise recorded `not_asked`); once the
+removal's cue was shown the watch waits for "Headset back on". The block's
+`first_presented_ns` is when the display started: the boxes' first
+presented frame, or a camera run's first frame taken, whatever it held.
+An unresponsive worker gets SIGTERM, then SIGKILL to the worker alone,
+never to its group, and is reaped (`RunWorker.kill`). The overlay bridge
+shares the worker's group (it is launched without a session of its own) and
+retires itself, paced, on the SIGTERM its parent's death sends it
+(`PR_SET_PDEATHSIG`); the window waits up to 13 s (`overlay.BRIDGE_EXIT_SECONDS`, the
+client's own wait for the bridge's paced retirement since #137) for the group to empty
+before it asks about the panel. The camera helper has a process group of
+its own and the presence watcher a session of its own; both end on their own
+bounds. The panel question and the watch follow, and a report or cue that
+arrives after that end is counted (`window.late_events`; the reader's own
+end of stream is not) and changes no page. Closing the window on any page
+after the run writes the report at once. The block's `start_up` holds a
+camera run's `bridge_ready_ms` and `first_frame_ms` counted from the
+bridge's launch (`basis: after_bridge_launch`), from the run's own report:
+the stage's `bridge` block now records `launched_ns` (set just after the
+output deadline, before the bridge starts) and `ready_ns` (its ready line
+taken); it is null for the boxes. `--window --step L-D5` is refused
+(`window_l_d5_waits_for_contract_100_s`) while the step's record allows less
+than the 100 s its timeline is laid for (item L25). A signal on any page, the Result page included, writes the report and
+leaves. A report directory that the group may write to is accepted for the
+hold file (only others' write permission is refused). A run that got past Start always ends with a saved report
+of its mode's schema holding the window block, the worker's own when it fits
+(`command.confirmation` set to `operator_window`), else one of the window's
+naming why (`window_worker_failed`, with the scope the run had built;
+`window_worker_ended_without_report`; `window_worker_report_invalid`;
+`window_worker_unresponsive` after Stop, SIGTERM and a second grace;
+`window_worker_not_launched`). The window always saves its report. A signal
+to the window (SIGQUIT included) writes the report as soon as the run's is in
+and leaves without Close; a closed window or a signal is reported by its own
+reason (`window_closed`, `signal`). When the run's cleanup is not confirmed,
+the window asks whether the panel is gone and keeps the watch. The parser
+takes no abbreviations (`allow_abbrev=False`), so the worker's command line
+is the window's less its exact options.
+
+What the worker's handshake establishes, and what it does not. The worker
+reads nothing until a token arrives on an inherited pipe, written by its
+parent with the parent's process id; it then accepts only lines carrying
+that token. That keeps a worker started by hand, or by the wrong process,
+from running by mistake. It is not an authentication: anyone who can run
+`camera_hud --window-worker --window-worker-fd 3` from a shell with a pipe on
+descriptor 3 carrying `{"token": <any 32 hex digits>, "window_pid": <the
+shell's pid>}` gets a worker with no window, no notices and no Start. Such a
+worker still needs a verifying one-run record, which it consumes before
+anything is launched, exactly as the terminal path does, and its report then
+says `confirmation: operator_window` although no window was shown. The
+binding is procedural, like the scope record itself.
 
 **`--solve-alignment DISPLAY_REPORT RECOGNITION_REPORT`** is offline and
 launches nothing: `alignment_solver.solve` on a `--synthetic-targets` report

@@ -411,7 +411,14 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual(options & {"--bridge", "--cameras", "--helper-arg", "--source", "--device", "--mirror",
                                     "--approve", "--yes", "--force", "--no-confirm", "--run-id"}, set())
         # Nor one that names a presence watcher or turns the watch off: a displayed camera run always holds it.
-        self.assertEqual({option for option in options if "presence" in option or "watch" in option}, set())
+        # The one option that says "watch" is the headset window's passthrough watch after the run (item L20): it
+        # takes 10 or 30 seconds and nothing about the presence watcher.
+        self.assertEqual({option for option in options if "presence" in option or "watch" in option},
+                         {"--watch-seconds"})
+        action, = [action for action in camera_hud.build_parser()._actions if "--watch-seconds" in action.option_strings]
+        self.assertEqual((action.dest, action.type), ("watch_seconds", int))
+        from sightcircuit.hud import display_guide
+        self.assertEqual(display_guide.WATCH_SECONDS, (10, 30))
         self.assertLessEqual({"--validate", "--synthetic-rows", "--synthetic-boxes", "--synthetic-targets",
                               "--synthetic-picture",
                               "--solve-alignment", "--dwell-seconds", "--camera", "--allow-hud-output",
@@ -460,8 +467,9 @@ class GuideAndTemplateTests(unittest.TestCase):
         # Validate; the strip's L-D3, L-D4 and L-D5; the panel's synthetic step and its camera step; the panel's
         # alignment targets (B4) and the solver, which reads two reports and launches nothing
         # (``tests/test_synthetic_targets.py`` checks both further); the canary's picture (L-D2,
-        # ``tests/test_synthetic_picture.py`` checks it further).
-        self.assertEqual(len(commands), 9)
+        # ``tests/test_synthetic_picture.py`` checks it further); and the headset window's two flows given (item L20:
+        # the boxes and L-D4 on the panel; L-D5 by window waits for item L25; ``tests/test_display_window.py``).
+        self.assertEqual(len(commands), 11)
         modes = []
         for arguments in commands:
             with self.subTest(arguments=arguments[:1]), contextlib.redirect_stderr(io.StringIO()):
@@ -502,9 +510,12 @@ class GuideAndTemplateTests(unittest.TestCase):
                     plan = synthetic_rows.schedule(args.seconds, args.stops, args.stop_seconds)
                     self.assertGreaterEqual(sum(value for kind, value in plan if kind == "rows"), 375)  # Row G9.
         self.assertEqual(modes, ["validate", "rows", "camera", "camera", "boxes", "panel", "targets", "solve",
-                                 "picture"])
+                                 "picture", "boxes", "panel"])
         # No documented command names a watcher or turns the watch off: there is no such option.
-        self.assertFalse([argument for arguments in commands for argument in arguments if "watch" in argument])
+        # (``--watch-seconds`` is the headset window's passthrough watch after the run, 10 or 30 s, not the presence
+        # watch; nothing else may say "watch".)
+        self.assertFalse([argument for arguments in commands for argument in arguments
+                          if "watch" in argument and argument != "--watch-seconds"])
         # The L-D5 command can pass row G10: under an ideal run (the label up from the bridge's ready until the
         # out_of_view cue, down for the cued pause, up again to the end) a contiguous 60 s window qualifies, even
         # when the bridge takes its whole ready wait and the client's bound ends the run that much early.
@@ -549,7 +560,7 @@ class GuideAndTemplateTests(unittest.TestCase):
         for sentence in ("This guide is a procedure, not an approval.", "Nothing here has run on the Frame.",
                          "not a cryptographic one", "No screen showing the Frame's desktop, the replay window or the "
                          "SteamVR mirror may be in the cameras' view", "no software path in this checkout touches it",
-                         "white service LED", "the 30 seconds count from then", "G2 recovery ready",
+                         "white service LED", "its seconds count from then", "G2 recovery ready",
                          "It is not an approval, it creates no record and it opens nothing",
                          # The watch, the panel's steps and the helper's rebuild (work-order item B5).
                          "Every `--camera` run holds the presence watch, on either layout",
@@ -589,8 +600,8 @@ class GuideAndTemplateTests(unittest.TestCase):
                 for args in (camera_hud.build_parser().parse_args(arguments)
                              for arguments in self.commands("scripts/camera_hud.py", ROTATION=rotation)[1:])
                 if not args.solve_alignment)}
-            self.assertEqual(len(runs), 7)
-            self.assertEqual(len(staged), 6)
+            self.assertEqual(len(runs), 7)  # The window's boxes and L-D4 runs ask what the terminal's ask.
+            self.assertEqual(len(staged), 6)  # L-D5's panel record waits with its window command (item L25).
             for arguments, (step, layout_id, mode) in zip(staged, expected):
                 with self.subTest(step=step, layout=layout_id, rotation=rotation):
                     args = stage_scope_record.build_parser().parse_args(arguments)
@@ -681,6 +692,16 @@ class GuideAndTemplateTests(unittest.TestCase):
 # The validation's picture part (item L21) shows the public seed picture, which must be fetched first; CI fetches it
 # before the suite run that may not skip.
 SEED_IMAGES = (ROOT / ".cache/sightcircuit/evaluation/darknet-horses.jpg").is_file()
+
+
+def window_parts(failing=()):
+    """A stand-in for ``camera_hud.validate_window``: the window flows run once, in the whole-path test and in
+    ``tests/test_display_window.py``; the tests that spoil parts in this process cannot reach the windows' workers,
+    so they take these parts, ``ok`` unless the flow is named in ``failing``."""
+    def part(flow, *_arguments):
+        return {**dict.fromkeys(camera_hud.WINDOW_PART), "status": "completed", "flow": flow,
+                "ok": flow not in failing}
+    return mock.patch.object(camera_hud, "validate_window", side_effect=part)
 
 
 @unittest.skipUnless(RUNNABLE and shutil.which("g++") and SEED_IMAGES,
@@ -785,8 +806,15 @@ class ValidateTests(unittest.TestCase):
         from sightcircuit.hud.contract import BOX_PANEL_CONFIG
         self.assertEqual(picture["tile_sha256"], still_panel.seed_tile(layout=BOX_PANEL_CONFIG)[1]["tile_sha256"])
         self.assertGreater(picture["presented_span_ms"], 2000)  # Fifteen updates and a stop of two seconds.
-        # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture.
-        self.assertEqual(report["schema_version"], 5)
+        # The headset window's three flows (item L20), offscreen: Start, the answers, the run, the watch, Close.
+        for name, answers, cues in (("window_boxes", 4, 0), ("window_l_d4", 4, 8), ("window_l_d5", 9, 8)):
+            part = report[name]
+            self.assertEqual((part["status"], part["ended_by"], part["confirmation"], part["answers_recorded"],
+                              part["cues_shown"], part["watch_state"], part["ok"]),
+                             ("completed", "run", "operator_window", answers, cues, "held", True), name)
+        # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture,
+        # 6 since the window's flows.
+        self.assertEqual(report["schema_version"], 6)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
 
     def test_validate_refuses_any_helper_that_does_not_describe_itself_as_the_fake(self):
@@ -819,7 +847,8 @@ class ValidateTests(unittest.TestCase):
         report = camera_hud.validate(self.helper, bridge=Path(self.directory.name) / "no-bridge")
         self.assertEqual((report["status"], report["reason"]), ("validation_failed", "overlay_bridge_missing"))
         camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
-        with mock.patch.object(camera_hud, "VALIDATION_HELPER_ARGS", ("--fake-scenario", "no_such_scenario")):
+        with mock.patch.object(camera_hud, "VALIDATION_HELPER_ARGS", ("--fake-scenario", "no_such_scenario")), \
+                window_parts():
             report = camera_hud.validate(self.helper)
         self.assertEqual((report["status"], report["reason"], report["camera"]["ok"], report["command"]["exit_code"]),
                          ("validation_failed", "camera_path_failed", False, 1))
@@ -828,7 +857,7 @@ class ValidateTests(unittest.TestCase):
         # and the validation's reason says what to run.
         from sightcircuit.hud import synthetic_picture
         missing = FileNotFoundError("still_panel_seed_image_missing: darknet-horses.jpg (run scripts/evaluate_detectors.py --fetch)")
-        with mock.patch.object(synthetic_picture, "seed_tile", side_effect=missing):
+        with mock.patch.object(synthetic_picture, "seed_tile", side_effect=missing), window_parts():
             report = camera_hud.validate(self.helper)
         self.assertEqual((report["status"], report["reason"], report["synthetic_picture"]["reason"],
                           report["synthetic_picture"]["requested"], report["command"]["exit_code"]),
@@ -857,7 +886,9 @@ class ValidateTests(unittest.TestCase):
             if options.get("boxes") or options.get("targets") or options.get("picture"):
                 report["stops"].update(expired=0)  # The panel was still up in the stop.
             return report
-        with mock.patch.object(camera_hud, "run_camera", camera), mock.patch.object(camera_hud, "run_synthetic_rows", rows):
+        # A window flow that fails fails the validation by its own name too (here the L-D5 window).
+        with mock.patch.object(camera_hud, "run_camera", camera), mock.patch.object(camera_hud, "run_synthetic_rows", rows), \
+                window_parts(failing=("camera_l_d5",)):
             report = camera_hud.validate(self.helper)
         self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
                          ("validation_failed", "camera_panel_path_failed", 1))
@@ -866,6 +897,9 @@ class ValidateTests(unittest.TestCase):
                                                                 "synthetic_targets", "synthetic_picture")},
                          {"camera": True, "camera_panel": False, "presence_end": False, "synthetic_rows": True,
                           "synthetic_boxes": False, "synthetic_targets": False, "synthetic_picture": False})
+        self.assertEqual((report["window_boxes"]["ok"], report["window_l_d4"]["ok"], report["window_l_d5"]["ok"]),
+                         (True, True, False))
+        self.assertEqual(camera_hud.failed_parts(report)[-1], "window_l_d5_failed")
         self.assertEqual((report["presence_end"]["status"], report["presence_end"]["ended_run"],
                           report["synthetic_boxes"]["status"], report["synthetic_boxes"]["stops_expired"]),
                          ("presence_ended", False, "completed", 0))
@@ -873,10 +907,9 @@ class ValidateTests(unittest.TestCase):
         # Each reason is its own part's: with only that part spoiled it is the one named.
         for spoiled, reason in ((("presence_end",), "presence_path_failed"), (("synthetic_boxes",), "synthetic_boxes_failed"),
                                 (("synthetic_targets",), "synthetic_targets_failed"),
-                                (("synthetic_picture",), "synthetic_picture_failed")):
-            parts = {name: {"ok": name not in spoiled} for name in ("camera", "camera_panel", "presence_end",
-                                                                    "synthetic_rows", "synthetic_boxes",
-                                                                    "synthetic_targets", "synthetic_picture")}
+                                (("synthetic_picture",), "synthetic_picture_failed"),
+                                (("window_l_d4",), "window_l_d4_failed")):
+            parts = {name: {"ok": name not in spoiled} for name, _ in camera_hud.VALIDATION_PARTS}
             self.assertEqual(camera_hud.failed_parts(parts)[0], reason)
         self.assertEqual(camera_hud.failed_parts({name: {"ok": True} for name in parts}), [])
 
@@ -902,7 +935,8 @@ class ValidateTests(unittest.TestCase):
         for name, change in (("no block", lambda report: report.update(boxes=None)),
                              ("no block at all", lambda report: report.pop("boxes")),
                              ("nothing sent", emptied), ("a box short", unsent)):
-            with self.subTest(spoiled=name), mock.patch.object(camera_hud, "run_camera", spoiled(change)):
+            with self.subTest(spoiled=name), mock.patch.object(camera_hud, "run_camera", spoiled(change)), \
+                    window_parts():
                 report = camera_hud.validate(self.helper)
             with self.subTest(spoiled=name):
                 self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
@@ -1809,6 +1843,27 @@ class OperatorDefectTests(DeviceModeCase):
                                  ("error", reason, [], "not_consulted", []))
         self.assertIsNone(camera_hud.runtime_dir_refusal())
 
+    def test_the_window_learns_of_the_first_frame_once_and_content_free_with_a_detector_that_finds_nothing(self):
+        # ``display: first_frame`` (the window block's ``first_presented_ns`` in a camera flow) is the first frame
+        # the stage took, whatever it held: a detector that never finds anything still starts the answers.
+        class FindsNothing(camera_hud.ValidationDetector):
+            def detect(self, image, threshold):
+                return camera_hud.DetectionResult((), 0.0)
+        calls = []
+        report = camera_hud.run_camera(dict(LIMITS), helper=self.helper, bridge=DEFAULT_BRIDGE, confirmed=True,
+                                       detector_factory=FindsNothing, validation_only=True,
+                                       on_first_frame=lambda: calls.append(time.monotonic_ns()))
+        self.assertEqual((report["status"], len(calls)), ("completed", 1))
+        self.assertGreater(report["pipeline"]["frames_processed"], 1)
+        self.assertEqual(report["results"]["results_with_rows"], 0)
+        # The run's start-up, as a window run's block carries it: the bridge's ready and the first frame, after the
+        # bridge's launch, where the output bound begins.
+        from sightcircuit.hud import display_guide
+        start_up = display_guide.start_up(report)
+        self.assertEqual(start_up["basis"], "after_bridge_launch")
+        self.assertLessEqual(0, start_up["bridge_ready_ms"])
+        self.assertLessEqual(start_up["bridge_ready_ms"], start_up["first_frame_ms"])
+
     def test_a_report_that_does_not_fit_its_schema_is_replaced_and_keeps_the_cleanup_and_the_scope(self):
         failure = ValueError("camera_hud_report_field_invalid:report.frames.sent")
         with mock.patch.object(camera_stage.CameraHudStage, "report", side_effect=failure):
@@ -2047,18 +2102,25 @@ class SignalTests(DeviceModeCase):
             self.assertTrue(self.log.exists() and "ShowOverlay" in self.log.read_text(), seen[-3000:])
             time.sleep(0.5)  # A few updates on the panel.
             act(master, shell)
+            # The terminal goes on being read, as a real one is, until the command has gone: the command prints its
+            # report after writing it, and a report larger than the terminal's buffer (about 19 KB unread) would
+            # otherwise hold the command in that print however cleanly the run ended.
+            def drain():
+                try:
+                    read_until(b"\x00", 0.05)
+                except (OSError, ValueError):  # The terminal was closed (the hang-up): nothing is left to read.
+                    time.sleep(0.05)
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline and not report_path.exists():
-                time.sleep(0.05)
+                drain()
             self.assertTrue(report_path.exists(), seen[-2000:])
-            time.sleep(0.2)  # The report is written before the command exits.
             pid = int(pid_file.read_text())
             for _ in range(100):
                 try:
                     os.kill(pid, 0)
                 except ProcessLookupError:
                     break
-                time.sleep(0.05)
+                drain()
             return json.loads(report_path.read_text()), [call["call"] for call in fake_vrclient.calls(self.log)], pid
         finally:
             with contextlib.suppress(OSError):

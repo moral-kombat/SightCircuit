@@ -336,6 +336,9 @@ class ObservedFrameClient(OverlayClient):
         self.frames_submitted = self.frames_replaced = self.frames_withdrawn = self.frames_expired_before_send = 0
         self.take_downs = self.shows = self.keepalives = 0
         self.first_frame = None  # The bridge's first-frame line, with ``read_ns``.
+        # When the bridge was launched (the output bound's origin, set just after the deadline) and when its ready line
+        # was taken, host monotonic: what the start-up took, for the reports (item L20).
+        self.launched_ns = self.ready_ns = None
         self.frames_sent_before_first_frame_line = None
         self.expiry_events, self.expiry_event_count = [], 0
         self.visibility_records = []
@@ -411,6 +414,7 @@ class ObservedFrameClient(OverlayClient):
             self._output_deadline = time.monotonic() + self.max_output_seconds
         if not self.binary.is_file() or not os.access(self.binary, os.X_OK):
             raise RuntimeError("Overlay bridge missing; run bash scripts/build_overlay_bridge.sh")
+        self.launched_ns = time.monotonic_ns()
         self.process = subprocess.Popen([str(self.binary), *launch_arguments(validation_only, layout)],
                                         stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, env=self.env, bufsize=0)
@@ -421,6 +425,7 @@ class ObservedFrameClient(OverlayClient):
             error = self.error or f"Overlay bridge did not initialize within {BRIDGE_READY_WAIT_SECONDS} seconds"
             self.close()
             raise RuntimeError(error)
+        self.ready_ns = time.monotonic_ns()
         self.writer = threading.Thread(target=self._write, daemon=True)
         self.writer.start()
         return self

@@ -95,7 +95,10 @@ HUD_OUTPUT, CAMERA_INPUT = "hud_output", "camera_input"  # The two uses, one per
 # soak step: 75 s of rows plus three stops; L-D4 the first displayed labels; L-D5 the 60-second acceptance; B4 the
 # panel's alignment targets, synthetic like L-D3 and kept apart from it by the step the run must name; L-D2 the
 # canary's public picture on the panel (owner decision of 2026-11-28), synthetic too: 130 s of updates documented.
-STEPS = {"L-D3": (SYNTHETIC, 120), "L-D4": (CAMERA_LEFT, 30), "L-D5": (CAMERA_LEFT, 90), "B4": (SYNTHETIC, 120),
+# L-D4 raised from 30 to 40 s by the owner on 2026-11-29 ("Yes, add 10 s to each (Recommended)"), so that SteamVR's
+# standby signal, 5 to 8 s after the headset comes off, lands inside the run. The same decision raises L-D5 to 100 s,
+# which waits for the helper's export contract, whose runs end at 90 s (``camera.contract.LIMITS``): L-D5 stays 90.
+STEPS = {"L-D3": (SYNTHETIC, 120), "L-D4": (CAMERA_LEFT, 40), "L-D5": (CAMERA_LEFT, 90), "B4": (SYNTHETIC, 120),
          "L-D2": (SYNTHETIC, 180)}
 USES = {SYNTHETIC: (HUD_OUTPUT,), CAMERA_LEFT: (HUD_OUTPUT, CAMERA_INPUT)}
 USE_BINARIES = {HUD_OUTPUT: manifest.BRIDGE, CAMERA_INPUT: manifest.CAMERA_HELPER}  # What each use launches.
