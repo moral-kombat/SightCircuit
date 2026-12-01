@@ -1813,8 +1813,7 @@ class OtherContractHelperTests(DeviceModeCase):
         export = report["source"]["export"]
         self.assertEqual((report["source"]["status"], report["source"]["reason"], export["status"], export["reason"]),
                          ("error", "contract_digest_mismatch", "refused", "contract_digest_mismatch"))
-        self.assertEqual((export["contract_digest"]["checkout"], export["contract_digest"]["helper"]),
-                         (native.contract_digest(), self.OTHER_DIGEST))
+        self.assertIn(f"it states {self.OTHER_DIGEST}, this checkout's is {native.contract_digest()}", export["error"])
         self.assertIsNone(export["supervision"])  # The helper gave its build facts and was not launched to export.
         self.assertEqual((report["frames"]["sent"], report["command"]["exit_code"], report["cleanup"]["ok"]), (0, 1, True))
         self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)

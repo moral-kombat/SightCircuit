@@ -28,7 +28,7 @@ import re
 from ..errors import SightCircuitError
 from ..frame import Frame
 from ..runtime import coredump
-from . import contract, native
+from . import contract
 
 READ_CHUNK = 1 << 20
 MAX_HEADER_DEPTH = 5  # The header object, acquisition_format, its planes list, a plane object, a scalar (``depth_of``).
@@ -178,7 +178,10 @@ class ExportReader:
         self.stream = _Descriptor(stream) if isinstance(stream, int) else stream
         # The ready's build.contract_digest must be this checkout's: a helper built from another contract text is
         # refused by name before any frame (the camera helper source checks --describe before launching, too).
-        self.contract_digest = native.contract_digest() if contract_digest is None else contract_digest
+        if contract_digest is None:
+            from . import native  # Imported when a reader is made, not by every importer of this module.
+            contract_digest = native.contract_digest()
+        self.contract_digest = contract_digest
         self.limits = dict(limits) if limits is not None else None
         self.ready = None
         self.end = None

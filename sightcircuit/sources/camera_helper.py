@@ -28,7 +28,10 @@ must state this checkout's ``native.contract_digest()``; a helper whose
 added to it), is refused with nothing launched for the export. Then the
 reader refuses a ``ready`` whose ``build.contract_digest`` differs, before any
 frame, as a second line: by then the helper has connected and activated its
-frame reader, which is why the first check comes first.
+frame reader, which is why the first check comes first. A command that arms
+a presence watch before the launch asks first (``prefetch_contract_digest``),
+so that the ``--describe`` run does not fall between the watch and the
+export; ``run_export`` then uses that answer once instead of asking again.
 
 ``CameraHelperSource`` (work-order item L5) wraps ``run_export`` as a frame
 source for ``Pipeline``: the left camera only, kind ``arcturus_camera``. No
@@ -43,7 +46,7 @@ import sys
 import threading
 import time
 
-from ..camera import contract, native
+from ..camera import contract
 from ..camera.export_reader import ExportReader, ExportRefused, frame_of
 from ..errors import SightCircuitError
 from ..pipeline import PERCENTILE_METHOD, nearest_rank
@@ -346,6 +349,38 @@ def described_contract_digest(path):
     return digest, "stated by --describe"
 
 
+_PREFETCHED = {}  # (resolved path, SHA-256 of the binary) -> (digest, detail): one prefetch, used by one run_export.
+_PREFETCH_LOCK = threading.Lock()
+
+
+def prefetch_contract_digest(binary):
+    """Ask the helper's ``--describe`` for its contract digest now, for the next ``run_export`` of this binary.
+
+    A command calls it before it arms anything timed (the presence watch), so
+    the describe run happens before, not between the watch and the launch.
+    The answer is kept for the binary's resolved path and file digest and is
+    used by one ``run_export`` (a replaced file is asked again); nothing is
+    refused here, and a path the source would refuse is left to it.
+    """
+    from ..camera import native
+    native.contract_digest()  # Imported and rendered now too, so the run's own comparison costs nothing timed.
+    try:
+        path = helper_path(binary)
+    except SightCircuitError:
+        return None
+    answer = described_contract_digest(path)
+    with _PREFETCH_LOCK:
+        _PREFETCHED[(path, helper_digest(path))] = answer
+    return answer
+
+
+def _stated_contract_digest(path, digest):
+    """The prefetched answer for this binary, used once, or a fresh ``--describe``."""
+    with _PREFETCH_LOCK:
+        answer = _PREFETCHED.pop((path, digest), None)
+    return answer if answer is not None else described_contract_digest(path)
+
+
 def new_export_report():
     return {"report_kind": "camera_helper_export", "schema_version": 1, "protocol": contract.PROTOCOL,
             "status": "not_started", "cleanup_ok": True, "images_saved": False, "pixels_in_report": False,
@@ -416,8 +451,9 @@ def run_export(binary, limits, cameras, *, on_frame, stop=None, extra_args=(), t
         report.update(status="error", reason="helper_digest_mismatch",
                       error="The helper binary is not the one the checkpoint manifest recorded")
         return report
+    from ..camera import native  # Here, not at import: the launch trampoline imports this module and needs none of it.
     expected = native.contract_digest()
-    stated, detail = described_contract_digest(path)
+    stated, detail = _stated_contract_digest(path, digest)
     report["contract_digest"] = {"checkout": expected, "helper": stated, "source": "describe", "detail": detail}
     if stated != expected:
         report.update(status="refused", reason=CONTRACT_DIGEST_MISMATCH,
@@ -509,8 +545,7 @@ EXPOSURE_OFFSET_DEFINITION = (
 SOURCE_STATUSES = ("not_started", "running", "completed", "stopped", "cancelled", "presence_ended", "error")
 # What the source's report keeps of the export report: counts, timings, the helper's identity and format metadata.
 # Left out on purpose: the diagnostic lines (the helper's hello record is among them) and the end packet's digests.
-EXPORT_FIELDS = ("status", "reason", "error", "frames_read", "helper_exit_code", "elapsed_ms", "cleanup_ok", "signal",
-                 "contract_digest")
+EXPORT_FIELDS = ("status", "reason", "error", "frames_read", "helper_exit_code", "elapsed_ms", "cleanup_ok", "signal")
 STREAM_FIELDS = ("status", "packets_read", "frames_read", "bytes_read", "frames_per_camera", "dropped_since_last_total",
                  "frames_delivered", "refusal")
 READY_FIELDS = ("protocol", "backend", "pixel_path", "delivered_format", "cameras", "limits", "confirmation")

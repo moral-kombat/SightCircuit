@@ -877,8 +877,8 @@ class CameraHelperSourceTests(unittest.TestCase):
                          ("contract_digest_mismatch", "error", "contract_digest_mismatch", 0))
         export = source.report()["export"]
         self.assertIsNone(export["supervision"])  # The helper was asked for its build facts only.
-        self.assertEqual((export["contract_digest"]["checkout"], export["contract_digest"]["helper"]),
-                         (native.contract_digest(), "1" * 64))
+        # The source's report keeps no digest field (no calibration-like field reaches it); its error names both.
+        self.assertIn(f"it states {'1' * 64}, this checkout's is {native.contract_digest()}", export["error"])
 
     def test_a_consumer_failure_while_the_helper_exports_stops_the_helper(self):
         """The detector raises on its second frame while the helper would go on for 20 s."""

@@ -751,8 +751,13 @@ paired window's camera half, which all launch the export through
    disconnects as on every refusal.
 
 The export report's `contract_digest` holds both digests (`checkout`,
-`helper`), where the helper's came from and why it is missing when it is; a
-refusal on the `ready` names both digests in its detail. The Python fake
+`helper`), where the helper's came from and why it is missing when it is
+(`capture.contract_digest` in `camera_recognize`'s report); the pipeline
+source's report, which keeps no digest field, and a refusal on the `ready`
+name both digests in their error text. `camera_recognize` (and so
+`camera_guide`'s worker) and `camera_hud --camera` ask the helper's
+`--describe` before they arm the presence watch, so that its run does not
+fall between the watch and the export, and the source uses that answer once. The Python fake
 producer (`sightcircuit/camera/fake_export.py`) and the test stand-in state
 this checkout's digest, never a silent null. `--hello` and `--probe-frames`
 have no Python route: they are run by hand, as the [probe

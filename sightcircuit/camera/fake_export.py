@@ -9,14 +9,31 @@ stand-in for ``sightcircuit-camera-helper --export-frames`` built on these
 builders. Nothing here touches a camera; the pixels are a synthetic gradient.
 """
 import json
+from pathlib import Path
+import re
 
-from . import contract, native
+from . import contract
 
 WIDTH, HEIGHT, STRIDE = 64, 48, 200  # Small frames with eight padding bytes per row (stride > width x 3).
 LIMITS = {"fps": 5, "max_seconds": 2, "max_frames": 6}
+
+
+def _header_contract_digest():
+    """``kContractDigest`` of this checkout's generated header, as the compiled helper reports it.
+
+    Read from the header, not rendered by ``native``, so the stand-in that writes these streams starts as fast as
+    it did; the tests and ``scripts/camera_contract_header.py --check`` hold the header to the Python contract.
+    """
+    header = Path(__file__).resolve().parents[2] / "tools/camera_export_protocol.hpp"
+    found = re.search(r'constexpr char kContractDigest\[\] = "([0-9a-f]{64})";', header.read_text())
+    if found is None:
+        raise ValueError("camera_contract_header_without_digest")
+    return found.group(1)
+
+
 # The build facts of a helper built from this checkout: its contract digest is this checkout's (the reader refuses
 # any other), never a silent None.
-BUILD = {"contract_digest": native.contract_digest(), "commit": "0000000000000000000000000000000000000000", "dirty": False,
+BUILD = {"contract_digest": _header_contract_digest(), "commit": "0000000000000000000000000000000000000000", "dirty": False,
          "sdk_release": {"source_revision": "fake", "agreement_version": "2026-11-08"}}
 ACQUISITION_FORMAT = {"drm_fourcc": "0x3231564e", "modifier": "0x0500000000000001", "plane_count": 2,
                       "planes": [{"offset": 0, "stride": 2464, "size": 6071296},

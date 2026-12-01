@@ -83,7 +83,8 @@ def install(directory, python=sys.executable, *, contract_digest=CHECKOUT_DIGEST
 
 def describe():
     """``--describe``: the build facts on stdout, as the helper writes them; no connect, no camera, exit 0."""
-    record = {"report_kind": "sightcircuit_camera_helper", "event": "describe", "backend": "fake",
+    # Its backend is named for what it is: the validate modes, which require the compiled fake, still refuse it.
+    record = {"report_kind": "sightcircuit_camera_helper", "event": "describe", "backend": "stand_in",
               "build_commit": fake_export.BUILD["commit"]}
     if DESCRIBED_DIGEST is not None:
         record["contract_digest"] = (fake_export.BUILD["contract_digest"] if DESCRIBED_DIGEST == CHECKOUT_DIGEST
