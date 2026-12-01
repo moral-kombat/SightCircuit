@@ -29,7 +29,9 @@ here feeds the live `Pipeline` or the HUD path. The command never builds the liv
 pipeline, opens no window and writes no image. A run against the helper's SDK
 build on the Frame is still a device step with its own approval, under the
 accepted passthrough rule (any wearer-visible passthrough change during a run
-or in the 30 seconds after stops the SDK track); nothing in this guide
+or in the 10 seconds after stops the SDK track; 30 seconds until the owner's
+decision of 2026-11-28, which keeps them only for the first run of each
+displayed step, and this command shows nothing); nothing in this guide
 approves one, and until one is approved the command runs only against the
 fake producer.
 

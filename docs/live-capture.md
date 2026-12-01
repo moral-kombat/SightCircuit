@@ -784,7 +784,9 @@ using the [device report template](templates/hud-device-validation-report.json):
 - p50, p95 and maximum input age, inference, processing and output age, using
   the report's declared units and timebase.
 - Wearer observations of the HUD, arrow direction, object-leaving-view expiry,
-  and normal passthrough/tracking during and for 30 seconds afterward.
+  and normal passthrough/tracking during the run and for the watch after it
+  (10 s; 30 s on the first run of each displayed step, the owner's rule of
+  2026-11-28).
 
 For the camera rows the entry carries no mask regions and no mapping. It adds
 the helper's ready and end records (format metadata only), the marks and the
