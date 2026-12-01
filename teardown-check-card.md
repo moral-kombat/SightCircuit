@@ -14,13 +14,20 @@ So the passthrough rule's stop is lifted for this one run only. Every camera run
 
 ## Pinned revision
 
-`main` at `f250af836f286e571721357acdf2b424c4f68019` (#133, #137, #138 and #139 merged; CI green on each pull request). Stay on it. Since #139 the camera export is version 3: the helper must be rebuilt before any camera command, or it is refused by name.
+`main` at `40d294fab140c9f22b8d4deac4ea81c91c13a278` (#133, #137, #138, #139, #140, #141 and #143 merged; CI green on each pull request). Stay on it. This replaces the earlier pin (`f250af8`); anything prepared at an earlier commit is redone at this one.
+
+What changed since the earlier pin, all of it rebuilt by Part 0:
+- #141: the bridge has no `--test-panel` mode any more (every spelling exits 64 before any OpenVR call). The `--fixed-hud` end that this check is about is #137's, unchanged.
+- #143: the watch sentence in the camera helper's notices changed by the owner's decision of 2026-11-30, so the contract digest moved to `947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b`. Since #139 the camera export is version 3. The helper must be rebuilt before any camera command. A helper built before #139 is refused by name; one built between #139 and #143 is not refused yet, so the rebuild is yours to do and to report (`build_commit` in `--describe`).
+- #140: documents only.
+
+This run opens no camera. The notice it shows is the synthetic boxes notice, unchanged.
 
 ## Part 0: preparation (no camera, nothing displayed)
 
 1. State: boot, OS build, SteamVR build, the usual counts and `record.sh` baseline; whether the camera service's socket is present (not needed for this run).
 2. Check out the pinned revision with a clean tree.
-3. Rebuild everything (the bridge, the watcher, the helper and the shm reader sources changed, and the camera export is now version 3):
+3. Rebuild everything (the bridge, the watcher, the helper and the shm reader sources changed since the Frame's last builds):
 
    ```bash
    bash scripts/build_camera_helper.sh --sdk DIR
@@ -39,9 +46,9 @@ So the passthrough rule's stop is lifted for this one run only. Every camera run
    ```
 
 6. Fetch the public seed images (checksum-pinned, from the project's evaluation set; the canary's validation part needs them): `.venv-replay/bin/python scripts/evaluate_detectors.py --fetch`.
-7. `.venv-replay/bin/python scripts/camera_hud.py --validate`: expect `validated`, exit 0.
+7. `.venv-replay/bin/python scripts/camera_hud.py --validate`: expect `validated`, exit 0. It took about 75 to 90 s in a cloud container; allow several minutes on the Frame's two cores.
 
-Report Part 0 to me in one message.
+Report Part 0 to me in one message, with the helper's and the bridge's `build_commit` and the new manifest's digest.
 
 ## Part 1: one synthetic boxes run, 30 s, no camera (owner's approval needed)
 
