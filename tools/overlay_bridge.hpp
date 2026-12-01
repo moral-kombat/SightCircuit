@@ -2,7 +2,7 @@
 // units share. overlay_bridge.cpp holds main() (argument parsing and the
 // connect, run, cleanup, report sequence); the four units are
 //   overlay_bridge_lifecycle.cpp  the stop flag, the watchdog phases, connect and close
-//   overlay_bridge_rendering.cpp  settings decoding, the test and marker images, upload, show and hide
+//   overlay_bridge_rendering.cpp  settings decoding, the marker image, upload, show and hide
 //   overlay_bridge_reporting.cpp  every protocol line: events, the watchdog message, the final report
 //   overlay_bridge_sensing.cpp    the clock, the stdin protocol, runtime events and visibility queries
 // Each Overlay member below names the unit that defines it. Shared helpers with

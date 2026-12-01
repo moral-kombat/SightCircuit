@@ -603,8 +603,10 @@ class FixedHudRuntimeTests(unittest.TestCase):
 
     def test_the_removed_test_panel_reaches_no_runtime_call(self):
         # The test panel's paced retirement was checked here (L23) until the mode was removed (L24): on the same
-        # fake runtime, every spelling of it is now an unknown mode, refused before any OpenVR call.
-        env = {**os.environ, **self.runtime_env, "FAKE_VR_LOG": str(Path(self.directory.name) / "panel.jsonl")}
+        # fake runtime, every spelling of it is now an unknown mode, refused before any OpenVR call. The fake
+        # logs a connect (Init, the interface lookups, Cleanup) only when asked, so it is asked here.
+        env = {**os.environ, **self.runtime_env, "FAKE_VR_LOG": str(Path(self.directory.name) / "panel.jsonl"),
+               "FAKE_VR_LOG_SYSTEM": "1"}
         for arguments in (("--test-panel", "--seconds", "1"), ("--test-panel",)):
             with self.subTest(arguments=arguments):
                 result = run_process([str(DEFAULT_BRIDGE), *arguments], capture_output=True, text=True, env=env,
