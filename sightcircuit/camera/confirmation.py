@@ -196,8 +196,8 @@ def window_notice(notice, *, last=True):
 
 
 # ---- the paired window's last page (work-order item L20, part 2) ----------------------------------------------------
-# PROPOSED, NOT APPROVED: put to the owner by the coordinator with PR #142's pages (wording revised by the
-# coordinator on 2026-12-01). The canary and the targets by window
+# PROPOSED, NOT APPROVED: put to the owner by the coordinator with PR #142's pages (final proposed wording,
+# the coordinator's of 2026-12-01). The canary and the targets by window
 # put a camera run without display beside the display under one Start, so three sentences of the display's approved
 # notice, shown on the page in front of that Start, would be false of what Start does: that no camera is opened, that
 # nothing but this run's report is saved, and that Start starts this one run. ``paired_window_notice`` derives the
@@ -211,23 +211,27 @@ PAIRED_START = {
                 "and creates no scope record."),
 }
 PAIRED_CAMERA = {
-    "picture": ("It is a public test picture from the project's evaluation set and comes from no camera. The camera "
-                "run described on the previous page runs beside it: it starts once the picture is up, shows nothing "
-                "in the headset, and nothing from it is shown in this window until both runs have ended."),
-    "targets": ("The boxes are drawn here and come from no camera. The camera run described on the previous page "
-                "runs beside it: it starts once the first box is up, shows nothing in the headset, and nothing from "
-                "it is shown in this window until both runs have ended."),
+    "picture": ("It is a public test picture from the project's evaluation set and comes from no camera. A camera run "
+                "of the kind the previous page calls a recognition command runs beside it: it starts once the picture "
+                "is up, shows nothing in the headset, and nothing it detects is shown in this window until both runs "
+                "have ended."),
+    "targets": ("The boxes are drawn here and come from no camera. A camera run of the kind the previous page calls a "
+                "recognition command runs beside it: it starts once the first box is up, shows nothing in the "
+                "headset, and nothing it detects is shown in this window until both runs have ended."),
 }
 PAIRED_SAVED = {
     "picture": ("Nothing is saved but two reports: this run's report of counts, timings and which picture was shown, "
                 "together with any counts worked out from the camera run, printed on this terminal and written to "
-                "the file you named with --report; and the camera run's report, as the previous page describes it, "
-                "written to the file you named with --camera-report."),
+                "the file you named with --report; and the camera run's report, as the previous page describes it "
+                "for a recognition command, written to the file you named with --camera-report."),
     "targets": ("Nothing is saved but two reports: this run's report of counts and timings, together with any "
                 "alignment result worked out from the two runs, printed on this terminal and written to the file you "
-                "named with --report; and the camera run's report, as the previous page describes it, written to the "
-                "file you named with --camera-report."),
+                "named with --report; and the camera run's report, as the previous page describes it for a "
+                "recognition command, written to the file you named with --camera-report."),
 }
+# What none of the page may still say once the three sentences are replaced: a notice punctuated otherwise (say
+# "... no camera. No camera is opened ...") would leave part of a replaced sentence behind, so it is refused.
+PAIRED_LEFT_OVER = ("no camera is opened", "nothing is detected", "nothing is saved but the report", "this one run")
 # The sentence each replacement takes the place of, by how it begins in the approved notice.
 PAIRED_REPLACED = {"picture": ("It is a public test picture", "Nothing is saved but"),
                    "targets": ("The boxes are drawn here", "Nothing is saved but")}
@@ -240,6 +244,12 @@ def paired_window_notice(notice):
     kind = {SYNTHETIC_PICTURE_NOTICE: "picture", SYNTHETIC_TARGETS_NOTICE: "targets"}.get(notice)
     if kind is None:
         raise ValueError("only the canary's and the targets' notices have a paired page")
+    return paired_page(notice, kind)
+
+
+def paired_page(notice, kind):
+    """The derivation itself, for ``kind`` ``picture`` or ``targets`` (``paired_window_notice`` passes only the two
+    approved notices; the checks take any text, so that a notice worded otherwise is refused, not half replaced)."""
     text = window_notice(notice)
     sentences = text.split(". ")
     for start, new in zip(PAIRED_REPLACED[kind], (PAIRED_CAMERA[kind], PAIRED_SAVED[kind])):
@@ -250,7 +260,11 @@ def paired_window_notice(notice):
     text = ". ".join(sentences)
     if text.count(WINDOW_START) != 1:
         raise ValueError("the notice no longer holds the window's Start sentence once")
-    return text.replace(WINDOW_START, PAIRED_START[kind])
+    text = text.replace(WINDOW_START, PAIRED_START[kind])
+    left = [phrase for phrase in PAIRED_LEFT_OVER if phrase in text.lower()]
+    if left:
+        raise ValueError(f"part of a replaced sentence is left on the page: {left[0]!r}")
+    return text
 
 
 def paired_bounds(display_bounds, camera_bounds_line):

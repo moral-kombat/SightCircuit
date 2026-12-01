@@ -1299,15 +1299,17 @@ class CameraHalf:
     presence watch before the helper is launched and refuses to read the
     camera if the watch cannot be armed), launched by the headset window
     with a token as ``camera_guide``'s window launches it, and told the same
-    things: the run (``guided_run.Config.spec``, with the helper's and the
-    watcher's digests taken before the window opened, so that files changed
-    afterwards are refused), the script's marks and a stop. It opens no
+    things: the run (``guided_run.Config.spec``, with the manifest's own
+    digests of the helper and the watcher, so that a file that differs from
+    them at the launch is refused), the script's marks and a stop. It opens no
     display and never reaches the bridge. Its report is ``camera_guide``'s,
     with that command's ``guide`` block, saved to its own file
     (``--camera-report``) when the window ends; the solver and the canary's
     reading take it as it is. During the run the window shows ``Guide.view``'s
-    instruction, a function of the script and the clock; nothing the camera
-    run reports is shown or saved by the window before both runs have ended.
+    instruction, a function of the script, the camera reader's ready time and
+    the clock, and once the camera run has ended one line saying so; nothing
+    the camera run detects is shown or saved by the window before both runs
+    have ended.
     """
     WAIT_TEXT = guided_run.INTERRUPTED_TEXT  # camera_guide's words while a helper not proven ended runs out its bound.
 
@@ -1501,17 +1503,18 @@ class CameraHalf:
                                   "status": camera_stage._identifier(report.get("status"), None),
                                   "reason": camera_stage._identifier(report.get("reason"), None),
                                   "cleanup_ok": report.get("cleanup_ok") if type(report.get("cleanup_ok")) is bool
-                                  else None},
+                                  else None, "helper_launched": display_guide.helper_launched(report)},
                 "camera_started_ns": self.started_ns, "camera_ready_ns": self.ready_ns, "ended_pair": ended_pair,
                 "canary": canary, "alignment": alignment, "camera_derived": derived,
                 "camera_data": display_guide.PAIRED_CAMERA_DATA[self.flow] if derived else None}
 
 
 def camera_half_config(flow, args, report_path, *, helper, watcher, validation=False, helper_args=(), scale=1.0,
-                       env=None, **timing):
+                       env=None, helper_sha256=None, watcher_sha256=None, **timing):
     """``guided_run.Config`` for a paired flow's camera half: the flow's script and target, that command's
     bounds (``guided_run.run_limits``: at most 30 s and 300 frames), the left camera, the region and rotation, and
-    the helper's and the watcher's SHA-256 taken now, where their paths are resolved, before the window opens."""
+    the helper's and the watcher's expected SHA-256: on the device path the manifest's own pins (``paired_camera``),
+    for ``--validate`` the files' digests taken now."""
     _, script, target = display_guide.PAIRED[flow]
     region = None
     if args["region"] is not None or args["rotation"]:
@@ -1521,7 +1524,8 @@ def camera_half_config(flow, args, report_path, *, helper, watcher, validation=F
                                limits=guided_run.run_limits(script, args["seconds"]), target=target,
                                helper_args=tuple(helper_args), validation=validation, presence_watcher=str(watcher),
                                region=region, rotation=args["rotation"], scale=scale, worker_env=dict(env or {}),
-                               helper_sha256=file_sha256(helper), presence_watcher_sha256=file_sha256(watcher),
+                               helper_sha256=helper_sha256 or file_sha256(helper),
+                               presence_watcher_sha256=watcher_sha256 or file_sha256(watcher),
                                **timing)
 
 
@@ -1548,9 +1552,11 @@ def window_config(prepared, flow, worker_argv, *, hold=None, watch_seconds=displ
         """The window's final report: the worker's own report with the window's block when it fits the mode's
         schema; else a report of the window's, status ``error``, that keeps the block and names why (``reason``,
         or ``window_worker_report_invalid`` with the worker's own status and reason in the command block)."""
-        # A paired run (item L20 part 2): the camera half opened the camera once it was started, though the panel
-        # showed nothing camera-derived (``camera_derived`` stays about the panel, false by construction).
-        opened = isinstance(block.get("paired"), dict) and block["paired"].get("camera_started_ns") is not None
+        # A paired run (item L20 part 2): the camera was opened when the camera half's helper was launched for the
+        # export (``paired.camera_report.helper_launched``, from the camera report), not when the half was merely
+        # started; the panel showed nothing camera-derived (``camera_derived`` stays about the panel, false).
+        paired = block.get("paired") if isinstance(block.get("paired"), dict) else {}
+        opened = (paired.get("camera_report") or {}).get("helper_launched") is True
         if report is not None and reason is None:
             # The run's start-up, from its own report (the bridge's ready and the first frame after its launch).
             report = {**report, "window": {**block, "start_up": display_guide.start_up(report)}}
@@ -2028,8 +2034,16 @@ def paired_camera(parser, args):
     refusal = runtime_dir_refusal()
     if refusal is not None:
         parser.error(f"the camera half: {refusal}")
+    # The digests the camera half's launch is held to: the manifest's own pins for the two files, so that a file
+    # changed at any time after the manifest was written, before the window or after, is refused at the launch.
+    facts = scope.read_manifest(args.manifest)
+    pins = (facts or {}).get("pins") or {}
+    digests = (pins.get(manifest.CAMERA_HELPER), pins.get(manifest.PRESENCE_WATCHER))
+    if not all(type(value) is str and len(value) == 64 for value in digests):
+        parser.error("the camera half: the manifest records no digest for the camera helper and the presence watcher")
     config = camera_half_config(flow, {"region": region, "rotation": rotation, "seconds": args.camera_seconds},
-                                report_path, helper=helper, watcher=watcher)
+                                report_path, helper=helper, watcher=watcher, helper_sha256=digests[0],
+                                watcher_sha256=digests[1])
     # The detector, as --camera checks it, before anything is asked and the record spent: one that cannot load, or
     # lacks the flow's class, never shows the panel for nothing.
     try:

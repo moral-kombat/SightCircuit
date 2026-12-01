@@ -928,9 +928,10 @@ path's own command line, the camera half's options and opt-in removed
 --worker`), launched through `camera/guided_run.py` (the run side moved out
 of `camera_guide`: `Config` and its `spec`, `run_limits`, `Worker`, the
 deadlines, the unstarted and interrupted reports, so that no command imports
-another), with the helper and watcher the manifest pins and their SHA-256
-taken before the window opens, handed through the worker to
-`camera_recognize.recognize`, which refuses files changed since. Its report
+another), with the helper and watcher the manifest pins, held to the
+manifest's own SHA-256 for each (read from `--manifest` before the window
+opens), handed through the worker to `camera_recognize.recognize`, which
+refuses a file that differs at the launch. Its report
 is the recognition report (its frame, `new_report` and `write_report`, now
 in `camera/recognition_report.py`) with `camera_guide`'s `guide` block,
 written to `--camera-report`, whose name the report's Camera Data statement
@@ -945,7 +946,10 @@ reader-ready times, which half ended the pair, and after a clean camera end
 the canary's counts (from each frame's `labels`) or the solver's result in
 numbers, with `camera_derived: true` and a `camera_data` name saying which
 when it holds either. In a paired run the top-level `camera_opened` is true
-once the camera half was started; the top-level `camera_derived` stays about
+when the camera half's helper was launched for the export
+(`paired.camera_report.helper_launched`, from the camera report's
+`capture.supervision.worker_pid`), and false when the half was refused or
+failed before that; the top-level `camera_derived` stays about
 what the panel showed and is false by construction. The second notice page
 is `confirmation.paired_window_notice`, derived from the approved notice
 (proposed to the owner, not approved).

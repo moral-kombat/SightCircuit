@@ -79,9 +79,9 @@ class Config:
     # Item L18. The release file's path, or None for a window whose Start is not held; the worker is not told.
     hold_start: Path | None = None
     hold_timeout_seconds: float = guidance.HOLD_TIMEOUT_SECONDS  # Shorter only in the checks.
-    # Item L20 part 2: the helper's and the watcher's SHA-256, taken where their paths were resolved (before the
-    # headset window opened); the worker hands them to the run, which refuses a file that changed since. None in
-    # camera_guide's own window, whose spec is then what it was.
+    # Item L20 part 2: the SHA-256 the helper and the watcher must have (camera_hud's headset window passes the
+    # checkpoint manifest's); the worker hands them to the run, which refuses a file that differs at the launch.
+    # None in camera_guide's own window, whose spec is then what it was.
     helper_sha256: str | None = None
     presence_watcher_sha256: str | None = None
 

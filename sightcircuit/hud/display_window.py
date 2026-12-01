@@ -46,8 +46,10 @@ bridge has presented the display's first update (the content-free signal),
 so that no camera frame is taken before the panel first showed something
 (frames in a scheduled pause or after an early display end are still taken)
 and a display that never came up never opens the camera. During the run the
-window shows the camera half's script as text (``camera.guide.Guide``: the
-script and the clock, nothing else). Stop ends both, the display first. The
+window shows the camera half's script as text (``camera.guide.Guide``: a
+function of the script, the camera reader's ready time and the clock), and
+once the camera run has ended one line saying so; nothing the camera run
+detects is shown or saved before both runs have ended. Stop ends both, the display first. The
 display half ending while the camera half runs ends the camera half; the
 camera half failing or refusing ends the display half; the camera half
 ending on its own bound leaves the display to its own. The pages after the
@@ -764,9 +766,13 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
         def after_reports(self):
             """Both halves have reported (or the only half): the pages after the run, or the report at once. A camera
             half whose helper is not proven ended holds the pages and the watch until its own bound has certainly
-            passed, as ``camera_guide``'s window does (a signal or a closed window still writes the report at once)."""
+            passed, as ``camera_guide``'s window does. Only an end that writes the report now is exempt: a signal, or
+            a closed window whose display cleanup is confirmed (a close with an unconfirmed cleanup still asks about
+            the panel and watches, so it waits too)."""
+            closing_now = (self.ended_by == flows.ENDED_CLOSED and self.report is not None
+                           and flows.cleanup_confirmed(self.report))
             if (self.camera is not None and self.camera.waiting_for_helper(clock())
-                    and self.ended_by != flows.ENDED_SIGNAL and self.ended_by != flows.ENDED_CLOSED):
+                    and self.ended_by != flows.ENDED_SIGNAL and not closing_now):
                 self.show_phase(PHASE_INTERRUPTED)
                 return
             self.pages_after_run()

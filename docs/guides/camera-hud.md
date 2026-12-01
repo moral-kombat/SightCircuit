@@ -1192,10 +1192,10 @@ applies; what part 2 adds:
   takes the window's watch (10 or 30 s) and the seconds it counted.
 - **What the window shows.** During the run: the camera half's script as
   text (the panel alone, then the print; or hold the bottle in the box),
-  which is a function of the script and the clock only, and Stop; once the
-  camera run has ended, a line saying so (the picture or the boxes go on
-  until the run ends). Nothing the camera run reports is shown or saved by
-  the window before both runs have ended. Afterwards
+  which is a function of the script, the camera reader's ready time and the
+  clock, and Stop; once the camera run has ended, one line saying so (the
+  picture or the boxes go on until the run ends). Nothing the camera run
+  detects is shown or saved by the window before both runs have ended. Afterwards
   the result page gives the camera run's end and, for the canary, the
   counts: camera frames taken while only the picture was shown and how many
   had a horse, the same while the print was held, and frames outside the

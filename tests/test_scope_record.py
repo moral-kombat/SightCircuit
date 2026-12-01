@@ -2198,10 +2198,10 @@ class LayoutBindingTests(ScopeCase):
             self.assertNotIn(absent, still)  # The validation stream through ``OverlayClient``: no launch of its own.
         # camera_hud spells the fixed-HUD mode once, as its reports' ``bridge_mode`` value; the gated launch takes the
         # mode from observed_frames. Counted from the parsed source, so the quotes it is written in do not matter.
-        tree = ast.parse((ROOT / "sightcircuit/commands/camera_hud.py").read_text())
-        spellings = [node for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)
-                     and "--fixed-hud" in re.split(r"[\s\"'=,\[\]()]+", node.value)]
-        self.assertEqual(len(spellings), 1)
+        text = (ROOT / "sightcircuit/commands/camera_hud.py").read_text()
+        self.assertEqual(fixed_hud_spellings(text), 1)
+        for mutant in ('\nMODE = b"--fixed-hud"\n', "\nMODE = '--fixed-hud'\n", '\nMODE = "x --fixed-hud"\n'):
+            self.assertEqual(fixed_hud_spellings(text + mutant), 2, mutant)  # Bytes and either quote are counted.
 
     def test_no_route_outside_camera_hud_reaches_a_real_output_mode_of_the_bridge(self):
         # Work-order item L24 (owner, 2026-11-29): camera_hud under a one-run record is the only way to show
@@ -2308,6 +2308,16 @@ SHELL_MODE = re.compile(r"(?:^|[\s\"'=,\[(])--(?:stdin|fixed-hud|test-panel|cali
                         r"|overlay)(?![\w-])")
 SHELL_STEM = re.compile(r"(?<![\w-])(?:stdin|fixed-hud|test-panel|calibration-marker|allow-calibration-output)(?![\w-])")
 SHELL_BUILT_OPTION = re.compile(r"(?:^|[\s\"'=,\[(])--\$")
+
+
+def fixed_hud_spellings(text):
+    """How many str or bytes constants of a Python source spell the fixed-HUD mode as a token, whatever the quotes."""
+    found = 0
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+            value = node.value if isinstance(node.value, str) else node.value.decode("latin-1")
+            found += "--fixed-hud" in re.split(r"[\s\"'=,\[\]()]+", value)
+    return found
 
 
 def spelled(node):

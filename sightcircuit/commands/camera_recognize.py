@@ -308,10 +308,11 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
     ``create_detector`` for the scan's models (the checks' stand-ins), the
     run's own included unless a ``detector_factory`` gives that one.
 
-    ``helper_sha256`` and ``watcher_sha256``, when given, are digests taken
-    earlier (``camera_hud``'s headset window takes them before it opens): a
-    helper or watcher that no longer matches is refused by the source's and
-    the watch's own checks, as under a scope record.
+    ``helper_sha256`` and ``watcher_sha256``, when given, are the digests the
+    files must have (``camera_hud``'s headset window passes the checkpoint
+    manifest's): a helper or watcher that does not match is refused by the
+    source's and the watch's own checks before it is launched, as under a
+    scope record.
     ``presence_watcher`` names the ``sightcircuit-presence-watcher`` binary
     (the helper's path rules). When given, the watch is armed before the
     helper is launched and the run does not read the camera without it:

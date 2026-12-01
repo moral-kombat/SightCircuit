@@ -832,10 +832,10 @@ class ValidateTests(unittest.TestCase):
             part = report[name]
             self.assertEqual((part["status"], part["ended_by"], part["confirmation"], part["watch_state"],
                               part["camera_status"], part["camera_script"], part["camera_report_saved"],
-                              part["camera_validation_only"], part["camera_started_after_display"],
-                              part["ended_pair"], part["ok"]),
+                              part["camera_validation_only"], part["camera_presence_armed"],
+                              part["camera_started_after_display"], part["ended_pair"], part["ok"]),
                              ("completed", "run", "operator_window", "held", "recognized", script, True, True, True,
-                              "neither", True), name)
+                              True, "neither", True), name)
         self.assertGreater(report["window_canary"]["canary_frames"], 0)
         self.assertEqual(report["window_targets"]["alignment_status"], "refused")
         # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture,
@@ -938,6 +938,29 @@ class ValidateTests(unittest.TestCase):
             parts = {name: {"ok": name not in spoiled} for name, _ in camera_hud.VALIDATION_PARTS}
             self.assertEqual(camera_hud.failed_parts(parts)[0], reason)
         self.assertEqual(camera_hud.failed_parts({name: {"ok": True} for name in parts}), [])
+        # A paired flow whose camera half ran without its presence watch armed fails by its own name (review of #142,
+        # item F): its part is made by ``paired_part`` from the saved camera report, here with the watch unarmed.
+        from sightcircuit.camera import guided_run
+        from sightcircuit.hud import display_guide
+        with tempfile.TemporaryDirectory() as directory:
+            camera = guided_run.Config(script="canary", helper="h", report_path=Path(directory) / "camera.json",
+                                       limits=guided_run.run_limits("canary"), validation=True)
+            first = 1_000_000_000
+            config = type("Config", (), {"flow": display_guide.FLOW_CANARY})()
+            for armed, expected in ((True, True), (False, False)):
+                camera.report_path.unlink(missing_ok=True)
+                camera.report_path.write_text(json.dumps({"status": "recognized", "presence_watch": {"armed": armed},
+                                                          "guide": {"script": "canary", "validation_only": True}}))
+                window = {"first_presented_ns": first, "paired": {
+                    "camera_started_ns": first + 1, "ended_pair": "neither", "canary": {"frames": 5},
+                    "alignment": None, "camera_report": {"saved": True}}}
+                part = camera_hud.paired_part({**dict.fromkeys(camera_hud.WINDOW_PART), "ok": True,
+                                               "_report": {"window": window}}, config, camera)
+                with self.subTest(armed=armed):
+                    self.assertEqual((part["camera_presence_armed"], part["ok"]), (armed, expected))
+            parts = {name: {"ok": True} for name, _ in camera_hud.VALIDATION_PARTS}
+            parts["window_canary"] = part
+            self.assertEqual(camera_hud.failed_parts(parts), ["window_canary_failed"])
 
     def test_validate_fails_its_panel_part_by_name_when_the_boxes_block_is_missing_or_says_nothing_was_sent(self):
         # The panel's pass is judged on its boxes block: without the block, or with one that counts nothing
