@@ -66,6 +66,7 @@ HELPER_UNPROTECTED = "helper_core_files_not_prevented"
 MAX_HELPER_BYTES = 256 * 1024 * 1024  # Largest binary hashed for the report.
 DESCRIBE_FLAG = "--describe"  # Build facts only: the helper connects nothing, opens no camera and makes no SDK call.
 DESCRIBE_TIMEOUT_SECONDS = 10
+DESCRIBE_POLL_SECONDS = 0.05  # How often a running --describe looks at the caller's abort.
 MAX_DESCRIBE_BYTES = 65536
 CONTRACT_DIGEST_MISMATCH = "contract_digest_mismatch"  # Also the reader's reason for a ``ready`` of another contract.
 EXEC_FAILED_EXIT = 127
@@ -318,23 +319,36 @@ class FrameReader(threading.Thread):
         return report
 
 
-def described_contract_digest(path):
+def described_contract_digest(path, abort=None):
     """The contract digest the helper's ``--describe`` record states: ``(digest, detail)``.
 
     ``digest`` is None when the helper states none (a helper built before
     ``--describe`` carried it), when the record is missing or malformed, or
-    when the run failed; ``detail`` says which. ``--describe`` connects
-    nothing, opens no camera and makes no SDK call.
+    when the run failed, timed out or was ended by ``abort`` (an object with
+    ``is_set()``, looked at every ``DESCRIBE_POLL_SECONDS``); ``detail`` says
+    which. ``--describe`` connects nothing, opens no camera and makes no SDK
+    call.
     """
     try:
-        completed = subprocess.run([path, DESCRIBE_FLAG], stdin=subprocess.DEVNULL, capture_output=True,
-                                   timeout=DESCRIBE_TIMEOUT_SECONDS)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return None, f"--describe did not complete: {type(error).__name__}"
-    if completed.returncode != 0:
-        return None, f"--describe exited {completed.returncode}"
+        process = subprocess.Popen([path, DESCRIBE_FLAG], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL)
+    except OSError as error:
+        return None, f"--describe did not start: {type(error).__name__}"
+    deadline = time.monotonic() + DESCRIBE_TIMEOUT_SECONDS
+    while True:
+        try:
+            stdout, _ = process.communicate(timeout=DESCRIBE_POLL_SECONDS)
+            break
+        except subprocess.TimeoutExpired:
+            stopped = abort is not None and abort.is_set()
+            if stopped or time.monotonic() >= deadline:
+                process.kill()
+                process.communicate()
+                return None, "--describe was stopped" if stopped else "--describe did not complete in time"
+    if process.returncode != 0:
+        return None, f"--describe exited {process.returncode}"
     records = []
-    for line in completed.stdout[:MAX_DESCRIBE_BYTES].decode("utf-8", "replace").splitlines():
+    for line in stdout[:MAX_DESCRIBE_BYTES].decode("utf-8", "replace").splitlines():
         try:
             record = json.loads(line)
         except ValueError:
@@ -353,13 +367,15 @@ _PREFETCHED = {}  # (resolved path, SHA-256 of the binary) -> (digest, detail): 
 _PREFETCH_LOCK = threading.Lock()
 
 
-def prefetch_contract_digest(binary, *, expected_sha256=None):
+def prefetch_contract_digest(binary, *, expected_sha256=None, abort=None):
     """Ask the helper's ``--describe`` for its contract digest now, for the next ``run_export`` of this binary.
 
     ``expected_sha256``, when given (the checkpoint manifest's pin), is
     compared with the file's digest first: a binary that is not the pinned
     one is never executed, and ``run_export`` refuses it as before
-    (``helper_digest_mismatch``) with nothing launched.
+    (``helper_digest_mismatch``) with nothing launched. ``abort`` ends a
+    running ``--describe`` early (``described_contract_digest``); a stopped
+    one is not kept.
 
     A command calls it before it arms anything timed (the presence watch), so
     the describe run happens before, not between the watch and the launch.
@@ -374,7 +390,9 @@ def prefetch_contract_digest(binary, *, expected_sha256=None):
         key = (path, helper_digest(path))
         if expected_sha256 is not None and key[1] != expected_sha256:
             return None
-        answer = described_contract_digest(path)
+        answer = described_contract_digest(path, abort)
+        if abort is not None and abort.is_set():
+            return None
     except Exception:  # Only a head start: run_export asks again, and refuses or fails by name, as without it.
         return None
     with _PREFETCH_LOCK:

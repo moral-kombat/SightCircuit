@@ -728,9 +728,10 @@ Since 2026-12-01 (the coordinator's decision after the review of the notices
 of 2026-11-30; the version is not bumped for it) a helper whose contract
 digest differs from this checkout's (`native.contract_digest()`) is refused
 by name, `contract_digest_mismatch`, by every command that exports frames:
-`camera_recognize`, `camera_guide`'s worker, `camera_hud --camera` and the
-paired window's camera half, which all launch the export through
-`run_export` in `sightcircuit/sources/camera_helper.py`. It is checked twice:
+`camera_recognize`, `camera_guide`'s worker and `camera_hud --camera`, which
+all launch the export through `run_export` in
+`sightcircuit/sources/camera_helper.py` (the paired window's camera half
+comes with #142 and launches it the same way). It is checked twice:
 
 1. **Before the export is launched.** Right after the binary's SHA-256 is
    taken (and compared with the checkpoint manifest's, under a scope
@@ -742,13 +743,16 @@ paired window's camera half, which all launch the export through
    launched for the export: the helper has only printed its build facts and
    exited.
 2. **On the `ready` packet**, as a second line: the reader compares
-   `build.contract_digest` and refuses before any frame. By the time the
-   `ready` arrives the helper has connected, read its start control state
-   and activated its frame reader (under `--pixel-path auto` it has also
-   acquired one frame set and released it unexported), so this line is
-   reached only by a helper whose `--describe` and `ready` disagree. The
-   source then stops it with SIGTERM, and it deactivates its reader and
-   disconnects as on every refusal.
+   `build.contract_digest` and refuses at packet 1, before it reads any
+   frame. By the time the `ready` arrives the helper has connected, read its
+   start control state and activated its frame reader (under
+   `--pixel-path auto` it has also acquired one frame set and released it
+   unexported), so this line is reached only by a helper whose `--describe`
+   and `ready` disagree. The helper does not wait for the reader: in the
+   cloud check with the compiled fake it had acquired two frame sets and
+   written one frame into the pipe, unread, before the source's SIGTERM
+   reached it; it then deactivates its reader and disconnects as on every
+   refusal. No frame reaches the detector or any report.
 
 The export report's `contract_digest` holds both digests (`checkout`,
 `helper`), where the helper's came from and why it is missing when it is
@@ -764,9 +768,18 @@ nothing is launched), after the watcher's digest has been compared with the
 manifest's (a wrong watcher launches nothing, this `--describe` included)
 and only if the helper's file digest is the manifest's (a helper that is not
 the pinned one is never executed; it is refused `helper_digest_mismatch` as
-before). A refusal by contract digest there therefore finds the record
-spent, as a refusal by the helper's file digest does; a correct run launches
-the pinned helper's `--describe`, then the pinned watcher, then the export. The Python fake
+before). After the `--describe` the watcher is hashed again before it is
+launched, and the run's stop (or a signal) ends a running `--describe` and
+the arming with no watcher launched. The order of launches is:
+
+- a run that passes: the pinned helper's `--describe`, the pinned watcher,
+  the overlay bridge, then the export;
+- a helper of another contract: the pinned helper's `--describe` and
+  nothing else. The run ends `error`/`contract_digest_mismatch`, with no
+  watcher, no bridge and no export, and the report's `command.remedy` is
+  `rebuild_camera_helper` (the report keeps no free text, so it cannot carry
+  the digests). The record is spent, as a refusal by the helper's file digest
+  finds it. The Python fake
 producer (`sightcircuit/camera/fake_export.py`) and the test stand-in state
 this checkout's digest, never a silent null. `--hello` and `--probe-frames`
 have no Python route: they are run by hand, as the [probe

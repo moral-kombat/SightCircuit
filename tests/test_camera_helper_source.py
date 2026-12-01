@@ -151,6 +151,38 @@ class RunExportTests(unittest.TestCase):
         report, frames = self.run_export()
         self.assertEqual((report["status"], report["contract_digest"]["helper"]), ("exported", native.contract_digest()))
 
+    def test_the_prefetch_compares_the_file_digest_before_it_executes_anything(self):
+        """A binary that is not the pinned one is never executed: the recorder below writes a file if it ever runs."""
+        with tempfile.TemporaryDirectory() as directory:
+            ran = Path(directory) / "ran"
+            recorder = Path(directory) / "recorder"
+            recorder.write_text(f"#!/bin/sh\ntouch {ran}\necho '{{\"event\":\"describe\",\"contract_digest\":\"x\"}}'\n")
+            recorder.chmod(0o755)
+            self.assertIsNone(camera_helper.prefetch_contract_digest(recorder, expected_sha256="0" * 64))
+            self.assertFalse(ran.exists())
+            # The same binary, pinned by its own digest, is asked, and its answer is kept for one run_export.
+            pinned = camera_helper.helper_digest(str(recorder))
+            self.assertEqual(camera_helper.prefetch_contract_digest(recorder, expected_sha256=pinned),
+                             ("x", "stated by --describe"))
+            self.assertTrue(ran.exists())
+            self.assertEqual(camera_helper._stated_contract_digest(str(recorder.resolve()), pinned),
+                             ("x", "stated by --describe"))
+
+    def test_a_hanging_describe_ends_on_the_abort_and_is_not_kept(self):
+        with tempfile.TemporaryDirectory() as directory:
+            slow = Path(directory) / "slow"
+            slow.write_text("#!/bin/sh\nexec sleep 30\n")
+            slow.chmod(0o755)
+            abort = threading.Event()
+            threading.Timer(0.3, abort.set).start()
+            started = time.monotonic()
+            self.assertEqual(camera_helper.described_contract_digest(str(slow), abort), (None, "--describe was stopped"))
+            self.assertLess(time.monotonic() - started, 3)
+            self.assertIsNone(camera_helper.prefetch_contract_digest(slow, abort=abort))  # Stopped: nothing kept.
+            with mock.patch.object(camera_helper, "DESCRIBE_TIMEOUT_SECONDS", 0.3):
+                self.assertEqual(camera_helper.described_contract_digest(str(slow)),
+                                 (None, "--describe did not complete in time"))
+
     def test_a_ready_of_another_contract_is_refused_before_any_frame_and_the_helper_is_stopped(self):
         """The second line: a helper whose --describe agrees but whose ready names another digest, or none."""
         for scenario in ("invalid:contract_digest_other", "invalid:contract_digest_missing"):

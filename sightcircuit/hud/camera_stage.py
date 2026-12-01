@@ -1193,9 +1193,9 @@ class CameraHudStage:
             raise
         stop = threading.Event() if stop is None else stop
         if watch is None:
-            self._prefetch_contract_digest()
+            self._prefetch_contract_digest(stop)  # Without a watch the source refuses another digest itself.
         else:  # After the watcher's own digest check and before its launch: a wrong watcher launches nothing.
-            watch.before_launch = self._prefetch_contract_digest
+            watch.before_launch = lambda: self._prefetch_contract_digest(stop)
         if watch is not None and not self._arm(watch, stop):
             return self.report()  # Not armed, or ended while arming: nothing was launched.
         self.pipeline = Pipeline(self.source, self.detector, [self], threshold=self.threshold, max_fps=self.max_fps,
@@ -1250,7 +1250,10 @@ class CameraHudStage:
         self._nothing_launched = True
         if refusal != STOPPED_WHILE_ARMING and watch.refusal is None:
             self._watch_refusal = refusal  # The stage's refusal, not the watcher's: the report gives it by name.
-        if refusal != STOPPED_WHILE_ARMING:
+        if refusal == camera_helper.CONTRACT_DIGEST_MISMATCH:
+            # The pinned helper was built from another contract text: refused by that name before the watcher.
+            self.status, self.reason = "error", camera_helper.CONTRACT_DIGEST_MISMATCH
+        elif refusal != STOPPED_WHILE_ARMING:
             self.status, self.reason = "error", REASON_NOT_ARMED
         elif self._signalled():
             self.status, self.reason = "cancelled", "signal"
@@ -1264,13 +1267,17 @@ class CameraHudStage:
             self.status, self.reason = "stopped", "stopped_before_launch"
         return False
 
-    def _prefetch_contract_digest(self):
+    def _prefetch_contract_digest(self, stop):
         """Ask the pinned helper's ``--describe`` for its contract digest, after the record and before the watcher.
 
         The watch calls it after comparing the watcher's digest and before
         launching the watcher, so a wrong watcher launches nothing and the
-        describe run is not timed by the armed watch (the source uses the
-        answer once and refuses another digest by name). A helper that is not
+        describe run is not timed by the armed watch. Another digest, or
+        none, returns ``CONTRACT_DIGEST_MISMATCH``, which the watch takes as
+        its refusal: the run ends by that name with no watcher, no bridge and
+        no export launched. The run's stop, or a recorded signal, ends a
+        running describe early (the watch then ends the arming as stopped).
+        Otherwise the source uses the answer once. A helper that is not
         the pinned one is never executed: ``prefetch_contract_digest``
         compares its file digest first, and the source then refuses it
         (``helper_digest_mismatch``). Before the record is verified nothing
@@ -1278,8 +1285,16 @@ class CameraHudStage:
         earlier: a refusal by contract digest finds the record spent, as a
         refusal by the helper's file digest does.
         """
-        if isinstance(self.source, CameraHelperSource):
-            camera_helper.prefetch_contract_digest(self.source.binary, expected_sha256=self.source.expected_sha256)
+        if not isinstance(self.source, CameraHelperSource):
+            return None
+        abort = types.SimpleNamespace(is_set=lambda: stop.is_set() or self._signalled())
+        answer = camera_helper.prefetch_contract_digest(self.source.binary, expected_sha256=self.source.expected_sha256,
+                                                        abort=abort)
+        if answer is not None:
+            from ..camera import native
+            if answer[0] != native.contract_digest():
+                return camera_helper.CONTRACT_DIGEST_MISMATCH
+        return None
 
     def _start_watch(self, watch, stop):
         """Start ``watch``; None when it is armed, live and nothing asked to stop, else the refusal.

@@ -247,7 +247,9 @@ class PresenceWatch:
         # a watcher with any other is refused before it is launched (``watcher_not_pinned``).
         self.expected_sha256 = None
         # Called once on the launching thread after the watcher's digest has been compared and before the watcher
-        # is launched (a displayed run asks the pinned helper's contract digest there); what it raises is ignored.
+        # is launched (a displayed run asks the pinned helper's contract digest there). A string it returns is a
+        # refusal: nothing is launched and the watch refuses by that name. What it raises is ignored. After it the
+        # abort is honoured and the watcher hashed again, so what is launched is what was compared.
         self.before_launch = None
         self.events_first, self.events_last = [], collections.deque(maxlen=EVENTS_KEPT_EACH_END)
         self.signal_counts = dict.fromkeys(SIGNALS, 0)
@@ -286,9 +288,15 @@ class PresenceWatch:
             return self._refuse("watcher_not_pinned")
         if self.before_launch is not None:
             try:
-                self.before_launch()
+                refused = self.before_launch()
             except Exception:
-                pass
+                refused = None
+            if isinstance(refused, str) and refused:
+                return self._refuse(refused)
+            if abort is not None and abort.is_set():
+                return STOPPED_WHILE_ARMING  # Stopped while the hook ran: no watcher is launched after the stop.
+            if self.expected_sha256 is not None and camera_helper.helper_digest(self.path) != self.expected_sha256:
+                return self._refuse("watcher_not_pinned")  # Rewritten while the hook ran.
         self.launched_ns = time.monotonic_ns()
         try:
             self.process = subprocess.Popen([self.path, "--watch", "--seconds", str(self.max_seconds)],

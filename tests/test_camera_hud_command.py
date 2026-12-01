@@ -1806,17 +1806,28 @@ class OtherContractHelperTests(DeviceModeCase):
     def test_the_camera_run_is_refused_by_the_contract_digest_with_no_frame_sent(self):
         self.log.unlink(missing_ok=True)
         path, record = self.staged("L-D4")
-        report = self.camera(self.camera_scope(path), client_env={**os.environ, **self.runtime_env}, directions=False,
-                             orientation="identity")
+        real, launched = subprocess.Popen, []
+
+        def recorded(arguments, *more, **options):
+            if str(arguments[0]) != "git":  # The record's verification asks git read-only questions; nothing else.
+                launched.append([str(item) for item in arguments])
+            return real(arguments, *more, **options)
+        with mock.patch.object(subprocess, "Popen", side_effect=recorded):
+            report = self.camera(self.camera_scope(path), client_env={**os.environ, **self.runtime_env},
+                                 directions=False, orientation="identity")
         camera_stage.check_report(report, camera_hud.CAMERA_BLOCKS, camera_hud.MAX_REPORT_BYTES)
-        export = report["source"]["export"]
-        self.assertEqual((report["source"]["status"], report["source"]["reason"], export["status"], export["reason"]),
-                         ("error", "contract_digest_mismatch", "refused", "contract_digest_mismatch"))
-        # This report withholds free text (the source's error, which names both digests): the reason says it by name.
-        self.assertNotIn("error", export)
-        self.assertNotIn(self.OTHER_DIGEST, json.dumps(report))
-        self.assertIsNone(export["supervision"])  # The helper gave its build facts and was not launched to export.
-        self.assertEqual((report["frames"]["sent"], report["command"]["exit_code"], report["cleanup"]["ok"]), (0, 1, True))
+        # Known before the watcher is launched: the run ends by that name, and the one process it started is the
+        # pinned helper's --describe. No watcher, no bridge, no export; SteamVR's runtime saw nothing.
+        self.assertEqual(launched, [[str(self.helper), "--describe"]])
+        self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"],
+                          report["command"]["remedy"], report["cleanup"]["ok"]),
+                         ("error", "contract_digest_mismatch", 1, "rebuild_camera_helper", True))
+        watch = report["presence_watch"]
+        self.assertEqual((watch["requested"], watch["armed"], watch["refusal"]), (True, False, "contract_digest_mismatch"))
+        self.assertEqual((report["bridge"]["started"], report["source"]["status"], report["source"]["export"],
+                          report["frames"]["sent"]), (False, "not_started", None, 0))
+        self.assertFalse(self.log.exists() and fake_vrclient.calls(self.log))
+        self.assertNotIn(self.OTHER_DIGEST, json.dumps(report))  # The report keeps no free text and no digest.
         self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)
         # The record is spent: the helper's --describe can be asked only once the record has verified which helper
         # is the pinned one, as a refusal by the helper's file digest (helper_digest_mismatch) finds it spent too.

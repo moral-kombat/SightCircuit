@@ -1191,6 +1191,46 @@ class CameraSiteTests(ScopeCase):
         self.assertEqual((report["status"], report["reason"], report["frames_read"]), ("error", "helper_digest_mismatch", 0))
         self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
 
+    def test_a_watcher_rewritten_while_the_helper_is_described_is_refused_and_not_launched(self):
+        # The watch asks the helper's contract digest after comparing the watcher's and before launching it; what
+        # is launched is hashed again, so a watcher replaced during the describe is refused and never run.
+        path, record = self.staged("L-D4")
+        run = self.run_scope(path, seconds=5)
+        stage = self.stage(self.client(run), seconds=5)
+        real = camera_helper.prefetch_contract_digest
+
+        def describe_then_rewrite(*arguments, **options):
+            answer = real(*arguments, **options)
+            self.watcher.write_bytes(b"#!/bin/sh\nexit 0\n")
+            return answer
+        with mock.patch.object(camera_helper, "prefetch_contract_digest", side_effect=describe_then_rewrite), \
+                mock.patch.object(stage.source, "drive", side_effect=AssertionError("driven")), self.launches() as seen:
+            report = stage.run()
+        self.assertEqual(seen, [([str(self.helper), "--describe"], [f"{record['run_id']}.json"])])
+        self.assertEqual((report["status"], report["reason"], report["presence_watch"]["refusal"]),
+                         ("error", "presence_watch_not_armed", "watcher_not_pinned"))
+
+    def test_a_helper_rewritten_before_its_contract_digest_is_asked_is_never_executed(self):
+        # The prefetch compares the helper's file digest with the manifest's before it executes anything: a helper
+        # replaced just before it is not run, the watcher is, and the launcher then refuses the helper by its digest.
+        path, record = self.staged("L-D4")
+        run = self.run_scope(path, seconds=5)
+        stage = self.stage(self.client(run), seconds=5)
+        real = camera_helper.prefetch_contract_digest
+
+        def rewrite_then_describe(*arguments, **options):
+            self.helper.write_bytes(b"#!/bin/sh\nexit 0\n")
+            return real(*arguments, **options)
+
+        def export(pipeline, stop):
+            return camera_helper.run_export(stage.source.binary, LIMITS, (0,), on_frame=lambda frame: None,
+                                            confirmed=True, expected_sha256=stage.source.expected_sha256)
+        with mock.patch.object(camera_helper, "prefetch_contract_digest", side_effect=rewrite_then_describe), \
+                mock.patch.object(stage.source, "drive", side_effect=export) as driven, self.launches() as seen:
+            stage.run()
+        driven.assert_called_once()
+        self.assertEqual(seen, [([str(self.watcher), "--watch", "--seconds", mock.ANY], [f"{record['run_id']}.json"])])
+
     def test_camera_input_to_the_display_needs_the_camera_record_the_left_camera_and_this_runner(self):
         path, record = self.staged("L-D4")
         client = self.client(self.run_scope(path))
