@@ -1555,8 +1555,12 @@ def window_config(prepared, flow, worker_argv, *, hold=None, watch_seconds=displ
         # A paired run (item L20 part 2): the camera was opened when the camera half's helper was launched for the
         # export (``paired.camera_report.helper_launched``, from the camera report), not when the half was merely
         # started; the panel showed nothing camera-derived (``camera_derived`` stays about the panel, false).
+        # An end the window cannot see into counts as opened: the helper's ready was accepted, or the half was started
+        # and its end is unconfirmed (a worker that gave no report, was given up on, or the window ended under it).
         paired = block.get("paired") if isinstance(block.get("paired"), dict) else {}
-        opened = (paired.get("camera_report") or {}).get("helper_launched") is True
+        camera_report = paired.get("camera_report") if isinstance(paired.get("camera_report"), dict) else {}
+        opened = (camera_report.get("helper_launched") is True or paired.get("camera_ready_ns") is not None
+                  or (paired.get("camera_started_ns") is not None and camera_report.get("cleanup_ok") is False))
         if report is not None and reason is None:
             # The run's start-up, from its own report (the bridge's ready and the first frame after its launch).
             report = {**report, "window": {**block, "start_up": display_guide.start_up(report)}}
@@ -2035,12 +2039,11 @@ def paired_camera(parser, args):
     if refusal is not None:
         parser.error(f"the camera half: {refusal}")
     # The digests the camera half's launch is held to: the manifest's own pins for the two files, so that a file
-    # changed at any time after the manifest was written, before the window or after, is refused at the launch.
-    facts = scope.read_manifest(args.manifest)
-    pins = (facts or {}).get("pins") or {}
-    digests = (pins.get(manifest.CAMERA_HELPER), pins.get(manifest.PRESENCE_WATCHER))
-    if not all(type(value) is str and len(value) == 64 for value in digests):
-        parser.error("the camera half: the manifest records no digest for the camera helper and the presence watcher")
+    # changed at any time after the manifest was written, before the window or after, is refused at the launch. The
+    # manifest's bytes are read once and must be the manifest the scope record binds (its ``manifest_sha256``, the
+    # digest the display's verification at Start compares too), and the pins are taken from those same bytes: a
+    # manifest swapped before the window and put back for Start cannot set the camera half's pins.
+    digests = paired_pins(parser, args.manifest, args.scope_record)
     config = camera_half_config(flow, {"region": region, "rotation": rotation, "seconds": args.camera_seconds},
                                 report_path, helper=helper, watcher=watcher, helper_sha256=digests[0],
                                 watcher_sha256=digests[1])
@@ -2053,6 +2056,29 @@ def paired_camera(parser, args):
     if config.target not in model.classes:
         parser.error("the camera half: target_label_unknown")
     return config
+
+
+def paired_pins(parser, manifest_path, record_path):
+    """``(helper_sha256, watcher_sha256)`` from the checkpoint manifest at ``manifest_path``, whose bytes must hash
+    to the ``manifest_sha256`` of the scope record at ``record_path``; ``parser.error`` otherwise."""
+    record, refusal = scope.read_record(record_path)
+    if record is None:
+        parser.error(f"the camera half: {refusal}")
+    try:
+        with Path(manifest_path).open("rb") as source:
+            data = source.read(manifest.MAX_MANIFEST_BYTES + 1)
+    except OSError:
+        parser.error("the camera half: the checkpoint manifest cannot be read")
+    if hashlib.sha256(data).hexdigest() != record.get("manifest_sha256"):
+        parser.error("the camera half: scope_manifest_digest_mismatch (the manifest is not the one the record binds)")
+    try:
+        camera = json.loads(data).get(manifest.CAMERA_GROUP)
+        digests = (camera.get(manifest.CAMERA_HELPER), camera.get(manifest.PRESENCE_WATCHER))
+    except (ValueError, AttributeError, RecursionError):
+        digests = (None, None)
+    if not all(type(value) is str and len(value) == 64 for value in digests):
+        parser.error("the camera half: the manifest records no digest for the camera helper and the presence watcher")
+    return digests
 
 
 def main(argv=None):

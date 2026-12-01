@@ -24,6 +24,8 @@ if hud_tests.NUMPY_CV2:
     from sightcircuit.hud import camera_stage
 if QT:
     from sightcircuit.hud import display_window
+if hud_tests.NUMPY_CV2:
+    from sightcircuit.hud.contract import BOX_PANEL_CONFIG as PANEL
 MS, T0 = part1.MS, part1.T0
 LEDGER = "The approval record is marked as used (run id, step, time and process id; no camera data)."
 WINDOW_END = ["Stop by pressing Stop at any passthrough change, any green input, or when the wearer asks.",
@@ -61,7 +63,15 @@ class NoticeAndModelTests(unittest.TestCase):
                 ("targets", confirmation.SYNTHETIC_TARGETS_NOTICE, "come from no camera: no camera is opened",
                  "come from no camera. No camera is opened"),
                 ("picture", confirmation.SYNTHETIC_PICTURE_NOTICE, "and written to a file only if you named --report.",
-                 "and written to a file only if you named --report. Nothing is saved but the report.")):
+                 "and written to a file only if you named --report. Nothing is saved but the report."),
+                # The saving sentence split in two: its tail would be left.
+                ("picture", confirmation.SYNTHETIC_PICTURE_NOTICE,
+                 "which picture was shown, printed on this terminal and written",
+                 "which picture was shown. It is printed on this terminal and written"),
+                # The camera sentence's tail reworded as a sentence of its own.
+                ("targets", confirmation.SYNTHETIC_TARGETS_NOTICE,
+                 "come from no camera: no camera is opened by this command and nothing is detected.",
+                 "come from no camera. This command opens no camera and detects nothing.")):
             changed = notice.replace(old, new)
             with self.subTest(kind=kind, new=new):
                 self.assertNotEqual(changed, notice)
@@ -300,7 +310,7 @@ class PairedWindowTests(unittest.TestCase):
         self.assertEqual((camera.spec["presence_watcher"], camera.spec["helper"], camera.spec["target"],
                           camera.spec["limits"]["max_seconds"], camera.spec["validation"], camera.spec["rotation"]),
                          ("/pinned/watcher", "/pinned/helper", "horse", 30, False, 90))
-        # The run screen shows the camera half's script and the clock: the panel alone, then the print.
+        # The run screen shows the camera half's script, timed from the reader's ready: the panel alone, then the print.
         camera.on_event(("ready", self.now))
         self.advance(200)
         self.assertEqual(window.big.text(), guidance.CANARY_PANEL_TEXT)
@@ -620,7 +630,7 @@ class PairedWindowTests(unittest.TestCase):
 
 @unittest.skipUnless(QT and hud_tests.NUMPY_CV2, "Needs PySide6, NumPy and OpenCV")
 class PairedReportFlagTests(unittest.TestCase):
-    def test_camera_opened_is_true_once_the_camera_half_was_started_and_camera_derived_stays_the_panels(self):
+    def test_camera_opened_follows_the_helpers_launch_or_an_unknown_end_and_camera_derived_stays_the_panels(self):
         # Review of #142, item 13: through the command's own finish, on its fallback report of the mode's schema.
         with tempfile.TemporaryDirectory() as directory:
             camera = camera_hud.camera_half_config(flows.FLOW_CANARY, {"region": None, "rotation": 0, "seconds": None},
@@ -638,6 +648,52 @@ class PairedReportFlagTests(unittest.TestCase):
                 final = config.finish(None, block, flows.WORKER_NO_REPORT)
                 with self.subTest(started=started, launched=launched):
                     self.assertEqual((final["camera_opened"], final["camera_derived"]), (opened, False))
+
+
+@unittest.skipUnless(QT and hud_tests.NUMPY_CV2, "Needs PySide6, NumPy and OpenCV")
+class UnknownEndOpenedTests(unittest.TestCase):
+    """Review of #142, the second check's item 2: an end the window cannot see into counts as the camera opened."""
+
+    def opened(self, play):
+        with tempfile.TemporaryDirectory() as directory:
+            camera = camera_hud.camera_half_config(flows.FLOW_CANARY, {"region": None, "rotation": 0, "seconds": None},
+                                                   Path(directory) / "c.json", helper=__file__, watcher=__file__)
+            config = camera_hud.window_config(camera_hud.validation_prepared(flows.FLOW_CANARY), flows.FLOW_CANARY, [],
+                                              camera=camera)
+            half, events = config.companion, []
+            half.worker_factory = lambda spec, on_event: CameraWorker(spec, on_event, [])
+            half.start(events.append, T0)
+            play(half)
+            paired = half.finish(None, watch=flows.watch_block(10, state="run_not_started"), starting_state=None,
+                                 ended_by=flows.ENDED_RUN, ended_pair=flows.PAIR_ENDED_BY_DISPLAY, started_ns=T0)
+            block = flows.window_block(flows.FLOW_CANARY, flows.Answers(flows.FLOW_CANARY), starting_state=None,
+                                       notices_shown=[1, 2], started_ns=T0, ended_by="run", start_hold=None,
+                                       watch=flows.watch_block(10, state="run_not_started"), paired=paired)
+            return paired, config.finish(None, block, flows.WORKER_NO_REPORT)["camera_opened"]
+
+    def test_a_worker_that_ends_without_a_report_after_its_ready_counts_as_opened(self):
+        def play(half):
+            half.on_event(("ready", T0 + 1_000 * MS), T0 + 1_000 * MS)
+            half.on_event(("report", None), T0 + 2_000 * MS)
+        paired, opened = self.opened(play)
+        self.assertEqual((paired["camera_report"]["helper_launched"], paired["camera_ready_ns"] is not None, opened),
+                         (False, True, True))
+
+    def test_an_unresponsive_worker_counts_as_opened(self):
+        def play(half):
+            half.stop(T0 + 1_000 * MS)
+            half.terminated_ns = T0 + 2_000 * MS
+            half.give_up()
+        paired, opened = self.opened(play)
+        self.assertEqual((paired["camera_report"]["reason"], paired["camera_report"]["cleanup_ok"],
+                          paired["camera_ready_ns"], opened), ("guide_worker_unresponsive", False, None, True))
+
+    def test_a_half_refused_before_its_launch_counts_as_not_opened(self):
+        def play(half):
+            report = camera_report("error", "presence_watch_not_armed")  # A clean refusal: no capture, nothing ready.
+            half.on_event(("report", report), T0 + 1_000 * MS)
+        paired, opened = self.opened(play)
+        self.assertEqual((paired["camera_report"]["helper_launched"], opened), (False, False))
 
 
 class RealWorkerGiveUpTests(unittest.TestCase):
@@ -819,13 +875,14 @@ class MainPairedTests(hud_tests.DeviceModeCase):
     def arguments(self, flow, **changes):
         seconds, extra = ("130", []) if flow == flows.FLOW_CANARY else ("110", ["--dwell-seconds", "4", "--stop-seconds", "3"])
         name = "l-d2" if flow == flows.FLOW_CANARY else "b4"
-        return [flows.PAIRED[flow][0], "--allow-hud-output", "--scope-record", str(self.out / f"scope-{name}.json"),
+        record, _ = self.staged("L-D2" if flow == flows.FLOW_CANARY else "B4", hud_config=PANEL)
+        return [flows.PAIRED[flow][0], "--allow-hud-output", "--scope-record", str(record),
                 "--manifest", str(self.path), "--seconds", seconds, *extra, "--window",
                 "--watch-seconds", "30", "--report", str(self.out / f"{name}-window-panel.json"), "--allow-camera-input",
                 "--camera-report", str(self.out / f"{name}-window-camera.json"), "--camera-region",
                 "0.07,0.33,0.93,0.97", "--camera-rotation", "90"]
 
-    def captured(self, flow):
+    def captured(self, flow, arguments=None):
         from unittest import mock
         configs = []
 
@@ -833,7 +890,7 @@ class MainPairedTests(hud_tests.DeviceModeCase):
             configs.append(config)
             return {"command": {"exit_code": 0}}
         with mock.patch.object(display_window, "run_window", side_effect=window):
-            code, printed, shown = hud_tests.run_main(self.arguments(flow))
+            code, printed, shown = hud_tests.run_main(arguments or self.arguments(flow))
         self.assertEqual(code, 0, shown)
         (config,) = configs
         return config
@@ -868,12 +925,30 @@ class MainPairedTests(hud_tests.DeviceModeCase):
         # check at Start, then changed again, cannot pass the camera half's launch: the spec never holds its digest.
         from sightcircuit.runtime import manifest, scope
         pinned = scope.read_manifest(self.path)["pins"][manifest.CAMERA_HELPER]
+        arguments = self.arguments(flows.FLOW_TARGETS)  # Staged first, while the checkout verifies.
         original = self.helper.read_bytes()
         self.helper.write_bytes(original + b"\n# changed\n")
         self.addCleanup(self.helper.write_bytes, original)
-        spec = self.captured(flows.FLOW_TARGETS).companion.config.spec()
+        spec = self.captured(flows.FLOW_TARGETS, arguments).companion.config.spec()
         self.assertEqual(spec["helper_sha256"], pinned)
         self.assertNotEqual(spec["helper_sha256"], hashlib.sha256(self.helper.read_bytes()).hexdigest())
+
+    def test_a_manifest_other_than_the_records_cannot_set_the_camera_halfs_pins(self):
+        # The second check's item 1: M' with the helper pin set to a changed helper's digest, written before main,
+        # is refused before any window or camera process: its bytes are not the manifest the record binds.
+        from unittest import mock
+        arguments = self.arguments(flows.FLOW_TARGETS)  # The record is staged against the real manifest M.
+        data = json.loads(self.path.read_text())
+        from sightcircuit.runtime import manifest
+        data[manifest.CAMERA_GROUP][manifest.CAMERA_HELPER] = "f" * 64
+        original = self.path.read_bytes()
+        self.path.write_text(json.dumps(data))
+        self.addCleanup(self.path.write_bytes, original)
+        with mock.patch.object(display_window, "run_window", side_effect=AssertionError("window")), \
+                mock.patch.object(camera_hud.guided_run, "Worker", side_effect=AssertionError("camera")):
+            code, printed, shown = hud_tests.run_main(arguments)
+        self.assertEqual((code, printed), (2, None))
+        self.assertIn("scope_manifest_digest_mismatch", shown)
 
     def test_no_window_without_the_helpers_lock_directory_or_the_pinned_watcher(self):
         import os
@@ -885,9 +960,10 @@ class MainPairedTests(hud_tests.DeviceModeCase):
                 code, printed, shown = hud_tests.run_main(self.arguments(flow))
                 self.assertEqual((code, printed), (2, None))
                 self.assertIn("helper_runtime_dir_missing", shown)
+        arguments = self.arguments(flows.FLOW_TARGETS)
         self.watcher.unlink()
         with mock.patch.object(display_window, "run_window", side_effect=AssertionError("window")):
-            code, printed, shown = hud_tests.run_main(self.arguments(flows.FLOW_TARGETS))
+            code, printed, shown = hud_tests.run_main(arguments)
         self.assertEqual((code, printed), (2, None))
         self.assertIn("the camera half:", shown)
 

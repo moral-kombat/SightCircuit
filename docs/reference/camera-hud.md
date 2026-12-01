@@ -930,7 +930,7 @@ of `camera_guide`: `Config` and its `spec`, `run_limits`, `Worker`, the
 deadlines, the unstarted and interrupted reports, so that no command imports
 another), with the helper and watcher the manifest pins, held to the
 manifest's own SHA-256 for each (read from `--manifest` before the window
-opens), handed through the worker to `camera_recognize.recognize`, which
+opens, from bytes that must hash to the scope record's `manifest_sha256`), handed through the worker to `camera_recognize.recognize`, which
 refuses a file that differs at the launch. Its report
 is the recognition report (its frame, `new_report` and `write_report`, now
 in `camera/recognition_report.py`) with `camera_guide`'s `guide` block,
@@ -948,8 +948,9 @@ numbers, with `camera_derived: true` and a `camera_data` name saying which
 when it holds either. In a paired run the top-level `camera_opened` is true
 when the camera half's helper was launched for the export
 (`paired.camera_report.helper_launched`, from the camera report's
-`capture.supervision.worker_pid`), and false when the half was refused or
-failed before that; the top-level `camera_derived` stays about
+`capture.supervision.worker_pid`), or when the window cannot know (the
+helper's ready was accepted, or the half was started and its end is
+unconfirmed), and false when the half was refused or failed before that; the top-level `camera_derived` stays about
 what the panel showed and is false by construction. The second notice page
 is `confirmation.paired_window_notice`, derived from the approved notice
 (proposed to the owner, not approved).

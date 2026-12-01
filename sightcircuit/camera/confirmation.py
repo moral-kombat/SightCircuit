@@ -231,7 +231,8 @@ PAIRED_SAVED = {
 }
 # What none of the page may still say once the three sentences are replaced: a notice punctuated otherwise (say
 # "... no camera. No camera is opened ...") would leave part of a replaced sentence behind, so it is refused.
-PAIRED_LEFT_OVER = ("no camera is opened", "nothing is detected", "nothing is saved but the report", "this one run")
+PAIRED_LEFT_OVER = ("no camera is opened", "opens no camera", "nothing is detected", "nothing is saved but the report",
+                    "only if you named", "this one run")
 # The sentence each replacement takes the place of, by how it begins in the approved notice.
 PAIRED_REPLACED = {"picture": ("It is a public test picture", "Nothing is saved but"),
                    "targets": ("The boxes are drawn here", "Nothing is saved but")}
