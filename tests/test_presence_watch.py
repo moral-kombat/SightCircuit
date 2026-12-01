@@ -669,7 +669,10 @@ class RecognitionPresenceTests(WatchCase):
 
     def test_frames_that_arrive_after_the_signal_are_counted(self):
         # The helper takes 0.6 s to honour its stop and keeps nothing back: frames already written still arrive.
-        report = self.run_once("300:enter_standby_event", helper_args=("--fake-term-delay", "0.6"))
+        # The signal comes 600 ms after the watcher's ready, so the default cue (remove, 100 ms after the first
+        # frame) always comes before it: the first frame arrives 150 to 210 ms after the arming in the cloud, and at
+        # 300 ms the cue sometimes came after the signal, was refused, and left the removal summary empty.
+        report = self.run_once("600:enter_standby_event", helper_args=("--fake-term-delay", "0.6"))
         self.assertEqual((report["status"], report["reason"]), ("presence_ended", "standby"))
         watch = report["presence_watch"]
         self.assertGreaterEqual(watch["signal_to_helper_end_ms"], 500)
