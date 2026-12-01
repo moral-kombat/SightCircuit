@@ -303,6 +303,8 @@ class CameraExportTests(unittest.TestCase):
             process.communicate()
             self.fail("the helper did not exit")
         lines = [line for line in err.decode().splitlines() if line.strip()]
+        # What the run left, for a failure message that names it (``run_summary``): kept before any check below.
+        self.last_run = {"exit_code": process.returncode, "stdout": out, "stderr_lines": lines}
         records = []
         for line in lines:
             self.assertTrue(line.startswith("{"), f"stderr carries JSON lines only; got {line[:120]!r}")
@@ -330,11 +332,39 @@ class CameraExportTests(unittest.TestCase):
         code, out, records = self.finish(process, timeout)
         return code, parse_packets(out) if out else [], records
 
-    @staticmethod
-    def final(records):
+    def final(self, records):
+        """The run's one final record; without exactly one, the failure says what the run left instead."""
         finals = [record for record in records if record["event"] == "final"]
-        assert len(finals) == 1, finals
+        if len(finals) != 1:
+            raise AssertionError(f"{len(finals)} final records; {self.run_summary(records)}")
         return finals[0]
+
+    def run_summary(self, records):
+        """The last run's exit (the code, or the signal that ended it), its stderr records by event, its stdout
+        packets with the end packet's reason (a watchdog writes an end packet and no final record), and the tail
+        of stderr: what a failure message needs when the run did not end as expected."""
+        run = getattr(self, "last_run", None)
+        if run is None:
+            return f"records: {[record.get('event') for record in records]}"
+        code = run["exit_code"]
+        if code is not None and code < 0:
+            try:
+                ended = f"signal {signal.Signals(-code).name}"
+            except ValueError:
+                ended = f"signal {-code}"
+        else:
+            ended = f"exit code {code}"
+        try:
+            packets = parse_packets(run["stdout"]) if run["stdout"] else []
+            kinds = [header.get("kind") for header, _ in packets]
+            end = next((header for header, _ in reversed(packets) if header.get("kind") == "end"), None)
+            stdout = (f"{len(run['stdout'])} stdout bytes in {len(packets)} packets {kinds}, end reason "
+                      f"{None if end is None else end.get('reason')}")
+        except Exception as error:  # A torn stream is itself what the message must say.
+            stdout = f"{len(run['stdout'])} stdout bytes that do not parse as packets ({type(error).__name__}: {error})"
+        events = [record.get("event") for record in records]
+        tail = [line[:300] for line in run["stderr_lines"][-6:]]
+        return f"{ended}; {len(records)} stderr records {events}; {stdout}; stderr tail: {tail}"
 
     # -- schema ------------------------------------------------------------------------
 
@@ -647,6 +677,28 @@ class CameraExportTests(unittest.TestCase):
                 self.assertEqual(end["counts"]["acquire_failures"], 0)
                 self.assertIn("controls_start", end["digests"])
                 self.assertFalse([record for record in records if record["event"] == "final"])
+                # A test that expected a final record says what the run left instead: the exit and the end packet.
+                with self.assertRaises(AssertionError) as caught:
+                    self.final(records)
+                message = str(caught.exception)
+                for part in ("0 final records", "exit code 124", "end reason watchdog", "stderr tail"):
+                    self.assertIn(part, message)
+
+    def test_a_run_ended_by_a_signal_is_named_when_a_final_record_was_expected(self):
+        # A helper killed outright (here SIGKILL, as a driver crash would end it with SIGSEGV or SIGABRT) writes no
+        # final record; the failure message names the signal, the records and the packets that did arrive.
+        args = ["--export-frames", "--max-seconds", 8, "--max-frames", 5, "--fps", 10, "--pixel-path", "cpu_linear",
+                "--timeout-ms", 1, "--parent-confirmed"]
+        process = self.start(args, "export_hang_in_acquire", tty=False)
+        time.sleep(1.0)
+        os.kill(process.pid, signal.SIGKILL)
+        code, out, records = self.finish(process)
+        self.assertEqual(code, -signal.SIGKILL)
+        with self.assertRaises(AssertionError) as caught:
+            self.final(records)
+        message = str(caught.exception)
+        for part in ("0 final records", "signal SIGKILL", "stderr records", "stdout bytes", "stderr tail"):
+            self.assertIn(part, message)
 
     def test_transport_loss_and_bad_metadata_end_with_sdk_error(self):
         code, packets, records = self.export("export_transport_lost", "--pixel-path", "cpu_linear", max_frames=50)
