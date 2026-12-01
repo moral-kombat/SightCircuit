@@ -579,8 +579,18 @@ it never dumps a process that is not dumpable.
   not change. If either is false the helper ends `core_files_not_prevented`
   without opening the reader. The camera source waits for that record when it
   reads `ready` and accepts no frame from a helper that has not said both hold
-  (`helper_core_files_not_prevented`). `tools/shm_reader.cpp` sets and checks
-  both too.
+  (`helper_core_files_not_prevented`).
+- **The other native programs** set and check both for themselves, as exec
+  resets the flag they would otherwise inherit cleared, and refuse by name
+  (`core_files_not_prevented`) before they start when either fails: the
+  shared-memory reader, the camera probe (which reads camera frame buffers;
+  its report carries both booleans), the overlay bridge (which holds
+  recording frames under `replay_window --overlay` and the panel's pictures)
+  and the presence watcher (which holds no pixels; it sets both all the same,
+  so no program on the displayed path depends on what it inherits). On the
+  Frame the core pattern is a pipe to a handler, so the kernel does not apply
+  the limit there and the cleared flag is what keeps each of them from being
+  dumped.
 - **The live sources** apply both themselves, right before they open, and on
   Linux refuse by name (`core_files_not_prevented`) when either does not
   hold, whatever entry point called them:

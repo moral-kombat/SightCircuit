@@ -16,7 +16,7 @@
 //   end        the last line: "reason" is stop_signal, max_seconds, runtime_quit or parent_gone
 // A failure before ready is one "error" line and exit 1; a failed connect carries VR_Init's numeric error code
 // ("init_error_code") beside its symbol. SDK chatter goes to stderr (the bridge's stdout
-// isolation). SIGTERM, SIGINT or SIGQUIT ends the watch cleanly (exit 0); the parent's death does too. A loop step that
+// isolation). SIGTERM, SIGINT, SIGQUIT or SIGHUP ends the watch cleanly (exit 0); the parent's death does too. A loop step that
 // blocks for 5 s is ended by SIGALRM's default action, which the parent sees as a watcher that died.
 #include <openvr.h>
 #include "json/json.h"
@@ -115,7 +115,16 @@ int watch(int seconds) {
     std::signal(SIGINT, stop_signal);
     std::signal(SIGTERM, stop_signal);
     std::signal(SIGQUIT, stop_signal);  // A direct SIGQUIT is a stop like SIGTERM, not a default (core) exit.
+    std::signal(SIGHUP, stop_signal);   // So is a hang-up, should one reach this process's own session.
+    std::signal(SIGTSTP, SIG_IGN);      // A stop request never leaves the watch suspended.
     std::signal(SIGPIPE, SIG_IGN);
+    // Presence signals only, no pixels; the flag and the limit are set and checked all the same, as everywhere.
+    if (!sightcircuit_lifecycle::forbid_core_files().ok()) {
+        Json::Value line;
+        line["event"] = "error"; line["reason"] = "core_files_not_prevented";
+        output.emit(line);
+        return 1;
+    }
     const auto parent = getppid();
     if (prctl(PR_SET_PDEATHSIG, SIGTERM) != 0 || getppid() != parent || parent == 1) {
         Json::Value line;

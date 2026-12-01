@@ -321,9 +321,12 @@ class ExpiryGateTests(unittest.TestCase):
         # The fixed placement stays gated for real output too, and a HUD sink still owns a validation client.
         with self.assertRaisesRegex(ValueError, "^fixed_live_hud_not_approved$"):
             client.freeze_settings(PanelSettings())
-        # The client can start only the two stream modes it always could; it never names the new one.
+        # The client can start only the validation stream since L24 (its real stream is retired and refused by
+        # name before the launch); it never names the fixed-HUD mode.
         source = (ROOT / "sightcircuit/overlay.py").read_text()
-        self.assertIn('mode = "--validate-stdin" if self.validation_only else "--stdin"', source)
+        self.assertIn('[str(self.binary), "--validate-stdin"]', source)
+        self.assertNotIn('"--stdin"', source)
+        self.assertLess(source.index("raise RuntimeError(STREAM_OUTPUT_REFUSAL)"), source.index("subprocess.Popen("))
         self.assertNotIn('"--fixed-hud"', source)
         self.assertEqual(source.count("subprocess.Popen("), 1)
 

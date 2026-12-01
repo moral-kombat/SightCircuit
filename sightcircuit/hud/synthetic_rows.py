@@ -79,11 +79,11 @@ REPORT_BLOCKS = {
               "hide_returned_allowance_ms", "as_written_bound_ms", "bridge_poll_ms", "basis", "hide_times_reported",
               "keepalives_sent", "events"),
     "frame_expired": ("count", "recorded", "dropped", "events"),
-    "end": ("run_start_ns", "ended_ns", "timebase", "elapsed_ms", "bridge_left_on_stop"),
+    "end": ("run_start_ns", "ended_ns", "timebase", "elapsed_ms", "bridge_left_on_stop", "stop_requested"),
     "bridge": (*CLOSE_REPORT_FIELDS, "started", "mode", "frames_submitted", "frames_replaced", "frames_withdrawn",
                "frames_expired_before_send", "frames_retransmitted", "take_downs", "shows", "keepalives",
                "visibility_requests", "settings_sent", "frames_presented", "frames_refused", "error", "lines",
-               "final_report"),
+               "final_report", "visibility_latency"),
     "cleanup": ("bridge_ok", "ok"),
 }
 
@@ -194,7 +194,10 @@ class SyntheticRows:
         if getattr(client, "output_bound_reached", False) is True:
             return "output_bound_reached"
         if client.error:
-            return _identifier(client.error, "overlay_bridge_failed")
+            # The bridge's own word first: a transport error this side saw while the bridge was retiring (its
+            # retirement is paced, item L23) must not hide why the bridge ended.
+            native = getattr(client, "final_report", None) or {}
+            return _identifier(native.get("error"), None) or _identifier(client.error, "overlay_bridge_failed")
         if client.done.is_set():
             return "overlay_bridge_ended"
         return None
@@ -273,18 +276,29 @@ class SyntheticRows:
             self.status, self.reason = ("stopped", "stop_requested") if stop.is_set() else ("completed", "schedule")
         except Exception as error:
             self.failure = error
+            # Whether the client had already failed or ended: the failure is then its consequence, not the driver's.
+            self._client_down_at_failure = bool(self.client.error) or self.client.done.is_set()
             self.status = "error"
             self.reason = self._end_reason() or _identifier(str(error), "synthetic_rows_failed")
         finally:
             self.ended_ns = time.monotonic_ns()
             self.client.withdraw()  # A run that failed before the bridge started gives its scope back.
             self._bridge_report = self.client.close()  # Every line the bridge wrote has been read when this returns.
-        self.bridge_left_on_stop = bool(self.client.error) and stop.is_set() and bridge_retired_itself(
-            self._bridge_report, self.client)
+        # The stop's signal reached the bridge too: it retired by itself, whether this side's write then failed or
+        # the bridge was still starting (no ready acknowledged or no frame sent, and the client saw it end without
+        # an error). Never when the driving itself failed: that failure wins, and the stop is still reported.
+        client = self.client
+        driver_failed = (self.failure is not None and client.acknowledged
+                         and not getattr(self, "_client_down_at_failure", False))
+        still_starting = not client.acknowledged or client.frames_sent == 0
+        self.stop_requested = stop.is_set()
+        self.bridge_left_on_stop = (stop.is_set() and not driver_failed
+                                    and bridge_retired_itself(self._bridge_report, client)
+                                    and (bool(client.error) or (client.done.is_set() and still_starting)))
         if self.bridge_left_on_stop:  # The stop's own signal reached the bridge first: stopped, and it cleaned up.
             self.failure, self.status, self.reason = None, "stopped", "stop_requested"
-        elif self.status != "error" and self.client.error:
-            self.status, self.reason = "error", _identifier(self.client.error, "overlay_bridge_failed")
+        elif self.status != "error" and client.error:
+            self.status, self.reason = "error", self._end_reason() or _identifier(client.error, "overlay_bridge_failed")
         return self.report()
 
     def _stops(self, validation_only):
@@ -296,9 +310,14 @@ class SyntheticRows:
         against ``hide_called_within_ms``, and when the hide returned against
         ``hide_returned_allowance_ms`` (not measurable in validation). A stop
         is ``within_bound`` when every verdict it has is true and, in real
-        output, the hide succeeded and the runtime reports the tile not
-        visible. The same times from the observation are reported beside
-        them, with the verdict of the acceptance row as it is written.
+        output, the hide succeeded and the withdrawal settled: the runtime
+        reported the tile not visible (its API reading or its hidden event,
+        whichever came first) within the allowance after the deadline. The
+        runtime's answer in the instant the hide returned is reported too
+        (``api_visible_after_hide``) but not judged: on the Frame the hide
+        takes effect asynchronously (``visibility_reading`` says which reading
+        the verdict used). The same times from the observation are reported
+        beside them, with the verdict of the acceptance row as it is written.
         """
         expired = {event.get("frame_id"): event for event in self.client.expiry_events}
         events, count_expired, all_within = [], 0, True
@@ -313,9 +332,19 @@ class SyntheticRows:
             returned = None if validation_only else after("hide_returned_ns", deadline)
             called_ok = None if called is None else called <= self.hide_called_within_ms
             returned_ok = None if returned is None else returned <= self.hide_returned_allowance_ms
+            # The settled reading: the first of the API reading going false and the hidden event, after the deadline.
+            settled_at = None
+            if event is not None and event.get("withdrawal_settled") is True:
+                times = [event.get(name) for name in ("api_hidden_ns", "hidden_event_ns")
+                         if type(event.get(name)) is int]
+                settled_at = min(times) if times else None
+            settled = None if validation_only else (None if settled_at is None else
+                                                    after("settled_at_ns", deadline,
+                                                          event=dict(event, settled_at_ns=settled_at)))
+            settled_ok = None if settled is None else settled <= self.hide_returned_allowance_ms
             within = (event is not None and called_ok is True and
                       (validation_only or (returned_ok is True and event.get("hide_ok") is True
-                                           and event.get("api_visible_after_hide") is False)))
+                                           and settled_ok is True)))
             written = after("observed_ns" if validation_only else "hide_returned_ns", observed)
             count_expired += event is not None
             all_within = all_within and within
@@ -334,6 +363,14 @@ class SyntheticRows:
                 "within_bound_as_written": None if written is None else written <= EXPIRY_BOUND_MS,
                 "hide_ok": None if event is None else event.get("hide_ok"),
                 "api_visible_after_hide": None if event is None else event.get("api_visible_after_hide"),
+                "visibility_reading": None if validation_only else "settled",
+                "withdrawal_settled": None if event is None else event.get("withdrawal_settled"),
+                "settled_by": None if event is None else event.get("settled_by"),
+                "api_hidden_after_hide_ms": None if event is None else event.get("api_hidden_after_hide_ms"),
+                "hidden_event_after_hide_ms": None if event is None else event.get("hidden_event_after_hide_ms"),
+                "settled_after_deadline_ms": settled, "settled_within_allowance": settled_ok,
+                # Row G9's allowance counts from the deadline; the bridge's own settle bound from the hide's return.
+                "settled_allowance_from": None if validation_only else "deadline",
                 "texture_cleared": None if event is None else event.get("texture_cleared"),
                 "within_bound": within})
         return {"requested": self.stops, "reached": len(events), "expired": count_expired,
@@ -359,6 +396,8 @@ class SyntheticRows:
             bridge_block["error"] = None if bridge.get("error") is None else _identifier(client.error, "overlay_bridge_failed")
             bridge_block["lines"] = report_value(dict(client.line_counts), withheld)
             bridge_block["final_report"] = report_value({**native, "bridge_error": native.get("error")}, withheld)
+            bridge_block["visibility_latency"] = (report_value(client.visibility_latency(), withheld)
+                                                  if hasattr(client, "visibility_latency") else None)
         bridge_ok = bridge is not None and (bridge.get("cleanup_confirmed") is True or self.bridge_left_on_stop)
         stops = self._stops(client.validation_only)
         stops["events"] = report_value(stops["events"], withheld)
@@ -394,7 +433,8 @@ class SyntheticRows:
             "end": {"run_start_ns": self.run_start_ns, "ended_ns": self.ended_ns, "timebase": HOST_CLOCK,
                     "elapsed_ms": None if self.run_start_ns is None or self.ended_ns is None else
                     round((self.ended_ns - self.run_start_ns) / 1e6, 3),
-                    "bridge_left_on_stop": self.bridge_left_on_stop},
+                    "bridge_left_on_stop": self.bridge_left_on_stop,
+                    "stop_requested": getattr(self, "stop_requested", False)},
             "bridge": bridge_block,
             "cleanup": {"bridge_ok": bridge_ok, "ok": bridge_ok},
         }

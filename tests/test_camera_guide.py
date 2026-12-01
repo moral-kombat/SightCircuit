@@ -2558,10 +2558,22 @@ class HoldTests(unittest.TestCase):
             "Not started: the Frame manager did not say go in time. Nothing was launched. Tell the Frame manager."])
 
     def test_a_new_path_in_a_private_directory_or_beside_the_report_is_accepted_and_nothing_is_created(self):
-        private, shared = self.place("private"), self.place("shared", 0o777)
+        private, shared = self.place("private"), self.place("shared", 0o770)
         self.assertEqual(command.check_hold_path(private / "go", self.report), private / "go")
-        # The report's own directory is accepted whatever its mode: it is where the run's files already go.
+        # The report's own directory is accepted when only the user and the group can write to it: it is where the
+        # run's files already go. One that others can write to is refused even there (the review of #133), and so
+        # is a path in the checkout that git does not ignore (its release file would make the tree dirty); the
+        # checkout's ignored artifacts/ is accepted.
         self.assertEqual(command.check_hold_path(shared / "go", shared / "report.json"), shared / "go")
+        world = self.place("world-beside-report", 0o777)
+        with self.assertRaisesRegex(ValueError, "others cannot write to"):
+            command.check_hold_path(world / "go", world / "report.json")
+        checkout = Path(command.__file__).resolve().parents[2]
+        with self.assertRaisesRegex(ValueError, "outside the checkout"):
+            command.check_hold_path(checkout / "go-in-the-tree.go", self.report)
+        (checkout / "artifacts").mkdir(exist_ok=True)
+        self.assertEqual(command.check_hold_path(checkout / "artifacts" / "release.go", self.report),
+                         checkout / "artifacts" / "release.go")
         self.assertEqual(command.check_hold_path(self.root / "go", self.report), self.root / "go")
         self.assertEqual((list(private.iterdir()), list(shared.iterdir())), ([], []))
         with mock.patch.dict(os.environ, {"HOME": str(private)}):
@@ -2606,7 +2618,7 @@ class HoldTests(unittest.TestCase):
         self.assertEqual(command.check_hold_path(private / "a..b", self.report), private / "a..b")  # A name, not a step.
 
     def test_the_reports_own_file_is_refused_by_whatever_name_it_is_given(self):
-        shared = self.place("shared", 0o777)
+        shared = self.place("shared", 0o770)  # Group-writable: beside the report it is accepted (others may not write).
         report = shared / "report.json"
         (self.root / "by-link").symlink_to(shared, target_is_directory=True)
         for name, path, against in (("the_same_text", report, report),

@@ -116,7 +116,7 @@ def cleanup_budget(default):
 
 @contextlib.contextmanager
 def cancellation():
-    """Record SIGINT, SIGTERM, SIGHUP and SIGQUIT for the block (``RECORD_AND_POLL``); yields the recorded numbers."""
+    """Record SIGINT, SIGTERM, SIGHUP, SIGQUIT and SIGTSTP for the block (``RECORD_AND_POLL``); yields the numbers."""
     with Signals(RECORD_AND_POLL) as handlers:
         yield handlers.recorded
 

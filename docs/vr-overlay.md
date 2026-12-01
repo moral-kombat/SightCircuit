@@ -1,5 +1,14 @@
 # VR replay panel prototype
 
+> **Headset output retired (2026-11-29).** The replay panel and the bridge's test panel showed
+> something in the headset with no one-run scope record. By the owner's decision
+> ([scope row of 2026-11-29](poc-scope.md#architecture-decisions-2026-11-07), work-order item L24)
+> `replay_window.py --overlay` is refused by name (`replay_window_overlay_retired`) before anything opens,
+> and the bridge's `--test-panel` follows once its refusal lands (after L23). `camera_hud` under a one-run
+> record is the only way to show anything. The offscreen replay and `--validate-overlay` (the panel's
+> transport against the validation bridge, nothing shown) stay. The procedures below are kept as a record;
+> do not run them.
+
 Use this guide to build, launch, position and stop the optional replay panel.
 For session orchestration use [Frame sessions](guides/frame-sessions.md); for
 protocol and lifecycle details use the [overlay reference](reference/overlay.md).
@@ -60,6 +69,8 @@ for that separate work; replay-panel tests do not qualify it.
 
 ## First device test: a timed panel
 
+Retired (2026-11-29, L24; see the note at the top): kept as a record of E6 and E47.
+
 Use this test to establish a baseline on a new device or runtime before
 launching replay. The example updates `main`; to test a reviewed detached
 revision, omit its `git switch` and `git pull` lines. Prior device observations
@@ -100,6 +111,9 @@ If the API reports an error or no panel appears, retain the output before
 changing the implementation or repeating the test.
 
 ## Annotated replay after the panel test passes
+
+Retired (2026-11-29, L24): `--overlay` is refused by name. To check the panel's controls and transport with
+nothing shown, run the window with `--validate-overlay` in place of `--overlay`.
 
 The same recording and detector feed both presentations:
 

@@ -1,0 +1,826 @@
+"""The headset window for the displayed steps (work-order item L20, part 1): ``camera_hud --window``.
+
+The wearer runs a displayed step alone in the headset, with the controller's
+pointer on the Frame's desktop, as the camera runs were run through
+``camera_guide``'s window. The window is a front end of ``camera_hud``, the
+only command line that can reach real output: it adds no capability and
+raises no bound. Its screens, one thing on each:
+
+1. The starting state: what the wearer sees now, "Colour, stable" or
+   "Something else"; the second ends there with nothing launched.
+2. The notices: every notice the terminal path prints, in full, each on a
+   page of its own, with only the keyboard wording replaced
+   (``confirmation.window_notice``); the last page adds what will happen and
+   the run's bounds. A page whose text does not fit scrolls, and its Next or
+   Start stays off until its end has been reached. Start can be pressed once
+   the last page has been up a few seconds (counted down) and, with
+   ``--hold-start``, once the Frame manager has released it. Pressing Start
+   replaces the typed yes and nothing else: the worker then verifies and
+   consumes the record, and only then launches anything, exactly as the
+   terminal path does.
+3. The run: the flow's instruction, the run's cue as text when it is
+   announced (still recorded as a mark), the wearer's answers as buttons that
+   name the place they are for, and Stop. Stop ends the run as Ctrl-C does:
+   the display is taken down by the run's own end, the report says
+   ``cancelled`` with reason ``stop_button``. A worker that does not end
+   after Stop is sent SIGTERM, and one that still gives no report ends the
+   window with ``window_worker_unresponsive``; a run that outlasts its bound
+   and margins is stopped the same way.
+4. For the synthetic boxes, the four questions after the run.
+5. The watch after the run (``--watch-seconds``, 10 or 30), counted down; a
+   run that ended because the headset came off waits for "Headset back on"
+   before it counts, and "Taking the headset off" pauses it. "Something
+   changed" can be pressed at any time (asked once more to confirm),
+   "Passthrough unchanged" once the count is over.
+6. The result in words, and Close.
+
+Every run that got past Start ends with a report that holds the window's
+block, whatever the worker did: its own report when it fits, else a named
+status of the window's (``display_guide.WORKER_*``) with the worker's reason.
+
+The run is in a second process of ``camera_hud`` (``--window-worker``), on
+its main thread, launched with a token on an inherited descriptor
+(``runtime.window_worker``). It calls ``camera_hud.prepare`` on the same
+arguments and runs the same ``execute``. During the run it tells the window
+two kinds of thing, both content-free: a cue's label from the closed
+vocabulary, and once that the display has started (the synthetic boxes'
+first frame the bridge presented, or a camera run's first frame the stage
+took, whatever it held: never whether anything was detected). The report
+reaches the window only after the run has ended. Nothing derived from what a
+camera frame shows reaches the window while the run is active, and no image
+is ever shown, saved or written.
+
+A pointer interface that cannot be worked by accident, as ``camera_guide``'s:
+no key starts, answers or stops anything; every button is dead for a guard
+interval after it appears; the two consequential waits (before Start, before
+Close) are counted down on the screen.
+"""
+from dataclasses import dataclass, field
+import queue
+import time
+
+from ..camera import guide as guidance
+from ..runtime.window_worker import MIN_UNIT, hold_released, unit_for
+from . import display_guide as flows
+
+TICK_MS = 50
+GUARD_SECONDS = guidance.GUARD_MS / 1000
+START_DWELL_SECONDS = 5.0
+CLOSE_DWELL_SECONDS = 3.0
+STOP_GRACE_SECONDS = 15.0  # After Stop, how long the worker has to report before SIGTERM; as long again after it.
+RUN_MARGIN_SECONDS = 40.0  # Beyond the run's own seconds: the launch, the bridge's start, the helper's end, the joins.
+MIN_SIZE = (640, 480)
+PHASES = (PHASE_STATE, PHASE_NOTICE, PHASE_RUN, PHASE_PANEL, PHASE_QUESTIONS, PHASE_WATCH, PHASE_CONFIRM,
+          PHASE_RESULT) = ("state", "notice", "run", "panel", "questions", "watch", "confirm", "result")
+TEXT_COLOUR_STABLE, TEXT_SOMETHING_ELSE = "Colour, stable", "Something else"
+TEXT_NEXT, TEXT_START, TEXT_CANCEL, TEXT_STOP, TEXT_CLOSE = "Next", "Start", "Cancel", "Stop", "Close"
+TEXT_UNCHANGED, TEXT_CHANGED = "Passthrough unchanged", "Something changed"
+TEXT_CONFIRM_CHANGED, TEXT_NOT_CHANGED = "Yes, it changed", "No, it did not"
+TEXT_HEADSET_OFF, TEXT_HEADSET_ON = "Taking the headset off", "Headset back on"
+TEXT_PANEL_GONE, TEXT_PANEL_SHOWN = "It is gone", "It is still there"
+PANEL_QUESTION = "The run could not confirm that the panel was taken down. Is it gone from the headset?"
+START_QUESTION = "What do you see in the headset right now?"
+WATCH_QUESTION = "Look around. Is the view through the headset the same as before the run?"
+CONFIRM_QUESTION = "You said the passthrough picture changed."
+QUESTIONS_TITLE = "Before the watch: what did you see?"
+TEXT_RUNNING = "The run is on."
+TEXT_WAITING_FOR_DISPLAY = "Starting the display. The questions appear when the headset shows something"
+TEXT_STOPPING = "Stopping. Please wait"
+TEXT_PAUSED = "The watch is paused while the headset is off. Press Headset back on when it is on again"
+# Said after a cued removal however the run then ended (the presence stop, Stop, its bound), so it agrees with the
+# result page's words for each.
+TEXT_AFTER_REMOVAL = "The run asked you to take the headset off. Put it back on, then press Headset back on"
+TEXT_SCROLL = "Scroll to the end of the notice to go on"
+HOLD_POLL_MS = guidance.HOLD_POLL_MS
+
+
+@dataclass
+class Config:
+    """One window run. ``spec`` goes to the worker as its first line; ``unstarted`` and ``finish`` are the
+    command's: the report of a run that never started, and ``finish(report, block, reason)``, which returns the
+    final report with the window's block (the worker's report when it fits, else one with ``reason``)."""
+    flow: str
+    notices: tuple
+    bounds: str
+    spec: dict
+    worker_command: list
+    unstarted: object
+    finish: object
+    hold_start: object = None
+    watch_seconds: float = flows.DEFAULT_WATCH_SECONDS
+    run_seconds: float = 90.0
+    settle_scale: float = 1.0  # The answers' settle times are multiplied by this (the validation's shrunk timelines).
+    guard_seconds: float = GUARD_SECONDS
+    start_dwell_seconds: float = START_DWELL_SECONDS
+    close_dwell_seconds: float = CLOSE_DWELL_SECONDS
+    stop_grace_seconds: float = STOP_GRACE_SECONDS
+    run_margin_seconds: float = RUN_MARGIN_SECONDS
+    hold_timeout_seconds: float = guidance.HOLD_TIMEOUT_SECONDS
+    worker_env: dict = field(default_factory=dict)
+
+
+def result_text(report):
+    """The run's end in plain words, from the finished report only; it judges nothing. "The display was taken
+    down" is said only when the report's cleanup confirms it."""
+    status, reason = report.get("status"), report.get("reason")
+    down = (" The display was taken down." if flows.cleanup_confirmed(report)
+            else " The run could not confirm that the display was taken down. Tell the Frame manager.")
+    if status == "completed":
+        return "The run ended on its bound." + down
+    if flows.planned_removal(report):
+        return "The run ended when the headset came off, as planned." + down
+    if status == "cancelled" and reason == "stop_button":
+        return "The run was stopped with Stop." + down
+    if status == "cancelled":
+        return "The run was interrupted." + down
+    if status == "refused":
+        return f"The run was refused before anything was launched ({reason}). Tell the Frame manager."
+    if reason in (guidance.DECLINED, guidance.STARTING_STATE_NOT_STABLE, guidance.HOLD_NOT_RELEASED):
+        return f"Not started ({reason}). Nothing was launched. Tell the Frame manager."
+    return f"The run ended: {status}, {reason}. Tell the Frame manager."
+
+
+def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=None):
+    """The window for ``config``. ``worker_factory(spec, on_event)`` makes the run's process handle."""
+    from PySide6 import QtCore, QtWidgets
+    from ..runtime.window_worker import RunWorker
+    from ..camera.marks import VOCABULARY
+    Qt = QtCore.Qt
+    if worker_factory is None:
+        def worker_factory(spec, on_event):
+            return RunWorker(spec, on_event, command=config.worker_command, env=config.worker_env,
+                             name="camera-hud-window-worker", fd_flag="--window-worker-fd",
+                             labelled_events={"cue": VOCABULARY, "display": flows.DISPLAY_LABELS},
+                             new_session=True)
+
+    class Label(QtWidgets.QLabel):
+        """A label that asks for a new layout when its font changes (a style sheet, a larger text setting)."""
+
+        def changeEvent(self, event):
+            super().changeEvent(event)
+            if event.type() == QtCore.QEvent.Type.FontChange and self.window() is not None:
+                if self.window().layout() is not None:
+                    self.window().layout().invalidate()
+
+    def label(text="", name="body", align=Qt.AlignmentFlag.AlignCenter):
+        widget = Label(text)
+        widget.setObjectName(name)
+        widget.setWordWrap(True)
+        widget.setAlignment(align)
+        widget.setTextFormat(Qt.TextFormat.PlainText)
+        return widget
+
+    class PointerButton(QtWidgets.QPushButton):
+        """A button only a pointer clicks: no key starts, answers or stops anything."""
+
+        def keyPressEvent(self, event):
+            event.ignore()
+
+        def keyReleaseEvent(self, event):
+            event.ignore()
+
+    def button(text):
+        widget = PointerButton(text)
+        widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        widget.setAutoDefault(False)
+        widget.setEnabled(False)  # Until its screen has been up for the guard interval.
+        return widget
+
+    class Window(QtWidgets.QWidget):
+        def __init__(self):
+            super().__init__()
+            self.setWindowTitle(f"SightCircuit display step {flows.STEP_OF[config.flow]}")
+            self.setMinimumSize(*MIN_SIZE)
+            self.phase, self.final, self.worker, self.report, self.report_seen = PHASE_STATE, None, None, None, False
+            self.events = queue.Queue()
+            self.answers = flows.Answers(config.flow)
+            self.starting_state = self.started_ns = self.stop_ns = self.ended_by = self.terminated_ns = None
+            self.notice_index, self.notices_shown, self.notice_read, self.notice_scrolled = 0, [], False, False
+            self.opened_ns = self.page_ns = clock()
+            self.hold_released_ns, self.hold_timed_out, self.hold_checked_ns = None, False, None
+            self.watch_started_ns = self.watch_state = self.watch_answer = self.watch_confirmed = None
+            self.watch_started_after, self.pauses = None, []
+            self.close_requested = self.signal_number = None
+            self.signal_count = 0
+            self.place, self.place_ns = None, None  # The camera flows' place the buttons are offered for.
+            self.first_presented_ns = self.panel_gone = self.end_reason = None
+            self.late_events, self.place_prompt = 0, ""
+            self.leave = False  # After a signal: leave as soon as the report is final, without waiting for Close.
+            self.signals_seen = 0
+            left_top = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+            self.title = label("", "title")
+            self.notice_label = label("", "small", align=left_top)
+            self.notice_area = QtWidgets.QScrollArea()
+            self.notice_area.setWidgetResizable(True)
+            self.notice_area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+            self.notice_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.notice_area.setWidget(self.notice_label)
+            self.notice_area.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred,
+                                           QtWidgets.QSizePolicy.Policy.Expanding)
+            self.body = label("", "body")
+            self.big = label("", "big")
+            self.count = label("", "count")
+            self.line = label("", "body")
+            content = QtWidgets.QVBoxLayout(self)
+            for widget in (self.title, self.notice_area, self.body, self.big, self.count):
+                content.addWidget(widget)
+            content.setStretchFactor(self.notice_area, 100)  # The notice takes the page's room before the stretch.
+            # The answers: one row per question of the flow, and for a camera flow one row for the place shown.
+            self.questions = QtWidgets.QWidget()
+            grid = QtWidgets.QGridLayout(self.questions)
+            self.rows, self.answer_buttons = {}, {}
+            rows = tuple((name, words, offered) for name, words, offered, _ in flows.FLOW_QUESTIONS[config.flow])
+            if config.flow != flows.FLOW_BOXES:
+                rows += ((flows.PLACE_QUESTION, "", flows.PLACEMENTS),)
+            for row, (question, words, offered) in enumerate(rows):
+                prompt = label(words, "body", align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+                grid.addWidget(prompt, row, 0)
+                widgets = []
+                for column, answer in enumerate(offered, 1):
+                    widget = button(flows.ANSWER_TEXT[answer])
+                    widget.setCheckable(True)
+                    widget.clicked.connect(lambda _=False, q=question, a=answer: self.press_answer(q, a))
+                    grid.addWidget(widget, row, column)
+                    self.answer_buttons[(question, answer)] = widget
+                    widgets.append(widget)
+                self.rows[question] = (prompt, widgets)
+            content.addWidget(self.questions)
+            content.addStretch(1)
+            content.addWidget(self.line)
+            row = QtWidgets.QHBoxLayout()
+            self.buttons = {}
+            for text in (TEXT_COLOUR_STABLE, TEXT_SOMETHING_ELSE, TEXT_CANCEL, TEXT_NEXT, TEXT_START, TEXT_STOP,
+                         TEXT_HEADSET_OFF, TEXT_HEADSET_ON, TEXT_PANEL_SHOWN, TEXT_PANEL_GONE, TEXT_CHANGED,
+                         TEXT_UNCHANGED, TEXT_CONFIRM_CHANGED, TEXT_NOT_CHANGED, TEXT_CLOSE):
+                widget = button(text)
+                widget.clicked.connect(lambda _=False, t=text: self.pressed(t))
+                row.addWidget(widget)
+                self.buttons[text] = widget
+            content.addLayout(row)
+            self.resize(*(size or (1280, 800)))
+            self.timer = QtCore.QTimer(self)
+            self.timer.timeout.connect(self.tick)
+            self.timer.start(TICK_MS)
+            self.show_phase(PHASE_STATE)
+
+        # ---- layout and the type's size --------------------------------------------------------------------------
+        def resizeEvent(self, event):
+            unit = unit_for(self.width(), self.height())
+            self.setStyleSheet(
+                f"QWidget {{ background: #10151b; color: #f4f6f8; font-size: {unit}px; }}"
+                f"QLabel#title {{ font-size: {int(unit * 1.4)}px; font-weight: bold; }}"
+                f"QLabel#big {{ font-size: {int(unit * 1.4)}px; font-weight: bold; color: #ffd23f; }}"
+                f"QLabel#count {{ font-size: {unit * 3}px; font-weight: bold; color: #ffd23f; }}"
+                f"QLabel#small {{ font-size: {max(MIN_UNIT, int(unit * 0.8))}px; }}"
+                f"QPushButton {{ font-size: {int(unit * 1.1)}px; font-weight: bold; border-radius: {unit // 2}px; "
+                f"padding: {unit // 3}px {unit // 2}px; background: #2c3e50; }}"
+                f"QPushButton:checked {{ background: #ffd23f; color: #10151b; }}"
+                f"QPushButton:disabled {{ color: #5b6b7c; }}")
+            super().resizeEvent(event)
+
+        def fit_texts(self):
+            """A status text takes room only while it says something."""
+            for widget in (self.body, self.big, self.count, self.line):
+                shown = bool(widget.text())
+                if widget.isVisibleTo(self) != shown:
+                    widget.setVisible(shown)
+
+        def offer(self, *texts):
+            """Show exactly these buttons, dead for the guard interval from now."""
+            for text, widget in self.buttons.items():
+                widget.setVisible(text in texts)
+                widget.setEnabled(False)
+            self.page_ns = clock()
+
+        def show_rows(self, names):
+            """Show the answer rows named, and only those."""
+            self.questions.setVisible(bool(names))
+            for question, (prompt, widgets) in self.rows.items():
+                for widget in (prompt, *widgets):
+                    widget.setVisible(question in names)
+                    if isinstance(widget, QtWidgets.QPushButton):
+                        widget.setEnabled(False)
+
+        def show_phase(self, phase):
+            self.phase = phase
+            self.notice_area.setVisible(phase == PHASE_NOTICE)
+            self.show_rows(())
+            for text in (self.body, self.big, self.count, self.line):
+                text.setText("")
+            if phase == PHASE_STATE:
+                self.title.setText(START_QUESTION)
+                self.body.setText("Colour, stable: the room in colour and steady. Something else: anything else.")
+                self.offer(TEXT_SOMETHING_ELSE, TEXT_COLOUR_STABLE)
+            elif phase == PHASE_NOTICE:
+                self.show_notice()
+            elif phase == PHASE_RUN:
+                self.title.setText(f"Step {flows.STEP_OF[config.flow]}")
+                self.body.setText(TEXT_WAITING_FOR_DISPLAY)
+                self.offer(TEXT_STOP)
+            elif phase == PHASE_PANEL:
+                self.title.setText(PANEL_QUESTION)
+                self.offer(TEXT_PANEL_SHOWN, TEXT_PANEL_GONE)
+            elif phase == PHASE_QUESTIONS:
+                self.title.setText(QUESTIONS_TITLE)
+                self.show_rows(tuple(name for name, _, _, _ in self.answers.questions()))
+                self.offer(TEXT_NEXT)
+            elif phase == PHASE_WATCH:
+                self.title.setText(WATCH_QUESTION)
+                if self.watch_started_after == "headset_back_on":
+                    self.body.setText(TEXT_AFTER_REMOVAL)
+                    self.offer(TEXT_HEADSET_ON, TEXT_CHANGED)
+                else:
+                    self.watch_started_ns = clock()
+                    self.offer(TEXT_HEADSET_OFF, TEXT_CHANGED)
+            elif phase == PHASE_CONFIRM:
+                self.title.setText(CONFIRM_QUESTION)
+                self.body.setText("Is that right?")
+                self.offer(TEXT_NOT_CHANGED, TEXT_CONFIRM_CHANGED)
+            elif phase == PHASE_RESULT:
+                self.title.setText("Result")
+                self.body.setText(result_text(self.final))
+                self.offer(TEXT_CLOSE)
+            self.fit_texts()
+            self.layout().invalidate()
+
+        def show_notice(self):
+            last = self.notice_index == len(config.notices) - 1
+            self.title.setText(f"Notice {self.notice_index + 1} of {len(config.notices)}")
+            text = config.notices[self.notice_index]
+            if last:
+                text += "\n\n" + " ".join(flows.PLANS[config.flow]) + "\n\nBounds: " + config.bounds
+            self.notice_label.setText(text)
+            self.notice_area.verticalScrollBar().setValue(0)
+            self.notice_read = self.notice_scrolled = False
+            self.notices_shown.append(self.notice_index + 1)
+            self.offer(TEXT_CANCEL, TEXT_START if last else TEXT_NEXT)
+            self.layout().invalidate()
+
+        # ---- the clock ----------------------------------------------------------------------------------------------
+        def tick(self):
+            try:
+                self.tick_once()
+            finally:
+                self.fit_texts()
+
+        def tick_once(self):
+            now = clock()
+            while True:
+                try:
+                    event = self.events.get_nowait()
+                except queue.Empty:
+                    break
+                self.on_event(event)
+            if self.signal_number is not None and self.signals_seen < self.signal_count:
+                self.signals_seen = self.signal_count
+                if self.final is not None:  # On the Result page: the report is final; leave without Close.
+                    self.leave = True
+                else:
+                    self.end_early(flows.ENDED_SIGNAL)
+            if self.close_requested and self.final is None:
+                self.close_requested = False  # Taken up once; the pages after a run may still ask the wearer.
+                self.end_early(flows.ENDED_CLOSED)
+            if self.phase == PHASE_RUN and self.final is None:
+                self.tick_run(now)
+            live = (now - self.page_ns) / 1e9 >= config.guard_seconds
+            if self.phase == PHASE_NOTICE:
+                self.tick_notice(now, live)
+            elif self.phase == PHASE_WATCH:
+                self.tick_watch(now, live)
+            elif self.phase == PHASE_RESULT:
+                left = config.close_dwell_seconds - (now - self.page_ns) / 1e9
+                self.line.setText(f"Close in {max(0, left):.0f} s" if left > 0 else "")
+                self.buttons[TEXT_CLOSE].setEnabled(left <= 0)
+            else:
+                for widget in self.buttons.values():
+                    if widget.isVisible() and not (self.phase == PHASE_RUN and self.stop_ns is not None):
+                        widget.setEnabled(live)
+                if self.phase == PHASE_QUESTIONS:
+                    for (question, _), widget in self.answer_buttons.items():
+                        widget.setEnabled(live and widget.isVisible())
+
+        def tick_notice(self, now, live):
+            bar = self.notice_area.verticalScrollBar()
+            # Read: its whole text is on the page now, or it was scrolled to its end once (kept, so that a layout
+            # change cannot take a reached end back; a page that only seemed whole before its layout is not kept).
+            self.notice_scrolled = self.notice_scrolled or (bar.maximum() > 0 and bar.value() >= bar.maximum())
+            self.notice_read = self.notice_scrolled or bar.maximum() == 0
+            last = self.notice_index == len(config.notices) - 1
+            self.buttons[TEXT_CANCEL].setEnabled(live)
+            if not last:
+                self.buttons[TEXT_NEXT].setEnabled(live and self.notice_read)
+                self.line.setText("" if self.notice_read else TEXT_SCROLL)
+                return
+            held = config.hold_start is not None
+            if held and self.hold_released_ns is None:
+                if self.hold_checked_ns is None or (now - self.hold_checked_ns) / 1e6 >= HOLD_POLL_MS:
+                    self.hold_checked_ns = now
+                    if hold_released(config.hold_start):
+                        self.hold_released_ns = now
+                if self.hold_released_ns is None and (now - self.opened_ns) / 1e9 >= config.hold_timeout_seconds:
+                    self.hold_timed_out = True
+                    self.finish_unstarted(guidance.HOLD_NOT_RELEASED, flows.ENDED_HOLD_TIMEOUT)
+                    return
+            left = config.start_dwell_seconds - (now - self.page_ns) / 1e9
+            if held and self.hold_released_ns is not None:
+                left = max(left, config.guard_seconds - (now - self.hold_released_ns) / 1e9)
+            ready = left <= 0 and (not held or self.hold_released_ns is not None) and self.notice_read
+            line = guidance.start_line(max(0, left), held=held, released=self.hold_released_ns is not None)
+            self.line.setText(line if self.notice_read else f"{TEXT_SCROLL}. {line}")
+            self.buttons[TEXT_START].setEnabled(ready)
+
+        def tick_run(self, now):
+            """The run's deadlines, and the answers' buttons for the place shown."""
+            if self.stop_ns is None and (now - self.started_ns) / 1e9 > config.run_seconds + config.run_margin_seconds:
+                self.ended_by = flows.ENDED_UNRESPONSIVE
+                self.request_stop(now)
+            if self.stop_ns is not None and not self.report_seen:
+                waited = (now - self.stop_ns) / 1e9
+                if waited > config.stop_grace_seconds and self.terminated_ns is None:
+                    self.terminated_ns = now
+                    self.worker.terminate()
+                elif self.terminated_ns is not None and (now - self.terminated_ns) / 1e9 > config.stop_grace_seconds:
+                    # SIGTERM was not enough: the worker alone is killed and reaped, its bridge given time to
+                    # retire on its own death signal (``RunWorker.kill``), and the wearer is asked about the panel
+                    # and watches, as after any run that may have shown something.
+                    self.ended_by, self.end_reason = flows.ENDED_UNRESPONSIVE, flows.WORKER_UNRESPONSIVE
+                    self.worker.kill()
+                    self.report_seen, self.report = True, None
+                    self.place = None
+                    self.watch_started_after = ("headset_back_on" if flows.planned_removal(None, self.answers)
+                                                else "run_end")
+                    self.show_phase(PHASE_PANEL)
+                    return
+            if self.first_presented_ns is None:  # Nothing shown yet: nothing is asked yet.
+                return
+            if self.place is not None and self.place_ns is not None:  # The buttons say whether they are live yet.
+                since = max(self.place_ns, self.first_presented_ns)
+                live = (now - since) / 1e6 >= self.answers.settle_ms(self.place) * config.settle_scale
+                prompt = self.rows[flows.PLACE_QUESTION][0]
+                text = self.place_prompt + ("" if live else " (the buttons come on in a moment)")
+                if prompt.text() != text:
+                    prompt.setText(text)
+            if config.flow == flows.FLOW_BOXES:
+                live = (now - self.first_presented_ns) / 1e9 >= config.guard_seconds and self.stop_ns is None
+                for (question, _), widget in self.answer_buttons.items():
+                    widget.setEnabled(live and widget.isVisible())
+                return
+            place = self.place
+            since = None if place is None else max(self.place_ns, self.first_presented_ns)
+            settled = place is not None and (now - since) / 1e6 >= self.answers.settle_ms(place) * config.settle_scale
+            for widget in self.rows[flows.PLACE_QUESTION][1]:
+                widget.setEnabled(settled and self.stop_ns is None)
+
+        def watch_left(self, now):
+            if self.watch_started_ns is None:
+                return config.watch_seconds
+            paused = sum(((on or now) - off) for off, on in self.pauses)
+            return config.watch_seconds - (now - self.watch_started_ns - paused) / 1e9
+
+        def tick_watch(self, now, live):
+            self.buttons[TEXT_CHANGED].setEnabled(live)
+            if self.watch_started_ns is None:  # After a planned removal: the count waits for the headset.
+                self.count.setText(f"{config.watch_seconds:.0f}")
+                self.buttons[TEXT_HEADSET_ON].setEnabled(live)
+                return
+            off = bool(self.pauses) and self.pauses[-1][1] is None
+            left = self.watch_left(now)
+            if off:
+                self.body.setText(TEXT_PAUSED)
+                self.count.setText(f"{max(0, left):.0f}")
+                self.buttons[TEXT_HEADSET_ON].setEnabled(live)
+                return
+            if left > 0:
+                self.body.setText("Keep looking around until the count reaches zero.")
+                self.count.setText(f"{left:.0f}")
+                self.buttons[TEXT_HEADSET_OFF].setEnabled(live)
+                return
+            if not self.buttons[TEXT_UNCHANGED].isVisible():
+                self.count.setText("")
+                self.body.setText("")
+                self.offer(TEXT_CHANGED, TEXT_UNCHANGED)
+                return
+            self.buttons[TEXT_UNCHANGED].setEnabled(live)
+
+        # ---- presses -----------------------------------------------------------------------------------------------
+        def pressed(self, text):
+            now = clock()
+            if not self.buttons[text].isEnabled() or (self.final is not None and text != TEXT_CLOSE):
+                return
+            if text == TEXT_COLOUR_STABLE:
+                self.starting_state = guidance.START_COLOUR_STABLE
+                self.show_phase(PHASE_NOTICE)
+            elif text == TEXT_SOMETHING_ELSE:
+                self.starting_state = guidance.START_SOMETHING_ELSE
+                self.finish_unstarted(guidance.STARTING_STATE_NOT_STABLE, flows.ENDED_NOT_STARTED)
+            elif text == TEXT_NEXT and self.phase == PHASE_NOTICE:
+                self.notice_index += 1
+                self.show_notice()
+            elif text == TEXT_NEXT and self.phase == PHASE_QUESTIONS:
+                self.show_phase(PHASE_WATCH)
+            elif text == TEXT_CANCEL:
+                self.finish_unstarted(guidance.DECLINED, flows.ENDED_CANCEL)
+            elif text == TEXT_START:
+                self.started_ns = now
+                self.show_phase(PHASE_RUN)
+                try:
+                    self.worker = worker_factory(config.spec, self.events.put)
+                    self.worker.start()
+                except (OSError, ValueError, RuntimeError):  # Nothing was launched: a named end, the report kept.
+                    self.worker, self.ended_by = None, flows.ENDED_RUN
+                    self.report_seen, self.watch_state = True, guidance.WATCH_NOT_STARTED
+                    self.finish_run(reason=flows.WORKER_NOT_LAUNCHED)
+            elif text in (TEXT_PANEL_GONE, TEXT_PANEL_SHOWN):
+                self.panel_gone = flows.YES if text == TEXT_PANEL_GONE else flows.NO
+                self.after_run()
+            elif text == TEXT_STOP:
+                self.request_stop(now)
+            elif text == TEXT_HEADSET_OFF:
+                self.pauses.append([now, None])
+                self.offer(TEXT_HEADSET_ON, TEXT_CHANGED)
+            elif text == TEXT_HEADSET_ON:
+                if self.watch_started_ns is None:
+                    self.watch_started_ns = now
+                    self.body.setText("")
+                else:
+                    self.pauses[-1][1] = now
+                self.offer(TEXT_HEADSET_OFF, TEXT_CHANGED)
+            elif text == TEXT_UNCHANGED:
+                self.watch_state, self.watch_answer = guidance.WATCH_HELD, guidance.PASSTHROUGH_UNCHANGED
+                self.finish_run()
+            elif text == TEXT_CHANGED:
+                self.show_phase(PHASE_CONFIRM)
+            elif text in (TEXT_CONFIRM_CHANGED, TEXT_NOT_CHANGED):
+                self.watch_state = guidance.WATCH_HELD
+                self.watch_answer = (guidance.PASSTHROUGH_CHANGED if text == TEXT_CONFIRM_CHANGED
+                                     else guidance.PASSTHROUGH_UNCHANGED)
+                self.watch_confirmed = text == TEXT_CONFIRM_CHANGED
+                self.finish_run()
+            elif text == TEXT_CLOSE:
+                self.hide()
+
+        def press_answer(self, question, answer):
+            widget = self.answer_buttons[(question, answer)]
+            allowed = widget.isEnabled() and (
+                (self.phase == PHASE_RUN and self.stop_ns is None and self.final is None)
+                or self.phase == PHASE_QUESTIONS)
+            if not allowed:
+                widget.setChecked(False)
+                return
+            place = None if question != flows.PLACE_QUESTION else self.place["index"]
+            self.answers.press(question, answer, clock(), place)
+            for (other_question, other), other_widget in self.answer_buttons.items():
+                if other_question == question:
+                    other_widget.setChecked(other == answer)
+
+        def request_stop(self, now):
+            if self.stop_ns is None and self.worker is not None and not self.report_seen:
+                self.stop_ns = now
+                self.ended_by = self.ended_by or flows.ENDED_STOP
+                self.body.setText(TEXT_STOPPING)
+                for widget in (*self.answer_buttons.values(), self.buttons[TEXT_STOP]):
+                    widget.setEnabled(False)
+                self.worker.stop()
+
+        def end_early(self, ended_by):
+            if ended_by == flows.ENDED_SIGNAL:
+                self.leave = True  # The report is written as soon as it is final; Close is not waited for.
+            if self.phase == PHASE_RUN and self.worker is not None and not self.report_seen:
+                if self.stop_ns is None:
+                    self.ended_by = ended_by
+                    self.request_stop(clock())
+                elif ended_by == flows.ENDED_SIGNAL and self.signals_seen > 1 and self.terminated_ns is None:
+                    self.terminated_ns = clock()  # A second signal: the worker is ended now.
+                    self.worker.terminate()
+            elif self.started_ns is None:
+                self.finish_unstarted(guidance.DECLINED if ended_by != flows.ENDED_SIGNAL else "signal", ended_by)
+            elif self.report_seen:  # After the run: the watch is left unanswered, the report is saved.
+                if ended_by == flows.ENDED_CLOSED:
+                    self.leave = True  # Closed on a page after the run: the report is written now, no second Close.
+                if self.watch_state is None:
+                    self.watch_state = (flows.WATCH_NOT_FINISHED if self.phase in (PHASE_WATCH, PHASE_CONFIRM)
+                                        else flows.WATCH_SKIPPED)
+                self.finish_run(ended_by)
+
+        # ---- the worker ----------------------------------------------------------------------------------------------
+        def on_event(self, event):
+            if self.report_seen and event == ("report", None):
+                return  # The reader's own end of stream after the run's end: not an event of the worker's.
+            if self.report_seen and event[0] in ("display", "cue", "report"):
+                self.late_events += 1  # After the run's end (an unresponsive worker's): recorded, no page changes.
+                return
+            if event[0] == "display":
+                if self.first_presented_ns is None and self.phase == PHASE_RUN:
+                    self.first_presented_ns = event[2]
+                    self.body.setText(TEXT_RUNNING)
+                    if self.stop_ns is None:
+                        during = tuple(name for name, _, _, asked in flows.FLOW_QUESTIONS[config.flow] if asked)
+                        self.show_rows(during + ((flows.PLACE_QUESTION,) if self.place is not None else ()))
+                return
+            if event[0] == "cue":
+                _, label_, at = event
+                place = self.answers.cue(label_, at)
+                self.big.setText(self.answers.words(place))
+                prompt, widgets = self.rows[flows.PLACE_QUESTION] if config.flow != flows.FLOW_BOXES else (None, ())
+                for widget in widgets:
+                    widget.setChecked(False)  # A new place: its own answer, nothing carried over.
+                    widget.setEnabled(False)
+                if place["asks"] and self.phase == PHASE_RUN and self.stop_ns is None:
+                    self.place, self.place_ns = place, clock()
+                    self.place_prompt = (f"Place {place['index']}, {flows.PLACE_WORDS.get(label_, label_)}: "
+                                         "where is the box?")
+                    prompt.setText(self.place_prompt)
+                    # Before the first frame the place's question waits, and the run screen says so.
+                    self.show_rows((flows.PLACE_QUESTION,) if self.first_presented_ns is not None else ())
+                else:
+                    self.place = None
+                    self.show_rows(())
+                return
+            if event[0] == "report":
+                self.report_seen = True
+                self.report = event[1] if isinstance(event[1], dict) else None
+                if self.worker is not None:
+                    self.worker.close()
+                self.ended_by = self.ended_by or flows.ENDED_RUN
+                self.place = None
+                for widget in (*self.answer_buttons.values(), self.buttons[TEXT_STOP]):
+                    widget.setEnabled(False)
+                closed_clean = (self.ended_by == flows.ENDED_CLOSED and self.report is not None
+                                and flows.cleanup_confirmed(self.report))
+                if closed_clean:
+                    self.leave = True  # Closed: the report is written now, without a second Close.
+                if self.ended_by == flows.ENDED_SIGNAL or closed_clean:
+                    # A signal: the report now, no watch, no Close. A closed window whose run confirms the panel
+                    # was taken down: the report now. (An unconfirmed cleanup still asks and watches, below.)
+                    self.watch_state = (flows.WATCH_SKIPPED if flows.display_possible(self.report)
+                                        else guidance.WATCH_NOT_STARTED)
+                    self.finish_run(reason=None if self.report is not None else flows.WORKER_NO_REPORT)
+                elif not flows.display_possible(self.report):
+                    self.watch_state = guidance.WATCH_NOT_STARTED
+                    self.finish_run()
+                else:
+                    self.watch_started_after = ("headset_back_on" if flows.planned_removal(self.report, self.answers)
+                                                else "run_end")
+                    if self.report is None or not flows.cleanup_confirmed(self.report):
+                        self.show_phase(PHASE_PANEL)  # The panel may still be showing: ask, then the watch.
+                    else:
+                        self.after_run()
+
+        def after_run(self):
+            """The pages after a run that may have shown something: the flow's questions, then the watch."""
+            asked_after = any(not asked for _, _, _, asked in self.answers.questions())
+            self.show_phase(PHASE_QUESTIONS if asked_after or config.flow == flows.FLOW_BOXES else PHASE_WATCH)
+
+        # ---- the end -------------------------------------------------------------------------------------------------
+        def hold_block(self):
+            if config.hold_start is None:
+                return None
+            return guidance.hold_block(released_ns=self.hold_released_ns, started_ns=self.started_ns,
+                                       timed_out=self.hold_timed_out, timeout_seconds=config.hold_timeout_seconds)
+
+        def block(self, ended_by):
+            watch = flows.watch_block(config.watch_seconds, state=self.watch_state or guidance.WATCH_NOT_STARTED,
+                                      answer=self.watch_answer, confirmed=self.watch_confirmed,
+                                      started_after=self.watch_started_after,
+                                      pauses=[tuple(pause) for pause in self.pauses])
+            return flows.window_block(config.flow, self.answers, starting_state=self.starting_state,
+                                      notices_shown=self.notices_shown, started_ns=self.started_ns,
+                                      ended_by=ended_by, start_hold=self.hold_block(), watch=watch,
+                                      first_presented_ns=self.first_presented_ns, panel_gone=self.panel_gone,
+                                      late_events=self.late_events)
+
+        def finish_unstarted(self, reason, ended_by):
+            self.final = config.finish(config.unstarted(reason), self.block(ended_by), None)
+            self.show_phase(PHASE_RESULT)
+
+        def finish_run(self, ended_by=None, reason=None):
+            ended_by = ended_by or self.ended_by
+            report = self.report
+            if reason is None and report is None:
+                reason = self.end_reason or flows.WORKER_NO_REPORT
+            if (report is not None and report.get("status") == "cancelled" and report.get("reason") == "stop_button"
+                    and ended_by in flows.STOP_REASONS):  # Each way the window stopped the run, by its own name.
+                report = dict(report, reason=flows.STOP_REASONS[ended_by])
+                if ended_by == flows.ENDED_SIGNAL and self.signal_number is not None:
+                    report["command"] = dict(report.get("command") or {}, exit_code=128 + int(self.signal_number))
+            self.final = config.finish(report, self.block(ended_by), reason)
+            self.show_phase(PHASE_RESULT)
+
+        def closeEvent(self, event):
+            if self.final is None:
+                self.close_requested = True
+                event.ignore()  # The run's end comes first; the window closes after its report.
+                return
+            super().closeEvent(event)
+
+    return Window()
+
+
+def run_window(config, *, size=None):
+    """Show the window until it is closed; the final report (the run's, or an unstarted run's, with its block)."""
+    import signal
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = create_window(config, size=size)
+    previous = {}
+
+    def note(number, _frame):  # Taken up on the window's next tick: the run is stopped, the report kept.
+        window.signal_number = number
+        window.signal_count += 1
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"):  # SIGQUIT as the terminal path takes it since #128.
+        if hasattr(signal, name):
+            previous[getattr(signal, name)] = signal.signal(getattr(signal, name), note)
+    try:
+        window.show()
+        # Until Close, or at once once the report is final after a signal: the caller writes it without delay.
+        while window.final is None or (window.isVisible() and not window.leave):
+            app.processEvents()
+            time.sleep(TICK_MS / 1000 / 5)
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+    return window.final
+
+
+class Driver:
+    """Presses a window's buttons as a wearer would, offscreen, for ``--validate`` and the tests."""
+
+    def __init__(self, window, timeout_seconds=60.0):
+        from PySide6 import QtWidgets
+        self.window, self.app, self.timeout = window, QtWidgets.QApplication.instance(), timeout_seconds
+
+    def pump(self):
+        self.app.processEvents()
+        time.sleep(0.01)
+
+    def wait(self, condition, seconds=None):
+        deadline = time.monotonic() + (self.timeout if seconds is None else seconds)
+        while not condition():
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"window_driver_timeout_in_{self.window.phase}")
+            self.pump()
+
+    def press(self, text):
+        if self.window.phase == PHASE_NOTICE and text in (TEXT_NEXT, TEXT_START):  # Read to the end first.
+            bar = self.window.notice_area.verticalScrollBar()
+            self.wait(lambda: bar.setValue(bar.maximum()) or bar.value() == bar.maximum())
+        widget = self.window.buttons[text]
+        self.wait(lambda: widget.isVisible() and widget.isEnabled())
+        widget.click()
+        self.pump()
+
+    def answer(self, question, answer, seconds=None):
+        widget = self.window.answer_buttons[(question, answer)]
+        self.wait(lambda: widget.isVisible() and widget.isEnabled(), seconds)
+        widget.click()
+        self.pump()
+
+
+def drive_validation(config, *, size=(1280, 800), timeout_seconds=90.0, pause_watch=False):
+    """One window flow from the starting state to Close, offscreen, answering the first choice of every question
+    and at every place that asks; the final report."""
+    from PySide6 import QtWidgets
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = create_window(config, size=size)
+    driver = Driver(window, timeout_seconds)
+    try:
+        window.show()
+        driver.press(TEXT_COLOUR_STABLE)
+        for _ in range(len(config.notices) - 1):
+            driver.press(TEXT_NEXT)
+        driver.press(TEXT_START)
+        if config.flow == flows.FLOW_BOXES:
+            for question, _, offered, during in flows.BOX_QUESTIONS:
+                if during and window.phase == PHASE_RUN:
+                    driver.answer(question, offered[0])
+        else:
+            answered = set()
+            while window.phase == PHASE_RUN:
+                place = window.place
+                if place is not None and place["index"] not in answered:
+                    widget = window.answer_buttons[(flows.PLACE_QUESTION, flows.PLACEMENTS[0])]
+                    if widget.isEnabled():
+                        widget.click()
+                        answered.add(place["index"])
+                driver.pump()
+        driver.wait(lambda: window.phase in (PHASE_PANEL, PHASE_QUESTIONS, PHASE_WATCH, PHASE_RESULT))
+        if window.phase == PHASE_PANEL:
+            driver.press(TEXT_PANEL_GONE)
+        if window.phase == PHASE_QUESTIONS:
+            for question, _, offered, during in window.answers.questions():
+                if not during:
+                    driver.answer(question, offered[0])
+            driver.press(TEXT_NEXT)
+        if window.phase == PHASE_WATCH:
+            if window.watch_started_ns is None:
+                driver.press(TEXT_HEADSET_ON)
+            if pause_watch:
+                driver.press(TEXT_HEADSET_OFF)
+                driver.press(TEXT_HEADSET_ON)
+            driver.press(TEXT_UNCHANGED)
+        driver.press(TEXT_CLOSE)
+        return window.final
+    finally:
+        window.timer.stop()
+        window.hide()
+        window.deleteLater()

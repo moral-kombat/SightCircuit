@@ -257,10 +257,35 @@ class OverlayBridgeTests(unittest.TestCase):
         self.assertFalse(summary["forced_termination"])
 
     def test_client_startup_failure_is_actionable(self):
-        client = OverlayClient(env=self.env)
-        with self.assertRaisesRegex(RuntimeError, "VRInitError_Init_PathRegistryNotFound"):
+        # Work-order item L24: the stream client's real output (--stdin) is retired. It is refused by name before
+        # any process exists (it used to reach the runtime and fail on the missing path registry here); a missing
+        # build still names the build script.
+        from sightcircuit.overlay import STREAM_OUTPUT_REFUSAL
+
+        self.assertEqual(STREAM_OUTPUT_REFUSAL, "overlay_stream_real_output_retired")
+        for value in (False, None, 1, "yes"):
+            client = OverlayClient(env=self.env, validation_only=value)
+            with self.subTest(validation_only=value), self.assertRaisesRegex(RuntimeError, f"^{STREAM_OUTPUT_REFUSAL}$"):
+                client.start()
+            self.assertIsNone(client.process)
+        absent = OverlayClient(Path(self.temporary.name) / "absent-bridge", validation_only=True, env=self.env)
+        with self.assertRaisesRegex(RuntimeError, "run bash scripts/build_overlay_bridge.sh"):
+            absent.start()
+        self.assertIsNone(absent.process)
+        # A validation bridge that fails before its ready line: start closes the client and raises the bridge's
+        # own reason (the path the real stream's runtime error used to take here), leaving no process running.
+        failing = Path(self.temporary.name) / "failing-bridge"
+        failing.write_text(f"#!{sys.executable}\nimport json\n"
+                           "print(json.dumps({'event': 'error', 'error': 'fake_bridge_failed_before_ready'}), flush=True)\n"
+                           "print(json.dumps({'event': 'closed', 'exit_code': 1, 'cleanup_ok': True, "
+                           "'error': 'fake_bridge_failed_before_ready'}), flush=True)\n")
+        failing.chmod(0o755)
+        client = OverlayClient(failing, validation_only=True, env=self.env)
+        with self.assertRaisesRegex(RuntimeError, "^fake_bridge_failed_before_ready$"):
             client.start()
+        self.assertIsNotNone(client.process)
         self.assertIsNotNone(client.process.poll())
+        self.assertIsNone(client.writer)
 
 
 @unittest.skipUnless(DEFAULT_BRIDGE.is_file(), "Build scripts/build_overlay_bridge.sh first")
@@ -393,17 +418,29 @@ class FixedHudModeTests(unittest.TestCase):
         expire = loop.split("const auto expire = [&] {", 1)[1].split("};", 1)[0]
         self.assertIn('if (const auto passed = deadline.due(now)) expired(passed, now, "hidden", true);', expire)
         record = loop.split("const auto expired = [&]", 1)[1].split("};", 1)[0]
-        order = [record.index(text) for text in ("withdrawal = overlay.withdraw();", "emit_frame_expired(record);",
-                                                 "if (record.withdrawal && !withdrawal.ok())", "throw")]
+        # A failed hide: the record, then the end of the run. A hide that returned OK waits for its settling
+        # (item L23: the Frame's runtime hides asynchronously), and its line is written when it settles or its
+        # bound passes, before the run ends on a panel still visible.
+        at = 0
+        for text in ("Withdrawal withdrawal = overlay.withdraw();", "if (!withdrawal.hide_ok)",
+                     "emit_frame_expired(record);", "throw"):
+            at = record.index(text, at)  # Each after the one before (validation writes its record earlier).
+        self.assertLess(record.index("pending = withdrawal; overlay.withdrawal_pending = true;"), len(record))
+        conclude = loop.split("const auto conclude = [&]", 1)[1].split("};", 1)[0]
+        order = [conclude.index(text) for text in ("emit_frame_expired(pending_record);", "if (!pending.ok())",
+                                                   'throw std::runtime_error("overlay_visible_after_hide")')]
         self.assertEqual(order, sorted(order))
-        # The withdrawal: hide, ask the runtime, clear the texture; the times around the hide call itself.
+        # The withdrawal: what was already answered, hide, ask the runtime; the times around the hide call itself.
+        # No texture call mid-run (L23 review): only the paced retirement clears the texture.
         withdraw = self.units["overlay_bridge_rendering.cpp"].split("Withdrawal Overlay::withdraw() noexcept {", 1)[1]
         withdraw = withdraw.split("\n}\n", 1)[0]
         order = [withdraw.index(text) for text in (
-            "has_image = false;", "result.hide_called_ns = monotonic_ns();", "api->HideOverlay(handle)",
-            "result.hide_returned_ns = monotonic_ns();", "api->IsOverlayVisible(handle)",
-            "api->ClearOverlayTexture(handle)")]
+            "has_image = false;", "poll_overlay_events_quietly();", "result.already_not_visible =", "note_hide_call();",
+            "result.hide_called_ns = monotonic_ns();", "api->HideOverlay(handle)",
+            "result.hide_returned_ns = monotonic_ns();", "result.visible_after = read_visible();",
+            "result.texture_cleared = false;")]
         self.assertEqual(order, sorted(order))
+        self.assertNotIn("ClearOverlayTexture", withdraw)
         # The marker modes still take the visibility request alone, expiring frames included in the refusal.
         self.assertIn('if (kind != contract::kOpcodeVisibility) throw std::runtime_error("marker_accepts_visibility_only");',
                       marker)
@@ -732,11 +769,12 @@ class OverlayCloseTests(unittest.TestCase):
         path = Path(self.temporary.name) / behavior
         path.write_text("#!" + sys.executable + "\n"
                         "import json, signal, sys, time\n"
-                        "sys.stdout.write(json.dumps({'event': 'ready', 'validation_only': False, "
-                        "'runtime_initialized': True}) + '\\n')\n"
+                        "sys.stdout.write(json.dumps({'event': 'ready', 'validation_only': True, "
+                        "'runtime_initialized': False}) + '\\n')\n"
                         "sys.stdout.flush()\n" + self.BODIES[behavior] + "\n")
         path.chmod(0o755)
-        return OverlayClient(binary=path).start()
+        # The stream client starts the validation stream only since L24; its close path is the one under test.
+        return OverlayClient(binary=path, validation_only=True).start()
 
     def close_fake_bridge(self, behavior):
         client = self.open_fake_bridge(behavior)

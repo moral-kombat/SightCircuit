@@ -169,9 +169,11 @@ its sysfs paths are unconfirmed on SteamOS 0.5.6, and a read-only sysfs
 listing comes first as its own approved step. It is never a runner task.
 
 By default the prototype displays an ordinary Qt window without opening camera
-nodes, calling OpenVR, changing SteamVR or saving images. Optional `--overlay`
-initializes OpenVR in a separate native process; see the
-[VR panel guide](../vr-overlay.md) for launch commands, controls and shutdown.
+nodes, calling OpenVR, changing SteamVR or saving images. The former `--overlay`
+headset panel is retired and refused by name (`replay_window_overlay_retired`; 2026-11-29, work-order item L24,
+[scope](../poc-scope.md#architecture-decisions-2026-11-07)); `--validate-overlay` feeds the panel's controls
+and frames to the validation bridge, which initializes no VR and shows nothing. The
+[VR panel guide](../vr-overlay.md) keeps the record of the retired panel.
 [Status](../status.md#e6-window-and-vr-panel) records device confirmations and
 unmeasured accuracy, color, readability and performance.
 

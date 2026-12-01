@@ -24,8 +24,8 @@ never serves the other synthetic modes nor they it. The wearer holds the
 bottle inside each target while ``camera_guide --script targets`` records,
 without display, where it is in the camera's picture.
 ``--synthetic-picture`` is step L-D2's canary (owner decision of 2026-11-28,
-item L21): the letterboxed public seed picture (``--image-id``, an id of
-``evaluation/seed.json``, verified by its SHA-256 before it is decoded) on
+item L21): the letterboxed public seed picture (the one documented picture,
+``still_panel.DEFAULT_IMAGE_ID``, verified by its SHA-256 before it is decoded) on
 the panel through the same driver, under a record for L-D2 that never serves
 the other modes nor they it. The picture is opaque and covers the middle of
 the view; no camera is opened and nothing is detected.
@@ -63,6 +63,17 @@ is a procedural control against mistakes, not a cryptographic one. The device
 modes launch only the bridge and the helper at the paths the manifest hashes;
 there is no option to name another.
 
+``--window`` (work-order item L20, part 1) puts the headset window
+(``hud/display_window.py``) in front of ``--synthetic-boxes`` or of
+``--camera --step L-D4`` / ``L-D5`` on the box panel, so the wearer runs the
+step alone: the notices in full in their window variants, Start in place of
+the typed yes, Stop in place of Ctrl-C, cues as text, the wearer's answers
+as buttons, the start hold and the after-run watch. The run is in a second
+process of this command (``--window-worker``), which checks the same
+arguments with ``prepare`` and runs the same ``execute``: the same scope,
+verified and consumed after Start and before anything is launched, and the
+same driver. It is not a seventh mode and adds no capability.
+
 The informed start (``camera/confirmation.py``). A device mode prints its
 notices on the terminal, the helper's export notice and the display notice
 for ``--camera``, and requires the operator's exact typed ``yes`` on an
@@ -98,6 +109,7 @@ Nothing here has run on the Frame. A device run is a step with its own
 approval, staged by the Frame manager; see ``docs/guides/camera-hud.md``.
 """
 import argparse
+from dataclasses import dataclass
 import json
 import math
 import contextlib
@@ -115,20 +127,20 @@ if not __package__:  # Run as a file: import the package beside this one.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from sightcircuit import gates
-from sightcircuit.camera import confirmation, marks, presence, presence_standin
+from sightcircuit.camera import confirmation, contract, marks, presence, presence_standin
 from sightcircuit.camera import region as regions
 from sightcircuit.detection import DEFAULT_DETECTOR, DETECTORS, POC_THRESHOLD, class_names, create_detector
 from sightcircuit.errors import SightCircuitError
 from sightcircuit.frame import Detection, DetectionResult
-from sightcircuit.hud import (alignment_solver, camera_stage, still_panel, synthetic_boxes, synthetic_picture,
-                              synthetic_rows, synthetic_targets)
+from sightcircuit.hud import (alignment_solver, camera_stage, display_guide, still_panel, synthetic_boxes,
+                              synthetic_picture, synthetic_rows, synthetic_targets)
 from sightcircuit.hud.boxes import ALIGNMENT_FIELDS, Alignment
 from sightcircuit.hud.camera import ORIENTATIONS
 from sightcircuit.hud.camera_stage import CAMERA_INPUT_REFUSAL, CameraHudStage
 from sightcircuit.hud.contract import BRIDGE_READY_WAIT_SECONDS, FIXED_LAYOUTS, HUD_CONFIG, fixed_layout
 from sightcircuit.observed_frames import FIXED_HUD_REFUSAL, LAYOUT_REFUSAL, ObservedFrameClient
 from sightcircuit.overlay import DEFAULT_BRIDGE
-from sightcircuit.runtime import coredump, guard, manifest, scope
+from sightcircuit.runtime import coredump, guard, manifest, scope, window_worker
 from sightcircuit.sources import camera_helper
 from sightcircuit.sources.camera_helper import CameraHelperSource
 
@@ -206,6 +218,8 @@ CAMERA_BLOCKS = {
 SYNTHETIC_BLOCKS = {**synthetic_rows.REPORT_BLOCKS, **COMMAND_BLOCKS}
 TARGETS_BLOCKS = {**synthetic_targets.REPORT_BLOCKS, **COMMAND_BLOCKS}
 PICTURE_BLOCKS = {**synthetic_picture.REPORT_BLOCKS, **COMMAND_BLOCKS}
+WINDOW_PART = ("status", "reason", "flow", "ended_by", "confirmation", "answers_recorded", "cues_shown",
+               "watch_state", "complete", "ok")
 SYNTHETIC_PART = ("status", "reason", "bridge_mode", "requested", "acknowledged_presented", "stops_reached",
                   "stops_expired", "stops_within_bound", "bridge_cleanup_ok", "complete", "ok")
 VALIDATION_BLOCKS = {
@@ -228,6 +242,8 @@ VALIDATION_BLOCKS = {
     "synthetic_boxes": SYNTHETIC_PART,
     "synthetic_targets": (*SYNTHETIC_PART, "segments", "targets_shown"),
     "synthetic_picture": (*SYNTHETIC_PART, "seed_id", "tile_sha256", "presented", "presented_span_ms"),
+    # The headset window's flows (item L20), offscreen, against the validation bridge and the fake helper.
+    "window_boxes": WINDOW_PART, "window_l_d4": WINDOW_PART, "window_l_d5": WINDOW_PART,
 }
 
 
@@ -293,8 +309,9 @@ def finish(report, blocks, mode, *, run_scope=None, cleanup=None):
 
 
 @contextlib.contextmanager
-def relayed_stop(recorded):
-    """A stop event that is set once ``recorded`` (``guard.cancellation``'s list) holds a signal.
+def relayed_stop(recorded, window_stop=None):
+    """A stop event that is set once ``recorded`` (``guard.cancellation``'s list) holds a signal, or once
+    ``window_stop`` (the headset window's Stop, an event) is set.
 
     The relay is a thread that looks every 50 ms and is joined when the
     block ends, so it leaves nothing behind. The event is a real
@@ -305,7 +322,7 @@ def relayed_stop(recorded):
 
     def relay():
         while not done.wait(RecordedStop.POLL_SECONDS):
-            if recorded:
+            if recorded or (window_stop is not None and window_stop.is_set()):
                 stop.set()
                 return
     thread = threading.Thread(target=relay, name="camera-hud-signal-relay", daemon=True)
@@ -361,11 +378,11 @@ class RecordedStop:
     """
     POLL_SECONDS = 0.05
 
-    def __init__(self, recorded):
-        self.recorded, self._set = recorded, False
+    def __init__(self, recorded, window_stop=None):
+        self.recorded, self._set, self.window_stop = recorded, False, window_stop
 
     def is_set(self):
-        return self._set or bool(self.recorded)
+        return self._set or bool(self.recorded) or (self.window_stop is not None and self.window_stop.is_set())
 
     def set(self):
         self._set = True
@@ -378,6 +395,64 @@ class RecordedStop:
                 break
             time.sleep(min(self.POLL_SECONDS, remaining))
         return self.is_set()
+
+
+STOP_BUTTON = "stop_button"  # A run the headset window's Stop ended: ``cancelled`` with this reason.
+
+
+def on_first_presented(client, callback):
+    """Call ``callback()`` once, at the bridge's first ``frame_presented`` line, beside the client's own listener.
+
+    The headset window's answers wait for it (the review of #133): nothing is asked before something is shown. The
+    callback receives nothing; it learns only that the bridge presented a frame.
+    """
+    if callback is None:
+        return
+    inner, fired = client.listener, []
+
+    def listener(event, **fields):
+        if inner is not None:
+            inner(event, **fields)
+        line = fields.get("line")
+        if not fired and event == "bridge_line" and isinstance(line, dict) and line.get("event") == "frame_presented":
+            fired.append(True)
+            callback()
+    client.listener = listener
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """A device mode's checked arguments: what the informed start shows and the run that follows it."""
+    mode: str
+    blocks: dict
+    kind: str
+    notices: tuple
+    bounds: str
+    ask: object
+    execute: object
+    synthetic: object
+    seconds: int
+    cues: tuple
+    step: object
+    layout_id: object
+
+
+def window_ended(report, window_stop, confirmed_by):
+    """A run's report as the headset window's run states it: its informed start, and a Stop as its own end.
+
+    Without a window (``window_stop`` None) the report is returned unchanged.
+    A run that stopped because Stop was pressed is ``cancelled`` with reason
+    ``stop_button`` (a signal keeps ``signal``), exit code 1.
+    """
+    if window_stop is None:
+        return report
+    command = report.get("command") or {}
+    if confirmed_by is not None and "confirmation" in command:  # The window's Start is this run's informed start.
+        command["confirmation"] = confirmed_by
+    if window_stop.is_set() and report.get("status") in ("stopped", "cancelled") and report.get("reason") != "signal":
+        report.update(status="cancelled", reason=STOP_BUTTON)
+        command["exit_code"] = 1
+    return report
 
 
 def scope_refusal(run_scope):
@@ -441,7 +516,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                threshold=POC_THRESHOLD, directions=True, orientation="identity", target_label=None, cues=(),
                mark_labels=(), key_fd=None, terminal=None, confirmed=False, validation_only=False, client_env=None,
                extra_args=(), stop=None, signals=None, mode="camera", layout=HUD_CONFIG, region=None, alignment=None,
-               presence_watcher=None):
+               presence_watcher=None, on_first_frame=None):
     """One bounded camera HUD run; returns the report (the stage's plus this command's blocks). Main thread only.
 
     ``layout`` is the fixed layout the run draws for (the strip unless the
@@ -479,6 +554,15 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
         presence_watcher = pinned(manifest.PRESENCE_WATCHER)  # No displayed camera run without the watch.
     stop = threading.Event() if stop is None else stop  # The watch sets it; the stage and the helper wait on it.
     clock = marks.Clock()
+    seen_frame = []
+
+    def first_frame(frame):
+        """Each frame's acquire time to the marks (the cues' origin), and ``on_first_frame()`` once, at the first
+        frame the stage took, whatever it held: the headset window learns only that the camera is running."""
+        session.first_frame(frame.observed_ns)
+        if on_first_frame is not None and not seen_frame:
+            seen_frame.append(True)
+            on_first_frame()
     session = marks.MarkSession(clock, cues, mark_labels, key_fd, sys.stderr if terminal is None else terminal)
     command = command_block(mode, confirmation=confirmation.OPERATOR_TERMINAL if confirmed else None,
                             seconds_requested=limits.get("max_seconds"), fps_requested=limits.get("fps"),
@@ -519,7 +603,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
         presence_watcher, limits["max_seconds"], stop, on_signal=session.freeze)
     stage = CameraHudStage(source, model, client, threshold=threshold, directions=directions, orientation=orientation,
                            max_fps=limits["fps"], seconds=limits["max_seconds"], config=layout, region=region,
-                           alignment=alignment, on_frame=lambda frame: session.first_frame(frame.observed_ns),
+                           alignment=alignment, on_frame=lambda frame: first_frame(frame),
                            target_label=target_label if refusal is None else None, signalled=lambda: bool(signals),
                            watch=watch)
     status = invalid = None
@@ -567,7 +651,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
 def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, bridge=None, confirmed=False,
                        validation_only=False, client_env=None, stop=None, mode="synthetic_rows", boxes=False,
                        targets=False, dwell_seconds=synthetic_targets.DWELL_SECONDS, picture=False,
-                       image_id=still_panel.DEFAULT_IMAGE_ID):
+                       image_id=still_panel.DEFAULT_IMAGE_ID, on_presented=None):
     """One bounded run of counter rows with scheduled stops; returns the report. The camera is never opened.
 
     With ``boxes`` the same driver draws the orientation scene on the box
@@ -587,8 +671,18 @@ def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, br
                                  max_output_seconds=None if validation_only else output_bound(run_scope),
                                  layout=camera_stage.box_layout() if boxes or targets or picture else None)
     if picture:
-        driver = synthetic_picture.SyntheticPicture(client, image_id=image_id, seconds=seconds, stops=stops,
-                                                    stop_seconds=stop_seconds)
+        try:
+            driver = synthetic_picture.SyntheticPicture(client, image_id=image_id, seconds=seconds, stops=stops,
+                                                        stop_seconds=stop_seconds)
+        except (OSError, ValueError) as error:
+            # The picture changed (or went) since the command checked it: refused by name, with nothing launched and
+            # the record unspent, as before the typed answer.
+            reason = (SEED_IMAGES_MISSING if isinstance(error, FileNotFoundError) else
+                      camera_stage._identifier(str(error).split(":")[0], "still_panel_seed_image_unreadable"))
+            report = refused_before_start(mode, reason, PICTURE_BLOCKS, synthetic_picture.REPORT_KIND)
+            report["command"].update(confirmation=command["confirmation"], seconds_requested=seconds,
+                                     fps_requested=synthetic_rows.UPDATE_HZ, stops_requested=stops)
+            return finish(report, PICTURE_BLOCKS, mode)
     elif targets:
         driver = synthetic_targets.SyntheticTargets(client, seconds=seconds, dwell_seconds=dwell_seconds,
                                                     stop_seconds=stop_seconds)
@@ -597,6 +691,7 @@ def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, br
         driver = (synthetic_boxes.SyntheticBoxes if boxes else synthetic_rows.SyntheticRows)(
             client, seconds=seconds, stops=stops, stop_seconds=stop_seconds)
     blocks = {**driver.BLOCKS, **COMMAND_BLOCKS}
+    on_first_presented(client, on_presented)
     status = None
     if not bridge_usable(bridge):
         status, command["refusal"] = ("error", "overlay_bridge_missing"), "overlay_bridge_missing"
@@ -681,7 +776,8 @@ def _positive(value):
 VALIDATION_PARTS = (("camera", "camera_path_failed"), ("camera_panel", "camera_panel_path_failed"),
                     ("presence_end", "presence_path_failed"), ("synthetic_rows", "synthetic_rows_failed"),
                     ("synthetic_boxes", "synthetic_boxes_failed"), ("synthetic_targets", "synthetic_targets_failed"),
-                    ("synthetic_picture", "synthetic_picture_failed"))
+                    ("synthetic_picture", "synthetic_picture_failed"), ("window_boxes", "window_boxes_failed"),
+                    ("window_l_d4", "window_l_d4_failed"), ("window_l_d5", "window_l_d5_failed"))
 
 
 def failed_parts(report):
@@ -703,12 +799,14 @@ def validate(helper=None, bridge=None):
     helper = Path(guard.ROOT) / FAKE_HELPER if helper is None else helper
     bridge = DEFAULT_BRIDGE if bridge is None else bridge
     command = command_block("validate", detector=ValidationDetector.name)
-    report = {"report_kind": VALIDATION_KIND, "schema_version": 5, "status": "validation_failed", "reason": None,
+    report = {"report_kind": VALIDATION_KIND, "schema_version": 6, "status": "validation_failed", "reason": None,
               **gates.claims(), "validation_only": True, "images_saved": False, "pixels_in_report": False,
               "camera_opened": False, "command": command, "helper": None, "camera": None, "camera_panel": None,
               "presence_end": None, "synthetic_rows": None, "synthetic_boxes": None, "synthetic_targets": None,
-              "synthetic_picture": None}
-    if not coredump.holds(command):  # A live run here would refuse: so does its validation, by name.
+              "synthetic_picture": None, "window_boxes": None, "window_l_d4": None, "window_l_d5": None}
+    refused = coredump.apply_or_refuse()  # Applied here, as a live run applies it: refused by name when it cannot hold.
+    command.update(coredump.status())  # The state after applying, on either path.
+    if refused:
         report["reason"] = command["refusal"] = coredump.REFUSAL
         return finish(report, VALIDATION_BLOCKS, "validate")
     described = describe_helper(helper)
@@ -744,6 +842,8 @@ def validate(helper=None, bridge=None):
             ended = run_camera(VALIDATION_PRESENCE_LIMITS, presence_watcher=presence_standin.install(
                 watcher_directory, standby_trigger=trigger),
                 **dict(common, detector_factory=lambda: PresenceEndDetector(trigger)))
+            # The headset window's three flows (item L20), offscreen: each worker runs on the validation bridge.
+            windows = {flow: validate_window(flow, helper, bridge, standin) for flow in display_guide.FLOWS}
         finally:
             if previous is None:
                 os.environ.pop("XDG_RUNTIME_DIR", None)
@@ -858,6 +958,8 @@ def validate(helper=None, bridge=None):
     part["ok"] = (part["ok"] and shown.get("seed_id") == still_panel.DEFAULT_IMAGE_ID
                   and shown.get("presented") == part["requested"] and span is not None and span > 0)
     report["synthetic_picture"] = part
+    for flow, name in zip(display_guide.FLOWS, ("window_boxes", "window_l_d4", "window_l_d5")):
+        report[name] = windows[flow]
     failed = failed_parts(report)
     if not failed:
         report["status"] = "validated"
@@ -867,6 +969,290 @@ def validate(helper=None, bridge=None):
             report["reason"] = SEED_IMAGES_MISSING  # The one cause a preparation step fixes: name it.
     command["exit_code"] = 0 if report["status"] == "validated" else 1
     return finish(report, VALIDATION_BLOCKS, "validate")
+
+
+# ---- the headset window (item L20) ----------------------------------------------------------------------------------
+
+WINDOW_WORKER_FLAG, WINDOW_WORKER_FD_FLAG = "--window-worker", "--window-worker-fd"
+
+WINDOW_ONLY_OPTIONS = ("--hold-start", "--watch-seconds", "--report")  # Each with a value; the worker takes none.
+VALIDATION_WINDOW_LIMITS = {"fps": 5, "max_seconds": 10, "max_frames": 50}
+# The camera flows' timelines, shrunk to fit the validation's run: the same cues in the same order.
+VALIDATION_WINDOW_SCALE = {display_guide.FLOW_L_D4: 0.2, display_guide.FLOW_L_D5: 0.1}
+
+
+def validation_cues(flow):
+    """The flow's timeline at ``VALIDATION_WINDOW_SCALE``: every cue, in order, inside the validation's run."""
+    scale = VALIDATION_WINDOW_SCALE.get(flow)
+    return () if scale is None else tuple((round(offset * scale), label) for offset, label in display_guide.cues(flow))
+VALIDATION_WINDOW_BOXES = {"seconds": 4, "stops": 1, "stop_seconds": 2.0}
+
+
+def worker_arguments(raw, flow):
+    """The command line the window's worker prepares its run from: this one less ``--window`` and its options,
+    with L-D5's five places as its cues."""
+    kept, skip = [], False
+    for token in raw:
+        if skip:
+            skip = False
+            continue
+        if token == "--window":
+            continue
+        if token in WINDOW_ONLY_OPTIONS:
+            skip = True
+            continue
+        if any(token.startswith(option + "=") for option in WINDOW_ONLY_OPTIONS):
+            continue
+        kept.append(str(token))
+    for cue in display_guide.cue_arguments(flow):
+        kept += ["--cue", cue]
+    return kept
+
+
+class CueRelay:
+    """The camera run's cue announcements (``marks.MarkSession``'s ``CUE label`` lines) as the worker's cue events.
+
+    Only a label of the closed vocabulary passes; any other text is dropped.
+    """
+
+    def __init__(self, emit):
+        self.emit = emit
+
+    def write(self, text):
+        for line in str(text).splitlines():
+            parts = line.strip("\a ").split()
+            if len(parts) == 2 and parts[0] == "CUE" and parts[1] in marks.VOCABULARY:
+                self.emit({"event": "cue", "label": parts[1]})
+
+    def flush(self):
+        pass
+
+
+def window_worker_main(descriptor, stdin=None, stdout=None):
+    """``--window-worker``: one run for the headset window that launched this process.
+
+    Refused, with nothing read and nothing launched, unless the window's
+    token is handed over on the inherited descriptor (``window_worker``).
+    The first line on stdin is the run: ``{"argv": [...]}``, prepared by
+    ``prepare`` exactly as the terminal path prepares it, or for
+    ``--validate`` ``{"validation": FLOW, ...}``, which runs only on the
+    validation bridge. A later ``{"stop": true}``, or the end of stdin, is
+    the window's Stop. On stdout: ``{"event": "cue", "label": L}`` for each
+    cue the camera run announces, and at the end the report.
+    """
+    import json as json_module
+    stdin = sys.stdin if stdin is None else stdin
+    stdout = sys.stdout if stdout is None else stdout
+    lock = threading.Lock()
+    token = window_worker.worker_handshake(descriptor)
+
+    def emit(record):
+        with lock:
+            stdout.write(json_module.dumps(dict(record, token=token)) + "\n")
+            stdout.flush()
+    unstarted = refused_before_start("window", "window_worker_not_launched_by_window", ERROR_BLOCKS,
+                                     "camera_hud_window_worker")
+    if token is None:
+        emit({"event": "report", "report": unstarted})
+        return 1
+    window_stop = threading.Event()
+    try:
+        spec = json_module.loads(stdin.readline())
+        if not isinstance(spec, dict):
+            raise ValueError("spec")
+        if "validation" in spec:
+            run, prepared = validation_window_run(spec), validation_prepared(spec["validation"])
+        else:
+            parser = build_parser()
+            args = parser.parse_args([str(item) for item in spec["argv"]])
+            if args.window or args.validate or args.solve_alignment is not None:
+                raise ValueError("not a device run")
+            prepared = prepare(parser, args)
+            display_guide.flow_for(prepared)
+
+            def run(recorded, relay, stop, presented, scopes):
+                return prepared.execute(recorded, window_stop=stop, cue_output=relay,
+                                        confirmed_by=confirmation.OPERATOR_WINDOW, on_presented=presented,
+                                        scopes=scopes)
+    except (ValueError, KeyError, TypeError, SystemExit):
+        unstarted.update(reason="window_worker_arguments_invalid")
+        unstarted["command"]["refusal"] = "window_worker_arguments_invalid"
+        emit({"event": "report", "report": unstarted})
+        return 1
+
+    def listen():
+        try:
+            for line in stdin:
+                try:
+                    message = json_module.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(message, dict) and message.get("stop"):
+                    break
+        finally:
+            window_stop.set()  # A stop line, or the window is gone.
+    threading.Thread(target=listen, name="camera-hud-window-worker-input", daemon=True).start()
+    relay, scopes = CueRelay(emit), []
+
+    def presented(label):
+        emit({"event": "display", "label": label})
+    with guard.cancellation() as recorded:
+        try:
+            report = run(recorded, relay, window_stop, presented, scopes)
+        except Exception as error:  # Whatever went wrong, the window gets a report on the mode's own schema.
+            report = refused_before_start(prepared.mode, display_guide.WORKER_FAILED, prepared.blocks, prepared.kind)
+            report.update(error_type=camera_stage._identifier(type(error).__name__, None))
+            report["command"].update(refusal=None, confirmation=confirmation.OPERATOR_WINDOW)
+            if scopes and "scope_record" in report:  # The scope the run did establish, spent or not.
+                report["scope_record"] = scopes[-1].report()
+        emit({"event": "report", "report": report})
+    return 0
+
+
+def validation_window_run(spec):
+    """The run of a ``--validate`` window flow: the validation bridge and the fake helper, nothing displayed."""
+    flow = spec["validation"]
+    if flow not in display_guide.FLOWS:
+        raise ValueError("flow")
+    helper, bridge, standin = spec["helper"], spec["bridge"], spec["standin"]
+
+    def run(recorded, relay, window_stop, presented, _scopes):
+        if flow == display_guide.FLOW_BOXES:
+            report = run_synthetic_rows(validation_only=True, bridge=bridge, mode="validate", boxes=True,
+                                        stop=RecordedStop(recorded, window_stop),
+                                        on_presented=lambda: presented("first_presented"), **VALIDATION_WINDOW_BOXES)
+        else:
+            with relayed_stop(recorded, window_stop) as stop:
+                report = run_camera(VALIDATION_WINDOW_LIMITS, helper=helper, bridge=bridge,
+                                    detector_factory=ValidationDetector, confirmed=True, validation_only=True,
+                                    extra_args=VALIDATION_HELPER_ARGS, target_label="bottle", mode="validate",
+                                    presence_watcher=standin, layout=camera_stage.box_layout(),
+                                    region=VALIDATION_REGION, alignment=Alignment(),
+                                    cues=validation_cues(flow), on_first_frame=lambda: presented("first_frame"),
+                                    terminal=relay, stop=stop, signals=recorded)
+        return window_ended(report, window_stop, confirmation.OPERATOR_WINDOW)
+    return run
+
+
+VALIDATION_WINDOW_TIMING = {"guard_seconds": 0.3, "start_dwell_seconds": 0.5, "close_dwell_seconds": 0.3}
+VALIDATION_WINDOW_WATCH_SECONDS = 0.5
+
+
+def validation_prepared(flow):
+    """What a device mode's checks would give for ``flow``, for the window's validation: its notices and bounds."""
+    if flow == display_guide.FLOW_BOXES:
+        return Prepared(mode="validate", blocks=SYNTHETIC_BLOCKS, kind=synthetic_boxes.REPORT_KIND,
+                        notices=(confirmation.SYNTHETIC_BOXES_NOTICE,),
+                        bounds=confirmation.synthetic_bounds(VALIDATION_WINDOW_BOXES["seconds"],
+                                                             synthetic_rows.UPDATE_HZ),
+                        ask=None, execute=None, synthetic="--synthetic-boxes",
+                        seconds=VALIDATION_WINDOW_BOXES["seconds"], cues=(), step=None, layout_id=None)
+    return Prepared(mode="validate", blocks=CAMERA_BLOCKS, kind=camera_stage.REPORT_KIND,
+                    notices=(contract.EXPORT_NOTICE, confirmation.BOX_DISPLAY_NOTICE),
+                    bounds=confirmation.camera_bounds(VALIDATION_WINDOW_LIMITS, (camera_helper.LEFT_CAMERA,)),
+                    ask=None, execute=None, synthetic=None, seconds=VALIDATION_WINDOW_LIMITS["max_seconds"],
+                    cues=(), step=display_guide.STEP_OF[flow], layout_id=camera_stage.box_layout().layout_id)
+
+
+def validate_window(flow, helper, bridge, standin):
+    """One window flow for ``--validate``: the window offscreen, its worker on the validation bridge; its part."""
+    try:
+        from sightcircuit.hud import display_window
+    except ImportError:
+        return {**dict.fromkeys(WINDOW_PART), "status": "error", "flow": flow, "ok": False,
+                "reason": "window_needs_pyside6"}
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    prepared = validation_prepared(flow)
+    config = window_config(prepared, flow, [], watch_seconds=VALIDATION_WINDOW_WATCH_SECONDS,
+                           spec={"validation": flow, "helper": str(helper), "bridge": str(bridge),
+                                 "standin": str(standin)}, settle_scale=VALIDATION_WINDOW_SCALE.get(flow, 1.0),
+                           **VALIDATION_WINDOW_TIMING)
+    try:
+        report = display_window.drive_validation(config, pause_watch=flow == display_guide.FLOW_L_D4)
+    except ImportError:  # No Qt here (the decoder-only environment): the window's parts cannot run, by name.
+        return {**dict.fromkeys(WINDOW_PART), "status": "error", "flow": flow, "ok": False,
+                "reason": "window_needs_pyside6"}
+    except (TimeoutError, RuntimeError, OSError) as error:
+        return {**dict.fromkeys(WINDOW_PART), "status": "error", "flow": flow, "ok": False,
+                "reason": camera_stage._identifier(str(error), "window_flow_failed")}
+    block = report.get("window") or {}
+    watch = block.get("watch") or {}
+    part = {"status": report.get("status"), "reason": report.get("reason"), "flow": block.get("flow"),
+            "ended_by": block.get("ended_by"), "confirmation": block.get("confirmation"),
+            "answers_recorded": block.get("answers_recorded"), "cues_shown": len(block.get("cues_shown") or []),
+            "watch_state": watch.get("state"), "complete": report.get("complete")}
+    timeline = display_guide.TIMELINES.get(flow, ())
+    expected_answers = len(display_guide.FLOW_QUESTIONS[flow]) + sum(1 for entry in timeline if entry[3])
+    part["ok"] = (part["status"] == "completed" and part["flow"] == flow and part["ended_by"] == "run"
+                  and part["confirmation"] == confirmation.OPERATOR_WINDOW
+                  and (report.get("command") or {}).get("confirmation") == confirmation.OPERATOR_WINDOW
+                  and part["answers_recorded"] == expected_answers and part["watch_state"] == "held"
+                  and part["cues_shown"] == len(timeline)
+                  and "unanswered" not in (block.get("final_answers") or {}).values()
+                  and (flow != display_guide.FLOW_L_D4 or len(watch.get("pauses") or []) == 1))
+    return part
+
+
+def window_blocks(blocks):
+    return {**blocks, "window": display_guide.WINDOW_KEYS}
+
+
+def window_config(prepared, flow, worker_argv, *, hold=None, watch_seconds=display_guide.DEFAULT_WATCH_SECONDS,
+                  spec=None, env=None, **timing):
+    """The headset window's configuration for a checked device mode: its notices in their window variants, its
+    bounds, the worker's command line, and the command's own report for a run that never started."""
+    from sightcircuit.hud import display_window
+    blocks = window_blocks(prepared.blocks)
+
+    def unstarted(reason):
+        return refused_before_start(prepared.mode, reason, prepared.blocks, prepared.kind)
+
+    def finish_window(report, block, reason):
+        """The window's final report: the worker's own report with the window's block when it fits the mode's
+        schema; else a report of the window's, status ``error``, that keeps the block and names why (``reason``,
+        or ``window_worker_report_invalid`` with the worker's own status and reason in the command block)."""
+        if report is not None and reason is None:
+            # The run's start-up, from its own report (the bridge's ready and the first frame after its launch).
+            report = {**report, "window": {**block, "start_up": display_guide.start_up(report)}}
+            if block.get("started_ns") is not None and isinstance(report.get("command"), dict):
+                report["command"] = {**report["command"], "confirmation": confirmation.OPERATOR_WINDOW}
+            try:
+                return camera_stage.check_report(report, blocks, MAX_REPORT_BYTES)
+            except ValueError:
+                reason = display_guide.WORKER_REPORT_INVALID
+        fallback = unstarted(reason or display_guide.WORKER_NO_REPORT)
+        fallback["window"] = block
+        command = fallback["command"]
+        command.update(confirmation=confirmation.OPERATOR_WINDOW if block.get("started_ns") is not None else None,
+                       refusal=None if block.get("started_ns") is not None else command.get("refusal"))
+        if report is not None:  # What the worker said, as far as it is an identifier: never prose, never a value.
+            worker = report.get("command") if isinstance(report.get("command"), dict) else {}
+            command["refusal"] = camera_stage._identifier(report.get("reason"), None) or command["refusal"]
+            command["exit_code"] = 1 if type(worker.get("exit_code")) is not int else max(1, worker["exit_code"])
+        return finish(fallback, blocks, prepared.mode)
+    run_seconds = prepared.seconds + (SYNTHETIC_ALLOWANCE_SECONDS if prepared.synthetic else ATTACH_SECONDS)
+    return display_window.Config(
+        flow=flow, notices=window_notices(prepared.notices),
+        bounds=prepared.bounds, spec={"argv": worker_argv} if spec is None else spec,
+        worker_command=[sys.executable, str(Path(__file__).resolve()), WINDOW_WORKER_FLAG],
+        unstarted=unstarted, finish=finish_window, hold_start=hold, watch_seconds=watch_seconds,
+        run_seconds=run_seconds, worker_env=dict(env or {}), **timing)
+
+
+def window_notices(notices):
+    """The window's pages: each notice in its window variant, every page but the last ending its export notice
+    with Next, the last with Start."""
+    return tuple(confirmation.window_notice(notice, last=index == len(notices) - 1)
+                 for index, notice in enumerate(notices))
+
+
+def run_in_window(args, prepared, flow, worker_argv, hold):
+    """``--window``: the headset window in front of the run; its final report."""
+    from sightcircuit.hud import display_window
+    config = window_config(prepared, flow, worker_argv, hold=hold,
+                           watch_seconds=(display_guide.DEFAULT_WATCH_SECONDS if args.watch_seconds is None
+                                          else args.watch_seconds))
+    return display_window.run_window(config)
 
 
 # ---- the command line -----------------------------------------------------------------------------------------------
@@ -911,7 +1297,10 @@ def refused_before_start(mode, reason, blocks, kind):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    # No abbreviations: the window's worker is handed this command line less the window's own options, removed by
+    # their exact spellings, so an abbreviated option must never be taken (the review of #133).
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     allow_abbrev=False)
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--validate", action="store_true",
                        help="The fake helper, a scripted detector and the validation bridge: nothing real, nothing displayed")
@@ -954,9 +1343,6 @@ def build_parser():
                              "frame is sent (default 3; 0 for --synthetic-picture)")
     parser.add_argument("--stop-seconds", type=float, metavar="SECONDS",
                         help="--synthetic-rows: the length of each stop (default 3)")
-    parser.add_argument("--image-id", metavar="SEED_ID",
-                        help=f"--synthetic-picture: an image id of evaluation/seed.json (default "
-                             f"{still_panel.DEFAULT_IMAGE_ID}), verified by its SHA-256 before it is decoded")
     parser.add_argument("--dwell-seconds", type=float, metavar="SECONDS",
                         help=f"--synthetic-targets: how long each target is shown (default "
                              f"{synthetic_targets.DWELL_SECONDS:g}, {synthetic_targets.DWELL_LIMITS[0]:g} to "
@@ -997,6 +1383,16 @@ def build_parser():
     parser.add_argument("--helper", type=Path,
                         help="--validate only: a fake-backend helper (default: the --fake build under artifacts/)")
     parser.add_argument("--report", type=Path, help="New .json file for the report; saving it is your action (Camera Data)")
+    parser.add_argument("--window", action="store_true",
+                        help="--synthetic-boxes, or --camera --step L-D4/L-D5 on the box panel: the headset window "
+                             "(item L20) in place of the terminal: Start for the typed yes, Stop for Ctrl-C, the "
+                             "wearer's answers as buttons; needs --report")
+    parser.add_argument("--hold-start", type=Path, metavar="PATH",
+                        help="--window: Start stays off until the Frame manager creates PATH (touch PATH)")
+    parser.add_argument("--watch-seconds", type=int, metavar="SECONDS",
+                        help=f"--window: the passthrough watch after the run, "
+                             f"{' or '.join(str(s) for s in display_guide.WATCH_SECONDS)} "
+                             f"(default {display_guide.DEFAULT_WATCH_SECONDS})")
     return parser
 
 
@@ -1015,27 +1411,237 @@ def parse_alignment(text):
         raise ValueError("--alignment: scales are 0.25 to 4, offsets -1 to 1, the turn 0, 90, 180 or 270") from None
 
 
-def main(argv=None):
-    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.threshold is not None and (not math.isfinite(args.threshold) or not 0 <= args.threshold <= 1):
-        parser.error("--threshold must be between zero and one")
+def argument_groups(args):
+    """``(camera_only, rows_only, device_only)``: whether any argument of each group was given."""
     camera_only = (args.allow_camera_input or args.directions is not None or args.orientation or args.target_label
                    or args.cue or args.key_marks or args.mark_labels or args.step or args.fps is not None
                    or args.detector is not None or args.threshold is not None or args.layout is not None
                    or args.region is not None or args.rotation is not None or args.alignment is not None)
     rows_only = args.stops is not None or args.stop_seconds is not None or args.dwell_seconds is not None
     device_only = args.allow_hud_output or args.scope_record or args.manifest or args.seconds
+    return camera_only, rows_only, device_only
+
+
+def prepare(parser, args):
+    """Every check of a device mode's arguments, before anything is asked, read or launched; a ``Prepared``.
+
+    ``parser.error`` reports what is wrong. The terminal path and the headset
+    window's worker both call this, and both run the returned ``execute``:
+    one place builds the scope and calls the driver, whoever started the run.
+    """
+    camera_only, rows_only, _ = argument_groups(args)
+    cues = mark_labels = ()
+    image_id = stops = stop_seconds = dwell_seconds = layout = region = alignment = None
+    detector = threshold = limits = None
+    if args.helper is not None:
+        parser.error("--helper is for --validate; a device run launches the helper the manifest pins")
+    if not args.allow_hud_output:
+        parser.error("--allow-hud-output is required for a device mode (or use --validate)")
+    if args.scope_record is None or args.manifest is None or args.seconds is None:
+        parser.error("--scope-record, --manifest and --seconds are required for a device mode")
+    synthetic = ("--synthetic-rows" if args.synthetic_rows else "--synthetic-boxes" if args.synthetic_boxes else
+                 "--synthetic-targets" if args.synthetic_targets else
+                 "--synthetic-picture" if args.synthetic_picture else None)
+    if synthetic:
+        if camera_only:
+            parser.error(f"{synthetic} never opens the camera and takes no camera arguments")
+        longest, bound = ((MAX_PICTURE_SECONDS, synthetic_picture.MAX_SECONDS) if args.synthetic_picture else
+                          (MAX_SYNTHETIC_SECONDS, synthetic_rows.MAX_SECONDS))
+        if not 1 <= args.seconds <= longest:
+            parser.error(f"--seconds must be 1..{longest} for {synthetic}: its record allows "
+                         f"{bound} s and {SYNTHETIC_ALLOWANCE_SECONDS} s are the bridge's start")
+        if args.synthetic_targets and args.stops is not None:
+            parser.error("--synthetic-targets takes no --stops: a stop follows each whole cycle of targets")
+        if not args.synthetic_targets and args.dwell_seconds is not None:
+            parser.error("--dwell-seconds belongs to --synthetic-targets")
+        stops = (0 if args.synthetic_picture else 3) if args.stops is None else args.stops
+        image_id = still_panel.DEFAULT_IMAGE_ID  # The one picture L-D2 shows; its record does not name another.
+        dwell_seconds = synthetic_targets.DWELL_SECONDS if args.dwell_seconds is None else args.dwell_seconds
+        if args.synthetic_boxes and stops < 1:
+            # The centre box counts only after the first stop: without one a frozen picture looks live.
+            parser.error(f"{synthetic_boxes.STOPS_REFUSAL}: --synthetic-boxes needs --stops 1 or more; the "
+                         "counter that tells a live picture from a frozen one starts after the first stop")
+        stop_seconds = 3.0 if args.stop_seconds is None else args.stop_seconds
+        try:
+            if args.synthetic_targets:
+                synthetic_targets.targets_schedule(args.seconds, dwell_seconds, stop_seconds)
+            elif args.synthetic_picture:
+                synthetic_picture.picture_schedule(args.seconds, stops, stop_seconds)
+            else:
+                synthetic_rows.schedule(args.seconds, stops, stop_seconds)
+        except ValueError as error:
+            parser.error(str(error))
+        blocks, kind, mode = SYNTHETIC_BLOCKS, synthetic_rows.REPORT_KIND, "synthetic_rows"
+        if args.synthetic_boxes:
+            kind, mode = synthetic_boxes.REPORT_KIND, "synthetic_boxes"
+        elif args.synthetic_targets:
+            blocks, kind, mode = TARGETS_BLOCKS, synthetic_targets.REPORT_KIND, "synthetic_targets"
+        elif args.synthetic_picture:
+            blocks, kind, mode = PICTURE_BLOCKS, synthetic_picture.REPORT_KIND, "synthetic_picture"
+            try:  # The picture and the whole report path are checked before anything is asked, read or launched.
+                synthetic_picture.SyntheticPicture(
+                    ObservedFrameClient(DEFAULT_BRIDGE, validation_only=True, layout=camera_stage.box_layout()),
+                    image_id=image_id, seconds=args.seconds, stops=stops, stop_seconds=stop_seconds)
+            except (OSError, ValueError) as error:
+                parser.error(f"--synthetic-picture: {error}")
+    else:
+        if args.dwell_seconds is not None:
+            parser.error("--dwell-seconds belongs to --synthetic-targets")
+        if rows_only:
+            parser.error("--stops and --stop-seconds belong to --synthetic-rows, --synthetic-boxes and "
+                         "--synthetic-picture")
+        if not args.allow_camera_input:
+            parser.error("--allow-camera-input is required to launch the camera helper")
+        if not 1 <= args.seconds <= MAX_SECONDS:
+            parser.error(f"--seconds must be 1..{MAX_SECONDS} for --camera")
+        if args.step is None:
+            parser.error(f"--camera needs --step ({' or '.join(CAMERA_STEPS)}): the record must be for the step that runs")
+        layout = HUD_CONFIG if args.layout is None else fixed_layout(args.layout)
+        alignment = None
+        if layout is HUD_CONFIG:
+            if args.directions is None or args.orientation is None:
+                parser.error("--camera needs --directions or --names-only, and --orientation: neither has a default")
+            if args.alignment is not None:
+                parser.error("--alignment belongs to the box panel; the strip's rows take none")
+        else:
+            if args.directions is not None or args.orientation is not None:
+                parser.error("--directions, --names-only and --orientation belong to the strip; the box panel "
+                             "draws a box where the object is")
+            if args.alignment is None:
+                parser.error("--camera on the box panel needs --alignment: it has no default (neutral is 1,1,0,0,0)")
+            try:
+                alignment = parse_alignment(args.alignment)
+            except ValueError as error:
+                parser.error(str(error))
+        try:
+            region = regions.Region(*(regions.WHOLE if args.region is None else regions.parse_region(args.region)),
+                                    rotation=0 if args.rotation is None else args.rotation)
+        except ValueError as error:
+            parser.error(f"--region: {error}")
+        fps = DEFAULT_FPS if args.fps is None else args.fps
+        detector = DEFAULT_DETECTOR if args.detector is None else args.detector
+        threshold = POC_THRESHOLD if args.threshold is None else args.threshold
+        try:
+            cues = marks.check_cues(marks.parse_cue(text, args.seconds) for text in args.cue)
+            mark_labels = marks.check_mark_labels(item for item in args.mark_labels.split(",") if args.mark_labels)
+        except ValueError as error:
+            parser.error(str(error))
+        if args.target_label is not None and args.target_label not in class_names(detector):
+            parser.error(f"--target-label must be a class of {detector}: {', '.join(class_names(detector))}")
+        limits = {"fps": fps, "max_seconds": args.seconds, "max_frames": args.seconds * fps}
+        blocks, kind, mode = CAMERA_BLOCKS, camera_stage.REPORT_KIND, "camera"
+
+    notices, picture_options = None, {}
+    if args.synthetic_rows:
+        notices = (confirmation.SYNTHETIC_NOTICE,)
+    elif args.synthetic_boxes:
+        notices = (confirmation.SYNTHETIC_BOXES_NOTICE,)
+    elif args.synthetic_targets:
+        notices = (confirmation.SYNTHETIC_TARGETS_NOTICE,)
+    elif args.synthetic_picture:
+        notices, picture_options = (confirmation.SYNTHETIC_PICTURE_NOTICE,), {"picture": image_id, "stops": stops}
+    if synthetic:
+        bounds = confirmation.synthetic_bounds(args.seconds, synthetic_rows.UPDATE_HZ, **picture_options)
+    else:
+        notices = (contract.EXPORT_NOTICE,
+                   confirmation.DISPLAY_NOTICE if layout is HUD_CONFIG else confirmation.BOX_DISPLAY_NOTICE)
+        bounds = confirmation.camera_bounds(limits, (camera_helper.LEFT_CAMERA,))
+
+    def ask_on_terminal():
+        """The terminal's informed start: the notices, the bounds and the typed answer; None when confirmed."""
+        if synthetic:
+            return confirmation.confirm_synthetic_rows(args.seconds, synthetic_rows.UPDATE_HZ, notice=notices[0],
+                                                       **picture_options)
+        return confirmation.confirm_on_terminal(limits, (camera_helper.LEFT_CAMERA,), notices=notices[1:])
+
+    def execute(recorded, *, window_stop=None, terminal=None, cue_output=None, confirmed_by=None, on_presented=None,
+                scopes=None):
+        """The run itself, after the informed start: the scope verified and consumed, then the driver.
+
+        ``recorded`` is ``guard.cancellation``'s list. ``window_stop`` (an
+        event) is the headset window's Stop, which ends the run as a signal
+        does; ``cue_output`` takes the camera run's cue announcements in place
+        of the terminal; ``confirmed_by`` names the informed start in the
+        report (the terminal's typed answer unless the window's Start).
+        ``on_presented(label)`` is called once, content-free: a synthetic run's
+        first frame the bridge presented (``first_presented``), a camera run's
+        first frame the stage took whatever it held (``first_frame``);
+        ``scopes`` (a list) receives the run's ``RunScope`` as soon as it is
+        built, so that a caller whose run fails after it can still report it.
+        """
+        if synthetic:
+            # The boxes' record names the panel, the rows' the strip: a record for one never runs the other.
+            # The targets and the picture ask for their own steps: an L-D3 record never runs them, nor a B4
+            # or an L-D2 record anything but its own mode.
+            panel = args.synthetic_boxes or args.synthetic_targets or args.synthetic_picture
+            step = (TARGETS_STEP if args.synthetic_targets else PICTURE_STEP if args.synthetic_picture else
+                    SYNTHETIC_STEP)
+            run_scope = scope.RunScope(args.scope_record, args.manifest, runner=RUNNER, step=step,
+                                       source=scope.SYNTHETIC,
+                                       seconds=args.seconds + SYNTHETIC_ALLOWANCE_SECONDS,
+                                       **({"hud_config": camera_stage.box_layout()} if panel else {}))
+            if scopes is not None:
+                scopes.append(run_scope)
+            stop = RecordedStop(recorded, window_stop)
+            report = run_synthetic_rows(args.seconds, stops=stops, stop_seconds=stop_seconds,
+                                        run_scope=run_scope, confirmed=True, stop=stop,
+                                        boxes=args.synthetic_boxes, targets=args.synthetic_targets,
+                                        dwell_seconds=dwell_seconds, picture=args.synthetic_picture,
+                                        image_id=image_id, mode=mode,
+                                        on_presented=on_presented and (lambda: on_presented("first_presented")))
+        else:
+            # The scope is asked for exactly what the stage is built from; each is compared with the
+            # record before anything is launched (the scope's steps 1 and 3, which consume nothing).
+            run_scope = scope.RunScope(args.scope_record, args.manifest, runner=RUNNER, step=args.step,
+                                       source=scope.CAMERA_LEFT, seconds=args.seconds, hud_config=layout,
+                                       region=list(region.fractions), rotation=region.rotation,
+                                       alignment=None if alignment is None else alignment.report(),
+                                       presence_watch=True)  # Always: the run holds the watch.
+            if scopes is not None:
+                scopes.append(run_scope)
+            with relayed_stop(recorded, window_stop) as stop:
+                report = run_camera(limits, run_scope=run_scope, detector=detector, threshold=threshold,
+                                    layout=layout, region=region, alignment=alignment,
+                                    directions=True if args.directions is None else args.directions,
+                                    orientation="identity" if args.orientation is None else args.orientation,
+                                    target_label=args.target_label, cues=cues, mark_labels=mark_labels,
+                                    key_fd=(marks.terminal_fd() if (args.key_marks or mark_labels) and window_stop is None
+                                            else None),
+                                    terminal=cue_output, confirmed=True, stop=stop, signals=recorded,
+                                    on_first_frame=on_presented and (lambda: on_presented("first_frame")))
+        return window_ended(report, window_stop, confirmed_by)
+
+    return Prepared(mode=mode, blocks=blocks, kind=kind, notices=notices, bounds=bounds, ask=ask_on_terminal,
+                    execute=execute, synthetic=synthetic, seconds=args.seconds, cues=tuple(cues if not synthetic else ()),
+                    step=None if synthetic else args.step, layout_id=None if synthetic else layout.layout_id)
+
+
+def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
+    raw = [str(item) for item in (sys.argv[1:] if argv is None else argv)]
+    if raw[:1] == [WINDOW_WORKER_FLAG]:  # The headset window's run: refused unless its window hands a token.
+        worker = argparse.ArgumentParser(prog="camera_hud.py " + WINDOW_WORKER_FLAG)
+        worker.add_argument(WINDOW_WORKER_FD_FLAG, type=int, required=True)
+        return window_worker_main(worker.parse_args(raw[1:]).window_worker_fd)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    window_only = args.hold_start is not None or args.watch_seconds is not None
+    if window_only and not args.window:
+        parser.error("--hold-start and --watch-seconds belong to --window")
+    if args.threshold is not None and (not math.isfinite(args.threshold) or not 0 <= args.threshold <= 1):
+        parser.error("--threshold must be between zero and one")
+    camera_only, rows_only, device_only = argument_groups(args)
     if args.report is not None:  # Before anything else: a path that cannot be written never costs a run.
         refusal = report_path_refusal(args.report)
         if refusal is not None:
             parser.error(refusal)
+    if args.window and (args.validate or args.solve_alignment is not None):
+        parser.error("--window belongs to a device mode")
     if args.solve_alignment is not None:
         not_view = (args.allow_camera_input, args.directions is not None, args.orientation, args.target_label, args.cue,
                     args.key_marks, args.mark_labels, args.step, args.fps is not None, args.detector is not None,
                     args.threshold is not None, args.layout is not None, args.alignment is not None, args.helper)
-        if any(not_view) or rows_only or device_only or args.image_id is not None:
+        if any(not_view) or rows_only or device_only:
             parser.error("--solve-alignment reads two reports and takes only --region, --rotation, "
                          "--accept-validation-reports and --report")
         try:
@@ -1050,179 +1656,64 @@ def main(argv=None):
     if args.accept_validation_reports:
         parser.error("--accept-validation-reports belongs to --solve-alignment")
     if args.validate:
-        if camera_only or rows_only or device_only or args.image_id is not None:
+        if camera_only or rows_only or device_only:
             parser.error("--validate takes no run arguments")
         report = validate(args.helper)
         save = True
     else:
-        if args.helper is not None:
-            parser.error("--helper is for --validate; a device run launches the helper the manifest pins")
-        if not args.allow_hud_output:
-            parser.error("--allow-hud-output is required for a device mode (or use --validate)")
-        if args.scope_record is None or args.manifest is None or args.seconds is None:
-            parser.error("--scope-record, --manifest and --seconds are required for a device mode")
-        synthetic = ("--synthetic-rows" if args.synthetic_rows else "--synthetic-boxes" if args.synthetic_boxes else
-                     "--synthetic-targets" if args.synthetic_targets else
-                     "--synthetic-picture" if args.synthetic_picture else None)
-        if args.image_id is not None and not args.synthetic_picture:
-            parser.error("--image-id belongs to --synthetic-picture")
-        if synthetic:
-            if camera_only:
-                parser.error(f"{synthetic} never opens the camera and takes no camera arguments")
-            longest, bound = ((MAX_PICTURE_SECONDS, synthetic_picture.MAX_SECONDS) if args.synthetic_picture else
-                              (MAX_SYNTHETIC_SECONDS, synthetic_rows.MAX_SECONDS))
-            if not 1 <= args.seconds <= longest:
-                parser.error(f"--seconds must be 1..{longest} for {synthetic}: its record allows "
-                             f"{bound} s and {SYNTHETIC_ALLOWANCE_SECONDS} s are the bridge's start")
-            if args.synthetic_targets and args.stops is not None:
-                parser.error("--synthetic-targets takes no --stops: a stop follows each whole cycle of targets")
-            if not args.synthetic_targets and args.dwell_seconds is not None:
-                parser.error("--dwell-seconds belongs to --synthetic-targets")
-            stops = (0 if args.synthetic_picture else 3) if args.stops is None else args.stops
-            image_id = still_panel.DEFAULT_IMAGE_ID if args.image_id is None else args.image_id
-            dwell_seconds = synthetic_targets.DWELL_SECONDS if args.dwell_seconds is None else args.dwell_seconds
-            if args.synthetic_boxes and stops < 1:
-                # The centre box counts only after the first stop: without one a frozen picture looks live.
-                parser.error(f"{synthetic_boxes.STOPS_REFUSAL}: --synthetic-boxes needs --stops 1 or more; the "
-                             "counter that tells a live picture from a frozen one starts after the first stop")
-            stop_seconds = 3.0 if args.stop_seconds is None else args.stop_seconds
+        hold = None
+        if args.window:
+            if args.report is None:
+                parser.error("--window needs --report: the window always saves the report it ends with")
+            if args.cue or args.key_marks or args.mark_labels:
+                parser.error("--window shows its own cues and records the wearer's answers: no --cue, --key-marks "
+                             "or --mark-labels")
             try:
-                if args.synthetic_targets:
-                    synthetic_targets.targets_schedule(args.seconds, dwell_seconds, stop_seconds)
-                elif args.synthetic_picture:
-                    synthetic_picture.picture_schedule(args.seconds, stops, stop_seconds)
-                else:
-                    synthetic_rows.schedule(args.seconds, stops, stop_seconds)
+                display_guide.check_watch_seconds(display_guide.DEFAULT_WATCH_SECONDS if args.watch_seconds is None
+                                                  else args.watch_seconds)
+                if args.hold_start is not None:
+                    hold = window_worker.check_hold_path(args.hold_start, args.report)
             except ValueError as error:
                 parser.error(str(error))
-            blocks, kind, mode = SYNTHETIC_BLOCKS, synthetic_rows.REPORT_KIND, "synthetic_rows"
-            if args.synthetic_boxes:
-                kind, mode = synthetic_boxes.REPORT_KIND, "synthetic_boxes"
-            elif args.synthetic_targets:
-                blocks, kind, mode = TARGETS_BLOCKS, synthetic_targets.REPORT_KIND, "synthetic_targets"
-            elif args.synthetic_picture:
-                blocks, kind, mode = PICTURE_BLOCKS, synthetic_picture.REPORT_KIND, "synthetic_picture"
-                try:  # The picture and the whole report path are checked before anything is asked, read or launched.
-                    synthetic_picture.SyntheticPicture(
-                        ObservedFrameClient(DEFAULT_BRIDGE, validation_only=True, layout=camera_stage.box_layout()),
-                        image_id=image_id, seconds=args.seconds, stops=stops, stop_seconds=stop_seconds)
-                except (OSError, ValueError) as error:
-                    parser.error(f"--image-id: {error}")
-        else:
-            if args.dwell_seconds is not None:
-                parser.error("--dwell-seconds belongs to --synthetic-targets")
-            if rows_only:
-                parser.error("--stops and --stop-seconds belong to --synthetic-rows, --synthetic-boxes and "
-                             "--synthetic-picture")
-            if not args.allow_camera_input:
-                parser.error("--allow-camera-input is required to launch the camera helper")
-            if not 1 <= args.seconds <= MAX_SECONDS:
-                parser.error(f"--seconds must be 1..{MAX_SECONDS} for --camera")
-            if args.step is None:
-                parser.error(f"--camera needs --step ({' or '.join(CAMERA_STEPS)}): the record must be for the step that runs")
-            layout = HUD_CONFIG if args.layout is None else fixed_layout(args.layout)
-            alignment = None
-            if layout is HUD_CONFIG:
-                if args.directions is None or args.orientation is None:
-                    parser.error("--camera needs --directions or --names-only, and --orientation: neither has a default")
-                if args.alignment is not None:
-                    parser.error("--alignment belongs to the box panel; the strip's rows take none")
-            else:
-                if args.directions is not None or args.orientation is not None:
-                    parser.error("--directions, --names-only and --orientation belong to the strip; the box panel "
-                                 "draws a box where the object is")
-                if args.alignment is None:
-                    parser.error("--camera on the box panel needs --alignment: it has no default (neutral is 1,1,0,0,0)")
-                try:
-                    alignment = parse_alignment(args.alignment)
-                except ValueError as error:
-                    parser.error(str(error))
+            if args.camera and args.step in ("L-D4", "L-D5"):  # The step's timeline, shown as text, recorded as marks.
+                args.cue = display_guide.cue_arguments(display_guide.FLOW_L_D4 if args.step == "L-D4"
+                                                       else display_guide.FLOW_L_D5)
+        prepared = prepare(parser, args)
+        if args.window:
             try:
-                region = regions.Region(*(regions.WHOLE if args.region is None else regions.parse_region(args.region)),
-                                        rotation=0 if args.rotation is None else args.rotation)
+                flow = display_guide.flow_for(prepared)
             except ValueError as error:
-                parser.error(f"--region: {error}")
-            fps = DEFAULT_FPS if args.fps is None else args.fps
-            detector = DEFAULT_DETECTOR if args.detector is None else args.detector
-            threshold = POC_THRESHOLD if args.threshold is None else args.threshold
-            try:
-                cues = marks.check_cues(marks.parse_cue(text, args.seconds) for text in args.cue)
-                mark_labels = marks.check_mark_labels(item for item in args.mark_labels.split(",") if args.mark_labels)
-            except ValueError as error:
-                parser.error(str(error))
-            if args.target_label is not None and args.target_label not in class_names(detector):
-                parser.error(f"--target-label must be a class of {detector}: {', '.join(class_names(detector))}")
-            limits = {"fps": fps, "max_seconds": args.seconds, "max_frames": args.seconds * fps}
-            blocks, kind, mode = CAMERA_BLOCKS, camera_stage.REPORT_KIND, "camera"
-        report = refused_before_start(mode, "not_started", blocks, kind)
+                if str(error) == display_guide.WINDOW_L_D5_WAITS:
+                    parser.error(f"{error}: L-D5 by window waits for the helper's export contract to allow its 100 s "
+                                 "(item L25)")
+                parser.error(f"{error}: --window drives --synthetic-boxes, and --camera --step L-D4 or L-D5 on the "
+                             "box panel")
+            # The headset window (item L20): its Start in place of the typed answer, the same run in a worker.
+            report = run_in_window(args, prepared, flow, worker_arguments(raw, flow), hold)
+            return emit(args, report, True)  # The window always saves the report it ends with, its block in it.
+        report = refused_before_start(prepared.mode, "not_started", prepared.blocks, prepared.kind)
         refusal = None
         with guard.sigterm_cancels():  # The confirmation: a signal here ends a run that never began.
             try:
-                if args.synthetic_rows:
-                    refusal = confirmation.confirm_synthetic_rows(args.seconds, synthetic_rows.UPDATE_HZ)
-                elif args.synthetic_boxes:
-                    refusal = confirmation.confirm_synthetic_rows(args.seconds, synthetic_rows.UPDATE_HZ,
-                                                                  notice=confirmation.SYNTHETIC_BOXES_NOTICE)
-                elif args.synthetic_targets:
-                    refusal = confirmation.confirm_synthetic_rows(args.seconds, synthetic_rows.UPDATE_HZ,
-                                                                  notice=confirmation.SYNTHETIC_TARGETS_NOTICE)
-                elif args.synthetic_picture:
-                    refusal = confirmation.confirm_synthetic_rows(args.seconds, synthetic_rows.UPDATE_HZ,
-                                                                  notice=confirmation.SYNTHETIC_PICTURE_NOTICE,
-                                                                  picture=image_id, stops=stops)
-                else:
-                    notice = confirmation.DISPLAY_NOTICE if layout is HUD_CONFIG else confirmation.BOX_DISPLAY_NOTICE
-                    refusal = confirmation.confirm_on_terminal(limits, (camera_helper.LEFT_CAMERA,), notices=(notice,))
+                refusal = prepared.ask()
                 if refusal is not None:  # Nothing is launched, loaded or consulted without the typed answer.
-                    report = refused_before_start(mode, refusal, blocks, kind)
+                    report = refused_before_start(prepared.mode, refusal, prepared.blocks, prepared.kind)
             except guard.CANCELLATION as error:
                 refusal = "signal"
-                report = refused_before_start(mode, "signal", blocks, kind)
+                report = refused_before_start(prepared.mode, "signal", prepared.blocks, prepared.kind)
                 report.update(status="cancelled")
                 report["command"]["exit_code"] = 128 + guard.signal_number(error)
         if refusal is None:
             # From here to the report every signal is recorded, never raised: the run stops, its teardown
             # finishes, and the report is the run's own however many signals arrive.
             with guard.cancellation() as recorded:
-                if synthetic:
-                    # The boxes' record names the panel, the rows' the strip: a record for one never runs the other.
-                    # The targets and the picture ask for their own steps: an L-D3 record never runs them, nor a B4
-                    # or an L-D2 record anything but its own mode.
-                    panel = args.synthetic_boxes or args.synthetic_targets or args.synthetic_picture
-                    step = (TARGETS_STEP if args.synthetic_targets else PICTURE_STEP if args.synthetic_picture else
-                            SYNTHETIC_STEP)
-                    run_scope = scope.RunScope(args.scope_record, args.manifest, runner=RUNNER, step=step,
-                                               source=scope.SYNTHETIC,
-                                               seconds=args.seconds + SYNTHETIC_ALLOWANCE_SECONDS,
-                                               **({"hud_config": camera_stage.box_layout()} if panel else {}))
-                    report = run_synthetic_rows(args.seconds, stops=stops, stop_seconds=stop_seconds,
-                                                run_scope=run_scope, confirmed=True, stop=RecordedStop(recorded),
-                                                boxes=args.synthetic_boxes, targets=args.synthetic_targets,
-                                                dwell_seconds=dwell_seconds, picture=args.synthetic_picture,
-                                                image_id=image_id, mode=mode)
-                else:
-                    # The scope is asked for exactly what the stage is built from; each is compared with the
-                    # record before anything is launched (the scope's steps 1 and 3, which consume nothing).
-                    run_scope = scope.RunScope(args.scope_record, args.manifest, runner=RUNNER, step=args.step,
-                                               source=scope.CAMERA_LEFT, seconds=args.seconds, hud_config=layout,
-                                               region=list(region.fractions), rotation=region.rotation,
-                                               alignment=None if alignment is None else alignment.report(),
-                                               presence_watch=True)  # Always: the run holds the watch.
-                    with relayed_stop(recorded) as stop:
-                        report = run_camera(limits, run_scope=run_scope, detector=detector, threshold=threshold,
-                                            layout=layout, region=region, alignment=alignment,
-                                            directions=True if args.directions is None else args.directions,
-                                            orientation="identity" if args.orientation is None else args.orientation,
-                                            target_label=args.target_label, cues=cues, mark_labels=mark_labels,
-                                            key_fd=marks.terminal_fd() if args.key_marks or mark_labels else None,
-                                            confirmed=True, stop=stop, signals=recorded)
+                report = prepared.execute(recorded)
                 # Still inside the guard: a further signal cannot interrupt the saving or the printing.
                 return emit(args, report, record_consulted(report))
         # A run that was declined, or refused before its record was consulted, writes no file: the report is on
         # the terminal and the named path stays free for the real run.
         save = record_consulted(report)
     return emit(args, report, save)
-
 
 if __name__ == "__main__":
     sys.exit(main())

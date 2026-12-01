@@ -134,12 +134,23 @@ def confirm(notices, bounds, *, stdin=None, output=None):
     return None if answer.rstrip("\r\n \t") == CONFIRMATION_ANSWER else "confirmation_declined"
 
 
+def camera_bounds(limits, cameras):
+    """A camera run's bounds line, as the terminal and the headset window show it."""
+    return (f"{limits['max_frames']} frames, {limits['max_seconds']} seconds, {limits['fps']} frames a "
+            f"second, cameras {','.join(str(index) for index in cameras)}.")
+
+
+def synthetic_bounds(seconds, hz, *, picture=None, stops=None):
+    """A synthetic run's bounds line; ``picture`` (a seed image id) and ``stops`` named when given."""
+    shown = "" if picture is None else f", picture {picture}"
+    paused = "" if stops is None else f", {stops} scheduled pause{'' if stops == 1 else 's'}"
+    return f"{seconds} seconds, {hz} updates a second{shown}{paused}, no camera."
+
+
 def confirm_on_terminal(limits, cameras, *, stdin=None, output=None, notices=()):
     """The informed start of a camera run: the helper's export notice (``contract.EXPORT_NOTICE``, verbatim),
     then ``notices`` (a display run's), the run's bounds and the typed answer, as ``confirm``."""
-    bounds = (f"{limits['max_frames']} frames, {limits['max_seconds']} seconds, {limits['fps']} frames a "
-              f"second, cameras {','.join(str(index) for index in cameras)}.")
-    return confirm((contract.EXPORT_NOTICE, *notices), bounds, stdin=stdin, output=output)
+    return confirm((contract.EXPORT_NOTICE, *notices), camera_bounds(limits, cameras), stdin=stdin, output=output)
 
 
 def confirm_synthetic_rows(seconds, hz, *, stdin=None, output=None, notice=SYNTHETIC_NOTICE, picture=None,
@@ -147,7 +158,38 @@ def confirm_synthetic_rows(seconds, hz, *, stdin=None, output=None, notice=SYNTH
     """The informed start of a synthetic run (rows, or boxes with ``notice``): its notice, its bounds and the
     typed answer; no camera. ``picture`` (a seed image id) and ``stops`` (the scheduled pauses), when given,
     are named in the bounds line: the canary's run says which picture it shows and how often it pauses."""
-    shown = "" if picture is None else f", picture {picture}"
-    paused = "" if stops is None else f", {stops} scheduled pause{'' if stops == 1 else 's'}"
-    return confirm((notice,), f"{seconds} seconds, {hz} updates a second{shown}{paused}, no camera.", stdin=stdin,
+    return confirm((notice,), synthetic_bounds(seconds, hz, picture=picture, stops=stops), stdin=stdin,
                    output=output)
+
+
+# ---- the headset window's variants (work-order item L20) --------------------------------------------------------------
+# The window shows every notice the terminal prints, in full, with only the keyboard wording replaced: pressing Stop
+# for Ctrl-C, pressing Start for typing yes. The terminal's notices stay exactly as they are; these are derived from
+# them sentence by sentence (``window_notice``), so the two cannot drift apart in anything else. Proposed to the owner
+# with the pull request that adds them; ``tests/test_display_window.py`` pins every variant sentence for sentence.
+TERMINAL_STOP = "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks."
+WINDOW_STOP = "Stop by pressing Stop at any passthrough change, any green input, or when the wearer asks."
+TERMINAL_START = "Typing yes starts this one run; it is not an approval and creates no scope record."
+WINDOW_START = "Pressing Start starts this one run; it is not an approval and creates no scope record."
+TERMINAL_EXPORT_CLOSING = TYPED_CLOSING.strip()  # The export notice's last sentence: "Type yes to continue."
+WINDOW_EXPORT_CLOSING = "Press Start to continue."
+WINDOW_EXPORT_CLOSING_NEXT = "Press Next to read the next page."  # When the export notice is not the last page.
+
+
+def window_notice(notice, *, last=True):
+    """``notice`` as the headset window shows it: the keyboard sentences replaced, nothing else changed.
+
+    A display notice must hold the terminal's Stop and Start sentences exactly
+    once each, and the helper's export notice its typed closing, else
+    ``ValueError``: a notice whose keyboard wording moved is not shown in a
+    window with words that no longer say what the window does. ``last`` says
+    whether the notice is on the page with Start; the export notice, shown
+    first, ends with Next when another page follows it.
+    """
+    if notice == contract.EXPORT_NOTICE:
+        if not notice.endswith(TYPED_CLOSING):
+            raise ValueError("the export notice no longer ends with its typed-answer instruction")
+        return notice[:-len(TYPED_CLOSING)] + " " + (WINDOW_EXPORT_CLOSING if last else WINDOW_EXPORT_CLOSING_NEXT)
+    if notice.count(TERMINAL_STOP) != 1 or notice.count(TERMINAL_START) != 1:
+        raise ValueError("the notice no longer holds the terminal's Stop and Start sentences once each")
+    return notice.replace(TERMINAL_STOP, WINDOW_STOP).replace(TERMINAL_START, WINDOW_START)

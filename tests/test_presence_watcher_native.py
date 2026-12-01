@@ -225,8 +225,25 @@ class FakeRuntimeTests(unittest.TestCase):
         self.addCleanup(lambda: process.poll() is None and process.kill())
         return process
 
+    def test_ctrl_z_does_not_stop_the_watcher(self):
+        # L23: the watcher ignores SIGTSTP, so a typed Ctrl-Z never leaves it stopped while the run goes on. It is
+        # still running and answering a moment later, and still ends on its stop signal.
+        process = self.start()
+        self.assertEqual(json.loads(process.stdout.readline())["event"], "ready")
+        process.send_signal(signal.SIGTSTP)
+        time.sleep(0.5)
+        with open(f"/proc/{process.pid}/stat") as stat:
+            state = stat.read().rsplit(")", 1)[1].split()[0]
+        self.assertNotEqual(state, "T")  # Not stopped.
+        self.assertIsNone(process.poll())
+        process.send_signal(signal.SIGTERM)
+        rest = [json.loads(entry) for entry in process.stdout.read().splitlines()]
+        self.assertEqual(process.wait(timeout=5), 0)
+        self.assertEqual((rest[-1]["event"], rest[-1]["reason"]), ("end", "stop_signal"))
+
     def test_a_stop_signal_ends_the_watch_cleanly(self):
-        for number in (signal.SIGTERM, signal.SIGINT):
+        # SIGHUP is a closed terminal's hang-up (L23): taken like SIGTERM.
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             with self.subTest(signal=number):
                 process = self.start()
                 self.assertEqual(json.loads(process.stdout.readline())["event"], "ready")

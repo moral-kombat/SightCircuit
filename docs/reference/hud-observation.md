@@ -263,7 +263,7 @@ stops count. In run order:
 | `unverified_device`, `mirror_unavailable`, `ambiguous_device` | `sightcircuit/sources/mirror_device.py:93-104`, called at `hud_marker_observer.py:290` | no: the supervisor never starts |
 | Supervisor `timed_out` or `guardian_failed` before a worker report | `sightcircuit/runtime/guard.py:270,451` | no, unless the worker report shows a later phase |
 | Worker options: `observer_explicit_scope_required`, `observer_session_tokens_option_invalid` | `hud_marker_observer.py:269,271` | no |
-| `observer_duration_out_of_bounds`, `observer_mirror_opt_in_required`, `observer_fixture_backend_required`, `observer_output_opt_in_required` | `hud_marker_observer.py:92-99` | no |
+| `hud_marker_observation_retired` (since 2026-11-29, L24, in place of `observer_output_opt_in_required`), `observer_duration_out_of_bounds`, `observer_mirror_opt_in_required`, `observer_fixture_backend_required` | `hud_marker_observer.py:92-99` | no |
 | `native_marker_bridge_not_built` | was `sightcircuit/hud/marker.py:46`, reached at `hud_marker_observer.py:143` only after the baseline; now `MarkerClient.check_built()` runs first in `observe()`, before the declaration and before capture | no (named by the rule); now also before any frame |
 | `observer_session_tokens_declaration_failed`, `observer_session_tokens_declaration_too_slow` (flag only) | `hud_marker_observer.py:106-113` | no: before capture |
 | Capture open or read error (`device_changed`, `unsupported_driver`, `unsupported_capabilities`, `format_changed`, `stream_ended`, `no_frames`, …) | `sightcircuit/sources/mirror_device.py:183-257`, surfaced at `sightcircuit/sources/mirror.py:107` and `hud_marker_observer.py:166` | no if no read reached the matcher; otherwise yes |

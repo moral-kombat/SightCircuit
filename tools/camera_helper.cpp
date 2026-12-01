@@ -1836,6 +1836,7 @@ int main(int argc, char** argv) {
     // A parent that closed the protocol pipe must not end the helper by SIGPIPE before its
     // final record: the write then fails with EPIPE, which emit() records and the exit code shows.
     std::signal(SIGPIPE, SIG_IGN);
+    std::signal(SIGTSTP, SIG_IGN);  // A stop request never leaves the helper suspended with the reader active.
     // No core file: this process holds the raw frames. Both are set before anything is connected, and checked:
     // the limit (which a piped core pattern ignores) and the dumpable flag (which the kernel always honours).
     rlimit no_core{};
