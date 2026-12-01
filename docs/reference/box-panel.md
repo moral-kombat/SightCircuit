@@ -496,8 +496,8 @@ or presence-watch requirement is not the stage's own
 for anything.** Once a Frame's bridge is rebuilt from this source,
 `sightcircuit-overlay-bridge --fixed-hud --layout head-fixed-box-panel-v1`
 typed in a shell there would present whatever observed frames are piped to
-it, exactly as `--fixed-hud` and `--stdin` typed in a shell already would
-with the strip or a replay frame. "Only the fake runtime and the validation
+it, exactly as `--fixed-hud` typed in a shell already would with the strip
+(`--stdin`, which did the same with a replay frame, is removed from the binary since L24). "Only the fake runtime and the validation
 bridge" is a property of the callers in this repository and of the
 procedure, not of the binary: the rebuild and every launch of the bridge on
 the Frame happen inside approved device steps, and that procedural model is

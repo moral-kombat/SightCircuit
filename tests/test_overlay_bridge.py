@@ -75,23 +75,30 @@ class OverlayBridgeTests(unittest.TestCase):
                 self.assertFalse(messages[-1]["runtime_initialized"])
 
     def test_default_and_invalid_arguments_never_initialize_runtime(self):
-        # The former --test-panel mode is removed (work-order item L24): every spelling of it is an unknown mode.
+        # The removed modes (work-order item L24: the test panel, the replay stream's real output --stdin and the
+        # marker's real output) are unknown modes in every spelling, and the marker's opt-in word is gone with it.
         for args, expected in (([], 3), (["--unknown"], 64), (["--test-panel"], 64),
                                (["--test-panel", "--seconds", "1"], 64), (["--test-panel", "--seconds", "0"], 64),
-                               (["--test-panel", "--connect-as", "background"], 64)):
+                               (["--test-panel", "--connect-as", "background"], 64), (["--stdin"], 64),
+                               (["--stdin", "--connect-as", "overlay"], 64),
+                               (["--stdin", "--layout", "head-fixed-box-panel-v1"], 64),
+                               (["--calibration-marker", "--seconds", "3", "--allow-calibration-output"], 64),
+                               (["--calibration-marker", "--seconds", "3"], 64),
+                               (["--validate-calibration-marker", "--seconds", "3", "--allow-calibration-output"], 64),
+                               (["--allow-calibration-output"], 64)):
             with self.subTest(args=args):
                 result, messages = self.run_bridge(*args)
                 self.assertEqual(result.returncode, expected)
                 self.assertFalse(messages[-1]["runtime_initialized"])
 
     def test_missing_runtime_is_named(self):
-        result, messages = self.run_bridge("--stdin")
+        result, messages = self.run_bridge("--fixed-hud")
         self.assertEqual(result.returncode, 1)
         self.assertEqual(messages[-1]["error"], "vrserver_not_running:VRInitError_Init_PathRegistryNotFound")
         self.assertEqual(messages[-1]["frames_submitted"], 0)
 
-    RUNTIME_MODES = (("--stdin",), ("--fixed-hud",),
-                     ("--calibration-marker", "--seconds", "3", "--allow-calibration-output"))
+    # The one mode that reaches the runtime since L24 removed --stdin's and the marker's real output.
+    RUNTIME_MODES = (("--fixed-hud",),)
 
     def fake_installed_runtime(self):
         """A path registry naming a runtime directory without SteamVR in it."""
@@ -155,13 +162,14 @@ class OverlayBridgeTests(unittest.TestCase):
                 self.assertIs(connect["background_only_requested"], True)
                 self.assertIs(connect["overlay_connect_attempted"], False)
                 self.assertTrue(messages[0]["error"].startswith("vrserver_not_running:"))
-        result, messages = self.run_bridge("--stdin", "--connect-as", "overlay")
+        result, messages = self.run_bridge("--fixed-hud", "--connect-as", "overlay")
         self.assertEqual(messages[-1]["connect"]["sequence"], "background_probe_then_overlay")
         self.assertIs(messages[-1]["connect"]["background_only_requested"], False)
         for arguments in (("--validate-stdin", "--connect-as", "background"),
                           ("--validate-calibration-marker", "--seconds", "1", "--connect-as", "background"),
                           ("--headset-view-record", "--allow-runtime-query", "--connect-as", "background"),
-                          ("--stdin", "--connect-as", "sideways"), ("--stdin", "--connect-as"),
+                          ("--fixed-hud", "--connect-as", "sideways"), ("--fixed-hud", "--connect-as"),
+                          ("--stdin", "--connect-as", "background"),
                           ("--connect-as", "background")):
             with self.subTest(arguments=arguments):
                 result, messages = self.run_bridge(*arguments)
@@ -340,7 +348,7 @@ class FixedHudModeTests(unittest.TestCase):
         self.assertIs(hud["frames_without_observation_accepted"], False)
         self.assertEqual(hud["observation_future_tolerance_ns"], OBSERVATION_FUTURE_TOLERANCE_NS)
         # No other mode carries the record.
-        for arguments in (("--stdin",), ("--validate-stdin",)):
+        for arguments in (("--validate-stdin",),):
             self.assertNotIn("fixed_hud", self.run_bridge(*arguments)[1][-1], arguments)
         usage = subprocess.run([str(DEFAULT_BRIDGE), "--help"], env=self.env, capture_output=True,
                                timeout=5).stdout.decode()
@@ -373,15 +381,14 @@ class FixedHudModeTests(unittest.TestCase):
                          ['mode=="--validate-stdin" || mode=="--fixed-hud"'])
         # The packet rule is one helper, and it agrees: expiry everywhere but the replay stream.
         frame = self.units["overlay_frame.hpp"]
-        self.assertIn("enum class StreamMode { Replay, Validation, FixedHud };", frame)
-        self.assertIn("inline bool frame_expiry_supported(StreamMode mode) { return mode != StreamMode::Replay; }",
-                      frame)
+        self.assertIn("enum class StreamMode { Validation, FixedHud };", frame)  # The replay stream's mode is removed.
+        self.assertNotIn("Replay", frame)
         # The entry point is the only place a stream mode is chosen: --fixed-hud alone selects the fixed HUD,
         # --validate-stdin alone validation, and --stdin (every other stream run) stays the replay stream.
         entry = self.units["overlay_bridge.cpp"]
         self.assertIn('const bool fixed_hud=mode=="--fixed-hud";', entry)
         self.assertEqual(re.findall(r"stream\(overlay,(.*?),\s*report\);", entry, re.S),
-                         ["validate ? StreamMode::Validation : fixed_hud ? StreamMode::FixedHud : StreamMode::Replay"])
+                         ["validate ? StreamMode::Validation : StreamMode::FixedHud"])
         for name, text in self.units.items():
             if name not in ("overlay_bridge.cpp", "overlay_frame.hpp"):
                 self.assertNotIn("StreamMode::FixedHud", text, name)
@@ -474,11 +481,11 @@ class FixedHudModeTests(unittest.TestCase):
         self.assertEqual(calls, {
             "VR_Init", "VR_Shutdown", "VR_GetVRInitErrorAsSymbol", "VROverlay", "VRHeadsetView",
             "IVROverlay::GetOverlayErrorNameFromEnum", "IVROverlay::CreateOverlay", "IVROverlay::SetOverlayInputMethod",
-            "IVROverlay::SetOverlayTextureColorSpace", "IVROverlay::SetOverlayFlag", "IVROverlay::GetOverlayFlag",
+            "IVROverlay::SetOverlayTextureColorSpace",
             "IVROverlay::SetOverlayWidthInMeters", "IVROverlay::SetOverlayAlpha",
             "IVROverlay::SetOverlayTransformTrackedDeviceRelative", "IVROverlay::ShowOverlay",
             "IVROverlay::HideOverlay", "IVROverlay::SetOverlayRaw", "IVROverlay::ClearOverlayTexture",
-            "IVROverlay::DestroyOverlay", "IVROverlay::IsOverlayVisible", "IVROverlay::IsDashboardVisible",
+            "IVROverlay::DestroyOverlay", "IVROverlay::IsOverlayVisible",
             "IVROverlay::PollNextOverlayEvent",
             "IVRSystem::IsTrackedDeviceConnected", "IVRSystem::PollNextEvent", "IVRSystem::AcknowledgeQuit_Exiting",
             "IVRSystem::GetEyeToHeadTransform", "IVRSystem::GetProjectionRaw",
