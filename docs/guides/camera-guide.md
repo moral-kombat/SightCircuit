@@ -78,10 +78,16 @@ from the window's own size.
    hold adds no line to this screen, so the notice above it is as fully
    visible as in any other window. The release starts nothing: the wearer's
    click does. The notice always takes its whole height at the window's
-   width and never scrolls, whatever the font; the lines under it (bounds,
-   target, report path, the note about Start, what to be holding) share
-   the room left and scroll if the window is too short for them. The count
-   line and the buttons stay in place.
+   width and never scrolls, while the page has that height to give: the
+   lines under it (bounds, target, report path, the note about Start, what
+   to be holding) share the room left and scroll if the window is too short
+   for them. The count line and the buttons stay in place. The tests hold
+   this at 1920x1080, 1600x900, 1366x768 and 1280x800 with the window's own
+   text sizes and with them enlarged by 2 pt and by a quarter. It does not
+   hold whatever the font: measured in the cloud, with the text 1.4 to 1.5
+   times its size or more (by window size) the page is shorter than the
+   notice, whose last lines are then cut off with no scroll bar shown, and
+   Start does not wait for them.
 4. **The run.** One instruction at a time with a drawn picture, a progress
    bar while a step is recorded, the step number, the time left, and
    **Stop**. Until the camera reader is ready the screen says "Starting the
@@ -95,6 +101,11 @@ from the window's own size.
    clicked when the count reaches 0. "Something changed" is asked once more
    ("You said the passthrough picture changed", **Confirm** or **Go back**),
    because under the passthrough rule that answer stops the camera track.
+   The window counts 30 seconds, as the rule's watch was until 2026-11-28;
+   since the owner's decision of that day
+   ([scope](../poc-scope.md#architecture-decisions-2026-11-07)) the rule
+   asks 10 seconds after a run that shows nothing, which is why the notice
+   says "at least 10 seconds", and the window's count is longer than that.
 6. **Result.** The run in plain words (for example "bottle seen in 9 of 11
    seconds while it was held in view"), the report's path and **Close**,
    which can be clicked after the result has been up for 3 seconds.

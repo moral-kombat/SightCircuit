@@ -51,7 +51,11 @@ T0 = 1_000 * SECOND
 # may show boxes), then 9ff5ff5f...9e3196 until camera export v3 raised the run limits to 100 s and 1000 frames on
 # 2026-11-29 (work-order item L25, the owner's decision: "Yes, add 10 s to each (Recommended)"). The Frame's helper
 # built before that is version 2 and is refused (unsupported_version) until rebuilt on a checkout that has the change.
-CONTRACT_DIGEST = "2dfaec4a04ccd40de1788a39234f5cb420dbb1b2058f9a347658d692be277b6d"
+# Then 2dfaec4a...277b6d until the notice's watch sentence was revised on 2026-11-30 (the owner's decision: "Yes, use
+# that sentence (Recommended)": "for at least 10 seconds afterwards, 30 seconds on the first run of a displayed
+# step", where it said "for 30 seconds afterwards"). The version stayed 3, so the reader does not refuse a helper
+# built before that by the digest: rebuilding it before its next use is the operator's step.
+CONTRACT_DIGEST = "947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b"
 ALL_CLOSED = {name: False for name in gates.claims()}
 
 
@@ -229,7 +233,8 @@ class NoticeTests(unittest.TestCase):
         body = confirmation.export_notice_body()
         self.assertEqual(confirmation.TYPED_CLOSING, " Type yes to continue.")
         self.assertEqual(body + confirmation.TYPED_CLOSING, contract.EXPORT_NOTICE)
-        self.assertTrue(body.endswith("for 30 seconds afterwards."))
+        self.assertTrue(body.endswith(" Watch passthrough during the run and for at least 10 seconds afterwards, "
+                                      "30 seconds on the first run of a displayed step."))
         self.assertNotIn("Type ", body)
         self.assertNotIn("yes", body)
         self.assertEqual((confirmation.OPERATOR_WINDOW, confirmation.OPERATOR_TERMINAL),

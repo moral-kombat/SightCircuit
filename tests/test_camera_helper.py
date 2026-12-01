@@ -257,6 +257,10 @@ class CameraHelperTests(unittest.TestCase):
                                    10 ** 17)
                 self.assertIn("avCam0", err)
                 self.assertIn("no images are read", err)
+                # The metadata probe shows nothing: the watch after it is the rule's 10 s (owner, 2026-11-30).
+                self.assertIn("metadata reading continues until the time bound. Watch passthrough during the run and "
+                              "for at least 10 seconds afterwards.\n", err)
+                self.assertNotIn("30 seconds", err)
 
     def test_hello_reads_controls_with_the_reader_off(self):
         code, records, err = self.run_helper(["--hello"], "ok_linear_nv12")
@@ -278,7 +282,10 @@ class CameraHelperTests(unittest.TestCase):
         self.assertEqual(final["controls_digest_start"], controls["controls"]["digest"])
         self.assertEqual(final["mode"], "hello")
         self.assertIn("the reader stays off", err)
-        self.assertIn("30 seconds afterwards", err)
+        # The connect check shows nothing: the watch after it is the rule's 10 s (owner, 2026-11-30).
+        self.assertIn("no frames are read; watch passthrough during the run and for at least 10 seconds afterwards; "
+                      "this helper writes no file.\n", err)
+        self.assertNotIn("30 seconds", err)
 
     # -- terminal outcomes -------------------------------------------------------
 

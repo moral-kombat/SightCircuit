@@ -1728,11 +1728,13 @@ std::string notice_for(const Options& options) {
                "file; what the parent does with the images, and anything you redirect, falls under the owner's consent "
                "decision (licence section 3.2). Export stops when frames stop (the headset removed) or the camera "
                "service reports standby. The red LED is left untouched and no exclusive control is requested. Watch "
-               "passthrough during the run and for 30 seconds afterwards.";
+               "passthrough during the run and for at least 10 seconds afterwards, 30 seconds on the first run of a "
+               "displayed step.";
     }
     if (options.mode == Options::hello) {
         return "sightcircuit-camera-helper --hello: connects to the camera service; the reader stays off; no frames "
-               "are read; watch passthrough during the run and for 30 seconds afterwards; this helper writes no file.";
+               "are read; watch passthrough during the run and for at least 10 seconds afterwards; this helper writes "
+               "no file.";
     }
     return "sightcircuit-camera-helper --probe-frames: activates this client's frame reader for both passthrough "
            "cameras (avCam0 and avCam1) and reads the metadata of up to " + std::to_string(options.frame_sets) +
@@ -1740,7 +1742,7 @@ std::string notice_for(const Options& options) {
            std::to_string(options.interval_ms) + " ms. Metadata only; no images are read; this helper writes no "
            "file; anything you redirect or publish falls under the owner's consent decision (licence section 3.2); "
            "if you remove the headset during the run, metadata reading continues until the time bound. Watch "
-           "passthrough during the run and for 30 seconds afterwards.";
+           "passthrough during the run and for at least 10 seconds afterwards.";
 }
 
 // The lock keeps one helper per runtime directory; never /tmp. The directory must be what a

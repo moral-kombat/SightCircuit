@@ -571,11 +571,19 @@ class GuideAndTemplateTests(unittest.TestCase):
                          "The run ends by itself at its bound and on Ctrl-C exactly as `--synthetic-rows` does",
                          "The rotation is a parameter in both commands, not a finding",
                          "A helper built before 2026-11-25 must be rebuilt before its next use",
+                         # The watch sentence of 2026-11-30 moved the digest and not the version: the helpers the
+                         # reader does not refuse are the version 3 ones, named by what they lack and not by a date.
+                         "a version 3 helper built from a checkout without that change must be rebuilt before its "
+                         "next use** as well, and the reader does not refuse it",
                          "Nothing on the panel has run on the Frame either."):
             self.assertIn(sentence, text)
         self.assertIn("(guides/camera-hud.md)", (ROOT / "docs/on-device.md").read_text())
         helper_reference = " ".join((ROOT / "docs/reference/camera-helper.md").read_text().split())
         self.assertIn("a helper built before that change must be rebuilt before its next use", helper_reference)
+        self.assertIn("a version 3 helper built from a checkout without this change must be rebuilt before its next use",
+                      helper_reference)
+        self.assertIn("This checkout's reader does not refuse a version 3 helper built from a checkout without the "
+                      "change", helper_reference)
         from sightcircuit.camera import native
         self.assertIn(native.contract_digest(), helper_reference)  # The digest the page names is this checkout's.
 
