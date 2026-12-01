@@ -97,7 +97,9 @@ def start_line(seconds_left, *, held=False, released=False):
         return TEXT_HOLD_WAITING
     line = "You can start now" if seconds_left <= 0 else f"You can start in {int(-(-seconds_left // 1))} s"
     return f"{TEXT_HOLD_RELEASED}. {line}" if held else line
-WATCH_SECONDS = 30  # The passthrough watch after a run (the accepted passthrough rule).
+# The passthrough watch after a run: the 30 s of the passthrough rule as it stood until 2026-11-28. Since the
+# owner's decision of that day the rule asks 10 s after a run that shows nothing; this count was not changed with it.
+WATCH_SECONDS = 30
 # Pictures the window draws from shapes; none is an image and none comes from a camera.
 PICTURES = ("wait", "near", "far", "headset_off", "centre", "left", "right", "up", "down", "out_of_view", "done")
 # 2: one click in the removal script, the budget from Start, the watch state. 3: the scan script (item L14).
