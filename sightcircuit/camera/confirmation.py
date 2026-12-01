@@ -196,14 +196,20 @@ def window_notice(notice, *, last=True):
 
 
 # ---- the paired window's last page (work-order item L20, part 2) ----------------------------------------------------
-# PROPOSED, NOT APPROVED: put to the owner by the coordinator with PR #142's pages. The canary and the targets by window
+# PROPOSED, NOT APPROVED: put to the owner by the coordinator with PR #142's pages (wording revised by the
+# coordinator on 2026-12-01). The canary and the targets by window
 # put a camera run without display beside the display under one Start, so three sentences of the display's approved
 # notice, shown on the page in front of that Start, would be false of what Start does: that no camera is opened, that
 # nothing but this run's report is saved, and that Start starts this one run. ``paired_window_notice`` derives the
 # page from the approved notice's window variant by replacing exactly those three sentences, found by how they begin,
 # never from a second copy of the notice; every other sentence stays word for word. ``paired_bounds`` is the page's
 # bounds line. ``tests/test_paired_window.py`` pins both pages sentence for sentence.
-PAIRED_START = "Pressing Start starts both runs; it is not an approval and creates no scope record."
+PAIRED_START = {
+    "picture": ("Pressing Start starts this run and, once the picture is up, the camera run; it is not an approval "
+                "and creates no scope record."),
+    "targets": ("Pressing Start starts this run and, once the first box is up, the camera run; it is not an approval "
+                "and creates no scope record."),
+}
 PAIRED_CAMERA = {
     "picture": ("It is a public test picture from the project's evaluation set and comes from no camera. The camera "
                 "run described on the previous page runs beside it: it starts once the picture is up, shows nothing "
@@ -214,13 +220,13 @@ PAIRED_CAMERA = {
 }
 PAIRED_SAVED = {
     "picture": ("Nothing is saved but two reports: this run's report of counts, timings and which picture was shown, "
-                "with the counts from the camera run added, printed on this terminal and written to a file only if "
-                "you named --report; and the camera run's report of counts, labels, boxes and timings, written to "
-                "the file you named with --camera-report."),
-    "targets": ("Nothing is saved but two reports: this run's report of counts and timings, with the alignment "
-                "numbers worked out from the two runs added, printed on this terminal and written to a file only if "
-                "you named --report; and the camera run's report of counts, labels, boxes and timings, written to "
-                "the file you named with --camera-report."),
+                "together with any counts worked out from the camera run, printed on this terminal and written to "
+                "the file you named with --report; and the camera run's report, as the previous page describes it, "
+                "written to the file you named with --camera-report."),
+    "targets": ("Nothing is saved but two reports: this run's report of counts and timings, together with any "
+                "alignment result worked out from the two runs, printed on this terminal and written to the file you "
+                "named with --report; and the camera run's report, as the previous page describes it, written to the "
+                "file you named with --camera-report."),
 }
 # The sentence each replacement takes the place of, by how it begins in the approved notice.
 PAIRED_REPLACED = {"picture": ("It is a public test picture", "Nothing is saved but"),
@@ -244,7 +250,7 @@ def paired_window_notice(notice):
     text = ". ".join(sentences)
     if text.count(WINDOW_START) != 1:
         raise ValueError("the notice no longer holds the window's Start sentence once")
-    return text.replace(WINDOW_START, PAIRED_START)
+    return text.replace(WINDOW_START, PAIRED_START[kind])
 
 
 def paired_bounds(display_bounds, camera_bounds_line):

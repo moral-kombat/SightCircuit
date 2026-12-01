@@ -724,11 +724,12 @@ PICTURE_PAGE = [
     "It is a public test picture from the project's evaluation set and comes from no camera.",
     "The camera run described on the previous page runs beside it: it starts once the picture is up, shows nothing "
     "in the headset, and nothing from it is shown in this window until both runs have ended.",
-    "Nothing is saved but two reports: this run's report of counts, timings and which picture was shown, with the "
-    "counts from the camera run added, printed on this terminal and written to a file only if you named --report; "
-    "and the camera run's report of counts, labels, boxes and timings, written to the file you named with "
+    "Nothing is saved but two reports: this run's report of counts, timings and which picture was shown, together "
+    "with any counts worked out from the camera run, printed on this terminal and written to the file you named with "
+    "--report; and the camera run's report, as the previous page describes it, written to the file you named with "
     "--camera-report.", LEDGER, WINDOW_END[0],
-    "Pressing Start starts both runs; it is not an approval and creates no scope record."]
+    "Pressing Start starts this run and, once the picture is up, the camera run; it is not an approval and creates "
+    "no scope record."]
 PICTURE_TAIL = (
     "\n\nStay seated. The headset shows a picture of horses over the middle of your view; a camera run without display "
     "starts once the picture is up. The screen says what to do: first hands down, looking at the picture; then hold "
@@ -746,10 +747,12 @@ TARGETS_PAGE = [
     "The boxes are drawn here and come from no camera.",
     "The camera run described on the previous page runs beside it: it starts once the first box is up, shows nothing "
     "in the headset, and nothing from it is shown in this window until both runs have ended.",
-    "Nothing is saved but two reports: this run's report of counts and timings, with the alignment numbers worked out "
-    "from the two runs added, printed on this terminal and written to a file only if you named --report; and the "
-    "camera run's report of counts, labels, boxes and timings, written to the file you named with --camera-report.",
-    LEDGER, WINDOW_END[0], "Pressing Start starts both runs; it is not an approval and creates no scope record."]
+    "Nothing is saved but two reports: this run's report of counts and timings, together with any alignment result "
+    "worked out from the two runs, printed on this terminal and written to the file you named with --report; and the "
+    "camera run's report, as the previous page describes it, written to the file you named with --camera-report.",
+    LEDGER, WINDOW_END[0],
+    "Pressing Start starts this run and, once the first box is up, the camera run; it is not an approval and creates "
+    "no scope record."]
 TARGETS_TAIL = (
     "\n\nThe headset shows a box at five places in turn; a camera run without display starts once the first box is up. "
     "Hold the bottle inside each box, nearer or farther until it just fills it from top to bottom, and move it when "
