@@ -149,7 +149,7 @@ from sightcircuit.sources import camera_helper
 from sightcircuit.camera.guided_run import (  # noqa: F401  The run side, shared with camera_hud's window (L20).
     CLOSE_DWELL_SECONDS, DEFAULT_FPS, DEFAULT_TARGET, GUARD_SECONDS, HELPER_GONE_MARGIN_SECONDS, LEFT_CAMERA,
     MAX_FPS, MAX_FRAMES, MAX_SECONDS, RUN_MARGIN_SECONDS, START_DWELL_SECONDS, VALIDATION_GUARD_SECONDS,
-    VALIDATION_HELPER_ARGS, VALIDATION_SCALE, WORKER_FD_FLAG, WORKER_FLAG, WORKER_PATIENCE_SECONDS, Config, Worker,
+    VALIDATION_HELPER_ARGS, VALIDATION_SCALE, WORKER_FD_FLAG, INTERRUPTED_TEXT, WORKER_FLAG, WORKER_PATIENCE_SECONDS, Config, Worker,
     arming_seconds, interrupted_report, run_limits, saved, unstarted_report)
 
 TICK_MS = 50  # The window's clock: how often the run screen and the countdowns are brought up to date.
@@ -170,7 +170,6 @@ TEXT_BACK_ON, TEXT_NOT_REMOVED = "Yes, off and back on", "No, I kept it on"
 BACK_QUESTION = "Did you take the headset off? If it is off, put it back on first"
 WATCH_QUESTION = "Look around. Is the view through the headset the same as before the run?"
 CONFIRM_QUESTION = "You said the passthrough picture changed."
-INTERRUPTED_TEXT = "The run was interrupted. Please wait until the camera reader is certain to have ended"
 PHASES = (PHASE_STATE, PHASE_PLAN, PHASE_NOTICE, PHASE_RUN, PHASE_INTERRUPTED, PHASE_BACK, PHASE_WATCH,
           PHASE_CONFIRM, PHASE_RESULT) = (
     "starting_state", "plan", "notice", "run", "interrupted", "headset_back", "watch", "confirm_changed", "result")
@@ -252,6 +251,11 @@ def worker_main(descriptor, stdin=None, stdout=None):
         watcher = spec.get("presence_watcher")
         if watcher is not None and not isinstance(watcher, str):
             raise ValueError("the presence watcher is a path")
+        digests = {name: spec.get(name) for name in ("helper_sha256", "presence_watcher_sha256")}
+        for value in digests.values():  # Digests a launching window took (camera_hud's); absent for this command's.
+            if value is not None and (type(value) is not str or len(value) != 64
+                                      or value.strip("0123456789abcdef")):
+                raise ValueError("a digest is 64 lowercase hex characters")
         if watcher is not None:  # Whatever this process reports from here on says the watcher was named.
             report["presence_watch"] = presence.unstarted_report()
         region, scan_detectors = None, spec.get("scan_detectors")
@@ -323,6 +327,7 @@ def worker_main(descriptor, stdin=None, stdout=None):
                 removal_end_limit_ms=spec["removal_end_limit_ms"], region=region,
                 scan_detectors=None if scan_detectors is None else tuple(scan_detectors),
                 scan_detector_factory=scan_factory, presence_watcher=watcher,
+                helper_sha256=digests["helper_sha256"], watcher_sha256=digests["presence_watcher_sha256"],
                 abort=stop_requested)  # A Stop click while the watch arms is honoured at once: nothing is launched.
         except _StoppedBeforeLaunch:
             report.update(confirmation=OPERATOR_WINDOW, status="stopped", reason="stopped_before_launch", cleanup_ok=True)

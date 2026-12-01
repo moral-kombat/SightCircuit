@@ -37,11 +37,11 @@ configuration value or typed answer opens a gate or creates a record.
 
 | Mode | What it does | Record needed |
 | --- | --- | --- |
-| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher; a run that the watch ends; then the synthetic rows, the synthetic boxes, the alignment targets and the canary's picture on the validation bridge with one stop each (the picture's part needs the seed images: `scripts/evaluate_detectors.py --fetch`); then the [headset window](#the-headset-window-item-l20-part-1)'s three flows offscreen, each worker on the validation bridge. Nothing is displayed and no camera exists. This is what CI runs | none |
+| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher; a run that the watch ends; then the synthetic rows, the synthetic boxes, the alignment targets and the canary's picture on the validation bridge with one stop each (the picture's part needs the seed images: `scripts/evaluate_detectors.py --fetch`); then the [headset window](#the-headset-window-item-l20-part-1)'s five flows offscreen, each display worker on the validation bridge and the two paired flows' camera runs on the fake helper with the watcher's stand-in (validation report schema 7). Nothing is displayed and no camera exists. This is what CI runs | none |
 | `--synthetic-rows` | Step L-D3: one row, `count NNNN`, five times a second on the bridge's `--fixed-hud` mode, with scheduled stops in which no frame and no hide request is sent (the client's keepalive writes one show request per stop, which the bridge answers `no_image`) so that the bridge's own expiry is observed. The camera is never opened and no detector is loaded | source `synthetic`, step L-D3 |
 | `--synthetic-boxes` | Step L-D3 on the box panel: five named boxes (the orientation scene) five times a second, with the same scheduled stops. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D3, naming the panel |
-| `--synthetic-targets` | Step B4 on the box panel: one plain target at a time (centre, left, right, up, down) five times a second, a stop after each whole cycle; at least one stop. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step B4, naming the panel |
-| `--synthetic-picture` | Step L-D2's canary on the box panel: the letterboxed public seed picture (always `darknet-horses`, the one the L-D2 record serves; verified by its SHA-256 before it is decoded) five times a second, a megabyte per update, each with its one-second deadline; stops allowed, none by default. Opaque over the middle of the view: the wearer sits. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D2, naming the panel |
+| `--synthetic-targets` | Step B4 on the box panel: one plain target at a time (centre, left, right, up, down) five times a second, a stop after each whole cycle; at least one stop. This command opens no camera, loads no detector and holds no presence watch; by window ([part 2](#the-headset-window-part-2-a-camera-run-beside-the-display)) a camera run without display runs beside it | source `synthetic`, step B4, naming the panel |
+| `--synthetic-picture` | Step L-D2's canary on the box panel: the letterboxed public seed picture (always `darknet-horses`, the one the L-D2 record serves; verified by its SHA-256 before it is decoded) five times a second, a megabyte per update, each with its one-second deadline; stops allowed, none by default. Opaque over the middle of the view: the wearer sits. This command opens no camera, loads no detector and holds no presence watch; by window ([part 2](#the-headset-window-part-2-a-camera-run-beside-the-display)) a camera run without display runs beside it | source `synthetic`, step L-D2, naming the panel |
 | `--solve-alignment` | Offline: the alignment from a `--synthetic-targets` report and the `camera_guide --script targets` report made beside it. Launches nothing | none |
 | `--camera` | Steps L-D4 and L-D5: the left camera through the stage (detector, rows or boxes, one observed frame per result), at most 100 s, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4 or L-D5, presence watch required |
 
@@ -1156,17 +1156,24 @@ applies; what part 2 adds:
   command's `guide` block, saved to `--camera-report`; the display's report
   is saved to `--report`. The two stay separate files, read as they are by
   the solver and the canary's reading.
-- **The notices.** The helper's export notice is the first page, then the
-  display's notice in its window variant; the last page adds what will
-  happen and both runs' bounds. Start comes on only once every page has been
+- **The notices.** The helper's export notice is the first page (ending
+  "Press Next to read the next page."); the second is the paired page, the
+  display's approved notice in its window variant with three sentences
+  replaced because Start there also starts the camera run and saves a
+  second report (that no camera is opened, what is saved, and what Start
+  starts; `confirmation.paired_window_notice`, proposed to the owner and not
+  yet approved), then what will happen and a bounds line naming both runs. Start comes on only once every page has been
   read to its end, after the dwell and, with `--hold-start`, the release.
 - **Start starts the display first.** Pressing Start starts the display
   half: its worker verifies and consumes the record and launches the bridge.
   A record refused there stays unspent, as at the terminal, and the camera
   half does not start. The camera half starts when the bridge has presented
-  the display's first update (the content-free signal of part 1), so every
-  camera frame is taken while the panel shows something, and a display that
-  never comes up never opens the camera. The camera run's 30 s lie inside
+  the display's first update (the content-free signal of part 1), so no
+  camera frame is taken before the panel first showed something, and a
+  display that never comes up never opens the camera. Frames are still taken
+  while the panel is blank in a scheduled pause (the targets' 3 s pause at
+  20 to 23 s falls inside the camera's 30 s) and after a display that ended
+  early. The camera run's 30 s lie inside
   the display's 110 or 130 s.
 - **One Stop ends both, the display first.** Stop sends the display half its
   stop and then the camera half its own, so the panel comes down without
@@ -1175,11 +1182,20 @@ applies; what part 2 adds:
   `recognized` with a clean helper end) ends the display half, the display
   report's reason then `camera_half_ended`; the camera half ending on its own
   bound leaves the display to its own end. The pages after the run wait for
-  both reports, and both are saved whatever ended the pair.
+  both reports, and both are saved whatever ended the pair. A signal
+  outranks any stop in progress (Stop, the camera half's end): the reports
+  are written as soon as both are in, the display report's reason is then
+  `signal`. A camera half whose helper's end is not confirmed gives no counts
+  and no solve, the result page says so in `camera_guide`'s words, and the
+  pages and the watch wait until that helper's own bound has certainly
+  passed, as in `camera_guide`'s window. The camera report's `guide` block
+  takes the window's watch (10 or 30 s) and the seconds it counted.
 - **What the window shows.** During the run: the camera half's script as
   text (the panel alone, then the print; or hold the bottle in the box),
-  which is a function of the script and the clock only, and Stop. Nothing
-  camera-derived reaches the window before both runs have ended. Afterwards
+  which is a function of the script and the clock only, and Stop; once the
+  camera run has ended, a line saying so (the picture or the boxes go on
+  until the run ends). Nothing the camera run reports is shown or saved by
+  the window before both runs have ended. Afterwards
   the result page gives the camera run's end and, for the canary, the
   counts: camera frames taken while only the picture was shown and how many
   had a horse, the same while the print was held, and frames outside the
@@ -1204,11 +1220,18 @@ the examples' values are parameters, not findings.
 ### The canary by window (L-D2, row G8)
 
 Staged as in [the canary's picture](#the-canarys-picture-step-l-d2-nothing-camera-derived-displayed),
-with the seed images fetched. The wearer is seated. The display runs 130 s;
+with the seed images fetched. Preparation: print `darknet-horses` from the
+fetched seed images and put the print beside the wearer, face down, before
+Start. The wearer is seated. The canary by window takes no `--stops`: frames
+taken in a blank pause would count as frames of the picture alone. The display runs 130 s;
 the camera run beside it 30 s from the picture's first update: about 14 s
 with the panel alone (hands down, looking at the picture), then about 10 s
 with the printed copy held in view, near enough that it covers the
-headset's picture (the positive control). The picture then stays up until
+headset's picture (the positive control). Both steps whole need the run's
+full 30 s with the camera reader ready within 6 s of the camera's start
+(14 s and 10 s); a reader ready within 10 s still begins the print step,
+which is cut short by the run's end, and a later one leaves the print out
+(`out_of_time`: the step needs 6 s left to begin). The picture then stays up until
 the display's bound; the wearer waits, and presses Stop only for a reason
 to stop, because a display cut short does not reach the row's 600
 acknowledged updates.
@@ -1234,9 +1257,14 @@ touch artifacts/camera-hud/l-d2-window-panel.go
 Reading row G8 from the two files: the picture report's `picture` block
 gives the first and last presented times; the camera report's frames
 (`detections`, each with `observed_ns`) and its `in_view` mark (the print
-held up) split the frames into panel-only and print; "no horse while only
-the panel shows it" is no `horse` among the panel-only frames, and the
-print is detected when one print frame has a `horse`. The window's counts
+held up) split the frames into panel-only and print; each frame's `labels`
+(the detector's whole answer; the listed `detections` stop at 20) says
+whether it had a `horse`. "No horse while only the panel shows it" is no
+`horse` among the panel-only frames, and the print is detected when one
+print frame has a `horse`. Two edges of the reading: "Print held" counts the
+frames to the camera run's end, up to about 25 after the screen's "That is
+all"; and frames in the second after the display's last presented update
+count as outside the picture's time, though the picture is still up then. The window's counts
 are that reading; they decide nothing about the row. The camera run covers
 30 s of the 130 s (the camera commands' bound, which item L25 kept), so the
 panel-only part is about 14 s of the picture's first 30 s.
@@ -1266,8 +1294,10 @@ touch artifacts/camera-hud/b4-window-panel.go
 
 The window ends by running the solver offline on the two reports, for the
 camera run's own region and rotation, and shows its staging line and
-caution. The Frame manager stages L-D4 from the saved files, as at the
-terminal, so that the record names the reports by digest:
+caution. The Frame manager stages L-D4 as at the terminal: the solution
+`--solve-alignment` prints from the two saved files names both by SHA-256
+and size, and the L-D4 record is staged from that solution's `given` values
+([which solution stages L-D4](#the-alignment-targets-step-b4-nothing-camera-derived-displayed)):
 
 ```bash
 REGION=0.07,0.33,0.93,0.97

@@ -102,7 +102,8 @@ class TargetPlanTests(unittest.TestCase):
             "detected.",
             "Nothing is saved but the report of counts and timings, printed on this terminal and written to a file "
             "only if you named --report.",
-            # The owner's sentence of 2026-11-28 (item L21), in every display notice after what is saved.
+            # The owner's sentence of 2026-11-28 (item L21), worded since 2026-11-30 with the process id, in every
+            # display notice after what is saved.
             "The approval record is marked as used (run id, step, time and process id; no camera data).",
             "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks.",
             "Typing yes starts this one run; it is not an approval and creates no scope record."]

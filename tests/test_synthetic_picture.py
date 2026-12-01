@@ -65,7 +65,8 @@ class NoticeTests(unittest.TestCase):
                          "second, picture darknet-horses, 0 scheduled pauses, no camera.\nType yes to continue: ")
 
     def test_every_display_notice_carries_the_owners_sentence_directly_after_what_is_saved(self):
-        # The owner's sentence of 2026-11-28, exactly, once, and right after the sentence that says what is saved.
+        # The owner's sentence (2026-11-28, with the process id since 2026-11-30), exactly, once, and right after the
+        # sentence that says what is saved.
         saved = {"DISPLAY_NOTICE": "The command saves no image;", "BOX_DISPLAY_NOTICE": "The command saves no image;",
                  "SYNTHETIC_NOTICE": "Nothing is saved but", "SYNTHETIC_BOXES_NOTICE": "Nothing is saved but",
                  "SYNTHETIC_TARGETS_NOTICE": "Nothing is saved but", "SYNTHETIC_PICTURE_NOTICE": "Nothing is saved but"}

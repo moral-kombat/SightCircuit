@@ -694,6 +694,54 @@ class WindowTests(unittest.TestCase):
         self.advance(50)
         self.assertEqual((worker.stopped, worker.terminated), (1, 1))
 
+    def test_a_signal_after_stop_outranks_the_stop_and_leaves_with_the_report(self):
+        # On main since #133 a signal between Stop and the worker's report did not leave (the review of #142): a signal
+        # outranks any stop in progress, the reason is the signal's and the exit code 128 + n.
+        window, worker = self.started()
+        worker.on_event(("display", "first_presented", self.now))
+        self.press(display_window.TEXT_STOP)
+        window.signal_number, window.signal_count = 2, 1
+        self.advance(50)
+        self.assertEqual((worker.stopped, window.ended_by), (1, flows.ENDED_SIGNAL))
+        worker.on_event(("report", run_report("cancelled", "stop_button")))
+        self.advance(50)
+        self.assertEqual((window.phase, window.leave, window.final["reason"], window.final["command"]["exit_code"],
+                          window.final["window"]["ended_by"]), ("result", True, "signal", 130, "signal"))
+        self.assertEqual(len(self.finished), 1)  # The report, saved once.
+
+    def test_not_changed_after_all_returns_to_the_running_count_and_unchanged_waits_for_its_end(self):
+        # On main since #133 "Something changed" then "No, it did not" ended the watch as held with seconds left.
+        window, worker = self.started()
+        worker.on_event(("display", "first_presented", self.now))
+        worker.on_event(("report", run_report()))
+        self.advance(50)
+        self.press(display_window.TEXT_NEXT)
+        self.assertEqual(window.phase, "watch")
+        self.press(display_window.TEXT_CHANGED)
+        self.press(display_window.TEXT_NOT_CHANGED)
+        self.assertEqual((window.phase, window.final), ("watch", None))  # Back to the count, which ran on.
+        self.assertGreater(window.watch_left(self.now), 0)
+        self.assertFalse(window.buttons[display_window.TEXT_UNCHANGED].isVisible())
+        window.pressed(display_window.TEXT_UNCHANGED)  # Refused before the count's end, whatever calls it.
+        self.assertIsNone(window.final)
+        self.advance(10_000)
+        self.press(display_window.TEXT_UNCHANGED)
+        watch = window.final["window"]["watch"]
+        self.assertEqual((watch["state"], watch["answer"]), ("held", "unchanged"))
+        self.assertGreaterEqual(watch["seconds_counted"], 10.0)
+        # Changed, confirmed during the count: held as changed, with the seconds it had counted.
+        window, worker = self.started()
+        worker.on_event(("display", "first_presented", self.now))
+        worker.on_event(("report", run_report()))
+        self.advance(50)
+        self.press(display_window.TEXT_NEXT)
+        self.advance(3_000)
+        self.press(display_window.TEXT_CHANGED)
+        self.press(display_window.TEXT_CONFIRM_CHANGED)
+        watch = window.final["window"]["watch"]
+        self.assertEqual((watch["state"], watch["answer"]), ("held", "changed"))
+        self.assertLess(watch["seconds_counted"], 10.0)
+
     def test_a_worker_that_does_not_answer_stop_is_ended_and_the_window_says_so(self):
         window, worker = self.started(stop_grace_seconds=15.0)
         self.press(display_window.TEXT_STOP)

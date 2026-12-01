@@ -60,7 +60,7 @@ SYNTHETIC_BOXES_NOTICE = (
     "file only if you named --report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the "
     "wearer asks. Typing yes starts this one run; it is not an approval and creates no scope record.")
 # The alignment targets on the panel (work-order item B4, owner decision of 2026-11-28, "Yes go with B"): what
-# the wearer will see is one plain target box at a time. Proposed to the owner with the pull request that adds it;
+# the wearer will see is one plain target box at a time. Approved by the owner as written on 2026-11-30;
 # ``tests/test_synthetic_targets.py`` pins it sentence for sentence, so a change to it is a change the owner is
 # asked about.
 SYNTHETIC_TARGETS_NOTICE = (
@@ -73,8 +73,8 @@ SYNTHETIC_TARGETS_NOTICE = (
     "The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes starts this "
     "one run; it is not an approval and creates no scope record.")
 # The canary's public picture on the panel (work-order item L21, owner decision of 2026-11-28, "Yes, record and
-# notice (Recommended)"): what the wearer will see is an opaque picture over the middle of the view. Proposed to the
-# owner with the pull request that adds it; ``tests/test_synthetic_picture.py`` pins it sentence for sentence, so a
+# notice (Recommended)"): what the wearer will see is an opaque picture over the middle of the view. Approved by
+# the owner as written on 2026-11-30; ``tests/test_synthetic_picture.py`` pins it sentence for sentence, so a
 # change to it is a change the owner is asked about.
 SYNTHETIC_PICTURE_NOTICE = (
     "camera_hud --synthetic-picture: shows a public test picture on a panel in the middle of the view in the "
@@ -165,8 +165,8 @@ def confirm_synthetic_rows(seconds, hz, *, stdin=None, output=None, notice=SYNTH
 # ---- the headset window's variants (work-order item L20) --------------------------------------------------------------
 # The window shows every notice the terminal prints, in full, with only the keyboard wording replaced: pressing Stop
 # for Ctrl-C, pressing Start for typing yes. The terminal's notices stay exactly as they are; these are derived from
-# them sentence by sentence (``window_notice``), so the two cannot drift apart in anything else. Proposed to the owner
-# with the pull request that adds them; ``tests/test_display_window.py`` pins every variant sentence for sentence.
+# them sentence by sentence (``window_notice``), so the two cannot drift apart in anything else. Approved by the owner
+# on 2026-11-30 (``docs/poc-scope.md``, "Notice wordings approved"); ``tests/test_display_window.py`` pins every variant sentence for sentence.
 TERMINAL_STOP = "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks."
 WINDOW_STOP = "Stop by pressing Stop at any passthrough change, any green input, or when the wearer asks."
 TERMINAL_START = "Typing yes starts this one run; it is not an approval and creates no scope record."
@@ -193,3 +193,64 @@ def window_notice(notice, *, last=True):
     if notice.count(TERMINAL_STOP) != 1 or notice.count(TERMINAL_START) != 1:
         raise ValueError("the notice no longer holds the terminal's Stop and Start sentences once each")
     return notice.replace(TERMINAL_STOP, WINDOW_STOP).replace(TERMINAL_START, WINDOW_START)
+
+
+# ---- the paired window's last page (work-order item L20, part 2) ----------------------------------------------------
+# PROPOSED, NOT APPROVED: put to the owner by the coordinator with PR #142's pages. The canary and the targets by window
+# put a camera run without display beside the display under one Start, so three sentences of the display's approved
+# notice, shown on the page in front of that Start, would be false of what Start does: that no camera is opened, that
+# nothing but this run's report is saved, and that Start starts this one run. ``paired_window_notice`` derives the
+# page from the approved notice's window variant by replacing exactly those three sentences, found by how they begin,
+# never from a second copy of the notice; every other sentence stays word for word. ``paired_bounds`` is the page's
+# bounds line. ``tests/test_paired_window.py`` pins both pages sentence for sentence.
+PAIRED_START = "Pressing Start starts both runs; it is not an approval and creates no scope record."
+PAIRED_CAMERA = {
+    "picture": ("It is a public test picture from the project's evaluation set and comes from no camera. The camera "
+                "run described on the previous page runs beside it: it starts once the picture is up, shows nothing "
+                "in the headset, and nothing from it is shown in this window until both runs have ended."),
+    "targets": ("The boxes are drawn here and come from no camera. The camera run described on the previous page "
+                "runs beside it: it starts once the first box is up, shows nothing in the headset, and nothing from "
+                "it is shown in this window until both runs have ended."),
+}
+PAIRED_SAVED = {
+    "picture": ("Nothing is saved but two reports: this run's report of counts, timings and which picture was shown, "
+                "with the counts from the camera run added, printed on this terminal and written to a file only if "
+                "you named --report; and the camera run's report of counts, labels, boxes and timings, written to "
+                "the file you named with --camera-report."),
+    "targets": ("Nothing is saved but two reports: this run's report of counts and timings, with the alignment "
+                "numbers worked out from the two runs added, printed on this terminal and written to a file only if "
+                "you named --report; and the camera run's report of counts, labels, boxes and timings, written to "
+                "the file you named with --camera-report."),
+}
+# The sentence each replacement takes the place of, by how it begins in the approved notice.
+PAIRED_REPLACED = {"picture": ("It is a public test picture", "Nothing is saved but"),
+                   "targets": ("The boxes are drawn here", "Nothing is saved but")}
+
+
+def paired_window_notice(notice):
+    """The paired window's last page for ``notice`` (``SYNTHETIC_PICTURE_NOTICE`` or ``SYNTHETIC_TARGETS_NOTICE``):
+    its window variant with the camera sentence, the saving sentence and the Start sentence replaced, each found
+    exactly once, else ``ValueError``. Proposed to the owner (see above)."""
+    kind = {SYNTHETIC_PICTURE_NOTICE: "picture", SYNTHETIC_TARGETS_NOTICE: "targets"}.get(notice)
+    if kind is None:
+        raise ValueError("only the canary's and the targets' notices have a paired page")
+    text = window_notice(notice)
+    sentences = text.split(". ")
+    for start, new in zip(PAIRED_REPLACED[kind], (PAIRED_CAMERA[kind], PAIRED_SAVED[kind])):
+        found = [index for index, sentence in enumerate(sentences) if sentence.startswith(start)]
+        if len(found) != 1:
+            raise ValueError(f"the notice no longer holds one sentence beginning {start!r}")
+        sentences[found[0]] = new.removesuffix(".")
+    text = ". ".join(sentences)
+    if text.count(WINDOW_START) != 1:
+        raise ValueError("the notice no longer holds the window's Start sentence once")
+    return text.replace(WINDOW_START, PAIRED_START)
+
+
+def paired_bounds(display_bounds, camera_bounds_line):
+    """The paired page's bounds line: the display's (``synthetic_bounds``, without its ", no camera") and the camera
+    run's (``camera_bounds``). Proposed to the owner with the page."""
+    if not display_bounds.endswith(", no camera."):
+        raise ValueError("the display's bounds line no longer ends with its camera clause")
+    return (f"Bounds of this run: {display_bounds.removesuffix(', no camera.')}. Bounds of the camera run beside it, "
+            f"without display: {camera_bounds_line}")

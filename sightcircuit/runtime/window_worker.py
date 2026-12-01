@@ -293,8 +293,9 @@ class RunWorker:
             self.retired = group_retired(self.process.pid, retire_seconds)
         self.close()
 
-    def close(self):
-        """After the report: close the pipes and collect the process."""
+    def close(self, join_seconds=JOIN_SECONDS):
+        """After the report: close the pipes and collect the process. ``join_seconds`` is how long the reader thread
+        is waited for (0 when a worker is given up on, so that the caller's tick is not held)."""
         if self.process is None:
             return
         with self.lock:
@@ -303,7 +304,7 @@ class RunWorker:
             except (OSError, ValueError):
                 pass
         if self.thread is not None:
-            self.thread.join(JOIN_SECONDS)
+            self.thread.join(join_seconds)
             if not self.thread.is_alive():
                 self.process.stdout.close()
 

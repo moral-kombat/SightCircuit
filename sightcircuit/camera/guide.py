@@ -1,4 +1,4 @@
-"""The guided bounded recognition run: its four scripts, what the run screen shows, and the result in plain words.
+"""The guided bounded recognition run: its five scripts, what the run screen shows, and the result in plain words.
 
 ``camera_guide`` walks the wearer through one ``camera_recognize`` run in a
 window, so nobody needs a keyboard, a terminal bell or a count of seconds

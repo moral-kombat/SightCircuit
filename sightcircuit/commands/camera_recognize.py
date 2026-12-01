@@ -263,7 +263,8 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
               extra_args=(), stop=None, timeout=None, confirmed=False, cues=(), mark_labels=(), key_fd=None,
               target_label=None, terminal=None, confirmation=OPERATOR_TERMINAL, on_session=None, on_ready=None,
               late_frame_limit_ms=marks.LATE_FRAME_LIMIT_MS, removal_end_limit_ms=marks.REMOVAL_END_LIMIT_MS,
-              region=None, scan_detectors=None, scan_detector_factory=None, presence_watcher=None, abort=None):
+              region=None, scan_detectors=None, scan_detector_factory=None, presence_watcher=None, abort=None,
+              helper_sha256=None, watcher_sha256=None):
     """One bounded run: load the detector, export frames through the helper, detect on the latest; return the report.
 
     ``detector`` names a ``DETECTORS`` entry; an injected ``detector_factory``
@@ -307,6 +308,10 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
     ``create_detector`` for the scan's models (the checks' stand-ins), the
     run's own included unless a ``detector_factory`` gives that one.
 
+    ``helper_sha256`` and ``watcher_sha256``, when given, are digests taken
+    earlier (``camera_hud``'s headset window takes them before it opens): a
+    helper or watcher that no longer matches is refused by the source's and
+    the watch's own checks, as under a scope record.
     ``presence_watcher`` names the ``sightcircuit-presence-watcher`` binary
     (the helper's path rules). When given, the watch is armed before the
     helper is launched and the run does not read the camera without it:
@@ -390,6 +395,8 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
     stop = threading.Event() if stop is None else stop
     watch = None if presence_watcher is None else presence.PresenceWatch(
         presence_watcher, limits["max_seconds"], stop, on_signal=session.freeze)  # No mark after the ending signal.
+    if watch is not None and watcher_sha256 is not None:  # A digest taken earlier: a watcher changed since is refused.
+        watch.expected_sha256 = watcher_sha256
 
     def on_frame(frame):
         if watch is not None:
@@ -418,7 +425,8 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
             captured = camera_helper.run_export(binary, limits, cameras, on_frame=on_frame, stop=stop,
                                                 extra_args=extra_args, timeout=timeout, confirmed=confirmed,
                                                 on_end=None if watch is None else on_end,
-                                                on_ready=None if on_ready is None else lambda _header: on_ready())
+                                                on_ready=None if on_ready is None else lambda _header: on_ready(),
+                                                expected_sha256=helper_sha256)
         finally:
             returned_ns = time.monotonic_ns()
             if watch is not None:

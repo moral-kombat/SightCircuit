@@ -233,7 +233,8 @@ PICTURE_BLOCKS = {**synthetic_picture.REPORT_BLOCKS, **COMMAND_BLOCKS}
 WINDOW_PART = ("status", "reason", "flow", "ended_by", "confirmation", "answers_recorded", "cues_shown",
                "watch_state", "complete", "ok")
 PAIRED_PART = (*WINDOW_PART[:-1], "camera_status", "camera_script", "camera_report_saved", "camera_validation_only",
-               "camera_started_after_display", "ended_pair", "canary_frames", "alignment_status", "ok")
+               "camera_presence_armed", "camera_started_after_display", "ended_pair", "canary_frames",
+               "alignment_status", "ok")
 SYNTHETIC_PART = ("status", "reason", "bridge_mode", "requested", "acknowledged_presented", "stops_reached",
                   "stops_expired", "stops_within_bound", "bridge_cleanup_ok", "complete", "ok")
 VALIDATION_BLOCKS = {
@@ -1233,6 +1234,7 @@ def paired_part(part, config, camera):
     part.update(camera_status=saved.get("status"), camera_script=guide.get("script"),
                 camera_report_saved=(paired.get("camera_report") or {}).get("saved"),
                 camera_validation_only=guide.get("validation_only"),
+                camera_presence_armed=(saved.get("presence_watch") or {}).get("armed"),
                 camera_started_after_display=(type(started) is int and type(first) is int and started >= first),
                 ended_pair=paired.get("ended_pair"),
                 canary_frames=None if not isinstance(canary, dict) else canary.get("frames"),
@@ -1240,6 +1242,7 @@ def paired_part(part, config, camera):
     flow = config.flow
     part["ok"] = (part["ok"] and part["camera_status"] == "recognized" and part["camera_report_saved"] is True
                   and part["camera_script"] == display_guide.PAIRED[flow][1] and part["camera_validation_only"] is True
+                  and part["camera_presence_armed"] is True
                   and part["camera_started_after_display"] is True
                   and part["ended_pair"] == display_guide.PAIR_ENDED_TOGETHER
                   and (flow != display_guide.FLOW_CANARY or (part["canary_frames"] or 0) > 0)
@@ -1296,14 +1299,17 @@ class CameraHalf:
     presence watch before the helper is launched and refuses to read the
     camera if the watch cannot be armed), launched by the headset window
     with a token as ``camera_guide``'s window launches it, and told the same
-    things: the run (``guided_run.Config.spec``), the script's marks and a
-    stop. It opens no display and never reaches the bridge. Its report is
-    ``camera_guide``'s, with that command's ``guide`` block, saved to its own
-    file (``--camera-report``) when the window ends; the solver and the
-    canary's reading take it as it is. Nothing it reports reaches the window
-    before it has ended: during the run the window shows ``Guide.view``'s
-    instruction, a function of the script and the clock.
+    things: the run (``guided_run.Config.spec``, with the helper's and the
+    watcher's digests taken before the window opened, so that files changed
+    afterwards are refused), the script's marks and a stop. It opens no
+    display and never reaches the bridge. Its report is ``camera_guide``'s,
+    with that command's ``guide`` block, saved to its own file
+    (``--camera-report``) when the window ends; the solver and the canary's
+    reading take it as it is. During the run the window shows ``Guide.view``'s
+    instruction, a function of the script and the clock; nothing the camera
+    run reports is shown or saved by the window before both runs have ended.
     """
+    WAIT_TEXT = guided_run.INTERRUPTED_TEXT  # camera_guide's words while a helper not proven ended runs out its bound.
 
     def __init__(self, config, flow, *, worker_factory=None, clock=time.monotonic_ns,
                  patience_seconds=guided_run.WORKER_PATIENCE_SECONDS):
@@ -1314,6 +1320,8 @@ class CameraHalf:
         self.worker = self.guide = self.report = self.solution = None
         self.started = self.done = False
         self.started_ns = self.ready_ns = self.stop_ns = self.terminated_ns = self.deadline_ns = None
+        self.helper_gone_ns = None
+        self.write_error = None  # Why the camera report could not be written, when it could not.
 
     def start(self, on_event, now_ns):
         """Launch the camera run (once). A launch that fails reaches ``on_event`` as the run's report."""
@@ -1325,6 +1333,9 @@ class CameraHalf:
                                     target=config.target, scale=config.scale, guard_ms=config.guard_seconds * 1000)
         arming = guided_run.arming_seconds(config)
         self.deadline_ns = now_ns + int((config.limits["max_seconds"] + guided_run.RUN_MARGIN_SECONDS + arming) * 1e9)
+        # As camera_guide's window: a helper whose worker gave no proof of its end is gone by its own bound by then.
+        self.helper_gone_ns = now_ns + int(
+            (config.limits["max_seconds"] + guided_run.HELPER_GONE_MARGIN_SECONDS + arming) * 1e9)
         try:
             self.worker = self.worker_factory(config.spec(), on_event)
             self.worker.start()
@@ -1348,17 +1359,29 @@ class CameraHalf:
             return True
         return False
 
-    def end(self, report):
+    def end(self, report, join_seconds=None):
         self.report, self.done = report, True
         if self.guide is not None:
             self.guide.stop()
         if self.worker is not None:
-            self.worker.close()
+            if join_seconds is None:
+                self.worker.close()
+            else:
+                self.worker.close(join_seconds=join_seconds)
+
+    def clean(self):
+        """Whether the half's report confirms the helper's end (``camera_guide``'s rule)."""
+        return isinstance(self.report, dict) and guidance.clean_shutdown(self.report)
 
     def ended_well(self):
         """Whether the half ended on its own, recognized, with the helper's end confirmed: anything else ends both."""
-        return (isinstance(self.report, dict) and self.report.get("status") == "recognized"
-                and guidance.clean_shutdown(self.report))
+        return self.clean() and self.report.get("status") == "recognized"
+
+    def waiting_for_helper(self, now_ns):
+        """Whether the pages after the run wait: the half was started, its helper's end is not confirmed, and the
+        helper's own bound has not certainly passed."""
+        return (self.started and self.done and not self.clean() and self.helper_gone_ns is not None
+                and now_ns < self.helper_gone_ns)
 
     def instruction(self, now_ns):
         return self.guide.view(now_ns).instruction if self.guide is not None else ""
@@ -1387,11 +1410,10 @@ class CameraHalf:
 
     def give_up(self):
         """A worker that answered neither its stop nor SIGTERM: its report stands as interrupted, the helper's end not
-        confirmed. As in ``camera_guide``'s window the worker is never killed: its helper ends on its own bound."""
-        if self.started and not self.done:
-            if self.worker is not None:
-                self.worker.stop()
-            self.end(guided_run.interrupted_report(self.config, "guide_worker_unresponsive"))
+        confirmed. As in ``camera_guide``'s window the worker is never killed: its helper ends on its own bound. The
+        reader thread is not waited for, so the display's stop goes out in the same tick."""
+        if self.started and not self.done:  # Its stop and SIGTERM were sent before: nothing more is sent.
+            self.end(guided_run.interrupted_report(self.config, "guide_worker_unresponsive"), join_seconds=0)
 
     def not_started(self):
         """The display half ended before the camera half was started: nothing was launched for it."""
@@ -1399,53 +1421,69 @@ class CameraHalf:
             self.end(guided_run.unstarted_report(self.config, display_guide.CAMERA_NOT_STARTED))
 
     def guide_ended_by(self, ended_by):
+        """The ``guide`` block's end, in ``camera_guide``'s words: Stop, a signal or a closed window as such when the
+        window ended that way and stopped the half; otherwise the helper's own end (``helper``), as camera_guide
+        says of a run it did not stop, whatever else ended the display."""
         if not self.started:
             return guidance.ENDED_NOT_STARTED if ended_by != display_guide.ENDED_HOLD_TIMEOUT else \
                 guidance.ENDED_HOLD_TIMEOUT
         if self.stop_ns is None:
             return guidance.ENDED_HELPER
-        return {display_guide.ENDED_SIGNAL: guidance.ENDED_SIGNAL,
-                display_guide.ENDED_CLOSED: guidance.ENDED_WINDOW_CLOSED}.get(ended_by, guidance.ENDED_STOP)
+        return {display_guide.ENDED_STOP: guidance.ENDED_STOP, display_guide.ENDED_SIGNAL: guidance.ENDED_SIGNAL,
+                display_guide.ENDED_CLOSED: guidance.ENDED_WINDOW_CLOSED}.get(ended_by, guidance.ENDED_HELPER)
 
     def finish(self, display_report, *, watch, starting_state, ended_by, ended_pair, started_ns):
-        """Save the camera half's report to its own file and return the window's ``paired`` block."""
+        """Save the camera half's report to its own file and return the window's ``paired`` block.
+
+        The watch is the window's (``watch``: its required seconds, 10 or 30, and what it counted): the ``guide``
+        block says it was held once its count began, the seconds counted, and that it was completed only when it
+        was answered after counting the window's whole length; its required seconds are the window's.
+        """
         config = self.config
         if not self.done:  # The window ended under the half (closed, signalled): it is stopped, its end unconfirmed.
             if self.started:
                 self.stop(self.clock())
-                self.end(guided_run.interrupted_report(config, "guide_window_ended_during_run"))
+                self.end(guided_run.interrupted_report(config, "guide_window_ended_during_run"), join_seconds=0)
             else:
                 self.not_started()
         report = self.report
         anchor = (report.get("timebase") or {}).get("anchor") if isinstance(report.get("timebase"), dict) else None
         run_clock = None if anchor is None else marks.Clock(anchor["monotonic_ns"], anchor["utc_ns"])
-        held = watch.get("state") == guidance.WATCH_HELD
+        counted = watch.get("seconds_counted")
+        answered = watch.get("state") == guidance.WATCH_HELD and watch.get("answer") is not None
         observations = {"starting_state": starting_state, "passthrough_after": watch.get("answer"),
-                        "headset": guidance.HEADSET_NOT_ASKED,
-                        "watch_seconds_elapsed": watch.get("seconds") if held else None, "watch_completed": held}
+                        "headset": guidance.HEADSET_NOT_ASKED, "watch_seconds_elapsed": counted,
+                        "watch_completed": bool(answered and counted is not None and counted >= watch.get("seconds"))}
         report["guide"] = guidance.guide_block(
             self.guide, script=config.script, started=self.started, ended_by=self.guide_ended_by(ended_by),
-            observations=observations, validation_only=config.validation, watch=watch.get("state"),
+            observations=observations, validation_only=config.validation,
+            watch=guidance.WATCH_HELD if counted is not None else guidance.WATCH_NOT_STARTED,
             limits_ms={"late_frame_limit_ms": config.late_frame_limit_ms,
                        "removal_end_limit_ms": config.removal_end_limit_ms},
             clock=run_clock, recorded_marks=(report.get("marks") or {}).get("recorded") or (),
             started_ns=self.started_ns)
+        report["guide"]["watch_seconds_required"] = watch.get("seconds")  # The window's watch, 10 or 30 s.
         report["guide"]["worker_lines_dropped"] = 0 if self.worker is None else getattr(self.worker, "unexpected_lines", 0)
         report["guide"]["paired_with"] = {"flow": self.flow, "step": display_guide.STEP_OF[self.flow],
                                           "display_start_ns": started_ns}
-        report.setdefault("camera_data", {}).update(report_saved_by_operator=True, report_path=str(config.report_path))
+        data_block = report.setdefault("camera_data", {})
+        if isinstance(data_block.get("statement"), str):  # Written where the operator named it: --camera-report.
+            data_block["statement"] = data_block["statement"].replace("names with --report", "names with --camera-report")
+        data_block.update(report_saved_by_operator=True, report_path=str(config.report_path))
         saved, digest, size = True, None, None
         try:
             recognition_report.write_report(config.report_path, report)
             data = Path(config.report_path).read_bytes()
             digest, size = hashlib.sha256(data).hexdigest(), len(data)
-        except (OSError, ValueError):
-            saved = False
-            report["camera_data"].update(report_saved_by_operator=False, report_path=None)
+        except (OSError, ValueError) as error:
+            saved, self.write_error = False, str(error)[:512] or type(error).__name__
+            data_block.update(report_saved_by_operator=False, report_path=None)
             report["exit_code"] = 1
         target = display_guide.PAIRED[self.flow][2]
         canary = alignment = None
-        if self.flow == display_guide.FLOW_CANARY:
+        if not self.clean():
+            pass  # The helper's end is not confirmed: no counts and no solve are made from what it reported.
+        elif self.flow == display_guide.FLOW_CANARY:
             canary = display_guide.canary_counts(display_report, report, target)
         elif isinstance(display_report, dict):
             region = config.region if config.region is not None else regions.WHOLE
@@ -1457,18 +1495,23 @@ class CameraHalf:
                 solution = {"status": "refused", "refusals": [camera_stage._identifier(str(error), "solve_failed")]}
             self.solution = solution
             alignment = display_guide.alignment_summary(solution, region, config.rotation)
+        derived = canary is not None or alignment is not None
         return {"camera_script": config.script, "camera_target": target,
                 "camera_report": {"saved": saved, "sha256": digest, "bytes": size,
                                   "status": camera_stage._identifier(report.get("status"), None),
-                                  "reason": camera_stage._identifier(report.get("reason"), None)},
+                                  "reason": camera_stage._identifier(report.get("reason"), None),
+                                  "cleanup_ok": report.get("cleanup_ok") if type(report.get("cleanup_ok")) is bool
+                                  else None},
                 "camera_started_ns": self.started_ns, "camera_ready_ns": self.ready_ns, "ended_pair": ended_pair,
-                "canary": canary, "alignment": alignment}
+                "canary": canary, "alignment": alignment, "camera_derived": derived,
+                "camera_data": display_guide.PAIRED_CAMERA_DATA[self.flow] if derived else None}
 
 
 def camera_half_config(flow, args, report_path, *, helper, watcher, validation=False, helper_args=(), scale=1.0,
                        env=None, **timing):
     """``guided_run.Config`` for a paired flow's camera half: the flow's script and target, that command's
-    bounds (``guided_run.run_limits``: at most 30 s and 300 frames), the left camera, the region and rotation."""
+    bounds (``guided_run.run_limits``: at most 30 s and 300 frames), the left camera, the region and rotation, and
+    the helper's and the watcher's SHA-256 taken now, where their paths are resolved, before the window opens."""
     _, script, target = display_guide.PAIRED[flow]
     region = None
     if args["region"] is not None or args["rotation"]:
@@ -1478,7 +1521,17 @@ def camera_half_config(flow, args, report_path, *, helper, watcher, validation=F
                                limits=guided_run.run_limits(script, args["seconds"]), target=target,
                                helper_args=tuple(helper_args), validation=validation, presence_watcher=str(watcher),
                                region=region, rotation=args["rotation"], scale=scale, worker_env=dict(env or {}),
+                               helper_sha256=file_sha256(helper), presence_watcher_sha256=file_sha256(watcher),
                                **timing)
+
+
+def file_sha256(path):
+    """The SHA-256 of the file at ``path``, read once now."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def window_config(prepared, flow, worker_argv, *, hold=None, watch_seconds=display_guide.DEFAULT_WATCH_SECONDS,
@@ -1495,9 +1548,14 @@ def window_config(prepared, flow, worker_argv, *, hold=None, watch_seconds=displ
         """The window's final report: the worker's own report with the window's block when it fits the mode's
         schema; else a report of the window's, status ``error``, that keeps the block and names why (``reason``,
         or ``window_worker_report_invalid`` with the worker's own status and reason in the command block)."""
+        # A paired run (item L20 part 2): the camera half opened the camera once it was started, though the panel
+        # showed nothing camera-derived (``camera_derived`` stays about the panel, false by construction).
+        opened = isinstance(block.get("paired"), dict) and block["paired"].get("camera_started_ns") is not None
         if report is not None and reason is None:
             # The run's start-up, from its own report (the bridge's ready and the first frame after its launch).
             report = {**report, "window": {**block, "start_up": display_guide.start_up(report)}}
+            if opened and "camera_opened" in report:
+                report["camera_opened"] = True
             if block.get("started_ns") is not None and isinstance(report.get("command"), dict):
                 report["command"] = {**report["command"], "confirmation": confirmation.OPERATOR_WINDOW}
             try:
@@ -1506,6 +1564,8 @@ def window_config(prepared, flow, worker_argv, *, hold=None, watch_seconds=displ
                 reason = display_guide.WORKER_REPORT_INVALID
         fallback = unstarted(reason or display_guide.WORKER_NO_REPORT)
         fallback["window"] = block
+        if opened and "camera_opened" in fallback:
+            fallback["camera_opened"] = True
         command = fallback["command"]
         command.update(confirmation=confirmation.OPERATOR_WINDOW if block.get("started_ns") is not None else None,
                        refusal=None if block.get("started_ns") is not None else command.get("refusal"))
@@ -1515,14 +1575,18 @@ def window_config(prepared, flow, worker_argv, *, hold=None, watch_seconds=displ
             command["exit_code"] = 1 if type(worker.get("exit_code")) is not int else max(1, worker["exit_code"])
         return finish(fallback, blocks, prepared.mode)
     run_seconds = prepared.seconds + (SYNTHETIC_ALLOWANCE_SECONDS if prepared.synthetic else ATTACH_SECONDS)
-    notices, bounds, companion = prepared.notices, prepared.bounds, None
-    if camera is not None:  # Part 2: the camera half's export notice first, its bounds beside the display's.
-        notices = (contract.EXPORT_NOTICE, *notices)
-        bounds = (f"{bounds} Camera run beside it, without display: "
-                  f"{confirmation.camera_bounds(camera.limits, (camera.camera,))}")
-        companion = CameraHalf(camera, flow)
+    pages, bounds, companion, prefix = window_notices(prepared.notices), prepared.bounds, None, "Bounds: "
+    if camera is not None:
+        # Part 2: the camera half's export notice first (ending with Next), then the paired page derived from the
+        # display's approved notice (``confirmation.paired_window_notice``, proposed to the owner), with both runs'
+        # bounds on one line that names them.
+        (notice,) = prepared.notices
+        pages = (confirmation.window_notice(contract.EXPORT_NOTICE, last=False),
+                 confirmation.paired_window_notice(notice))
+        bounds = confirmation.paired_bounds(bounds, confirmation.camera_bounds(camera.limits, (camera.camera,)))
+        companion, prefix = CameraHalf(camera, flow), ""
     return display_window.Config(
-        flow=flow, notices=window_notices(notices), companion=companion,
+        flow=flow, notices=pages, companion=companion, bounds_prefix=prefix,
         bounds=bounds, spec={"argv": worker_argv} if spec is None else spec,
         worker_command=[sys.executable, str(Path(__file__).resolve()), WINDOW_WORKER_FLAG],
         unstarted=unstarted, finish=finish_window, hold_start=hold, watch_seconds=watch_seconds,
@@ -1543,7 +1607,22 @@ def run_in_window(args, prepared, flow, worker_argv, hold, camera=None):
     config = window_config(prepared, flow, worker_argv, hold=hold, camera=camera,
                            watch_seconds=(display_guide.DEFAULT_WATCH_SECONDS if args.watch_seconds is None
                                           else args.watch_seconds))
-    return display_window.run_window(config)
+    report = display_window.run_window(config)
+    return camera_report_kept(report, config.companion)
+
+
+def camera_report_kept(report, companion):
+    """After a paired window: a camera report that could not be written is not lost. It goes to the terminal
+    (stderr, after a line saying why; stdout stays the display report) and the command's exit code is at least 1."""
+    if companion is None or companion.write_error is None:
+        return report
+    print(f"Camera report not written to {companion.config.report_path}: {companion.write_error}. "
+          "It follows on this terminal.", file=sys.stderr)
+    print(json.dumps(companion.report, indent=2), file=sys.stderr)
+    command = report.get("command") if isinstance(report.get("command"), dict) else None
+    if command is not None:
+        command["exit_code"] = max(1, command.get("exit_code") or 0)
+    return report
 
 
 # ---- the command line -----------------------------------------------------------------------------------------------
@@ -1927,8 +2006,13 @@ def paired_camera(parser, args):
         report_path = window_worker.check_report_path(args.camera_report)
     except ValueError as error:
         parser.error(str(error).replace("--report", "--camera-report"))
-    if args.report is not None and os.path.abspath(Path(args.report).expanduser()) == os.path.abspath(report_path):
-        parser.error("--camera-report needs a path of its own, not --report's")
+    if args.report is not None:  # By resolved directory and name: a linked directory cannot make them one file.
+        display = Path(args.report).expanduser()
+        if (os.path.realpath(display.parent), display.name) == (os.path.realpath(report_path.parent), report_path.name):
+            parser.error("--camera-report needs a path of its own, not --report's")
+    if flow == display_guide.FLOW_CANARY and args.stops is not None:
+        # A pause blanks the picture while the camera runs: its frames would count as frames of the picture alone.
+        parser.error("the canary by window takes no --stops: frames in a blank pause would count as the picture's")
     try:
         region = None if args.camera_region is None else regions.parse_region(args.camera_region)
         rotation = 0 if args.camera_rotation is None else args.camera_rotation
@@ -1944,8 +2028,17 @@ def paired_camera(parser, args):
     refusal = runtime_dir_refusal()
     if refusal is not None:
         parser.error(f"the camera half: {refusal}")
-    return camera_half_config(flow, {"region": region, "rotation": rotation, "seconds": args.camera_seconds},
-                              report_path, helper=helper, watcher=watcher)
+    config = camera_half_config(flow, {"region": region, "rotation": rotation, "seconds": args.camera_seconds},
+                                report_path, helper=helper, watcher=watcher)
+    # The detector, as --camera checks it, before anything is asked and the record spent: one that cannot load, or
+    # lacks the flow's class, never shows the panel for nothing.
+    try:
+        model = create_detector(config.detector)
+    except Exception:
+        parser.error("the camera half: detector_unavailable")
+    if config.target not in model.classes:
+        parser.error("the camera half: target_label_unknown")
+    return config
 
 
 def main(argv=None):
@@ -2032,8 +2125,9 @@ def main(argv=None):
                 if str(error) == display_guide.WINDOW_L_D5_WAITS:
                     parser.error(f"{error}: L-D5 by window waits for the helper's export contract to allow its 100 s "
                                  "(item L25)")
-                parser.error(f"{error}: --window drives --synthetic-boxes, and --camera --step L-D4 or L-D5 on the "
-                             "box panel")
+                parser.error(f"{error}: --window drives --synthetic-boxes, --synthetic-picture and --synthetic-targets "
+                             "(each of the last two with its camera run), and --camera --step L-D4 or L-D5 on the box "
+                             "panel")
             # The headset window (item L20): its Start in place of the typed answer, the same run in a worker.
             report = run_in_window(args, prepared, flow, worker_arguments(raw, flow), hold, camera)
             return emit(args, report, True)  # The window always saves the report it ends with, its block in it.

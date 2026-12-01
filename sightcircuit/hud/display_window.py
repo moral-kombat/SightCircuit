@@ -43,7 +43,8 @@ read. Start starts the display half first, exactly as in part 1: its worker
 verifies and consumes the record, and a refusal there leaves the record
 unspent and the camera half unstarted. The camera half is started when the
 bridge has presented the display's first update (the content-free signal),
-so that the camera's every frame is taken while the panel shows something
+so that no camera frame is taken before the panel first showed something
+(frames in a scheduled pause or after an early display end are still taken)
 and a display that never came up never opens the camera. During the run the
 window shows the camera half's script as text (``camera.guide.Guide``: the
 script and the clock, nothing else). Stop ends both, the display first. The
@@ -93,7 +94,8 @@ STOP_GRACE_SECONDS = 15.0  # After Stop, how long the worker has to report befor
 RUN_MARGIN_SECONDS = 40.0  # Beyond the run's own seconds: the launch, the bridge's start, the helper's end, the joins.
 MIN_SIZE = (640, 480)
 PHASES = (PHASE_STATE, PHASE_NOTICE, PHASE_RUN, PHASE_PANEL, PHASE_QUESTIONS, PHASE_WATCH, PHASE_CONFIRM,
-          PHASE_RESULT) = ("state", "notice", "run", "panel", "questions", "watch", "confirm", "result")
+          PHASE_RESULT, PHASE_INTERRUPTED) = ("state", "notice", "run", "panel", "questions", "watch", "confirm",
+                                              "result", "interrupted")
 TEXT_COLOUR_STABLE, TEXT_SOMETHING_ELSE = "Colour, stable", "Something else"
 TEXT_NEXT, TEXT_START, TEXT_CANCEL, TEXT_STOP, TEXT_CLOSE = "Next", "Start", "Cancel", "Stop", "Close"
 TEXT_UNCHANGED, TEXT_CHANGED = "Passthrough unchanged", "Something changed"
@@ -141,6 +143,7 @@ class Config:
     worker_env: dict = field(default_factory=dict)
     # Part 2: the camera half run beside the display under the same Start (``camera_hud.CameraHalf``), or None.
     companion: object = None
+    bounds_prefix: str = "Bounds: "  # The paired page's bounds line names its two runs itself ("Bounds of this run").
 
 
 def result_text(report):
@@ -224,6 +227,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             self.hold_released_ns, self.hold_timed_out, self.hold_checked_ns = None, False, None
             self.watch_started_ns = self.watch_state = self.watch_answer = self.watch_confirmed = None
             self.watch_started_after, self.pauses = None, []
+            self.watch_ended_ns = None  # When the watch's count stopped (its answer, or the window's end).
             self.close_requested = self.signal_number = None
             self.signal_count = 0
             self.place, self.place_ns = None, None  # The camera flows' place the buttons are offered for.
@@ -353,12 +357,18 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.offer(TEXT_NEXT)
             elif phase == PHASE_WATCH:
                 self.title.setText(WATCH_QUESTION)
-                if self.watch_started_after == "headset_back_on":
+                if self.watch_started_ns is None and self.watch_started_after == "headset_back_on":
                     self.body.setText(TEXT_AFTER_REMOVAL)
                     self.offer(TEXT_HEADSET_ON, TEXT_CHANGED)
+                elif self.pauses and self.pauses[-1][1] is None:  # Back from the question with the headset off.
+                    self.offer(TEXT_HEADSET_ON, TEXT_CHANGED)
                 else:
-                    self.watch_started_ns = clock()
+                    if self.watch_started_ns is None:  # A count once begun runs on; coming back does not restart it.
+                        self.watch_started_ns = clock()
                     self.offer(TEXT_HEADSET_OFF, TEXT_CHANGED)
+            elif phase == PHASE_INTERRUPTED:
+                self.title.setText(self.camera.WAIT_TEXT)  # camera_guide's own words.
+                self.offer()
             elif phase == PHASE_CONFIRM:
                 self.title.setText(CONFIRM_QUESTION)
                 self.body.setText("Is that right?")
@@ -377,7 +387,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             self.title.setText(f"Notice {self.notice_index + 1} of {len(config.notices)}")
             text = config.notices[self.notice_index]
             if last:
-                text += "\n\n" + " ".join(flows.PLANS[config.flow]) + "\n\nBounds: " + config.bounds
+                text += "\n\n" + " ".join(flows.PLANS[config.flow]) + "\n\n" + config.bounds_prefix + config.bounds
             self.notice_label.setText(text)
             self.notice_area.verticalScrollBar().setValue(0)
             self.notice_read = self.notice_scrolled = False
@@ -411,6 +421,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.end_early(flows.ENDED_CLOSED)
             if self.phase == PHASE_RUN and self.final is None:
                 self.tick_run(now)
+            if self.phase == PHASE_INTERRUPTED and self.final is None and not self.camera.waiting_for_helper(now):
+                self.pages_after_run()
             live = (now - self.page_ns) / 1e9 >= config.guard_seconds
             if self.phase == PHASE_NOTICE:
                 self.tick_notice(now, live)
@@ -464,7 +476,10 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 if self.camera.tick(now):  # Its worker gave no report after its stop and SIGTERM: given up on.
                     self.camera_ended()
                     return
-                text = self.camera.instruction(now) if self.camera.started and not self.camera.done else ""
+                if self.camera.done and self.camera.started:
+                    text = flows.CAMERA_DONE_TEXT[config.flow]  # The camera run has ended; the display runs on.
+                else:
+                    text = self.camera.instruction(now) if self.camera.started else ""
                 if text and self.big.text() != text:
                     self.big.setText(text)
                 if self.report_seen:  # The display has ended; the camera half's end is waited for.
@@ -512,10 +527,15 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 widget.setEnabled(settled and self.stop_ns is None)
 
         def watch_left(self, now):
+            return config.watch_seconds - self.watch_counted(now)
+
+        def watch_counted(self, now):
+            """The seconds the watch has counted: from its start, less its pauses, to its end or ``now``."""
             if self.watch_started_ns is None:
-                return config.watch_seconds
-            paused = sum(((on or now) - off) for off, on in self.pauses)
-            return config.watch_seconds - (now - self.watch_started_ns - paused) / 1e9
+                return 0.0
+            end = self.watch_ended_ns or now
+            paused = sum(((on or end) - off) for off, on in self.pauses)
+            return max(0.0, (end - self.watch_started_ns - paused) / 1e9)
 
         def tick_watch(self, now, live):
             self.buttons[TEXT_CHANGED].setEnabled(live)
@@ -586,11 +606,17 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                     self.pauses[-1][1] = now
                 self.offer(TEXT_HEADSET_OFF, TEXT_CHANGED)
             elif text == TEXT_UNCHANGED:
+                if self.watch_left(now) > 0:  # Only once the count is over (the button is not offered before).
+                    return
+                self.watch_ended_ns = now
                 self.watch_state, self.watch_answer = guidance.WATCH_HELD, guidance.PASSTHROUGH_UNCHANGED
                 self.finish_run()
             elif text == TEXT_CHANGED:
                 self.show_phase(PHASE_CONFIRM)
+            elif text == TEXT_NOT_CHANGED and (self.watch_started_ns is None or self.watch_left(now) > 0):
+                self.show_phase(PHASE_WATCH)  # Not changed after all: back to the count, which ran on meanwhile.
             elif text in (TEXT_CONFIRM_CHANGED, TEXT_NOT_CHANGED):
+                self.watch_ended_ns = now
                 self.watch_state = guidance.WATCH_HELD
                 self.watch_answer = (guidance.PASSTHROUGH_CHANGED if text == TEXT_CONFIRM_CHANGED
                                      else guidance.PASSTHROUGH_UNCHANGED)
@@ -628,7 +654,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
         def end_early(self, ended_by):
             if ended_by == flows.ENDED_SIGNAL:
                 self.leave = True  # The report is written as soon as it is final; Close is not waited for.
-            if self.phase == PHASE_RUN and self.camera is not None and self.report_seen and not self.camera.done:
+            if self.phase in (PHASE_RUN, PHASE_INTERRUPTED) and self.camera is not None and self.report_seen \
+                    and not self.camera.done:
                 # The display has ended and the camera half's end is awaited: it is stopped, then the report.
                 self.ended_by = ended_by
                 self.camera.stop(clock())
@@ -637,12 +664,18 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 if self.stop_ns is None:
                     self.ended_by = ended_by
                     self.request_stop(clock())
-                elif ended_by == flows.ENDED_SIGNAL and self.signals_seen > 1 and self.terminated_ns is None:
-                    self.terminated_ns = clock()  # A second signal: the worker is ended now.
-                    self.worker.terminate()
+                elif ended_by == flows.ENDED_SIGNAL:
+                    # A signal outranks any stop in progress (Stop, the camera half's end, a closed window): the
+                    # report is written as soon as the run's report is in, and its reason is the signal's.
+                    self.ended_by = ended_by
+                    if self.signals_seen > 1 and self.terminated_ns is None:
+                        self.terminated_ns = clock()  # A second signal: the worker is ended now.
+                        self.worker.terminate()
             elif self.started_ns is None:
                 self.finish_unstarted(guidance.DECLINED if ended_by != flows.ENDED_SIGNAL else "signal", ended_by)
             elif self.report_seen:  # After the run: the watch is left unanswered, the report is saved.
+                if self.phase == PHASE_INTERRUPTED:
+                    self.leave = True  # Waiting out the helper's bound: the report is written now.
                 if ended_by == flows.ENDED_CLOSED:
                     self.leave = True  # Closed on a page after the run: the report is written now, no second Close.
                 if self.watch_state is None:
@@ -729,7 +762,16 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             self.after_reports()
 
         def after_reports(self):
-            """Both halves have reported (or the only half): the pages after the run, or the report at once."""
+            """Both halves have reported (or the only half): the pages after the run, or the report at once. A camera
+            half whose helper is not proven ended holds the pages and the watch until its own bound has certainly
+            passed, as ``camera_guide``'s window does (a signal or a closed window still writes the report at once)."""
+            if (self.camera is not None and self.camera.waiting_for_helper(clock())
+                    and self.ended_by != flows.ENDED_SIGNAL and self.ended_by != flows.ENDED_CLOSED):
+                self.show_phase(PHASE_INTERRUPTED)
+                return
+            self.pages_after_run()
+
+        def pages_after_run(self):
             closed_clean = (self.ended_by == flows.ENDED_CLOSED and self.report is not None
                             and flows.cleanup_confirmed(self.report))
             if closed_clean:
@@ -764,10 +806,14 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                                        timed_out=self.hold_timed_out, timeout_seconds=config.hold_timeout_seconds)
 
         def block(self, ended_by):
+            if self.watch_started_ns is not None and self.watch_ended_ns is None:
+                self.watch_ended_ns = clock()  # The window ends during the watch: the count stops here.
             watch = flows.watch_block(config.watch_seconds, state=self.watch_state or guidance.WATCH_NOT_STARTED,
                                       answer=self.watch_answer, confirmed=self.watch_confirmed,
                                       started_after=self.watch_started_after,
-                                      pauses=[tuple(pause) for pause in self.pauses])
+                                      pauses=[tuple(pause) for pause in self.pauses],
+                                      counted=None if self.watch_started_ns is None
+                                      else round(self.watch_counted(clock()), 3))
             if self.camera is not None and self.paired is None:
                 self.paired = self.camera.finish(self.report, watch=watch, starting_state=self.starting_state,
                                                  ended_by=ended_by, ended_pair=self.ended_pair or (

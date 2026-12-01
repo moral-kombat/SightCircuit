@@ -203,7 +203,7 @@ WINDOW_KEYS = ("schema_version", "flow", "step", "confirmation", "starting_state
                "ended_by", "start_hold", "first_presented_ns", "cues_shown", "places", "answers", "answers_recorded",
                "answers_dropped", "final_answers", "panel_gone", "late_events", "start_up", "paired", "watch")
 START_UP_KEYS = ("basis", "bridge_ready_ms", "first_frame_ms")
-WATCH_KEYS = ("seconds", "state", "answer", "confirmed", "started_after", "paused_ms", "pauses")
+WATCH_KEYS = ("seconds", "state", "answer", "confirmed", "started_after", "paused_ms", "pauses", "seconds_counted")
 
 
 def flow_for(prepared):
@@ -372,12 +372,15 @@ def start_up(report):
     return {"basis": "after_bridge_launch", "bridge_ready_ms": after(ready), "first_frame_ms": after(first)}
 
 
-def watch_block(seconds, *, state, answer=None, confirmed=None, started_after=None, pauses=()):
-    """The watch's part of the window block: its length, whether it was held, the answer, how it began, pauses."""
+def watch_block(seconds, *, state, answer=None, confirmed=None, started_after=None, pauses=(), counted=None):
+    """The watch's part of the window block: its length, whether it was held, the answer, how it began, pauses, and
+    the seconds it counted (from its start to its answer or the window's end, less the pauses; ``None`` if its count
+    never began)."""
     pauses = [{"off_ns": off, "on_ns": on} for off, on in pauses][:8]
     paused = sum((pause["on_ns"] - pause["off_ns"]) for pause in pauses if pause["on_ns"] is not None)
     return {"seconds": seconds, "state": state, "answer": answer, "confirmed": confirmed,
-            "started_after": started_after, "paused_ms": round(paused / MS, 3), "pauses": pauses}
+            "started_after": started_after, "paused_ms": round(paused / MS, 3), "pauses": pauses,
+            "seconds_counted": counted}
 
 
 def window_block(flow, answers, *, starting_state, notices_shown, started_ns, ended_by, start_hold, watch,
@@ -407,8 +410,16 @@ def window_block(flow, answers, *, starting_state, notices_shown, started_ns, en
 # started and when its reader was ready, which half ended the pair, and after the run the canary's counts or the
 # alignment's solution in numbers. Closed values, counts and times only.
 PAIRED_KEYS = ("camera_script", "camera_target", "camera_report", "camera_started_ns", "camera_ready_ns", "ended_pair",
-               "canary", "alignment")
-CAMERA_REPORT_KEYS = ("saved", "sha256", "bytes", "status", "reason")
+               "canary", "alignment", "camera_derived", "camera_data")
+# What ``paired`` holds that came from camera frames, when it holds any: counts of the camera report's frames (the
+# canary) or the alignment's numbers worked out from them (the targets); never a frame, a box or a label list.
+PAIRED_CAMERA_DATA = {FLOW_CANARY: "label_counts_from_the_camera_reports_frames",
+                      FLOW_TARGETS: "alignment_numbers_from_the_camera_reports_frames"}
+# The run screen once the camera half has ended while the display runs on (it keeps no stale instruction).
+CAMERA_DONE_TEXT = {FLOW_CANARY: "The camera run has ended. The picture stays up until the run ends: keep your hands "
+                                 "down and wait",
+                    FLOW_TARGETS: "The camera run has ended. The boxes go on until the run ends"}
+CAMERA_REPORT_KEYS = ("saved", "sha256", "bytes", "status", "reason", "cleanup_ok")
 # Which half ended both: neither (the display reached its end, the camera half had ended on its own bound), the
 # window's Stop or a signal, the display half (it ended while the camera half ran), the camera half (it failed or
 # refused), or the display half before the camera half was started (then the camera half launched nothing).
@@ -424,8 +435,9 @@ ALIGNMENT_KEYS = ("status", "for_scope_record", "refusals", "staging", "caution"
 def canary_counts(display, camera, label="horse"):
     """Row G8's reading as counts, from the two finished reports: the camera frames acquired while the panel showed
     the picture (between the bridge's first and last presented update, ``picture``), split at the camera half's
-    ``in_view`` mark (the print held up); in each part how many frames had ``label`` at all. ``None`` when either
-    report lacks what the join needs. It decides nothing about the row: ``no_label_while_panel_only`` and
+    ``in_view`` mark (the print held up); in each part how many frames had ``label`` among the frame's ``labels``
+    (the detector's whole answer; the listed ``detections`` are cut at 20). ``None`` when either report lacks what the
+    join needs, a frame without its ``labels`` list included (such a frame is not a frame without the label). It decides nothing about the row: ``no_label_while_panel_only`` and
     ``print_detected`` say only what the counts say."""
     picture = (display or {}).get("picture") if isinstance((display or {}).get("picture"), dict) else {}
     first, last = picture.get("first_presented_ns"), picture.get("last_presented_ns")
@@ -439,9 +451,10 @@ def canary_counts(display, camera, label="horse"):
                             "label_frames_print", "frames_outside_picture"), 0)
     for record in records:
         observed = record.get("observed_ns") if isinstance(record, dict) else None
-        if type(observed) is not int:
+        labels = record.get("labels") if isinstance(record, dict) else None
+        if type(observed) is not int or type(labels) is not list:
             return None
-        found = any(isinstance(item, dict) and item.get("label") == label for item in record.get("detections") or ())
+        found = label in labels
         counts["frames"] += 1
         if not first <= observed <= last:
             counts["frames_outside_picture"] += 1
@@ -500,6 +513,10 @@ def paired_lines(paired, solution=None):
     if not isinstance(paired, dict):
         return []
     camera = paired.get("camera_report") or {}
+    if camera.get("cleanup_ok") is False:  # The helper's end is not confirmed: camera_guide's own words, no counts.
+        reason = camera.get("reason") or ""
+        return [guidance.LINE_INTERRUPTED if reason.startswith("guide_worker") else guidance.LINE_UNCLEAN,
+                guidance.TELL_THE_MANAGER]
     lines = [f"Camera run: {camera.get('status')}" + (f", {camera.get('reason')}" if camera.get("reason") else "")
              + ("; its report was saved." if camera.get("saved") else "; its report was NOT saved. Tell the Frame "
                                                                       "manager.")]

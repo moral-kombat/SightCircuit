@@ -77,7 +77,7 @@ class NoticeAndModelTests(unittest.TestCase):
         display = {"picture": {"first_presented_ns": 100, "last_presented_ns": 1000}}
 
         def frame(at, *labels):
-            return {"observed_ns": at, "detections": [{"label": label} for label in labels]}
+            return {"observed_ns": at, "labels": list(labels), "detections": [{"label": label} for label in labels]}
         camera = {"detections": [frame(50, "horse"), frame(200), frame(300, "person"), frame(600, "horse"),
                                  frame(700), frame(1200, "horse")],
                   "marks": {"recorded": [{"label": "out_of_view", "monotonic_ns": 150},
@@ -87,11 +87,30 @@ class NoticeAndModelTests(unittest.TestCase):
                          {"label": "horse", "basis": "host_monotonic_ns", "frames": 6, "frames_panel_only": 2,
                           "label_frames_panel_only": 0, "frames_print": 2, "label_frames_print": 1,
                           "frames_outside_picture": 2, "no_label_while_panel_only": True, "print_detected": True})
-        camera["detections"][1]["detections"] = [{"label": "horse"}]  # A horse while only the panel showed it.
+        camera["detections"][1]["labels"] = ["horse"]  # A horse while only the panel showed it.
         self.assertFalse(flows.canary_counts(display, camera)["no_label_while_panel_only"])
         for broken in ({}, {"picture": {"first_presented_ns": None}}):
             self.assertIsNone(flows.canary_counts(broken, camera))
         self.assertIsNone(flows.canary_counts(display, {"detections": "frames"}))
+
+    @unittest.skipUnless(hud_tests.NUMPY_CV2, "Needs NumPy and OpenCV")
+    def test_the_canarys_counts_read_each_frames_whole_answer_from_the_real_frame_record(self):
+        # Review of #142, item 5: the listed detections stop at 20; ``labels`` is the detector's whole answer.
+        from types import SimpleNamespace
+        from sightcircuit.commands import camera_recognize
+        from sightcircuit.frame import Detection, DetectionResult
+        frame = SimpleNamespace(sequence=1, metadata={}, source="camera", observed_ns=500, width=640, height=480)
+        found = [Detection("person", 0.9, (0, 0, 10, 10))] * 20 + [Detection("horse", 0.5, (0, 0, 10, 10))]
+        record = camera_recognize.frame_record(frame, DetectionResult(tuple(found), 1.0),
+                                               SimpleNamespace(shape=(300, 300, 3)), 1.0, 1.0)
+        self.assertEqual(len(record["detections"]), camera_recognize.MAX_LISTED_DETECTIONS)
+        self.assertNotIn("horse", [item["label"] for item in record["detections"]])
+        display = {"picture": {"first_presented_ns": 100, "last_presented_ns": 1000}}
+        counts = flows.canary_counts(display, {"detections": [record], "marks": {"recorded": []}})
+        self.assertEqual((counts["frames_panel_only"], counts["label_frames_panel_only"],
+                          counts["no_label_while_panel_only"]), (1, 1, False))
+        del record["labels"]  # A record without its labels list is not a frame without a horse.
+        self.assertIsNone(flows.canary_counts(display, {"detections": [record], "marks": {"recorded": []}}))
 
     @unittest.skipUnless(hud_tests.NUMPY_CV2, "Needs NumPy and OpenCV")
     def test_the_paired_block_holds_only_what_a_report_may_hold_and_the_page_says_the_solvers_words(self):
@@ -107,9 +126,10 @@ class NoticeAndModelTests(unittest.TestCase):
         self.assertIs(summary["staging"], True)  # Prose stays out of the report.
         paired = {"camera_script": "targets", "camera_target": "bottle",
                   "camera_report": {"saved": True, "sha256": "a" * 64, "bytes": 10, "status": "recognized",
-                                    "reason": None},
+                                    "reason": None, "cleanup_ok": True},
                   "camera_started_ns": T0, "camera_ready_ns": T0 + 1, "ended_pair": "neither", "canary": None,
-                  "alignment": summary}
+                  "alignment": summary, "camera_derived": True,
+                  "camera_data": flows.PAIRED_CAMERA_DATA[flows.FLOW_TARGETS]}
         self.assertEqual(set(paired), set(flows.PAIRED_KEYS))
         self.assertEqual(set(summary), set(flows.ALIGNMENT_KEYS))
         camera_stage.check_report({"window": {"paired": paired}}, {"window": ("paired",)})
@@ -142,11 +162,15 @@ class CameraWorker(part1.FakeWorker):
     def mark(self, label, monotonic_ns):
         self.marks.append(label)
 
+    def close(self, join_seconds=None):
+        self.join_seconds = join_seconds
+        super().close()
 
-def camera_report(status="recognized", reason=None, frames=()):
+
+def camera_report(status="recognized", reason=None, frames=(), cleanup_ok=True):
     report = guided_run.unstarted_report(guided_run.Config(script="canary", helper="h", report_path=Path("x.json"),
                                                            limits=guided_run.run_limits("canary")), "x")
-    report.update(status=status, reason=reason, cleanup_ok=True, confirmation=confirmation.OPERATOR_WINDOW,
+    report.update(status=status, reason=reason, cleanup_ok=cleanup_ok, confirmation=confirmation.OPERATOR_WINDOW,
                   detections=list(frames), marks={"recorded": []})
     return report
 
@@ -167,9 +191,9 @@ class PairedWindowTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
 
-    def window(self, flow=flows.FLOW_CANARY):
+    def window(self, flow=flows.FLOW_CANARY, patience_seconds=guided_run.WORKER_PATIENCE_SECONDS, report_path=None):
         camera = guided_run.Config(script=flows.PAIRED[flow][1], helper="/pinned/helper",
-                                   report_path=Path(self.directory.name) / "camera.json",
+                                   report_path=report_path or Path(self.directory.name) / "camera.json",
                                    limits=guided_run.run_limits(flows.PAIRED[flow][1]), target=flows.PAIRED[flow][2],
                                    presence_watcher="/pinned/watcher", region=(0.07, 0.33, 0.93, 0.97), rotation=90)
         log = self.log
@@ -186,7 +210,7 @@ class PairedWindowTests(unittest.TestCase):
             self.finished.append(final)
             return final
         half = camera_hud.CameraHalf(camera, flow, worker_factory=lambda spec, on_event: CameraWorker(spec, on_event, log),
-                                     clock=lambda: self.now)
+                                     clock=lambda: self.now, patience_seconds=patience_seconds)
         notices = (contract.EXPORT_NOTICE, confirmation.SYNTHETIC_PICTURE_NOTICE)
         config = display_window.Config(
             flow=flow, notices=camera_hud.window_notices(notices), bounds="130 seconds.", spec={"argv": []},
@@ -200,8 +224,8 @@ class PairedWindowTests(unittest.TestCase):
         self.current = window
         return window
 
-    def started(self, flow=flows.FLOW_CANARY):
-        window = self.window(flow)
+    def started(self, flow=flows.FLOW_CANARY, **options):
+        window = self.window(flow, **options)
         self.press(display_window.TEXT_COLOUR_STABLE)
         self.press(display_window.TEXT_NEXT)  # The camera half's export notice is the first page.
         self.advance(int(display_window.START_DWELL_SECONDS * 1000))
@@ -319,8 +343,11 @@ class PairedWindowTests(unittest.TestCase):
                          (["camera_stop"], display_window.PHASE_RUN, flows.PAIR_ENDED_BY_DISPLAY))
         camera.on_event(("report", None))  # Its worker ended without a report: interrupted, its end unconfirmed.
         self.advance(100)
-        self.assertNotEqual(window.phase, display_window.PHASE_RUN)
+        self.assertEqual(window.phase, display_window.PHASE_INTERRUPTED)  # Its helper's bound is waited out.
+        self.advance((window.camera.helper_gone_ns - self.now) / MS + 500, step=500)
         self.finish_pages(window)
+        self.assertIn(guidance.LINE_INTERRUPTED, window.body.text())
+        self.assertEqual(self.saved_camera()["guide"]["ended_by"], guidance.ENDED_HELPER)  # Nobody pressed Stop.
         saved = self.saved_camera()
         self.assertEqual((saved["reason"], saved["cleanup_ok"]), ("guide_worker_ended_without_report", False))
 
@@ -331,6 +358,255 @@ class PairedWindowTests(unittest.TestCase):
         self.assertEqual((part1.FakeWorker.made, CameraWorker.made), ([], []))
         self.assertEqual(self.saved_camera()["reason"], flows.CAMERA_NOT_STARTED)
         self.assertEqual(self.finished[-1]["window"]["paired"]["ended_pair"], flows.PAIR_CAMERA_NOT_STARTED)
+
+
+    # ---- review of #142, item 1: a signal outranks the camera half's end and any stop in progress -------------------
+    def signalled(self, window, number=2):
+        window.signal_number, window.signal_count = number, window.signal_count + 1
+
+    def assert_left_with_both_reports(self, window, number=2):
+        final = self.finished[-1]
+        self.assertEqual((window.phase, window.leave, final["reason"], final["command"]["exit_code"],
+                          final["window"]["ended_by"]), (display_window.PHASE_RESULT, True, "signal", 128 + number,
+                                                          "signal"))
+        self.assertTrue((Path(self.directory.name) / "camera.json").is_file())
+        self.assertTrue(final["window"]["paired"]["camera_report"]["saved"])
+
+    def test_a_signal_and_the_camera_halfs_signalled_report_in_one_tick_leave_with_both_reports(self):
+        window, display = self.started()
+        camera = self.displayed(window, display)
+        camera.on_event(("report", camera_report("cancelled", "signal")))
+        self.signalled(window)
+        self.advance(50)
+        self.assertEqual((self.log, window.ended_by), (["display_stop"], flows.ENDED_SIGNAL))
+        self.end_display(display, "cancelled", "stop_button")
+        self.assert_left_with_both_reports(window)
+
+    def test_the_camera_halfs_signalled_report_one_tick_before_the_signal_still_leaves(self):
+        window, display = self.started()
+        camera = self.displayed(window, display)
+        camera.on_event(("report", camera_report("cancelled", "signal")))
+        self.advance(50)
+        self.assertEqual(window.ended_by, flows.ENDED_CAMERA)
+        self.signalled(window, 15)
+        self.advance(50)
+        self.assertEqual(window.ended_by, flows.ENDED_SIGNAL)
+        self.end_display(display, "cancelled", "stop_button")
+        self.assert_left_with_both_reports(window, 15)
+
+    def test_a_signal_first_stops_both_and_leaves_once_both_reports_are_in(self):
+        window, display = self.started()
+        camera = self.displayed(window, display)
+        self.signalled(window, 1)
+        self.advance(50)
+        self.assertEqual(self.log, ["display_stop", "camera_stop"])
+        camera.on_event(("report", camera_report("cancelled", "signal")))
+        self.advance(50)
+        self.assertIsNone(window.final)
+        self.end_display(display, "cancelled", "stop_button")
+        self.assert_left_with_both_reports(window, 1)
+        self.assertEqual(self.saved_camera()["guide"]["ended_by"], guidance.ENDED_SIGNAL)
+
+    # ---- item 3: the camera report's guide block says what happened -------------------------------------------------
+    def ran_to_the_pages(self, flow=flows.FLOW_CANARY):
+        window, display = self.started(flow)
+        camera = self.displayed(window, display)
+        camera.on_event(("report", camera_report()))
+        self.advance(100)
+        self.end_display(display)
+        return window
+
+    def guide_watch(self):
+        guide = self.saved_camera()["guide"]
+        return (guide["watch"], guide["watch_seconds_required"], guide["observations"]["watch_seconds_elapsed"],
+                guide["observations"]["watch_completed"], guide["ended_by"])
+
+    def test_the_camera_reports_watch_is_the_windows_held_to_its_end(self):
+        window = self.ran_to_the_pages()
+        self.finish_pages(window)
+        watch, required, elapsed, completed, ended_by = self.guide_watch()
+        self.assertEqual((watch, required, completed, ended_by), ("held", 10, True, guidance.ENDED_HELPER))
+        self.assertGreaterEqual(elapsed, 10.0)
+        self.assertEqual(self.finished[-1]["window"]["watch"]["seconds_counted"], elapsed)
+
+    def test_the_camera_reports_watch_changed_during_the_count(self):
+        window = self.ran_to_the_pages()
+        for question, _, _, _ in window.answers.questions():
+            self.advance(display_window.GUARD_SECONDS * 1000 + 50)
+            window.answer_buttons[(question, flows.YES)].click()
+        self.press(display_window.TEXT_NEXT)
+        self.advance(3_000)
+        self.press(display_window.TEXT_CHANGED)
+        self.press(display_window.TEXT_CONFIRM_CHANGED)
+        watch, required, elapsed, completed, _ = self.guide_watch()
+        self.assertEqual((watch, required, completed), ("held", 10, False))
+        self.assertTrue(3.0 <= elapsed < 10.0, elapsed)
+        self.assertEqual(self.saved_camera()["guide"]["observations"]["passthrough_after"], "changed")
+
+    def test_the_camera_reports_watch_when_the_window_is_closed_during_it_and_before_it(self):
+        window = self.ran_to_the_pages()
+        for question, _, _, _ in window.answers.questions():
+            self.advance(display_window.GUARD_SECONDS * 1000 + 50)
+            window.answer_buttons[(question, flows.YES)].click()
+        self.press(display_window.TEXT_NEXT)
+        self.advance(3_000)
+        window.close()
+        self.advance(50)
+        watch, required, elapsed, completed, _ = self.guide_watch()
+        self.assertEqual((watch, required, completed), ("held", 10, False))
+        self.assertTrue(3.0 <= elapsed < 10.0, elapsed)
+        (Path(self.directory.name) / "camera.json").unlink()
+        window = self.ran_to_the_pages()
+        self.assertEqual(window.phase, display_window.PHASE_QUESTIONS)
+        window.close()
+        self.advance(50)
+        self.assertEqual(self.guide_watch()[:4], ("run_not_started", 10, None, False))
+
+    # ---- item 6: a camera half whose helper's end is not confirmed ----------------------------------------------------
+    def test_an_unconfirmed_camera_end_makes_no_counts_says_so_and_holds_the_watch_until_the_helpers_bound(self):
+        window, display = self.started()
+        camera = self.displayed(window, display)
+        frames = [{"observed_ns": self.now, "labels": [], "detections": []}]
+        camera.on_event(("report", camera_report("recognized", None, frames, cleanup_ok=False)))
+        self.advance(100)
+        self.assertEqual(self.log, ["display_stop"])  # Not a clean end: the display is ended too.
+        report = part1.run_report("cancelled", "stop_button")
+        report["picture"] = {"first_presented_ns": T0, "last_presented_ns": self.now + 10 * MS}
+        display.on_event(("report", report))
+        self.advance(100)
+        self.assertEqual((window.phase, window.watch_started_ns), (display_window.PHASE_INTERRUPTED, None))
+        self.assertEqual(window.title.text(), guided_run.INTERRUPTED_TEXT)
+        half = window.camera
+        self.assertLess(self.now, half.helper_gone_ns)
+        self.advance((half.helper_gone_ns - self.now) / MS - 1_000, step=500)
+        self.assertEqual(window.phase, display_window.PHASE_INTERRUPTED)  # Not before the bound.
+        self.advance(2_000, step=500)
+        self.assertNotEqual(window.phase, display_window.PHASE_INTERRUPTED)
+        final = self.finish_pages(window)
+        paired = final["window"]["paired"]
+        self.assertEqual((paired["canary"], paired["camera_derived"], paired["camera_data"],
+                          paired["camera_report"]["cleanup_ok"]), (None, False, None, False))
+        page = window.body.text()
+        self.assertIn(guidance.TELL_THE_MANAGER, page)
+        self.assertIn(guidance.LINE_UNCLEAN, page)
+        self.assertNotIn("Picture only", page)
+
+    # ---- item 10: giving up on a camera worker does not hold the tick --------------------------------------------------
+    def test_giving_up_on_the_camera_worker_sends_the_displays_stop_in_the_same_tick(self):
+        window, display = self.started(patience_seconds=0.2)
+        self.displayed(window, display)
+        half = window.camera
+        self.advance((half.deadline_ns - self.now) / MS + 100, step=500)
+        self.assertEqual(self.log, ["camera_stop"])  # Past its own deadline: stopped, and it does not answer.
+        while not half.done:
+            self.now += 50 * MS
+            window.tick()
+        self.assertEqual((self.log, display.stopped), (["camera_stop", "display_stop"], 1))
+        self.assertEqual((CameraWorker.made[-1].terminated, half.report["reason"]),
+                         (1, "guide_worker_unresponsive"))
+
+    def test_a_display_worker_given_up_on_takes_the_camera_half_with_it_and_asks_about_the_panel(self):
+        window, display = self.started()
+        camera = self.displayed(window, display)
+        self.press(display_window.TEXT_STOP)
+        self.assertEqual(self.log, ["display_stop", "camera_stop"])
+        self.advance(31_000, step=500)  # Neither answers: SIGTERM after 15 s, then the display worker is killed.
+        self.assertEqual((display.terminated, getattr(display, "killed", 0), window.phase),
+                         (1, 1, display_window.PHASE_PANEL))
+        self.assertTrue(window.camera.done)
+        self.assertEqual(window.camera.report["reason"], "guide_worker_unresponsive")
+        self.assertEqual(camera.join_seconds, 0)  # Its reader is not waited for.
+
+    # ---- items 13 and 16(c): the paired block, the camera report's statement, the result page --------------------------
+    def test_the_canarys_block_and_page_and_the_camera_reports_statement(self):
+        window, display = self.started()
+        camera = self.displayed(window, display)
+        camera.on_event(("ready", self.now))
+        self.advance(100)
+        frames = [{"observed_ns": self.now + offset * MS, "labels": labels, "detections": []}
+                  for offset, labels in ((10, []), (20, ["person"]), (30, ["horse"]))]
+        report = camera_report(frames=frames)
+        report["marks"] = {"recorded": [{"label": "in_view", "monotonic_ns": self.now + 25 * MS}]}
+        camera.on_event(("report", report))
+        self.advance(100)
+        self.assertEqual(window.big.text(), flows.CAMERA_DONE_TEXT[flows.FLOW_CANARY])  # Item 12: the display runs on.
+        shown = part1.run_report()
+        shown["picture"] = {"first_presented_ns": T0, "last_presented_ns": self.now + 100 * MS}
+        display.on_event(("report", shown))
+        self.advance(100)
+        final = self.finish_pages(window)
+        paired = final["window"]["paired"]
+        self.assertEqual((paired["camera_derived"], paired["camera_data"], paired["canary"]["frames_panel_only"],
+                          paired["canary"]["label_frames_panel_only"], paired["canary"]["label_frames_print"]),
+                         (True, "label_counts_from_the_camera_reports_frames", 2, 0, 1))
+        for line in flows.paired_lines(paired):
+            self.assertIn(line, window.body.text())
+        statement = self.saved_camera()["camera_data"]["statement"]
+        self.assertIn("names with --camera-report", statement)
+        self.assertNotIn("names with --report", statement)
+
+    def test_finish_on_a_window_ended_during_the_camera_run_stops_it_and_saves_it_as_interrupted(self):
+        window, display = self.started()
+        camera = self.displayed(window, display)
+        half = window.camera
+        paired = half.finish(None, watch=flows.watch_block(10, state=flows.WATCH_SKIPPED), starting_state="colour_stable",
+                             ended_by=flows.ENDED_SIGNAL, ended_pair=flows.PAIR_ENDED_BY_WINDOW, started_ns=T0)
+        self.assertEqual(camera.stopped, 1)
+        saved = self.saved_camera()
+        self.assertEqual((saved["reason"], saved["cleanup_ok"], paired["camera_report"]["cleanup_ok"],
+                          saved["guide"]["ended_by"]), ("guide_window_ended_during_run", False, False, "signal"))
+
+    def test_a_camera_report_that_cannot_be_written_goes_to_the_terminal_and_fails_the_command(self):
+        import contextlib
+        import io
+        window = self.window(report_path=Path(self.directory.name) / "gone" / "camera.json")
+        half = window.camera
+        half.not_started()
+        paired = half.finish(None, watch=flows.watch_block(10, state="run_not_started"), starting_state=None,
+                             ended_by=flows.ENDED_CANCEL, ended_pair=flows.PAIR_CAMERA_NOT_STARTED, started_ns=None)
+        self.assertFalse(paired["camera_report"]["saved"])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            final = camera_hud.camera_report_kept({"command": {"exit_code": 0}}, half)
+        self.assertEqual(final["command"]["exit_code"], 1)
+        self.assertIn("Camera report not written", err.getvalue())
+        self.assertIn('"reason": "camera_half_not_started"', err.getvalue())
+
+
+@unittest.skipUnless(QT and hud_tests.NUMPY_CV2, "Needs PySide6, NumPy and OpenCV")
+class PairedReportFlagTests(unittest.TestCase):
+    def test_camera_opened_is_true_once_the_camera_half_was_started_and_camera_derived_stays_the_panels(self):
+        # Review of #142, item 13: through the command's own finish, on its fallback report of the mode's schema.
+        with tempfile.TemporaryDirectory() as directory:
+            camera = camera_hud.camera_half_config(flows.FLOW_CANARY, {"region": None, "rotation": 0, "seconds": None},
+                                                   Path(directory) / "c.json", helper=__file__, watcher=__file__)
+            config = camera_hud.window_config(camera_hud.validation_prepared(flows.FLOW_CANARY), flows.FLOW_CANARY, [],
+                                              camera=camera)
+            for started, opened in ((T0, True), (None, False)):
+                paired = dict.fromkeys(flows.PAIRED_KEYS)
+                paired.update(camera_started_ns=started, camera_derived=False, camera_report=dict.fromkeys(
+                    flows.CAMERA_REPORT_KEYS))
+                block = flows.window_block(flows.FLOW_CANARY, flows.Answers(flows.FLOW_CANARY), starting_state=None,
+                                           notices_shown=[1, 2], started_ns=T0, ended_by="run", start_hold=None,
+                                           watch=flows.watch_block(10, state="run_not_started"), paired=paired)
+                final = config.finish(None, block, flows.WORKER_NO_REPORT)
+                with self.subTest(started=started):
+                    self.assertEqual((final["camera_opened"], final["camera_derived"]), (opened, False))
+
+
+class RealWorkerGiveUpTests(unittest.TestCase):
+    def test_closing_a_worker_given_up_on_does_not_wait_for_its_reader(self):
+        import sys
+        import time
+        stubborn = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)"
+        worker = guided_run.Worker({"run": 1}, lambda event: None, command=[sys.executable, "-c", stubborn])
+        worker.start()
+        self.addCleanup(worker.process.kill)
+        worker.terminate()
+        started = time.monotonic()
+        worker.close(join_seconds=0)
+        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertIsNone(worker.process.poll())  # Never killed by the window: its helper is its own.
 
 
 @unittest.skipUnless(hud_tests.NUMPY_CV2, "Needs NumPy and OpenCV")
@@ -351,11 +627,21 @@ class CommandLineTests(unittest.TestCase):
                      "invalid choice"),
                     (["--synthetic-boxes", *self.DEVICE, "--seconds", "20", "--window", "--report", report,
                       "--camera-report", camera], "belong to --window with --synthetic-picture"),
+                    # Item 11: a pause blanks the picture while the camera runs.
+                    ([*picture, "--allow-camera-input", "--camera-report", camera, "--stops", "1"], "takes no --stops"),
+                    ([*picture, "--allow-camera-input", "--camera-report", camera, "--stops", "0"], "takes no --stops"),
                     ([*picture[:-3], "--camera-report", camera], "belong to --window with --synthetic-picture")):
                 with self.subTest(said=said):
                     code, printed, shown = hud_tests.run_main(arguments)
                     self.assertEqual((code, printed), (2, None))
                     self.assertIn(said, shown)
+            # Item 9: --report's file through a linked directory is still --report's file.
+            linked = Path(directory) / "linked"
+            linked.symlink_to(directory)
+            code, printed, shown = hud_tests.run_main([*picture, "--allow-camera-input", "--camera-report",
+                                                       str(linked / "run.json")])
+            self.assertEqual((code, printed), (2, None))
+            self.assertIn("a path of its own", shown)
         raw = ["--synthetic-targets", "--allow-hud-output", "--window", "--report", "r.json", "--allow-camera-input",
                "--camera-report", "c.json", "--camera-region=0,0,1,1", "--camera-rotation", "90", "--camera-seconds",
                "30", "--seconds", "110"]
@@ -393,6 +679,28 @@ class CommandLineTests(unittest.TestCase):
                 regions.Region(*regions.parse_region(args.camera_region), rotation=args.camera_rotation)
                 self.assertEqual(args.hold_start.name, args.report.with_suffix(".go").name)
                 self.assertIn(str(args.hold_start), released)
+                # Review of #142, item 7: the pins the terminal procedure's tests hold, here for the window's commands.
+                self.assertEqual((args.cue, args.key_marks, args.mark_labels, args.stops), ([], False, "", None))
+                script = flows.PAIRED[flows.FLOW_CANARY if args.synthetic_picture else flows.FLOW_TARGETS][1]
+                self.assertEqual(guided_run.run_limits(script, args.camera_seconds)["max_seconds"], 30)
+                if args.synthetic_picture:
+                    from sightcircuit.hud import synthetic_picture, synthetic_rows
+                    self.assertEqual((args.stop_seconds, args.dwell_seconds), (None, None))
+                    plan = synthetic_picture.picture_schedule(args.seconds, 0, 3.0)
+                    updates = sum(value for kind, value in plan if kind == "rows")
+                    self.assertGreaterEqual(updates, 600)
+                    self.assertGreaterEqual(updates / synthetic_rows.UPDATE_HZ, 120)
+                else:
+                    from sightcircuit.hud import alignment_solver as solver
+                    from sightcircuit.hud import synthetic_targets
+                    self.assertEqual((args.dwell_seconds, args.stop_seconds), (4.0, 3.0))
+                    plan, names = synthetic_targets.targets_schedule(args.seconds, args.dwell_seconds,
+                                                                     args.stop_seconds)
+                    self.assertEqual((len(names), sum(kind == "stop" for kind, _ in plan)), (24, 4))
+                    cycle = 5 * args.dwell_seconds + args.stop_seconds
+                    settled = args.dwell_seconds - 0.2 - solver.SETTLE_SECONDS - solver.END_SECONDS
+                    self.assertGreaterEqual(30 - 4, cycle + settled)  # The camera's 30 s, its reader ready in 4 s.
+                    self.assertEqual(args.camera_region, "0.07,0.33,0.93,0.97")
                 # The display worker's command line is the terminal path's own, which prepares as at the terminal.
                 worker = camera_hud.build_parser().parse_args(camera_hud.worker_arguments(
                     [str(item) for item in commands(reader, "scripts/camera_hud.py")[parsed.index(args)]],
@@ -405,7 +713,176 @@ class CommandLineTests(unittest.TestCase):
         (solve,) = solves
         self.assertEqual(solve.solve_alignment, [targets.report, targets.camera_report])
         self.assertEqual((solve.region, solve.rotation), (targets.camera_region, targets.camera_rotation))
+        self.assertIs(solve.accept_validation_reports, False)
 
+
+PICTURE_PAGE = [
+    "camera_hud --synthetic-picture: shows a public test picture on a panel in the middle of the view in the headset, "
+    "for the bounds shown below, and the picture is gone about a second after its updates stop, at the end or in any "
+    "scheduled pause.",
+    "The picture is opaque and covers the middle of the view, about 62 degrees wide, so the wearer sits for this run.",
+    "It is a public test picture from the project's evaluation set and comes from no camera.",
+    "The camera run described on the previous page runs beside it: it starts once the picture is up, shows nothing "
+    "in the headset, and nothing from it is shown in this window until both runs have ended.",
+    "Nothing is saved but two reports: this run's report of counts, timings and which picture was shown, with the "
+    "counts from the camera run added, printed on this terminal and written to a file only if you named --report; "
+    "and the camera run's report of counts, labels, boxes and timings, written to the file you named with "
+    "--camera-report.", LEDGER, WINDOW_END[0],
+    "Pressing Start starts both runs; it is not an approval and creates no scope record."]
+PICTURE_TAIL = (
+    "\n\nStay seated. The headset shows a picture of horses over the middle of your view; a camera run without display "
+    "starts once the picture is up. The screen says what to do: first hands down, looking at the picture; then hold "
+    "the printed copy up. The camera run ends after about 30 seconds and the picture stays until the run's bound. Two "
+    "questions follow the run. Press Stop at any passthrough change, any green input, or if you want to stop. Stop "
+    "ends both runs.\n\nBounds of this run: 130 seconds, 5 updates a second, picture darknet-horses, 0 scheduled "
+    "pauses. Bounds of the camera run beside it, without display: 150 frames, 30 seconds, 5 frames a second, cameras "
+    "0.")
+TARGETS_PAGE = [
+    "camera_hud --synthetic-targets: shows one target box at a time on a transparent panel in the middle of the view "
+    "in the headset, for the bounds shown below: centre, left, right, up, down, a few seconds each, then again after "
+    "a pause in which the panel must go blank within about a second.",
+    "The wearer holds the bottle in the box, nearer or farther until it just fills the box from top to bottom, and "
+    "moves it when the box moves.",
+    "The boxes are drawn here and come from no camera.",
+    "The camera run described on the previous page runs beside it: it starts once the first box is up, shows nothing "
+    "in the headset, and nothing from it is shown in this window until both runs have ended.",
+    "Nothing is saved but two reports: this run's report of counts and timings, with the alignment numbers worked out "
+    "from the two runs added, printed on this terminal and written to a file only if you named --report; and the "
+    "camera run's report of counts, labels, boxes and timings, written to the file you named with --camera-report.",
+    LEDGER, WINDOW_END[0], "Pressing Start starts both runs; it is not an approval and creates no scope record."]
+TARGETS_TAIL = (
+    "\n\nThe headset shows a box at five places in turn; a camera run without display starts once the first box is up. "
+    "Hold the bottle inside each box, nearer or farther until it just fills it from top to bottom, and move it when "
+    "the box moves. The camera run ends after about 30 seconds; keep holding until the boxes stop. One question "
+    "follows the run, then the alignment's numbers. Press Stop at any passthrough change, any green input, or if you "
+    "want to stop. Stop ends both runs.\n\nBounds of this run: 110 seconds, 5 updates a second. Bounds of the camera "
+    "run beside it, without display: 150 frames, 30 seconds, 5 frames a second, cameras 0.")
+
+
+@unittest.skipUnless(QT and hud_tests.RUNNABLE, hud_tests.NEEDS)
+class MainPairedTests(hud_tests.DeviceModeCase):
+    """``main`` for both documented flows with the window replaced: what the window would be given (review of #142,
+    items 4, 8, 14 and 16(a)). The fixture's pinned helper and watcher are the camera stand-ins."""
+
+    def arguments(self, flow, **changes):
+        seconds, extra = ("130", []) if flow == flows.FLOW_CANARY else ("110", ["--dwell-seconds", "4", "--stop-seconds", "3"])
+        name = "l-d2" if flow == flows.FLOW_CANARY else "b4"
+        return [flows.PAIRED[flow][0], "--allow-hud-output", "--scope-record", str(self.out / f"scope-{name}.json"),
+                "--manifest", str(self.out / "manifest.json"), "--seconds", seconds, *extra, "--window",
+                "--watch-seconds", "30", "--report", str(self.out / f"{name}-window-panel.json"), "--allow-camera-input",
+                "--camera-report", str(self.out / f"{name}-window-camera.json"), "--camera-region",
+                "0.07,0.33,0.93,0.97", "--camera-rotation", "90"]
+
+    def captured(self, flow):
+        from unittest import mock
+        configs = []
+
+        def window(config, **_options):
+            configs.append(config)
+            return {"command": {"exit_code": 0}}
+        with mock.patch.object(display_window, "run_window", side_effect=window):
+            code, printed, shown = hud_tests.run_main(self.arguments(flow))
+        self.assertEqual(code, 0, shown)
+        (config,) = configs
+        return config
+
+    def test_both_flows_give_the_window_its_pages_its_companion_and_a_display_worker_without_the_camera(self):
+        for flow, page, tail in ((flows.FLOW_CANARY, PICTURE_PAGE, PICTURE_TAIL),
+                                 (flows.FLOW_TARGETS, TARGETS_PAGE, TARGETS_TAIL)):
+            with self.subTest(flow=flow):
+                config = self.captured(flow)
+                self.assertEqual(config.notices[0], confirmation.window_notice(contract.EXPORT_NOTICE, last=False))
+                shown = config.notices[1] + "\n\n" + " ".join(flows.PLANS[flow]) + "\n\n" + config.bounds_prefix + \
+                    config.bounds
+                self.assertEqual(shown, " ".join(page) + tail)  # The whole last page, sentence for sentence.
+                camera = config.companion.config
+                self.assertEqual((Path(camera.helper).resolve(), Path(camera.presence_watcher).resolve()),
+                                 (self.helper.resolve(), self.watcher.resolve()))
+                self.assertEqual(camera.limits, {"fps": 5, "max_seconds": 30, "max_frames": 150})
+                self.assertEqual((camera.script, camera.target, camera.rotation, camera.validation),
+                                 (flows.PAIRED[flow][1], flows.PAIRED[flow][2], 90, False))
+                # Item 8: the digests taken now travel in the spec.
+                spec = camera.spec()
+                self.assertEqual((spec["helper_sha256"], spec["presence_watcher_sha256"]),
+                                 (hashlib.sha256(self.helper.read_bytes()).hexdigest(),
+                                  hashlib.sha256(self.watcher.read_bytes()).hexdigest()))
+                argv = config.spec["argv"]
+                self.assertFalse(set(argv) & {"--allow-camera-input", *camera_hud.CAMERA_HALF_OPTIONS})
+                self.assertNotIn("0.07,0.33,0.93,0.97", argv)
+
+    def test_no_window_without_the_helpers_lock_directory_or_the_pinned_watcher(self):
+        import os
+        from unittest import mock
+        for flow in flows.PAIRED_FLOWS:
+            with self.subTest(flow=flow), mock.patch.dict(os.environ), \
+                    mock.patch.object(display_window, "run_window", side_effect=AssertionError("window")):
+                os.environ.pop("XDG_RUNTIME_DIR")
+                code, printed, shown = hud_tests.run_main(self.arguments(flow))
+                self.assertEqual((code, printed), (2, None))
+                self.assertIn("helper_runtime_dir_missing", shown)
+        self.watcher.unlink()
+        with mock.patch.object(display_window, "run_window", side_effect=AssertionError("window")):
+            code, printed, shown = hud_tests.run_main(self.arguments(flows.FLOW_TARGETS))
+        self.assertEqual((code, printed), (2, None))
+        self.assertIn("the camera half:", shown)
+
+    def test_a_detector_that_cannot_load_refuses_before_the_window(self):
+        from unittest import mock
+        with mock.patch.object(camera_hud, "create_detector", side_effect=RuntimeError("no model")), \
+                mock.patch.object(display_window, "run_window", side_effect=AssertionError("window")):
+            code, printed, shown = hud_tests.run_main(self.arguments(flows.FLOW_CANARY))
+        self.assertEqual((code, printed), (2, None))
+        self.assertIn("detector_unavailable", shown)
+
+
+class DigestTests(unittest.TestCase):
+    """Item 8: the digests reach ``recognize`` through ``camera_guide``'s worker, which refuses a malformed one."""
+
+    def test_the_worker_hands_both_digests_to_the_run(self):
+        from tests import test_camera_guide as guide_tests
+        from sightcircuit.commands import camera_recognize
+        seen = {}
+
+        def recognize(helper, limits, cameras, **options):
+            seen.update(options)
+            return camera_recognize.new_report("recognize")
+        digests = {"helper_sha256": "a" * 64, "presence_watcher_sha256": "b" * 64}
+        code, records = guide_tests.WorkerMainTests.run_worker(None, recognize, spec=digests)
+        self.assertEqual((code, seen["helper_sha256"], seen["watcher_sha256"]), (0, "a" * 64, "b" * 64))
+        code, records = guide_tests.WorkerMainTests.run_worker(
+            None, lambda *a, **k: self.fail("ran"), spec={"helper_sha256": "A" * 64})
+        self.assertEqual((code, records[-1]["report"]["reason"]), (1, "guide_worker_arguments_invalid"))
+        # camera_guide's own window sends no digest: its spec is what it was.
+        plain = guided_run.Config("removal", "/h", Path("/r.json"), guided_run.run_limits("removal")).spec()
+        self.assertFalse({"helper_sha256", "presence_watcher_sha256"} & set(plain))
+
+    @unittest.skipUnless(hud_tests.NUMPY_CV2, "Needs NumPy and OpenCV")
+    def test_a_helper_or_watcher_changed_since_its_digest_is_refused_before_any_frame(self):
+        import os
+        from sightcircuit.camera import presence_standin
+        from sightcircuit.commands import camera_recognize
+        limits = {"fps": 5, "max_seconds": 2, "max_frames": 5}
+        with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as watching:
+            os.chmod(runtime, 0o700)
+            # Any executable will do: both digests are compared before anything is launched.
+            helper = Path(watching) / "stand-in-helper"
+            helper.write_text("#!/bin/sh\nexit 3\n")
+            helper.chmod(0o755)
+            from unittest import mock
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}):
+                report = camera_recognize.recognize(
+                    str(helper), limits, (0,), detector_factory=lambda: part1.hud_tests.camera_hud.ValidationDetector(),
+                    extra_args=guided_run.VALIDATION_HELPER_ARGS + ("export_nv12",), confirmed=True,
+                    helper_sha256="0" * 64)
+                self.assertEqual((report["status"], report["frames_received"]), ("error", 0))
+                self.assertIn("helper_digest_mismatch", json.dumps(report))
+                watcher = presence_standin.install(watching)
+                report = camera_recognize.recognize(
+                    str(helper), limits, (0,), detector_factory=lambda: part1.hud_tests.camera_hud.ValidationDetector(),
+                    extra_args=guided_run.VALIDATION_HELPER_ARGS + ("export_nv12",), confirmed=True,
+                    presence_watcher=str(watcher), watcher_sha256="0" * 64)
+                self.assertEqual((report["reason"], report["frames_received"]), ("presence_watch_not_armed", 0))
+                self.assertIn("watcher_not_pinned", json.dumps(report))
 
 if __name__ == "__main__":
     unittest.main()

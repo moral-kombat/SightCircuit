@@ -42,6 +42,7 @@ RUN_MARGIN_SECONDS = camera_helper.LAUNCH_MARGIN_SECONDS + 20  # Beyond max_seco
 # From the Start click, when a helper whose worker died is gone by its own bound and the reader's watchdog.
 HELPER_GONE_MARGIN_SECONDS = camera_helper.LAUNCH_MARGIN_SECONDS
 WORKER_FLAG, WORKER_FD_FLAG = "--worker", "--worker-fd"
+INTERRUPTED_TEXT = "The run was interrupted. Please wait until the camera reader is certain to have ended"
 VALIDATION_SCALE = 0.06  # A four-second step is 0.24 s.
 VALIDATION_GUARD_SECONDS = 0.3
 VALIDATION_HELPER_ARGS = ("--pixel-path", "cpu_linear", "--fake-scenario")
@@ -78,6 +79,11 @@ class Config:
     # Item L18. The release file's path, or None for a window whose Start is not held; the worker is not told.
     hold_start: Path | None = None
     hold_timeout_seconds: float = guidance.HOLD_TIMEOUT_SECONDS  # Shorter only in the checks.
+    # Item L20 part 2: the helper's and the watcher's SHA-256, taken where their paths were resolved (before the
+    # headset window opened); the worker hands them to the run, which refuses a file that changed since. None in
+    # camera_guide's own window, whose spec is then what it was.
+    helper_sha256: str | None = None
+    presence_watcher_sha256: str | None = None
 
     def spec(self):
         """What the worker is told: the run's arguments, nothing else."""
@@ -87,7 +93,10 @@ class Config:
                 "validation": bool(self.validation), "region": None if self.region is None else list(self.region),
                 "rotation": self.rotation,
                 "scan_detectors": list(self.scan_detectors) if self.script == guidance.SCRIPT_SCAN else None,
-                "presence_watcher": None if self.presence_watcher is None else str(self.presence_watcher)}
+                "presence_watcher": None if self.presence_watcher is None else str(self.presence_watcher),
+                **({"helper_sha256": self.helper_sha256} if self.helper_sha256 is not None else {}),
+                **({"presence_watcher_sha256": self.presence_watcher_sha256}
+                   if self.presence_watcher_sha256 is not None else {})}
 
 
 def run_limits(script, seconds=None, max_frames=None, fps=DEFAULT_FPS):
