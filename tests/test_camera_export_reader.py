@@ -243,6 +243,27 @@ class ContractV3Tests(unittest.TestCase):
         # A current prefix around a version 1 ready is refused on the field instead.
         self.assertEqual(fake_export.INVALID["ready_protocol_1"][1], "invalid_field:protocol")
 
+    def test_a_ready_of_another_contract_digest_is_refused_by_name_before_any_frame(self):
+        """A version 3 helper built from another contract text (or stating no digest) passes the prefix, not the ready."""
+        from sightcircuit.camera import native
+        self.assertEqual(fake_export.BUILD["contract_digest"], native.contract_digest())  # Never a silent None.
+        for name in ("contract_digest_other", "contract_digest_missing"):
+            build, reason = fake_export.INVALID[name]
+            self.assertEqual(reason, "contract_digest_mismatch")
+            reader = ExportReader(io.BytesIO(build() + fake_export.valid_stream()[contract.PREFIX_BYTES:]), limits=LIMITS)
+            with self.subTest(name=name), self.assertRaises(ExportRefused) as caught:
+                list(reader.frames())
+            self.assertEqual((caught.exception.reason, caught.exception.packet, reader.frames_read),
+                             ("contract_digest_mismatch", 1, 0))
+            self.assertIn(f"this checkout's is {native.contract_digest()}", str(caught.exception))
+            self.assertIn("rebuild the helper", str(caught.exception))
+        # The digest the reader expects is this checkout's unless the caller names one.
+        self.assertEqual(ExportReader(io.BytesIO(b"")).contract_digest, native.contract_digest())
+        reader = ExportReader(io.BytesIO(fake_export.valid_stream()), limits=LIMITS, contract_digest="6" * 64)
+        with self.assertRaises(ExportRefused) as caught:
+            list(reader.frames())
+        self.assertEqual(caught.exception.reason, "contract_digest_mismatch")
+
     def test_a_version_2_reader_refuses_a_version_3_helper(self):
         """The reader of a v2 checkout compares the prefix with its own version: reproduced by reading as version 2."""
         stream = fake_export.valid_stream()

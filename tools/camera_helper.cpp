@@ -1691,7 +1691,9 @@ int run_describe() {
     } else {
         object.null("sdk_release");
     }
-    object.str("compiler", __VERSION__);
+    // The contract this binary was built from: the parent refuses a helper of another contract before launching
+    // the export, without a connect, a camera or an SDK call (and refuses its ready again, as a second line).
+    object.str("compiler", __VERSION__).str("contract_digest", export_protocol::kContractDigest);
     add_false_claims(object);
     emit(object);
     return g_protocol_write_failed ? 1 : 0;

@@ -74,24 +74,6 @@ void Overlay::view_record(Json::Value& connect, Json::Value& record) {
     record["set_calls_made"] = false;
     record["unknowns"]["mirror_carries_headset_view"] = "unknown: not established for /dev/video99";
 }
-void Overlay::calibration_visibility(Json::Value& sample) {
-    const auto before_query = [&]() {
-        if (stopping) throw Stopped{};
-        if (monotonic_ns() >= calibration_show_deadline_ns)
-            throw std::runtime_error("calibration_visibility_query_overran_deadline");
-    };
-    before_query();
-    bool dashboard_flag = false;
-    check(api->GetOverlayFlag(handle, vr::VROverlayFlags_VisibleInDashboard, &dashboard_flag),
-          "GetOverlayFlag:VisibleInDashboard");
-    sample["visible_in_dashboard"] = dashboard_flag;
-    before_query();
-    sample["api_visible"] = api->IsOverlayVisible(handle);
-    before_query();
-    sample["dashboard_visible"] = api->IsDashboardVisible();
-    before_query();
-    sample["sampled"] = true;
-}
 void Overlay::note_show_call() noexcept {
     // A show on an overlay answered visible, with nothing outstanding, changes nothing: no event or reading is
     // owed to it (a frame presented over a frame), so it is not outstanding.

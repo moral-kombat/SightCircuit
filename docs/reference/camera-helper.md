@@ -239,8 +239,10 @@ digest moved from
 `2dfaec4a04ccd40de1788a39234f5cb420dbb1b2058f9a347658d692be277b6d` to
 `947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b`, for the
 notice alone, and **a version 3 helper built from a checkout without this
-change must be rebuilt before its next use** ([build](#build)): the reader
-does not refuse it, as it does a version 2 helper.
+change must be rebuilt before its next use** ([build](#build)), and since
+2026-12-01 it is refused by name until it is (`contract_digest_mismatch`,
+[refusal by contract digest](#refusal-by-contract-digest)), as a version 2
+helper is (`unsupported_version`).
 
 Standard error carries the helper's own records as JSON lines, and the
 helper keeps it that way while text from the libraries it loads arrives
@@ -682,10 +684,12 @@ read before an export is shown by the command or window that asks, from
 its checkout's contract). One clause of it changed on 2026-11-25
 ([the export mode](#the-export-mode-s6)), so a helper built before that
 reports the earlier digest, as `contract_digest` in the `build` of its
-`ready` packet (its `--describe` record carries no contract digest; it
-names the revision the helper was built from, `build_commit`). The reader
-does not refuse such a helper by the digest: the prefix and the packets
-are unchanged. It is the operator's step, for every command that launches
+`ready` packet (and, since 2026-12-01, in its `--describe` record beside
+`build_commit`, the revision it was built from; a helper built before then
+states no digest there). Since 2026-12-01 such a helper is refused by name
+([refusal by contract digest](#refusal-by-contract-digest)); until then the
+reader did not refuse it, because the prefix and the packets are unchanged.
+Rebuilding is the operator's step, for every command that launches
 the helper (`camera_probe`, `camera_recognize`, `camera_guide`,
 `camera_hud`): rebuild with `--sdk DIR` before the next use, then write a
 new checkpoint manifest, since the helper's file digest changed with it and
@@ -694,10 +698,12 @@ a displayed run launches only the helper the manifest pins.
 **Rebuild for the notices of 2026-11-30.** The watch sentence of the export
 notice was changed by the owner's decisions of that day, and with it the
 helper's own three notices ([the export mode](#the-export-mode-s6)) and the
-contract digest; the version is still 3. This checkout's reader does not
-refuse a version 3 helper built from a checkout without the change (the
+contract digest; the version is still 3. Until 2026-12-01 the reader did
+not refuse a version 3 helper built from a checkout without the change (the
 revision that brought version 3, work-order item L25, or a later one that
-lacks it), because the prefix and the packets are the same; a helper built
+lacks it), because the prefix and the packets are the same; since then a
+version 3 helper built from a checkout without the change is refused by name
+([refusal by contract digest](#refusal-by-contract-digest)). A helper built
 from any earlier revision is version 2 or 1 and is refused as above
 (`unsupported_version`). Checked in the cloud with fake-backend helpers:
 from the helper built at the revision before the change the source read
@@ -705,8 +711,8 @@ every frame it exported and ended `exported`, and `camera_recognize` ended
 `recognized`; the one built at the revision before L25 was refused on its
 first packet with no frame read. A version 3 helper without the change gives
 the earlier digest as `contract_digest` in the `build` of its `ready` packet
-(`capture.stream.ready.build` in `camera_recognize`'s report), which nothing
-compares at run time. What the operator reads before a camera run is this
+(`capture.stream.ready.build` in `camera_recognize`'s report), which until
+2026-12-01 nothing compared at run time. What the operator reads before a camera run is this
 checkout's sentence, since the command or window that asks shows the
 contract's notice itself; the earlier helper's own export notice, with "for
 30 seconds afterwards", goes to its stderr record under `--parent-confirmed`,
@@ -715,6 +721,79 @@ and its `--hello` and `--probe-frames` notices, which the helper prints on
 its own terminal, still say 30 seconds. Rebuilding is the operator's step, as
 for the notice of 2026-11-25: `--sdk DIR` before the next use, then a new
 checkpoint manifest.
+
+### Refusal by contract digest
+
+Since 2026-12-01 (the coordinator's decision after the review of the notices
+of 2026-11-30; the version is not bumped for it) a helper whose contract
+digest differs from this checkout's (`native.contract_digest()`) is refused
+by name, `contract_digest_mismatch`, by every command that exports frames:
+`camera_recognize`, `camera_guide`'s worker and `camera_hud --camera`, which
+all launch the export through `run_export` in
+`sightcircuit/sources/camera_helper.py` (the paired window's camera half
+comes with #142 and launches it the same way). It is checked twice:
+
+1. **Before the export is launched.** Right after the binary's SHA-256 is
+   taken (and compared with the checkpoint manifest's, under a scope
+   record), the source runs the helper's `--describe`, which connects
+   nothing, opens no camera and makes no SDK call, and compares the
+   `contract_digest` it states. Another digest, or none (a helper built
+   before `--describe` carried it, which is every helper built before this
+   change), ends the run `refused`/`contract_digest_mismatch` with nothing
+   launched for the export: the helper has only printed its build facts and
+   exited.
+2. **On the `ready` packet**, as a second line: the reader compares
+   `build.contract_digest` and refuses at packet 1, before it reads any
+   frame. By the time the `ready` arrives the helper has connected, read its
+   start control state and activated its frame reader (under
+   `--pixel-path auto` it has also acquired one frame set and released it
+   unexported), so this line is reached only by a helper whose `--describe`
+   and `ready` disagree. The helper does not wait for the reader: in the
+   cloud check with the compiled fake it had acquired two frame sets and
+   written one frame into the pipe, unread, before the source's SIGTERM
+   reached it; it then deactivates its reader and disconnects as on every
+   refusal. No frame reaches the detector or any report.
+
+The export report's `contract_digest` holds both digests (`checkout`,
+`helper`), where the helper's came from and why it is missing when it is
+(`capture.contract_digest` in `camera_recognize`'s report); the pipeline
+source's report, which keeps no digest field, and a refusal on the `ready`
+name both digests in their error text. `camera_recognize` (and so
+`camera_guide`'s worker) and `camera_hud --camera` ask the helper's
+`--describe` before they arm the presence watch, so that its run does not
+fall between the watch and the export, and the source uses that answer once.
+In `camera_hud --camera` that is after the scope record has been verified
+and consumed (before then nothing tells which binary is the pinned one, and
+nothing is launched), after the watcher's digest has been compared with the
+manifest's (a wrong watcher launches nothing, this `--describe` included)
+and only if the helper's file digest is the manifest's (a helper that is not
+the pinned one is never executed; it is refused `helper_digest_mismatch` as
+before). After the `--describe` the watcher is hashed again before it is
+launched, and the run's stop (or a signal) ends a running `--describe` and
+the arming with no watcher launched. The order of launches is:
+
+- a run that passes: the pinned helper's `--describe`, the pinned watcher,
+  the overlay bridge, then the export;
+- a helper of another contract: the pinned helper's `--describe` and
+  nothing else. The run ends `error`/`contract_digest_mismatch`, with no
+  watcher, no bridge and no export, and the report's `command.remedy` is
+  `rebuild_camera_helper` (the report keeps no free text, so it cannot carry
+  the digests). The record is spent, as a refusal by the helper's file digest
+  finds it.
+
+The `--describe` runs in a session of its own and is ended with everything
+it started (its whole process group, the pipe closed rather than drained) on
+the caller's stop, on its 10 s timeout, and on any exception while it is
+awaited, Ctrl-C and SIGTERM included. If the watch's hook fails for any
+other reason, the watch arms as before and `run_export` asks `--describe`
+itself, between the arming and the export: the checks still happen, only
+later. The Python fake
+producer (`sightcircuit/camera/fake_export.py`) and the test stand-in state
+this checkout's digest, never a silent null. `--hello` and `--probe-frames`
+have no Python route: they are run by hand, as the [probe
+guide](../guides/camera-probe.md) does, so for them the rebuild step is the
+protection, and a helper built from another contract still prints its own
+earlier notices there.
 
 `--fake` compiles `camera_helper.cpp`, the two pixel-path units and
 `camera_backend_fake.cpp` into

@@ -165,7 +165,7 @@ public:
     // Lifecycle: connect, error names and close.
     void check(vr::EVROverlayError e, const char* op);
     static std::string init_error(vr::EVRInitError error, const void* interface);
-    void init(bool calibration, bool background_only, Json::Value& report);
+    void init(bool background_only, Json::Value& report);  // --fixed-hud, the one runtime mode (L24)
     bool close() noexcept;
     // Rendering: placement, show and hide, upload.
     void configure(const Settings& s);
@@ -191,7 +191,6 @@ public:
     void note_overlay_event(const vr::VREvent_t& event) noexcept;
     bool read_visible() noexcept;  // IsOverlayVisible through the bookkeeping above
     void poll_overlay_events_quietly() noexcept;  // the overlay's events into the bookkeeping; never throws
-    void calibration_visibility(Json::Value& sample);
     void view_record(Json::Value& connect, Json::Value& record);
     // Sensing: the awaited visibility event of a cycle. await_visibility() settles a still pending request
     // first; settle_visibility() reports a request (hide or show) whose matching event has not been polled

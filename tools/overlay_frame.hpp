@@ -56,11 +56,10 @@ inline bool deadline_current(const FrameView& frame, std::uint64_t now) {
         throw std::runtime_error("invalid_frame_expiry");
     return frame.expiry > now;
 }
-// The three modes that read the stream protocol, and what each accepts. A deadline is honoured only where
-// the bridge itself clears the tile at it: validation, which presents nothing, and the fixed HUD, the one
-// real-output mode with expiry. The replay stream (--stdin) keeps refusing every frame with a deadline.
-enum class StreamMode { Replay, Validation, FixedHud };
-inline bool frame_expiry_supported(StreamMode mode) { return mode != StreamMode::Replay; }
+// The two modes that read the stream protocol, and what each accepts: validation, which presents nothing, and
+// the fixed HUD, the one real-output mode, which clears each tile at its deadline. The replay stream's real
+// output (--stdin), which took no deadline, is removed (work-order item L24).
+enum class StreamMode { Validation, FixedHud };
 // The largest payload any packet may announce: the longest frame prefix and the largest frame.
 constexpr std::uint32_t kMaxPayloadBytes = sightcircuit_contract::kObservedFramePrefixBytes +
     sightcircuit_contract::kMaxSide*sightcircuit_contract::kMaxSide*sightcircuit_contract::kRgbaBytes;
@@ -87,13 +86,10 @@ inline const char* packet_refusal(StreamMode mode, std::uint32_t kind, std::uint
             return "fixed_hud_requires_observed_frame";
     }
     // The validation stream keeps the name it has always given a short expiring packet.
-    if (kind == contract::kOpcodeExpiringFrame &&
-            (!frame_expiry_supported(mode) || size < contract::kExpiringFramePrefixBytes))
+    if (kind == contract::kOpcodeExpiringFrame && size < contract::kExpiringFramePrefixBytes)
         return "expiring_frames_validation_only";
-    if (kind == contract::kOpcodeObservedFrame) {
-        if (!frame_expiry_supported(mode)) return "observed_frames_fixed_hud_or_validation_only";
-        if (size < contract::kObservedFramePrefixBytes) return "invalid_packet_size";
-    }
+    if (kind == contract::kOpcodeObservedFrame && size < contract::kObservedFramePrefixBytes)
+        return "invalid_packet_size";
     return nullptr;
 }
 // The fixed geometries a run can be pinned to (work-order item B3): each a tile size and a head-fixed placement

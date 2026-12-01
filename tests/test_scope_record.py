@@ -826,8 +826,12 @@ class CameraSiteTests(ScopeCase):
         return watch
 
     def assert_only_the_watcher_ran(self, seen, record):
-        """The one process a run launched is the pinned watcher, with the record already in the ledger."""
-        self.assertEqual(seen, [([str(self.watcher), "--watch", "--seconds", mock.ANY], [f"{record['run_id']}.json"])])
+        """The processes a run launched: the pinned helper's ``--describe`` (its contract digest, asked once its file
+        digest matched the manifest's), then the pinned watcher, each with the record already in the ledger, in
+        that order and nothing else."""
+        spent = [f"{record['run_id']}.json"]
+        self.assertEqual(seen, [([str(self.helper), "--describe"], spent),
+                                ([str(self.watcher), "--watch", "--seconds", mock.ANY], spent)])
 
     def source(self, binary=None):
         return CameraHelperSource(binary or self.helper, LIMITS, confirmed=True)
@@ -1186,6 +1190,46 @@ class CameraSiteTests(ScopeCase):
                                           expected_sha256="0" * 64)
         self.assertEqual((report["status"], report["reason"], report["frames_read"]), ("error", "helper_digest_mismatch", 0))
         self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
+
+    def test_a_watcher_rewritten_while_the_helper_is_described_is_refused_and_not_launched(self):
+        # The watch asks the helper's contract digest after comparing the watcher's and before launching it; what
+        # is launched is hashed again, so a watcher replaced during the describe is refused and never run.
+        path, record = self.staged("L-D4")
+        run = self.run_scope(path, seconds=5)
+        stage = self.stage(self.client(run), seconds=5)
+        real = camera_helper.prefetch_contract_digest
+
+        def describe_then_rewrite(*arguments, **options):
+            answer = real(*arguments, **options)
+            self.watcher.write_bytes(b"#!/bin/sh\nexit 0\n")
+            return answer
+        with mock.patch.object(camera_helper, "prefetch_contract_digest", side_effect=describe_then_rewrite), \
+                mock.patch.object(stage.source, "drive", side_effect=AssertionError("driven")), self.launches() as seen:
+            report = stage.run()
+        self.assertEqual(seen, [([str(self.helper), "--describe"], [f"{record['run_id']}.json"])])
+        self.assertEqual((report["status"], report["reason"], report["presence_watch"]["refusal"]),
+                         ("error", "presence_watch_not_armed", "watcher_not_pinned"))
+
+    def test_a_helper_rewritten_before_its_contract_digest_is_asked_is_never_executed(self):
+        # The prefetch compares the helper's file digest with the manifest's before it executes anything: a helper
+        # replaced just before it is not run, the watcher is, and the launcher then refuses the helper by its digest.
+        path, record = self.staged("L-D4")
+        run = self.run_scope(path, seconds=5)
+        stage = self.stage(self.client(run), seconds=5)
+        real = camera_helper.prefetch_contract_digest
+
+        def rewrite_then_describe(*arguments, **options):
+            self.helper.write_bytes(b"#!/bin/sh\nexit 0\n")
+            return real(*arguments, **options)
+
+        def export(pipeline, stop):
+            return camera_helper.run_export(stage.source.binary, LIMITS, (0,), on_frame=lambda frame: None,
+                                            confirmed=True, expected_sha256=stage.source.expected_sha256)
+        with mock.patch.object(camera_helper, "prefetch_contract_digest", side_effect=rewrite_then_describe), \
+                mock.patch.object(stage.source, "drive", side_effect=export) as driven, self.launches() as seen:
+            stage.run()
+        driven.assert_called_once()
+        self.assertEqual(seen, [([str(self.watcher), "--watch", "--seconds", mock.ANY], [f"{record['run_id']}.json"])])
 
     def test_camera_input_to_the_display_needs_the_camera_record_the_left_camera_and_this_runner(self):
         path, record = self.staged("L-D4")
@@ -2219,12 +2263,26 @@ class LayoutBindingTests(ScopeCase):
         # mode, or one more mode that connects, needs this test changed.
         spelled = {word for path in manifest.NATIVE_SOURCES
                    for word in re.findall(r'"(--[A-Za-z0-9-]*)', (ROOT / path).read_text())}
+        # Since the third part of L24 the bridge spells neither --stdin, nor the marker's real mode, nor its opt-in
+        # word: --fixed-hud is the one mode that reaches the runtime.
         self.assertEqual(spelled, {
-            "--allow-calibration-output", "--allow-runtime-query", "--calibration-marker", "--connect-as",
-            "--fixed-hud", "--headset-view-record", "--help", "--layout", "--render-calibration-marker",
-            "--seconds", "--stdin", "--validate-calibration-marker", "--validate-stdin"})
-        self.assertEqual((ROOT / "tools/overlay_bridge.cpp").read_text().count(
-            'const bool runtime_mode=mode=="--stdin" || mode=="--calibration-marker" || fixed_hud;'), 1)
+            "--allow-runtime-query", "--connect-as", "--fixed-hud", "--headset-view-record", "--help", "--layout",
+            "--render-calibration-marker", "--seconds", "--validate-calibration-marker", "--validate-stdin"})
+        entry = (ROOT / "tools/overlay_bridge.cpp").read_text()
+        self.assertEqual(entry.count("const bool runtime_mode=fixed_hud;"), 1)
+        self.assertEqual(entry.count('const bool marker=mode=="--validate-calibration-marker";'), 1)
+        self.assertEqual(re.findall(r"stream\(overlay,(.*?),\s*report\);", entry, re.S),
+                         ["validate ? StreamMode::Validation : StreamMode::FixedHud"])
+        # The closed list above reads whole option words, so a mode compared piecewise (adjacent string literals,
+        # or a test on part of the word) would pass it and reach the runtime as the fixed HUD does. So the words
+        # the entry point compares ``mode`` with, adjacent literals joined, are a closed set too, and so is the
+        # number of times it reads ``mode`` at all: any new use of it needs this test changed.
+        code = re.sub(r"//[^\n]*", "", entry)
+        compared = {"".join(re.findall(r'"([^"]*)"', literals))
+                    for literals in re.findall(r'\bmode\s*==\s*((?:"[^"]*"\s*)+)', code)}
+        self.assertEqual(compared, {"--fixed-hud", "--headset-view-record", "--help", "--render-calibration-marker",
+                                    "--validate-calibration-marker", "--validate-stdin"})
+        self.assertEqual(len(re.findall(r"\bmode\b", code)), 15)
         # Beside the scan, the two launching clients each refuse real output before their one launch.
         tree = ast.parse((ROOT / "sightcircuit/hud/marker.py").read_text())
         start = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "start_marker")
@@ -2250,6 +2308,9 @@ class LayoutBindingTests(ScopeCase):
 
 # The route guard of work-order item L24. It reads every Python file under sightcircuit/ and scripts/ and every
 # shell script under scripts/, and compares what each does toward the bridge with the lists below.
+# The bridge's real-output spellings. Since L24 only --fixed-hud is still a mode of the bridge; the others are
+# removed from it and kept here so that no Python or shell route spells them again (the bridge would refuse them
+# with exit 64, and a route that names them is still a route someone meant to show something through).
 REAL_OUTPUT_MODES = ("--stdin", "--fixed-hud", "--test-panel", "--calibration-marker", "--allow-calibration-output")
 # Names that resolve to the bridge's path or one of its modes (overlay.DEFAULT_BRIDGE, manifest.BRIDGE and its alias
 # observed_frames.PINNED_BRIDGE, observed_frames.FIXED_HUD_MODE and VALIDATION_MODE, scope's USE_BINARIES and

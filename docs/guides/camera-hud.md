@@ -96,12 +96,13 @@ All of this is preparation. None of it opens the camera or shows anything.
    run of a displayed step", and the helper's two probe notices say "for at
    least 10 seconds afterwards". The digest moved again and the version
    stayed 3, so **a version 3 helper built from a checkout without that
-   change must be rebuilt before its next use** as well, and the reader
-   does not refuse it (a helper built before work-order item L25 is
-   version 2 or 1, and those it refuses: `unsupported_version`). The
-   helper's `--describe` record names the revision it was built from
-   (`build_commit`), and the `build` of its `ready` packet gives its
-   contract digest.
+   change must be rebuilt before its next use** as well, and is refused by
+   name until it is (`contract_digest_mismatch`, before its export is
+   launched; a helper built before work-order item L25 is version 2 or 1 and
+   is refused as `unsupported_version`). The helper's `--describe` record
+   names the revision it was built from (`build_commit`) and its contract
+   digest (`contract_digest`), as the `build` of its `ready` packet does
+   ([refusal by contract digest](../reference/camera-helper.md#refusal-by-contract-digest)).
    The SDK directory `DIR` is the operator's own copy, outside the
    checkout, as in the
    [probe guide's preparation](camera-probe.md#preparation):

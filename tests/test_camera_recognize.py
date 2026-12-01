@@ -424,6 +424,19 @@ class RecognitionTests(unittest.TestCase):
         self.assertNotIn(repr(fake_export.pixels(1)[:12])[2:-1], text)
         self.assertLess(len(text), 200_000)
 
+    def test_a_helper_of_another_contract_is_refused_by_name_and_nothing_is_recognized(self):
+        from sightcircuit.camera import native
+        detector = StandInDetector()
+        with tempfile.TemporaryDirectory() as directory:
+            binary = fake_camera_export.install(directory, contract_digest="2" * 64)
+            report = command.recognize(binary, LIMITS, (0, 1), detector_factory=lambda: detector, confirmed=True)
+        self.assertEqual((report["capture"]["status"], report["capture"]["reason"]), ("refused", "contract_digest_mismatch"))
+        self.assertNotEqual(report["exit_code"], 0)
+        self.assertEqual((report["frames_received"], report["frames_processed"], detector.calls), (0, 0, 0))
+        self.assertIsNone(report["capture"]["supervision"])  # Nothing was launched for the export.
+        self.assertEqual(report["capture"]["contract_digest"]["checkout"], native.contract_digest())
+        self.assertEqual(report["capture"]["contract_digest"]["helper"], "2" * 64)
+
     def test_without_the_new_options_the_run_is_what_it_was_with_times_beside_it(self):
         terminal = mock.Mock()
         before = marks.Clock()

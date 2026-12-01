@@ -191,9 +191,13 @@ VALIDATION_ROWS = {"seconds": 6, "stops": 1, "stop_seconds": 2.0}
 # What the fake backend is asked for: its NV12 scenario through the CPU pixel path, which needs no GPU.
 VALIDATION_HELPER_ARGS = ("--fake-scenario", "export_nv12", "--pixel-path", "cpu_linear")
 CAMERA_DATA_STATEMENT = "labels_and_display_intervals_are_camera_data"
-COMMAND_KEYS = ("name", "mode", "exit_code", "confirmation", "refusal", "seconds_requested", "fps_requested",
-                "max_frames_requested", "stops_requested", "detector", "report_saved_by_operator", "camera_data",
-                *coredump.FIELDS)
+COMMAND_KEYS = ("name", "mode", "exit_code", "confirmation", "refusal", "remedy", "seconds_requested",
+                "fps_requested", "max_frames_requested", "stops_requested", "detector", "report_saved_by_operator",
+                "camera_data", *coredump.FIELDS)
+# The operator's next step for a refusal whose cause is a helper not rebuilt from this checkout; the report keeps no
+# free text, so this identifier stands for docs/reference/camera-helper.md, "Build".
+REBUILD_HELPER_REASONS = ("contract_digest_mismatch", "unsupported_version")
+REMEDY_REBUILD_HELPER = "rebuild_camera_helper"
 SCOPE_KEYS = ("status", "refusal", "consumed", "requested_runner", "requested_step", "requested_source",
               "requested_layout", "step", "source", "run_id", "revision", "manifest_sha256", "deadline_utc",
               "max_seconds", "approval", "hud_config_id", "hud_config_sha256", "region", "rotation", "alignment",
@@ -660,6 +664,8 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                   target=None if target_label is None or status is not None else target_block(report, target_label))
     report["fields_withheld"] = withheld[0]
     command["exit_code"] = exit_code(report, signals)
+    if report["reason"] in REBUILD_HELPER_REASONS or (report.get("source") or {}).get("reason") in REBUILD_HELPER_REASONS:
+        command["remedy"] = REMEDY_REBUILD_HELPER
     return finish(report, CAMERA_BLOCKS, mode, run_scope=run_scope, cleanup=cleanup)
 
 

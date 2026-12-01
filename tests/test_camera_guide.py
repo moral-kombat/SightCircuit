@@ -53,8 +53,8 @@ T0 = 1_000 * SECOND
 # built before that is version 2 and is refused (unsupported_version) until rebuilt on a checkout that has the change.
 # Then 2dfaec4a...277b6d until the notice's watch sentence was revised on 2026-11-30 (the owner's decision: "Yes, use
 # that sentence (Recommended)": "for at least 10 seconds afterwards, 30 seconds on the first run of a displayed
-# step", where it said "for 30 seconds afterwards"). The version stayed 3, so the reader does not refuse a helper
-# built before that by the digest: rebuilding it before its next use is the operator's step.
+# step", where it said "for 30 seconds afterwards"). The version stayed 3; since 2026-12-01 a helper built before
+# that is refused by its digest (contract_digest_mismatch) until it is rebuilt.
 CONTRACT_DIGEST = "947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b"
 ALL_CLOSED = {name: False for name in gates.claims()}
 
@@ -1019,6 +1019,21 @@ class WorkerTests(StandInHelper):
         self.assertGreater(report["target"]["frames_with_target"], 0)  # The scripted detector follows the marks.
         self.assertEqual((report["images_saved"], report["pixels_in_report"], report["display_started"]), (False,) * 3)
         self.assertEqual(worker.unexpected_lines, 0)
+
+    def test_a_helper_of_another_contract_is_refused_by_name_and_the_window_gets_the_report(self):
+        import dataclasses
+        from sightcircuit.camera import native
+        with tempfile.TemporaryDirectory() as directory:
+            other = fake_camera_export.install(directory, contract_digest="4" * 64)
+            worker, events = self.worker(dataclasses.replace(self.config(seconds=2), helper=str(other)))
+            report = events.wait("report")
+        self.assertEqual([item[0] for item in events.items], ["report"])  # No ready: the export was never launched.
+        self.assertEqual((report["capture"]["status"], report["capture"]["reason"], report["frames_received"]),
+                         ("refused", "contract_digest_mismatch", 0))
+        self.assertNotEqual(report["exit_code"], 0)
+        self.assertIsNone(report["capture"]["supervision"])
+        self.assertEqual((report["capture"]["contract_digest"]["checkout"], report["capture"]["contract_digest"]["helper"]),
+                         (native.contract_digest(), "4" * 64))
 
     def test_the_positions_and_removal_scripts_keep_their_arithmetic_over_the_whole_frame_with_a_region(self):
         # The scripted detector puts the bottle where the latest mark says, as a fraction of the image it is given,

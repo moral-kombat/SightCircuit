@@ -356,6 +356,38 @@ class PresenceWatchTests(WatchCase):
                 self.assertEqual((report["armed"], report["refusal"], report["cleanup_ok"]), (False, expected, True))
                 self.assert_no_watcher_left()
 
+    def test_the_hook_before_the_launch_can_refuse_stop_or_find_the_watcher_rewritten(self):
+        """``before_launch`` runs after the watcher's digest check and before its launch (a displayed run asks the
+        helper's contract digest there): its refusal, a stop during it, or a watcher rewritten during it launches
+        nothing."""
+        from sightcircuit.sources import camera_helper
+        # A refusal by name.
+        watch = self.watch()
+        watch.before_launch = lambda: "contract_digest_mismatch"
+        self.assertEqual(watch.start(), "contract_digest_mismatch")
+        self.assertEqual((watch.process, watch.launched_ns, self.watcher_pid()), (None, None, None))
+        # A stop while it runs (a hanging --describe the operator stops): no watcher is launched after the stop.
+        watch = self.watch()
+        abort = threading.Event()
+        watch.before_launch = abort.set
+        self.assertEqual(watch.start(abort=abort), presence.STOPPED_WHILE_ARMING)
+        self.assertEqual((watch.process, watch.launched_ns, watch.refusal, self.watcher_pid()), (None, None, None, None))
+        # The watcher rewritten while it runs: hashed again before the launch, refused, nothing launched.
+        with tempfile.TemporaryDirectory() as directory:
+            watcher = fake_presence_watcher.install(directory)
+            watch = presence.PresenceWatch(watcher, 5, threading.Event())
+            self.addCleanup(watch.close)
+            watch.expected_sha256 = camera_helper.helper_digest(str(watcher))
+            watch.before_launch = lambda: watcher.write_bytes(b"#!/bin/sh\nexit 0\n")
+            self.assertEqual(watch.start(), "watcher_not_pinned")
+            self.assertEqual((watch.process, watch.launched_ns, self.watcher_pid()), (None, None, None))
+        # A hook that raises is ignored, and an empty answer launches the watcher as before.
+        watch = self.watch()
+        watch.before_launch = mock.Mock(side_effect=RuntimeError("anything"))
+        self.assertIsNone(watch.start())
+        watch.before_launch.assert_called_once_with()
+        self.assertTrue(watch.armed)
+
     def test_a_watcher_that_never_says_ready_is_refused_in_time_and_ended(self):
         watch = self.watch("noready", ready_wait=0.4)
         started = time.monotonic()
@@ -637,7 +669,10 @@ class RecognitionPresenceTests(WatchCase):
 
     def test_frames_that_arrive_after_the_signal_are_counted(self):
         # The helper takes 0.6 s to honour its stop and keeps nothing back: frames already written still arrive.
-        report = self.run_once("300:enter_standby_event", helper_args=("--fake-term-delay", "0.6"))
+        # The signal comes 600 ms after the watcher's ready, so the default cue (remove, 100 ms after the first
+        # frame) always comes before it: the first frame arrives 150 to 210 ms after the arming in the cloud, and at
+        # 300 ms the cue sometimes came after the signal, was refused, and left the removal summary empty.
+        report = self.run_once("600:enter_standby_event", helper_args=("--fake-term-delay", "0.6"))
         self.assertEqual((report["status"], report["reason"]), ("presence_ended", "standby"))
         watch = report["presence_watch"]
         self.assertGreaterEqual(watch["signal_to_helper_end_ms"], 500)

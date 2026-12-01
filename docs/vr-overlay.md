@@ -4,8 +4,10 @@
 > something in the headset with no one-run scope record. By the owner's decision
 > ([scope row of 2026-11-29](poc-scope.md#architecture-decisions-2026-11-07), work-order item L24)
 > `replay_window.py --overlay` is refused by name (`replay_window_overlay_retired`) before anything opens,
-> and the bridge's `--test-panel` mode is removed (since the second part of L24, after L23: an unknown mode, exit 64). `camera_hud` under a one-run
-> record is the only way to show anything. The offscreen replay and `--validate-overlay` (the panel's
+> and the bridge's `--test-panel`, `--stdin` and real `--calibration-marker` modes are removed from the binary
+> (the second and third parts of L24: each an unknown mode, exit 64, before any OpenVR call). The bridge started
+> by hand now shows something in one mode only, `--fixed-hud`, which needs a running SteamVR and observed,
+> expiring frames on its stdin; from Python, `camera_hud` starts it only under a one-run scope record. The offscreen replay and `--validate-overlay` (the panel's
 > transport against the validation bridge, nothing shown) stay. The procedures below are kept as a record;
 > do not run them.
 
@@ -44,10 +46,11 @@ implementation and native validation passed
 ([E69](status.md#e69-offline-edge-hud-and-native-mask-validation)); actual
 mapping/calibration, head-motion leakage and physical VR expiry remain pending.
 The tile is 320 x 128 with up to three names/arrows and no scene video; fixed
-geometry/opacity and expiring transport remain validation-only from Python. The bridge
-rejects expiring packets in every real output mode except the cloud-checked
-[`--fixed-hud`](reference/overlay.md#fixed-hud-mode-work-order-item-l7-2026-11-16), which no
-Python client starts and the Frame's bridge does not yet contain. The former test panel (removed, L24) used different
+geometry/opacity and expiring transport remain validation-only from Python. The bridge's
+one mode that shows anything (since L24) is the cloud-checked
+[`--fixed-hud`](reference/overlay.md#fixed-hud-mode-work-order-item-l7-2026-11-16), which
+`sightcircuit/observed_frames.py`'s `ObservedFrameClient` starts for `camera_hud` under a one-run scope record;
+it takes observed frames, each with its deadline, and rejects the plain expiring packet, which stays validation-only. The former test panel (removed, L24) used different
 marker geometry and cannot qualify HUD mapping or physical expiry; synchronous
 VR calls also prevent an absolute deadline guarantee. A later separate
 [marker-only harness](status.md#e70-offline-marker-only-harness) now generates the

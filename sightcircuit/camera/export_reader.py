@@ -10,8 +10,10 @@ frame sets numbered from 1 without gaps with each camera at most once per set,
 a camera the ``ready`` selected, the derivation of the declared pixel path
 (no frame at all after a ``ready`` whose pixel path is ``undecided``),
 ``buffer_bytes`` = ``stride_bytes`` x ``height`` = ``payload_bytes``, the
-``end`` counts matching the frames read, and the ``ready`` limits equal to the
-ones requested). The first violation raises ``ExportRefused`` with a named
+``end`` counts matching the frames read, the ``ready`` limits equal to the
+ones requested, and the ``ready``'s ``build.contract_digest`` equal to this
+checkout's ``native.contract_digest()``, so a helper built from another
+contract text is refused by name, ``contract_digest_mismatch``). The first violation raises ``ExportRefused`` with a named
 reason (``REASONS``); there is no recovery and no resync, and the reader reads
 nothing further. ``frames()`` yields ``Frame``s built with ``Frame.from_native``:
 source ``arcturus_camera_left``/``right`` by ``camera_index``, the stream
@@ -40,7 +42,7 @@ REASONS = (
     "stride_too_small", "buffer_bytes_mismatch", "payload_bytes_mismatch", "sequence_not_consecutive",
     "sequence_beyond_max_frames", "camera_not_selected", "derivation_mismatch", "exported_count_mismatch",
     "frame_set_sequence_not_consecutive", "frame_set_camera_repeated", "frame_after_undecided_ready", "read_failed",
-    "core_files_not_prevented",
+    "core_files_not_prevented", "contract_digest_mismatch",
 )
 
 
@@ -172,8 +174,14 @@ class ExportReader:
     finishes or refuses, ``report()`` describes what was read.
     """
 
-    def __init__(self, stream, *, limits=None):
+    def __init__(self, stream, *, limits=None, contract_digest=None):
         self.stream = _Descriptor(stream) if isinstance(stream, int) else stream
+        # The ready's build.contract_digest must be this checkout's: a helper built from another contract text is
+        # refused by name before any frame (the camera helper source checks --describe before launching, too).
+        if contract_digest is None:
+            from . import native  # Imported when a reader is made, not by every importer of this module.
+            contract_digest = native.contract_digest()
+        self.contract_digest = contract_digest
         self.limits = dict(limits) if limits is not None else None
         self.ready = None
         self.end = None
@@ -310,6 +318,12 @@ class ExportReader:
             raise self._refuse("invalid_field:cameras", f"packet {packet.index}: cameras must be unique and ascending")
         if packet.payload:
             raise self._refuse("ready_payload_not_empty", f"packet {packet.index} carries {len(packet.payload)} payload bytes")
+        stated = header["build"].get("contract_digest")
+        if stated != self.contract_digest:
+            raise self._refuse("contract_digest_mismatch",
+                               f"packet {packet.index}: the helper was built from camera export contract {stated}; "
+                               f"this checkout's is {self.contract_digest}: rebuild the helper from this checkout "
+                               "(scripts/build_camera_helper.sh)")
         if self.limits is not None and header["limits"] != self.limits:
             raise self._refuse("limits_differ_from_requested",
                                f"packet {packet.index}: the helper's limits {header['limits']} are not the requested {self.limits}")
