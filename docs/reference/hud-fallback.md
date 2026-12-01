@@ -133,7 +133,7 @@ opcode `5` of the pipe protocol, payload `uint32 cycle, uint32 visible`
 `sightcircuit.overlay.visibility_packet(cycle, visible)` and sent by
 `OverlayClient.request_visibility` (F2). The bridge's stream modes (`--stdin`, `--validate-stdin`) write the
 seven lines above with the fields in the table, each also carrying
-`validation_only` as `frame_expired` does; the test-panel mode is unchanged,
+`validation_only` as `frame_expired` does; the test-panel mode (removed since L24) was unchanged,
 and the marker mode was until F3a (below). The request line is written before `ShowOverlay`/`HideOverlay`, the
 return line after it, naming the call made: the bridge's `visibility()` shows
 only while an image is presented and hides otherwise, so a show request with
