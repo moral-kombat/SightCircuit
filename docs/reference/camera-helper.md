@@ -221,6 +221,26 @@ checkout's reader refuses it before any frame (`unsupported_version`:
 version 3 checkout** ([build](#build)). `camera_recognize` and `camera_guide`
 keep their bound of 30 seconds and 300 frames.
 
+**The notices' watch sentence (the owner's decisions of 2026-11-30).** The
+export notice (`contract.EXPORT_NOTICE`, `kExportNotice`) now ends, before
+its instruction to type, "Watch passthrough during the run and for at least
+10 seconds afterwards, 30 seconds on the first run of a displayed step."
+where it said "Watch passthrough during the run and for 30 seconds
+afterwards.", after the owner's watch rule of 2026-11-28 (10 s after a run,
+30 s on the first run of each displayed step;
+[scope](../poc-scope.md#architecture-decisions-2026-11-07)). The helper's
+own `--export-frames` notice takes the same sentence, and its two probe
+notices, whose runs show nothing, say "for at least 10 seconds afterwards"
+(`--hello`, the connect check, and `--probe-frames`, the metadata probe);
+`--describe` and `--query-gpu` ask for no confirmation and have no notice.
+Nothing else in any notice changed and nothing of the layout, the header
+fields or the limits, so the protocol version is still 3; the contract
+digest moved from
+`2dfaec4a04ccd40de1788a39234f5cb420dbb1b2058f9a347658d692be277b6d` to
+`947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b`, for the
+notice alone, and **a helper built before this change must be rebuilt before
+its next use** ([build](#build)): the reader does not refuse it.
+
 Standard error carries the helper's own records as JSON lines, and the
 helper keeps it that way while text from the libraries it loads arrives
 there too. The Vulkan loader, the driver and implicit layers write plain text
@@ -665,6 +685,26 @@ step, for every command that launches the helper (`camera_probe`,
 before the next use, then write a new checkpoint manifest, since the
 helper's file digest changed with it and a displayed run launches only the
 helper the manifest pins.
+
+**Rebuild for the notices of 2026-11-30.** The watch sentence of the export
+notice changed that day, and with it the helper's own three notices
+([the export mode](#the-export-mode-s6)) and the contract digest; the
+version is still 3. This checkout's reader does not refuse a helper built
+before the change, because the prefix and the packets are the same. Checked
+in the cloud with the fake-backend helper built from the revision before the
+change: the source read every frame it exported and ended `exported`, and
+`camera_recognize` ended `recognized`. Such a helper gives the earlier digest
+as `contract_digest` in the `build` of its `ready` packet
+(`capture.stream.ready.build` in `camera_recognize`'s report), which nothing
+compares at run time. What the operator reads before a camera run is this
+checkout's sentence, since the command or window that asks shows the
+contract's notice itself; the earlier helper's own export notice, with "for
+30 seconds afterwards", goes to its stderr record under `--parent-confirmed`,
+which is collected and never printed (`capture.diagnostics` in that report),
+and its `--hello` and `--probe-frames` notices, which the helper prints on
+its own terminal, still say 30 seconds. Rebuilding is the operator's step, as
+for the notice of 2026-11-25: `--sdk DIR` before the next use, then a new
+checkpoint manifest.
 
 `--fake` compiles `camera_helper.cpp`, the two pixel-path units and
 `camera_backend_fake.cpp` into

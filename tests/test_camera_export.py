@@ -803,6 +803,11 @@ class CameraExportTests(unittest.TestCase):
         # The notice is still recorded, as a JSON line, with the parent named as the confirming party.
         notices = [record["message"] for record in records if record["event"] == "note"]
         self.assertTrue(any("licence section 3.2" in message and "parent process" in message for message in notices), notices)
+        # The helper's own export notice ends with the export's watch sentence (owner, 2026-11-30).
+        self.assertTrue(any(message.endswith(
+            " Watch passthrough during the run and for at least 10 seconds afterwards, 30 seconds on the first run of a "
+            "displayed step. Confirmation given by the parent process (--parent-confirmed).") for message in notices), notices)
+        self.assertFalse([message for message in notices if "for 30 seconds afterwards" in message])
         self.assertEqual(final["fake_calls"][:3], ["connect", "control_state", "set_reader:true"])
         # Nowhere else: every other mode refuses the flag before any prompt or connect.
         for args in (["--hello", "--parent-confirmed"], ["--probe-frames", 1, "--max-seconds", 2, "--parent-confirmed"],

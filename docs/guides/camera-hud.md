@@ -90,6 +90,11 @@ All of this is preparation. None of it opens the camera or shows anything.
    arrows or as boxes drawn around them"), which moved the camera contract
    digest; an older helper prints the earlier notice and reports the
    earlier digest ([the helper's reference](../reference/camera-helper.md#build)).
+   The notice's watch sentence changed on 2026-11-30 (the owner's wording:
+   "for at least 10 seconds afterwards, 30 seconds on the first run of a
+   displayed step"), in the contract and in the helper's own notices, and
+   moved the digest again: a helper built before 2026-11-30 must be rebuilt
+   before its next use as well, and the reader does not refuse it.
    The SDK directory `DIR` is the operator's own copy, outside the
    checkout, as in the
    [probe guide's preparation](camera-probe.md#preparation):
@@ -1115,8 +1120,10 @@ touch artifacts/camera-hud/l-d4-window-panel.go
 
 Each `touch` is run only for the window that is open, once the companion
 work is ready; the two are listed together here for reference. The
-export notice the camera flows show still says to watch passthrough "for 30
-seconds afterwards", which is the helper's contract text; the window's watch
+export notice the camera flows show says to watch passthrough "for at least
+10 seconds afterwards, 30 seconds on the first run of a displayed step" (the
+owner's sentence of 2026-11-30 in the helper's contract text, which said "for
+30 seconds afterwards" until then); the window's watch
 is the one `--watch-seconds` sets (10 s, or 30 s on a first run). Whether the window and the panel get in
 each other's way in the headset, whether the wearer can press the buttons
 while holding the bottle, and how the window reads at the Frame's scale are

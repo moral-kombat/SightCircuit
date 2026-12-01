@@ -17,8 +17,11 @@ from sightcircuit.hud import native as hud_native  # noqa: E402
 
 HEADER = ROOT / "tools/camera_export_protocol.hpp"
 
-# The wearer-facing notice of camera export v2, unchanged in v3, in full. Changing it is a contract change (the digest follows).
-EXPORT_NOTICE_V2 = (
+# The wearer-facing notice of camera export v3, in full: version 2's text, which version 3 left unchanged, with the
+# watch sentence the owner revised on 2026-11-30 (it said "for 30 seconds afterwards"; the watch rule of 2026-11-28
+# is 10 s after a run, 30 s on the first run of each displayed step). Changing it is a contract change (the digest
+# follows).
+EXPORT_NOTICE_V3 = (
     "sightcircuit-camera-helper --export-frames: activates this client's frame reader for the selected passthrough "
     "cameras and exports their frames, within the frame and time bounds shown below, to the parent process, which runs "
     "object detection on them. Detections are Camera Data. A recognition command saves counts, labels, boxes and "
@@ -27,7 +30,8 @@ EXPORT_NOTICE_V2 = (
     "labels, boxes and timings). Neither saves an image and "
     "neither shows a camera image. No camera control is "
     "written and the recording LED is untouched. The export ends on its bound, on a stop signal, when the headset is "
-    "removed or on standby. Watch passthrough during the run and for 30 seconds afterwards. Type yes to continue.")
+    "removed or on standby. Watch passthrough during the run and for at least 10 seconds afterwards, 30 seconds on "
+    "the first run of a displayed step. Type yes to continue.")
 
 
 class ContractTests(unittest.TestCase):
@@ -54,9 +58,12 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(contract.PARENT_CONFIRMED_FLAG, "--parent-confirmed")
         self.assertTrue(contract.EXPORT_NOTICE.startswith("sightcircuit-camera-helper --export-frames:"))
         self.assertIn("Camera Data", contract.EXPORT_NOTICE)
-        self.assertIn("30 seconds afterwards", contract.EXPORT_NOTICE)
+        # The watch sentence, the owner's of 2026-11-30, and nothing of the one it replaced.
+        self.assertIn(" Watch passthrough during the run and for at least 10 seconds afterwards, 30 seconds on the "
+                      "first run of a displayed step. Type yes to continue.", contract.EXPORT_NOTICE)
+        self.assertNotIn("for 30 seconds afterwards", contract.EXPORT_NOTICE)
         # The whole text, pinned (item L4): one notice true for recognition without display and for display.
-        self.assertEqual(contract.EXPORT_NOTICE, EXPORT_NOTICE_V2)
+        self.assertEqual(contract.EXPORT_NOTICE, EXPORT_NOTICE_V3)
         self.assertNotIn("no image is saved or shown anywhere", contract.EXPORT_NOTICE)  # The v1 sentence.
         self.assertTrue(set(contract.BOUNDED_END_REASONS) <= set(contract.END_REASONS))
         self.assertEqual(contract.DERIVATIONS, {"cpu_linear": "cpu_converted", "gpu_convert": "gpu_converted"})

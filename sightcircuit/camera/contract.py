@@ -85,7 +85,10 @@ PARENT_CONFIRMED_FLAG = "--parent-confirmed"  # Accepted by the helper only toge
 # clause was revised on 2026-11-25 (owner decision B of work-order item B5): what a display command shows is the names of
 # detected objects, with approximate arrows or as boxes drawn around them. A helper built before that prints
 # the earlier notice and carries the earlier digest; nothing compares the digest at run time, so rebuilding it
-# before its next use is the operator's step (docs/reference/camera-helper.md, "Build").
+# before its next use is the operator's step (docs/reference/camera-helper.md, "Build"). The watch sentence was
+# revised on 2026-11-30 (owner decision of that day, after the watch rule of 2026-11-28: 10 s after a run, 30 s
+# on the first run of each displayed step); it said "for 30 seconds afterwards". Again the digest moved, the
+# layout and the protocol version (3) did not, and a helper built before it is rebuilt before its next use.
 EXPORT_NOTICE = (
     "sightcircuit-camera-helper --export-frames: activates this client's frame reader for the selected passthrough "
     "cameras and exports their frames, within the frame and time bounds shown below, to the parent process, which runs "
@@ -95,7 +98,8 @@ EXPORT_NOTICE = (
     "labels, boxes and timings). Neither saves an image and "
     "neither shows a camera image. No camera control is "
     "written and the recording LED is untouched. The export ends on its bound, on a stop signal, when the headset is removed or on standby. Watch "
-    "passthrough during the run and for 30 seconds afterwards. Type yes to continue.")
+    "passthrough during the run and for at least 10 seconds afterwards, 30 seconds on the first run of a displayed "
+    "step. Type yes to continue.")
 # End reasons that complete a run the operator asked for; every other reason is a failure of the helper's.
 BOUNDED_END_REASONS = ("max_seconds", "max_frames", "stop_signal")
 CAMERA_INDICES = (0, 1)

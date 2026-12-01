@@ -77,9 +77,13 @@ scope page records them when the planner updates it:
 
 1. **Passthrough rule.** The owner approves Phase A and Phase B separately.
    Any change the wearer sees in passthrough during a probe or in the
-   30 seconds after it counts as a disturbance: grey, a freeze, black, a
+   10 seconds after it counts as a disturbance: grey, a freeze, black, a
    stutter or a colour shift. One disturbance stops the SDK track until the
-   owner reopens it.
+   owner reopens it. The watch after a probe was 30 seconds as the owner
+   gave this rule on 2026-11-09; it is 10 seconds since the owner's
+   decision of 2026-11-28 ([scope](../poc-scope.md#architecture-decisions-2026-11-07)),
+   which keeps 30 seconds only for the first run of each displayed step,
+   and a probe shows nothing.
 2. **Gate classification.** The helper's no-pixel probe modes are uses outside
    the live-input gate, in the E48 pattern; the gates are unchanged.
 3. **Consent under the agreement.** Counts, labels, boxes, timings and format
@@ -275,7 +279,7 @@ the phase; nothing in them needs the owner's Camera Switch change.
    tracking normal or not;
    the red LED on or off before, during and after; any green input
    ([E59](../status.md#e59-arcturus-green-input-recurrence-and-operator-recovery)).
-   They watch during the run and for 30 seconds after the helper exits.
+   They watch during the run and for 10 seconds after the helper exits.
 
 ## Phase A: connect, handshake and control state, reader never activated
 
@@ -310,7 +314,7 @@ The helper prints its notice and `Type yes to continue:` on the terminal:
 
 > sightcircuit-camera-helper --hello: connects to the camera service; the
 > reader stays off; no frames are read; watch passthrough during the run and
-> for 30 seconds afterwards; this helper writes no file.
+> for at least 10 seconds afterwards; this helper writes no file.
 
 Type `yes` exactly (anything else, including `y` or `YES`, is
 `confirmation_declined`, exit 5, with no SDK call made). The helper then
@@ -321,13 +325,13 @@ record. A clean run lasts well under a second on the cloud fake; its duration
 on the Frame is unmeasured. The frame reader is never enabled:
 `reader_activated` is false in the final record.
 
-During the run and for 30 seconds after the helper exits, the wearer watches
+During the run and for 10 seconds after the helper exits, the wearer watches
 passthrough and says at once if anything changes. Ctrl-C (or SIGTERM over SSH)
 is collected between SDK calls, never during one, and ends the run with the
 disconnect done and exit 130.
 
 **Stop rule.** Any change the wearer sees in passthrough, in the run or in the
-30 seconds after (grey, a freeze, black, a stutter or a colour shift), is a
+10 seconds after (grey, a freeze, black, a stutter or a colour shift), is a
 disturbance under the owner's passthrough rule, and one disturbance stops the
 SDK track until the owner reopens it. Keep the run directory, follow the G2
 recovery procedure if passthrough does not return on its own, and report; do
@@ -371,8 +375,8 @@ The notice for this mode names the bounds it was given:
 > Metadata only; no images are read; this helper writes no file; anything you
 > redirect or publish falls under the owner's consent decision (licence
 > section 3.2); if you remove the headset during the run, metadata reading
-> continues until the time bound. Watch passthrough during the run and for 30
-> seconds afterwards.
+> continues until the time bound. Watch passthrough during the run and for at
+> least 10 seconds afterwards.
 
 What the command passes, and why:
 
@@ -415,12 +419,12 @@ last frame set that returned no frame), in the `outcome` records' pass numbers
 and in `outcome_counts`. A standby that resumes with a changed format or a
 sequence jump shows in `format_changed`, `first_format_change` and
 `sequence_gaps`. The wearer puts the headset back on after the helper exits
-and watches passthrough for the 30 seconds as before; the operator records
+and watches passthrough for the 10 seconds as before; the operator records
 what passthrough did on re-donning. The helper does not and cannot read a
 proximity or standby signal; it only reports what the acquire calls returned.
 
 **Stop rule.** As in Phase A: any change the wearer sees in passthrough in
-either run or in the 30 seconds after is a disturbance, and one disturbance
+either run or in the 10 seconds after is a disturbance, and one disturbance
 stops the SDK track until the owner reopens it; do not run the second run
 after a disturbance in the first.
 
@@ -433,7 +437,7 @@ after a disturbance in the first.
 | `3`, `camera_busy` | Another client holds the cameras (`Result_ClientAlreadyConnected`) or the reader was refused (`Result_ResourceDenied`); the helper never takes over | Keep the report; find and close the other client (the Arcturus app, usually). A run after that is its own device step |
 | `4`, `protocol_mismatch` | The service's protocol version is not the one the vendored headers declare | Keep the report; the SDK release or the runtime changed, and the lane's code must be reviewed before any rerun |
 | `1`, `transport_lost`, `provider_unreachable`, `invalid_metadata` or `helper_error` | The socket failed or closed, the service was not reachable, or a count in the reply exceeded the protocol bounds (nothing beyond the checked counts was read) | Keep the report; `reader_deactivated` may read `session_closed` and `cleanup_ok` false after a transport loss, which means the service closed the session, not that the reader is known off |
-| `124`, `watchdog_expired` | An SDK call hung; the pre-built final record is all there is, and the reader state is unknown | Keep the report; the wearer watches the full 30 s; no rerun in the sitting |
+| `124`, `watchdog_expired` | An SDK call hung; the pre-built final record is all there is, and the reader state is unknown | Keep the report; the wearer watches the full 10 s; no rerun in the sitting |
 | `130`, `cancelled` | Stopped by Ctrl-C or SIGTERM between SDK calls, with cleanup done | Keep the report; note why it was stopped |
 | `5`, `confirmation_required`, `confirmation_declined`, `runtime_dir_missing`, `helper_already_running`, `lock_open_failed`, `lock_failed`, `watchdog_unavailable` | Refused before any SDK call | Fix the terminal, the runtime directory or the leftover helper; the camera was not touched, so the run can be repeated under the same approval |
 | `64`, `invalid_arguments` | A flag or bound was wrong; no prompt, no lock, no SDK call | Correct the command; same approval |
@@ -501,7 +505,7 @@ claim, in `owner-notes.txt` in the run directory and in the hand-off:
 | Field | Values |
 | --- | --- |
 | `passthrough_during_run` | `unchanged`, `grey`, `frozen`, `black`, `stutter`, `colour_shift`, `other: <words>`, with start and end times relative to `started.txt`; anything but `unchanged` is a disturbance under the owner's rule |
-| `passthrough_after_30s` | the same vocabulary for the 30 seconds after the helper exited |
+| `passthrough_after_30s` | the same vocabulary for the watch after the helper exited, 10 seconds since 2026-11-28 (the field keeps the name it had when the watch was 30 seconds) |
 | `tracking` | `normal` or `<words>`, with times |
 | `red_led_before`, `red_led_during`, `red_led_after` | `on`, `off`, `not_checked`; the `controls` records' `red_recording_led_enabled` is the software reading beside it, not a substitute |
 | `green_input` | `none` or the time it appeared |
@@ -511,7 +515,7 @@ claim, in `owner-notes.txt` in the run directory and in the hand-off:
 
 ## Baselines after
 
-After each run and the 30-second watch, take the baseline record and the G2
+After each run and the 10-second watch, take the baseline record and the G2
 log-watch counts again and record the differences against the "before" set.
 A camera-ownership request, a colour-camera disconnect and reconnect, or an
 IPE failure in the run window is a device fact to record, whatever passthrough
