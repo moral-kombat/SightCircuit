@@ -2225,6 +2225,16 @@ class LayoutBindingTests(ScopeCase):
         self.assertEqual(entry.count('const bool marker=mode=="--validate-calibration-marker";'), 1)
         self.assertEqual(re.findall(r"stream\(overlay,(.*?),\s*report\);", entry, re.S),
                          ["validate ? StreamMode::Validation : StreamMode::FixedHud"])
+        # The closed list above reads whole option words, so a mode compared piecewise (adjacent string literals,
+        # or a test on part of the word) would pass it and reach the runtime as the fixed HUD does. So the words
+        # the entry point compares ``mode`` with, adjacent literals joined, are a closed set too, and so is the
+        # number of times it reads ``mode`` at all: any new use of it needs this test changed.
+        code = re.sub(r"//[^\n]*", "", entry)
+        compared = {"".join(re.findall(r'"([^"]*)"', literals))
+                    for literals in re.findall(r'\bmode\s*==\s*((?:"[^"]*"\s*)+)', code)}
+        self.assertEqual(compared, {"--fixed-hud", "--headset-view-record", "--help", "--render-calibration-marker",
+                                    "--validate-calibration-marker", "--validate-stdin"})
+        self.assertEqual(len(re.findall(r"\bmode\b", code)), 15)
         # Beside the scan, the two launching clients each refuse real output before their one launch.
         tree = ast.parse((ROOT / "sightcircuit/hud/marker.py").read_text())
         start = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "start_marker")

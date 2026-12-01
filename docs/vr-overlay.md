@@ -46,11 +46,11 @@ implementation and native validation passed
 ([E69](status.md#e69-offline-edge-hud-and-native-mask-validation)); actual
 mapping/calibration, head-motion leakage and physical VR expiry remain pending.
 The tile is 320 x 128 with up to three names/arrows and no scene video; fixed
-geometry/opacity and expiring transport remain validation-only from Python. The bridge
-rejects expiring packets in every real output mode except the cloud-checked
+geometry/opacity and expiring transport remain validation-only from Python. The bridge's
+one mode that shows anything (since L24) is the cloud-checked
 [`--fixed-hud`](reference/overlay.md#fixed-hud-mode-work-order-item-l7-2026-11-16), which
-`sightcircuit/observed_frames.py`'s `ObservedFrameClient` starts for `camera_hud` under a one-run scope record
-(since L24 it is also the bridge's only mode that shows anything). The former test panel (removed, L24) used different
+`sightcircuit/observed_frames.py`'s `ObservedFrameClient` starts for `camera_hud` under a one-run scope record;
+it takes observed frames, each with its deadline, and rejects the plain expiring packet, which stays validation-only. The former test panel (removed, L24) used different
 marker geometry and cannot qualify HUD mapping or physical expiry; synchronous
 VR calls also prevent an absolute deadline guarantee. A later separate
 [marker-only harness](status.md#e70-offline-marker-only-harness) now generates the
