@@ -2,7 +2,7 @@
 // units share. overlay_bridge.cpp holds main() (argument parsing and the
 // connect, run, cleanup, report sequence); the four units are
 //   overlay_bridge_lifecycle.cpp  the stop flag, the watchdog phases, connect and close
-//   overlay_bridge_rendering.cpp  settings decoding, the test and marker images, upload, show and hide
+//   overlay_bridge_rendering.cpp  settings decoding, the marker image, upload, show and hide
 //   overlay_bridge_reporting.cpp  every protocol line: events, the watchdog message, the final report
 //   overlay_bridge_sensing.cpp    the clock, the stdin protocol, runtime events and visibility queries
 // Each Overlay member below names the unit that defines it. Shared helpers with
@@ -225,7 +225,6 @@ Settings hud_settings();
 // The placement of a named fixed layout, from the generated contract alone (item B3).
 Settings layout_settings(const sightcircuit_overlay::FixedLayout& layout);
 Settings marker_settings();
-std::vector<std::uint8_t> pattern();
 std::vector<std::uint8_t> calibration_marker(Json::Value& description, const Settings& applied);
 int render_marker(int argc, char* argv[]);
 
@@ -245,7 +244,6 @@ void describe_validation_layout(Json::Value& report, const sightcircuit_overlay:
 // layout is the layout named at launch, or null; the ready line then carries its name as layout_id.
 void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64_t marker_deadline_ns,
                 const sightcircuit_overlay::FixedLayout* layout = nullptr);
-void emit_test_panel_submitted(int seconds, bool api_visible);
 void emit_frame_expired(const ExpiryRecord& record);
 void emit_first_frame(bool validate, std::uint32_t width, std::uint32_t height);
 // One line per observed frame (work-order item L8): frame_presented once its pixels are presented (in real

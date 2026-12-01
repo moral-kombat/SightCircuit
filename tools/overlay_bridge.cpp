@@ -29,7 +29,7 @@ int main(int argc, char* argv[]) {
     const bool validate=mode=="--validate-stdin" || mode=="--validate-calibration-marker";
     const bool view_record=mode=="--headset-view-record";
     const bool fixed_hud=mode=="--fixed-hud";
-    const bool runtime_mode=mode=="--test-panel" || mode=="--stdin" || mode=="--calibration-marker" || fixed_hud;
+    const bool runtime_mode=mode=="--stdin" || mode=="--calibration-marker" || fixed_hud;
     bool background_only=false;
     int seconds=10;
     try {
@@ -60,12 +60,10 @@ int main(int argc, char* argv[]) {
             seconds=std::stoi(argv[3],&used);
             if (used!=std::strlen(argv[3]) || seconds<contract::kMarkerMinSeconds || seconds>contract::kMarkerMaxSeconds)
                 throw std::runtime_error("seconds_out_of_range");
-        } else if (mode=="--test-panel" && argc==4 && std::string(argv[2])=="--seconds") {
-            std::size_t used=0;
-            seconds=std::stoi(argv[3],&used);
-            if (used!=std::strlen(argv[3]) || seconds<1 || seconds>30) throw std::runtime_error("seconds_out_of_range");
-        } else if (!(argc==2 && (mode=="--test-panel" || mode=="--stdin" || mode=="--validate-stdin" || fixed_hud))) {
-            throw std::runtime_error("Choose --test-panel or --stdin; --help shows usage");
+        } else if (!(argc==2 && (mode=="--stdin" || mode=="--validate-stdin" || fixed_hud))) {
+            // The former --test-panel mode is removed (work-order item L24): it showed a test pattern in the
+            // headset with no one-run scope record, and no step needs it. It is an unknown mode like any other.
+            throw std::runtime_error("Choose --stdin, --validate-stdin or --fixed-hud; --help shows usage");
         }
     } catch (const std::exception& error) {
         report["event"]=argc==1 ? "not_run" : "error";
@@ -157,17 +155,6 @@ int main(int argc, char* argv[]) {
             // The timer ended with a request still pending: it is reported missing, fail closed.
             overlay.settle_visibility(monotonic_ns(), true);
             report["visibility_events_missing"]=overlay.visibility_events_missing;
-        } else if (mode=="--test-panel") {
-            auto pixels=pattern();
-            overlay.frame(256,128,pixels.data());
-            report["frames_submitted"]=1U;
-            emit_test_panel_submitted(seconds,overlay.api->IsOverlayVisible(overlay.handle));
-            const auto deadline=Clock::now()+std::chrono::seconds(seconds);
-            while (Clock::now()<deadline) {
-                lifecycle::rearm_watchdog(kWatchdogStallSeconds);
-                if (stopping) throw Stopped{};
-                overlay.events(); std::this_thread::sleep_for(std::chrono::milliseconds(16));
-            }
         } else stream(overlay,validate ? StreamMode::Validation : fixed_hud ? StreamMode::FixedHud : StreamMode::Replay,
                       report);
         report["status"]=marker ? (validate ? "validated_marker" : "marker_complete") : (validate ? "validated" : "closed");

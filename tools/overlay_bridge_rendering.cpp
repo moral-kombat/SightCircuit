@@ -1,10 +1,9 @@
-// Overlay bridge, rendering unit: settings decoding and bounds, the test
-// pattern and the calibration marker, the SetOverlayRaw upload, show and hide,
+// Overlay bridge, rendering unit: settings decoding and bounds, the
+// calibration marker, the SetOverlayRaw upload, show and hide,
 // and the validation-only --render-calibration-marker mode. Every size,
 // position, gray level, corner id, limit and default comes from the generated
 // contract header; this unit keeps no copy of those values.
 #include "overlay_bridge.hpp"
-#include <array>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
@@ -140,27 +139,6 @@ bool Overlay::settle_withdrawal(Withdrawal& withdrawal, std::uint64_t now) noexc
     return (withdrawal.api_hidden_ns && withdrawal.hidden_event_ns) ||
            now >= withdrawal.hide_returned_ns + contract::kVisibilityEventBoundNs;
 }
-std::vector<std::uint8_t> pattern() {
-    constexpr unsigned w=256,h=128;
-    std::vector<std::uint8_t> image(w*h*4,255);
-    for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
-        const auto p=(y*w+x)*4;
-        image[p]=x<w/2 ? (y<h/2 ? 220 : 40) : (y<h/2 ? 40 : 220);
-        image[p+1]=x<w/2 ? 40 : 220;
-        image[p+2]=y<h/2 ? 40 : (x<w/2 ? 220 : 40);
-        if (x%32==0 || y%32==0) image[p]=image[p+1]=image[p+2]=100;
-    }
-    const std::array<std::array<unsigned,7>,3> letters{{
-        {{31,4,4,4,4,4,4}},{{14,17,17,17,17,17,14}},{{30,17,17,30,16,16,16}}
-    }};
-    for (unsigned c=0;c<3;++c) for (unsigned y=0;y<7;++y) for (unsigned x=0;x<5;++x)
-        if (letters[c][y] & (1U<<(4-x))) for (unsigned dy=0;dy<3;++dy) for (unsigned dx=0;dx<3;++dx) {
-            const auto p=(((y*3+8+dy)*w)+(c*18+x*3+102+dx))*4;
-            image[p]=image[p+1]=image[p+2]=255;
-        }
-    return image;
-}
-
 std::vector<std::uint8_t> calibration_marker(Json::Value& description, const Settings& applied) {
     // Every size, position, gray level and corner id comes from the generated
     // contract, which sightcircuit.hud.observation.marker_template also uses.

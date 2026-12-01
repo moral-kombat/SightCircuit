@@ -2203,6 +2203,24 @@ class LayoutBindingTests(ScopeCase):
         # Work-order item L24 (owner, 2026-11-29): camera_hud under a one-run record is the only way to show
         # anything. What the scan catches is stated in ``route_violations``; RouteGuardTests holds it to mutations.
         self.assertEqual(route_violations(*tree_sources()), [])
+        # The bridge itself (the units the manifest pins, and its build) has no test panel since L24: no unit
+        # names the mode, the pattern it drew or its line, and the build script makes one build of one binary.
+        for path in (*manifest.NATIVE_SOURCES, "scripts/build_overlay_bridge.sh", "scripts/build_openvr_tool.sh"):
+            text = (ROOT / path).read_text()
+            for absent in ('"--test-panel"', "test_panel_submitted", "pattern()"):
+                self.assertNotIn(absent, text, path)
+        self.assertEqual((ROOT / "scripts/build_overlay_bridge.sh").read_text().count("build_openvr_tool.sh"), 1)
+        # A denylist of three texts would pass a re-spelled or a new mode, so the option words the bridge's units
+        # spell are a closed list, and the modes that reach the runtime are the one line below: a new native
+        # mode, or one more mode that connects, needs this test changed.
+        spelled = {word for path in manifest.NATIVE_SOURCES
+                   for word in re.findall(r'"(--[A-Za-z0-9-]*)', (ROOT / path).read_text())}
+        self.assertEqual(spelled, {
+            "--allow-calibration-output", "--allow-runtime-query", "--calibration-marker", "--connect-as",
+            "--fixed-hud", "--headset-view-record", "--help", "--layout", "--render-calibration-marker",
+            "--seconds", "--stdin", "--validate-calibration-marker", "--validate-stdin"})
+        self.assertEqual((ROOT / "tools/overlay_bridge.cpp").read_text().count(
+            'const bool runtime_mode=mode=="--stdin" || mode=="--calibration-marker" || fixed_hud;'), 1)
         # Beside the scan, the two launching clients each refuse real output before their one launch.
         tree = ast.parse((ROOT / "sightcircuit/hud/marker.py").read_text())
         start = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "start_marker")
