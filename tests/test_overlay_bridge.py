@@ -75,20 +75,22 @@ class OverlayBridgeTests(unittest.TestCase):
                 self.assertFalse(messages[-1]["runtime_initialized"])
 
     def test_default_and_invalid_arguments_never_initialize_runtime(self):
-        for args, expected in (([], 3), (["--unknown"], 64),
-                               (["--test-panel", "--seconds", "0"], 64)):
+        # The former --test-panel mode is removed (work-order item L24): every spelling of it is an unknown mode.
+        for args, expected in (([], 3), (["--unknown"], 64), (["--test-panel"], 64),
+                               (["--test-panel", "--seconds", "1"], 64), (["--test-panel", "--seconds", "0"], 64),
+                               (["--test-panel", "--connect-as", "background"], 64)):
             with self.subTest(args=args):
                 result, messages = self.run_bridge(*args)
                 self.assertEqual(result.returncode, expected)
                 self.assertFalse(messages[-1]["runtime_initialized"])
 
     def test_missing_runtime_is_named(self):
-        result, messages = self.run_bridge("--test-panel", "--seconds", "1")
+        result, messages = self.run_bridge("--stdin")
         self.assertEqual(result.returncode, 1)
         self.assertEqual(messages[-1]["error"], "vrserver_not_running:VRInitError_Init_PathRegistryNotFound")
         self.assertEqual(messages[-1]["frames_submitted"], 0)
 
-    RUNTIME_MODES = (("--test-panel",), ("--test-panel", "--seconds", "1"), ("--stdin",), ("--fixed-hud",),
+    RUNTIME_MODES = (("--stdin",), ("--fixed-hud",),
                      ("--calibration-marker", "--seconds", "3", "--allow-calibration-output"))
 
     def fake_installed_runtime(self):
@@ -338,11 +340,12 @@ class FixedHudModeTests(unittest.TestCase):
         self.assertIs(hud["frames_without_observation_accepted"], False)
         self.assertEqual(hud["observation_future_tolerance_ns"], OBSERVATION_FUTURE_TOLERANCE_NS)
         # No other mode carries the record.
-        for arguments in (("--stdin",), ("--validate-stdin",), ("--test-panel",)):
+        for arguments in (("--stdin",), ("--validate-stdin",)):
             self.assertNotIn("fixed_hud", self.run_bridge(*arguments)[1][-1], arguments)
         usage = subprocess.run([str(DEFAULT_BRIDGE), "--help"], env=self.env, capture_output=True,
                                timeout=5).stdout.decode()
         self.assertIn("sightcircuit-overlay-bridge --fixed-hud", usage)
+        self.assertNotIn("--test-panel", usage)  # Removed (L24).
 
     @unittest.skipUnless(DEFAULT_BRIDGE.is_file(), "Build scripts/build_overlay_bridge.sh first")
     def test_the_validation_stream_is_unchanged_and_carries_no_fixed_hud_rule(self):

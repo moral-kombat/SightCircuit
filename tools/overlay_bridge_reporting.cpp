@@ -32,8 +32,7 @@ std::string usage_text() {
     const auto marker_seconds=std::to_string(contract::kMarkerMinSeconds)+".."+
                               std::to_string(contract::kMarkerMaxSeconds);
     std::ostringstream usage;
-    usage << "Usage: sightcircuit-overlay-bridge --test-panel [--seconds 1..30]\n"
-                 "       sightcircuit-overlay-bridge --stdin\n"
+    usage << "Usage: sightcircuit-overlay-bridge --stdin\n"
                  "       sightcircuit-overlay-bridge --fixed-hud (observed, expiring HUD tiles only; fixed placement)\n"
                  "       sightcircuit-overlay-bridge --validate-stdin (no OpenVR calls)\n"
                  "       sightcircuit-overlay-bridge --validate-calibration-marker --seconds " << marker_seconds << "\n"
@@ -127,12 +126,6 @@ void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64
     ready["runtime_initialized"]=!validate; ready["overlay_interface"]=vr::IVROverlay_Version;
     if (marker) ready["display_deadline_ns"]=Json::UInt64(marker_deadline_ns);
     emit(ready);
-}
-void emit_test_panel_submitted(int seconds, bool api_visible) {
-    Json::Value shown;
-    shown["event"]="test_panel_submitted"; shown["seconds"]=seconds;
-    shown["api_visible"]=api_visible;
-    emit(shown);
 }
 void emit_frame_expired(const ExpiryRecord& record) {
     Json::Value event;

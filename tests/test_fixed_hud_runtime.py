@@ -601,13 +601,21 @@ class FixedHudRuntimeTests(unittest.TestCase):
         self.assertLess(elapsed, BRIDGE_EXIT_SECONDS)
         self.assert_paced(fake_vrclient.calls(run.log), report)
 
-    def test_the_test_panel_retires_paced_too(self):
-        env = {**os.environ, **self.runtime_env, "FAKE_VR_LOG": str(Path(self.directory.name) / "panel.jsonl")}
-        result = run_process([str(DEFAULT_BRIDGE), "--test-panel", "--seconds", "1"], capture_output=True,
-                                text=True, env=env, timeout=30)
-        report = json.loads(result.stdout.splitlines()[-1])
-        self.assertEqual((result.returncode, report["destroy_returned_ok"]), (0, True), report)
-        self.assert_paced(fake_vrclient.calls(Path(env["FAKE_VR_LOG"])), report)
+    def test_the_removed_test_panel_reaches_no_runtime_call(self):
+        # The test panel's paced retirement was checked here (L23) until the mode was removed (L24): on the same
+        # fake runtime, every spelling of it is now an unknown mode, refused before any OpenVR call. The fake
+        # logs a connect (Init, the interface lookups, Cleanup) only when asked, so it is asked here.
+        env = {**os.environ, **self.runtime_env, "FAKE_VR_LOG": str(Path(self.directory.name) / "panel.jsonl"),
+               "FAKE_VR_LOG_SYSTEM": "1"}
+        for arguments in (("--test-panel", "--seconds", "1"), ("--test-panel",)):
+            with self.subTest(arguments=arguments):
+                result = run_process([str(DEFAULT_BRIDGE), *arguments], capture_output=True, text=True, env=env,
+                                     timeout=30)
+                report = json.loads(result.stdout.splitlines()[-1])
+                self.assertEqual((result.returncode, report["exit_code"], report["runtime_initialized"]),
+                                 (64, 64, False), report)
+                self.assertEqual(report["frames_submitted"], 0)
+        self.assertEqual(fake_vrclient.calls(Path(env["FAKE_VR_LOG"])), [])
 
     def test_each_visibility_request_says_when_its_api_reading_turned_and_the_client_summarises_it(self):
         # The Frame's report kept only counts for the hidden and shown events (E108, E109): each request now has a
