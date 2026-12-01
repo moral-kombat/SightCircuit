@@ -196,8 +196,9 @@ def window_notice(notice, *, last=True):
 
 
 # ---- the paired window's last page (work-order item L20, part 2) ----------------------------------------------------
-# PROPOSED, NOT APPROVED: put to the owner by the coordinator with PR #142's pages (final proposed wording,
-# the coordinator's of 2026-12-01). The canary and the targets by window
+# Approved by the owner on 2026-12-01 ("Yes, approve them (Recommended)"; the scope row "The paired page of the
+# canary and the alignment targets by window (2026-12-01)"), as the coordinator put it with PR #142's pages. The
+# canary and the targets by window
 # put a camera run without display beside the display under one Start, so three sentences of the display's approved
 # notice, shown on the page in front of that Start, would be false of what Start does: that no camera is opened, that
 # nothing but this run's report is saved, and that Start starts this one run. ``paired_window_notice`` derives the
@@ -241,7 +242,7 @@ PAIRED_REPLACED = {"picture": ("It is a public test picture", "Nothing is saved 
 def paired_window_notice(notice):
     """The paired window's last page for ``notice`` (``SYNTHETIC_PICTURE_NOTICE`` or ``SYNTHETIC_TARGETS_NOTICE``):
     its window variant with the camera sentence, the saving sentence and the Start sentence replaced, each found
-    exactly once, else ``ValueError``. Proposed to the owner (see above)."""
+    exactly once, else ``ValueError``. Approved by the owner on 2026-12-01 (see above)."""
     kind = {SYNTHETIC_PICTURE_NOTICE: "picture", SYNTHETIC_TARGETS_NOTICE: "targets"}.get(notice)
     if kind is None:
         raise ValueError("only the canary's and the targets' notices have a paired page")
@@ -270,7 +271,7 @@ def paired_page(notice, kind):
 
 def paired_bounds(display_bounds, camera_bounds_line):
     """The paired page's bounds line: the display's (``synthetic_bounds``, without its ", no camera") and the camera
-    run's (``camera_bounds``). Proposed to the owner with the page."""
+    run's (``camera_bounds``). Approved by the owner with the page (2026-12-01)."""
     if not display_bounds.endswith(", no camera."):
         raise ValueError("the display's bounds line no longer ends with its camera clause")
     return (f"Bounds of this run: {display_bounds.removesuffix(', no camera.')}. Bounds of the camera run beside it, "

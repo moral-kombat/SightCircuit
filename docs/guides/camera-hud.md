@@ -1165,8 +1165,8 @@ applies; what part 2 adds:
   display's approved notice in its window variant with three sentences
   replaced because Start there also starts the camera run and saves a
   second report (that no camera is opened, what is saved, and what Start
-  starts; `confirmation.paired_window_notice`, proposed to the owner and not
-  yet approved), then what will happen and a bounds line naming both runs. Start comes on only once every page has been
+  starts; `confirmation.paired_window_notice`, approved by the owner on
+  2026-12-01), then what will happen and a bounds line naming both runs. Start comes on only once every page has been
   read to its end, after the dwell and, with `--hold-start`, the release.
 - **Start starts the display first.** Pressing Start starts the display
   half: its worker verifies and consumes the record and launches the bridge.

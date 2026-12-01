@@ -958,7 +958,7 @@ helper's ready was accepted, or the half was started and its end is
 unconfirmed), and false when the half was refused or failed before that; the top-level `camera_derived` stays about
 what the panel showed and is false by construction. The second notice page
 is `confirmation.paired_window_notice`, derived from the approved notice
-(proposed to the owner, not approved).
+(approved by the owner on 2026-12-01: [scope](../poc-scope.md#architecture-decisions-2026-11-07), the row "The paired page of the canary and the alignment targets by window").
 
 Since the review of #133 the camera flows are timelines that carry their
 rows (`display_guide.TIMELINES`: L-D4's three turns away and the removal,

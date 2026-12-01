@@ -1594,7 +1594,7 @@ def window_config(prepared, flow, worker_argv, *, hold=None, watch_seconds=displ
     pages, bounds, companion, prefix = window_notices(prepared.notices), prepared.bounds, None, "Bounds: "
     if camera is not None:
         # Part 2: the camera half's export notice first (ending with Next), then the paired page derived from the
-        # display's approved notice (``confirmation.paired_window_notice``, proposed to the owner), with both runs'
+        # display's approved notice (``confirmation.paired_window_notice``, approved by the owner on 2026-12-01), with both runs'
         # bounds on one line that names them.
         (notice,) = prepared.notices
         pages = (confirmation.window_notice(contract.EXPORT_NOTICE, last=False),
