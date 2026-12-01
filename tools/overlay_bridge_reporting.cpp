@@ -32,17 +32,16 @@ std::string usage_text() {
     const auto marker_seconds=std::to_string(contract::kMarkerMinSeconds)+".."+
                               std::to_string(contract::kMarkerMaxSeconds);
     std::ostringstream usage;
-    usage << "Usage: sightcircuit-overlay-bridge --stdin\n"
-                 "       sightcircuit-overlay-bridge --fixed-hud (observed, expiring HUD tiles only; fixed placement)\n"
+    usage << "Usage: sightcircuit-overlay-bridge --fixed-hud (observed, expiring HUD tiles only; fixed placement)\n"
                  "       sightcircuit-overlay-bridge --validate-stdin (no OpenVR calls)\n"
-                 "       sightcircuit-overlay-bridge --validate-calibration-marker --seconds " << marker_seconds << "\n"
-                 "       sightcircuit-overlay-bridge --calibration-marker --seconds " << marker_seconds <<
-                 " --allow-calibration-output\n"
+                 "       sightcircuit-overlay-bridge --validate-calibration-marker --seconds " << marker_seconds <<
+                 " (no OpenVR calls)\n"
                  "       sightcircuit-overlay-bridge --render-calibration-marker NEW_RGBA_FILE (no OpenVR calls)\n"
                  "       sightcircuit-overlay-bridge --headset-view-record --allow-runtime-query (read-only, Background only)\n"
-                 "Runtime modes join an already running SteamVR only: a Background probe comes first and\n"
-                 "never starts a vrserver. A SIGALRM watchdog ends a stalled step with one JSON error.\n"
-                 "A runtime mode may end with --connect-as overlay (default) or --connect-as background,\n"
+                 "--fixed-hud is the one mode that shows anything; it joins an already running SteamVR only: a\n"
+                 "Background probe comes first and never starts a vrserver. A SIGALRM watchdog ends a stalled step\n"
+                 "with one JSON error. Python starts it only under a one-run scope record (camera_hud).\n"
+                 "--fixed-hud may end with --connect-as overlay (default) or --connect-as background,\n"
                  "which keeps the Background client and never connects as Overlay (device check, opt-in).\n"
                  "--fixed-hud takes 320x128 observed frames (opcode 6), visibility requests and stop; it hides the tile\n"
                  "itself at each frame's deadline and refuses settings and every other frame.\n"

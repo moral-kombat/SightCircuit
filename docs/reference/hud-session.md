@@ -129,9 +129,9 @@ a named reason in the run report's `session_tokens.undeclared`.
 
 **No native reporter yet.** The Python observer has an event schema, but
 the bridge (`tools/overlay_bridge*.cpp`) does not emit those tracking events. The bridge's real
-`--stdin` mode is the confirmed replay-panel path ([E47](../evidence/e047.md)),
-and it is the pinned bridge of the next G3 checkpoint. A reporter would add
-OpenVR property, pose and event reads to both, unchecked on a device. The
+`--stdin` mode was the confirmed replay-panel path ([E47](../evidence/e047.md))
+until L24 removed it from the binary (2026-12-01). A reporter would add
+OpenVR property, pose and event reads to the bridge, unchecked on a device. The
 fake-dispatch fixture covers helpers that need no OpenVR: packet decoding,
 deadlines and teardown order. What a reporter must get right is runtime
 behaviour: which events an overlay client receives on Frame, and what the

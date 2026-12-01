@@ -2219,12 +2219,26 @@ class LayoutBindingTests(ScopeCase):
         # mode, or one more mode that connects, needs this test changed.
         spelled = {word for path in manifest.NATIVE_SOURCES
                    for word in re.findall(r'"(--[A-Za-z0-9-]*)', (ROOT / path).read_text())}
+        # Since the third part of L24 the bridge spells neither --stdin, nor the marker's real mode, nor its opt-in
+        # word: --fixed-hud is the one mode that reaches the runtime.
         self.assertEqual(spelled, {
-            "--allow-calibration-output", "--allow-runtime-query", "--calibration-marker", "--connect-as",
-            "--fixed-hud", "--headset-view-record", "--help", "--layout", "--render-calibration-marker",
-            "--seconds", "--stdin", "--validate-calibration-marker", "--validate-stdin"})
-        self.assertEqual((ROOT / "tools/overlay_bridge.cpp").read_text().count(
-            'const bool runtime_mode=mode=="--stdin" || mode=="--calibration-marker" || fixed_hud;'), 1)
+            "--allow-runtime-query", "--connect-as", "--fixed-hud", "--headset-view-record", "--help", "--layout",
+            "--render-calibration-marker", "--seconds", "--validate-calibration-marker", "--validate-stdin"})
+        entry = (ROOT / "tools/overlay_bridge.cpp").read_text()
+        self.assertEqual(entry.count("const bool runtime_mode=fixed_hud;"), 1)
+        self.assertEqual(entry.count('const bool marker=mode=="--validate-calibration-marker";'), 1)
+        self.assertEqual(re.findall(r"stream\(overlay,(.*?),\s*report\);", entry, re.S),
+                         ["validate ? StreamMode::Validation : StreamMode::FixedHud"])
+        # The closed list above reads whole option words, so a mode compared piecewise (adjacent string literals,
+        # or a test on part of the word) would pass it and reach the runtime as the fixed HUD does. So the words
+        # the entry point compares ``mode`` with, adjacent literals joined, are a closed set too, and so is the
+        # number of times it reads ``mode`` at all: any new use of it needs this test changed.
+        code = re.sub(r"//[^\n]*", "", entry)
+        compared = {"".join(re.findall(r'"([^"]*)"', literals))
+                    for literals in re.findall(r'\bmode\s*==\s*((?:"[^"]*"\s*)+)', code)}
+        self.assertEqual(compared, {"--fixed-hud", "--headset-view-record", "--help", "--render-calibration-marker",
+                                    "--validate-calibration-marker", "--validate-stdin"})
+        self.assertEqual(len(re.findall(r"\bmode\b", code)), 15)
         # Beside the scan, the two launching clients each refuse real output before their one launch.
         tree = ast.parse((ROOT / "sightcircuit/hud/marker.py").read_text())
         start = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "start_marker")
@@ -2250,6 +2264,9 @@ class LayoutBindingTests(ScopeCase):
 
 # The route guard of work-order item L24. It reads every Python file under sightcircuit/ and scripts/ and every
 # shell script under scripts/, and compares what each does toward the bridge with the lists below.
+# The bridge's real-output spellings. Since L24 only --fixed-hud is still a mode of the bridge; the others are
+# removed from it and kept here so that no Python or shell route spells them again (the bridge would refuse them
+# with exit 64, and a route that names them is still a route someone meant to show something through).
 REAL_OUTPUT_MODES = ("--stdin", "--fixed-hud", "--test-panel", "--calibration-marker", "--allow-calibration-output")
 # Names that resolve to the bridge's path or one of its modes (overlay.DEFAULT_BRIDGE, manifest.BRIDGE and its alias
 # observed_frames.PINNED_BRIDGE, observed_frames.FIXED_HUD_MODE and VALIDATION_MODE, scope's USE_BINARIES and

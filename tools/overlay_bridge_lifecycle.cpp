@@ -26,7 +26,7 @@ std::string Overlay::init_error(vr::EVRInitError error, const void* interface) {
     if (error != vr::VRInitError_None) return vr::VR_GetVRInitErrorAsSymbol(error);
     return interface ? std::string() : std::string("VRInitError_None_without_IVRSystem");
 }
-void Overlay::init(bool calibration, bool background_only, Json::Value& report) {
+void Overlay::init(bool background_only, Json::Value& report) {
     // Background never starts a vrserver; only a running one is joined as Overlay.
     // With background_only (an opt-in device check) the probe itself owns the overlay.
     vr::IVRSystem* probe_system = nullptr;
@@ -69,13 +69,10 @@ void Overlay::init(bool calibration, bool background_only, Json::Value& report) 
     if (!api) throw std::runtime_error("IVROverlay_028_unavailable");
     if (!system->IsTrackedDeviceConnected(vr::k_unTrackedDeviceIndex_Hmd))
         throw std::runtime_error("headset_not_connected");
-    const auto key = std::string(calibration ? "sightcircuit.calibration." : "sightcircuit.replay.")+std::to_string(getpid());
-    check(api->CreateOverlay(key.c_str(), calibration ? "SightCircuit calibration marker" : "SightCircuit replay", &handle), "CreateOverlay");
+    const auto key = std::string("sightcircuit.replay.")+std::to_string(getpid());
+    check(api->CreateOverlay(key.c_str(), "SightCircuit replay", &handle), "CreateOverlay");
     check(api->SetOverlayInputMethod(handle, vr::VROverlayInputMethod_None), "SetOverlayInputMethod");
     check(api->SetOverlayTextureColorSpace(handle, vr::ColorSpace_Gamma), "SetOverlayTextureColorSpace");
-    if (calibration)
-        check(api->SetOverlayFlag(handle, vr::VROverlayFlags_VisibleInDashboard, kCalibrationVisibleInDashboard),
-              "SetOverlayFlag:VisibleInDashboard");
     configure(config);
 }
 namespace {
