@@ -14,11 +14,11 @@ So the passthrough rule's stop is lifted for this one run only. Every camera run
 
 ## Pinned revision
 
-`main` at `b2054b492c7000e5663c6e1062dea1854cae0ce3` (#133, #137, #138, #139, #140, #141, #143 and #144 merged; CI green on each pull request). Stay on it. This replaces the earlier pins (`f250af8`, `40d294f`); anything prepared at an earlier commit is redone at this one.
+`main` at `8fa371c8d2c5f6ea0abc8c9ee2e9d5a0afbc6e2c` (#133, #137, #138, #139, #140, #141, #143, #144 and #145 merged; CI green on each pull request). Stay on it. This replaces the earlier pins (`f250af8`, `40d294f`, `b2054b4`); anything prepared at an earlier commit is redone at this one.
 
 What changed since the earlier pin, all of it rebuilt by Part 0:
 - #141 and #144: the bridge has no `--test-panel`, no `--stdin` and no real `--calibration-marker` mode any more (every spelling exits 64 before any OpenVR call). `--fixed-hud` is the one mode that shows anything. Its connect, run and end are unchanged: in review the bridge from before #144 and the one after it made the same OpenVR calls in the same order on a fake runtime in 31 scenarios. The end that this check is about is #137's.
-- #143: the watch sentence in the camera helper's notices changed by the owner's decision of 2026-11-30, so the contract digest moved to `947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b`. Since #139 the camera export is version 3. The helper must be rebuilt before any camera command. A helper built before #139 is refused by name; one built between #139 and #143 is not refused yet, so the rebuild is yours to do and to report (`build_commit` in `--describe`).
+- #143 and #145: the watch sentence in the camera helper's notices changed by the owner's decision of 2026-11-30, so the contract digest moved to `947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b`; and since #145 a helper states that digest in `--describe`, and every command that exports frames refuses a helper that states another digest or none (`contract_digest_mismatch`) before anything is launched for the export. Every helper built on the Frame so far states none, so the rebuild in Part 0 is what makes the next camera step possible. After it, `--describe` of the SDK-built helper shows `contract_digest` equal to the value above; report it.
 - #140: documents only.
 
 This run opens no camera. The notice it shows is the synthetic boxes notice, unchanged.
@@ -48,7 +48,7 @@ This run opens no camera. The notice it shows is the synthetic boxes notice, unc
 6. Fetch the public seed images (checksum-pinned, from the project's evaluation set; the canary's validation part needs them): `.venv-replay/bin/python scripts/evaluate_detectors.py --fetch`.
 7. `.venv-replay/bin/python scripts/camera_hud.py --validate`: expect `validated`, exit 0. It took about 75 to 90 s in a cloud container; allow several minutes on the Frame's two cores.
 
-Report Part 0 to me in one message, with the helper's `build_commit` (from `--describe`), the bridge binary's SHA-256 and the new manifest's digest.
+Report Part 0 to me in one message, with the helper's `build_commit` and `contract_digest` (from `--describe`), the bridge binary's SHA-256 and the new manifest's digest.
 
 ## Part 1: one synthetic boxes run, 30 s, no camera (owner's approval needed)
 
