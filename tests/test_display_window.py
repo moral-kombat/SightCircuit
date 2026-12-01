@@ -46,8 +46,8 @@ class NoticeVariantTests(unittest.TestCase):
                       "Pressing Start starts this one run; it is not an approval and creates no scope record."]
         self.assertEqual(confirmation.window_notice(confirmation.SYNTHETIC_BOXES_NOTICE), " ".join([
             "camera_hud --synthetic-boxes: shows five named boxes on a transparent panel in the middle of the view in "
-            "the headset, for the bounds shown below, with scheduled pauses in which the panel must go blank within "
-            "about a second.",
+            "the headset, for the bounds shown below.",
+            "In any scheduled pause the panel must go blank within about a second.",  # The owner, 2026-12-01.
             "The largest box, which is wider than tall, should appear at the top left.",
             "No camera is opened and nothing is detected.",
             "Nothing is saved but the report of counts and timings, printed on this terminal and written to a file "

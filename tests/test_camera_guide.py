@@ -203,7 +203,7 @@ class BoundaryTests(unittest.TestCase):
             for step in steps:
                 self.assertIn(step.label, marks.VOCABULARY)
                 self.assertIn(step.picture, guidance.PICTURES)
-        self.assertEqual(guidance.WATCH_SECONDS, 30)
+        self.assertEqual(guidance.WATCH_SECONDS, 10)  # The owner, 2026-12-01: "Yes, 10 seconds (Recommended)".
 
     def test_camera_recognize_keeps_its_own_start_and_limits_by_default(self):
         parameters = inspect.signature(camera_recognize.recognize).parameters
@@ -642,7 +642,7 @@ class ResultTests(unittest.TestCase):
              "mark_index": None, "utc_ns": None}])
         self.assertEqual(block["steps_not_reached"], [{"step": 2, "label": "far"}, {"step": 3, "label": "remove"}])
         self.assertEqual((block["observations"], block["start_click_monotonic_ns"], block["reader_ready_monotonic_ns"],
-                          block["watch_seconds_required"]), (observations, T0 - 900 * MS, T0, 30))
+                          block["watch_seconds_required"]), (observations, T0 - 900 * MS, T0, 10))
         self.assertEqual(block["removal_limits_ms"], {"late_frame_limit_ms": 2000, "removal_end_limit_ms": 3000})
         unstarted = guidance.guide_block(None, script="positions", started=False, ended_by="cancel_button",
                                          observations=dict(observations, passthrough_after=None), limits_ms={},
@@ -1793,7 +1793,7 @@ class WindowTests(unittest.TestCase):
 
     # -- after the run --
 
-    def test_after_the_remove_click_the_headset_is_asked_about_and_then_the_watch_counts_thirty_seconds(self):
+    def test_after_the_remove_click_the_headset_is_asked_about_and_then_the_watch_counts_ten_seconds(self):
         window, worker = self.start()
         self.run_to("remove", worker)
         self.press("I am taking it off now")
@@ -1804,20 +1804,20 @@ class WindowTests(unittest.TestCase):
         self.advance(120_000, step=1000)  # The headset is off: nothing moves until the wearer is back.
         self.assertEqual(window.phase, "headset_back")
         self.click("Yes, off and back on")
-        self.assertEqual((window.phase, window.count_label.text(), self.offered()), ("watch", "30", []))
-        self.advance(12_000)
-        self.assertEqual((window.count_label.text(), self.offered()), ("18", ["Something changed"]))
+        self.assertEqual((window.phase, window.count_label.text(), self.offered()), ("watch", "10", []))
+        self.advance(4_000)
+        self.assertEqual((window.count_label.text(), self.offered()), ("6", ["Something changed"]))
         window.answer_passthrough(guidance.PASSTHROUGH_UNCHANGED)  # Not before the watch is over, however it is asked.
         window.answer_passthrough(guidance.PASSTHROUGH_CHANGED)  # And "changed" only from its confirmation.
         self.assertEqual((window.phase, window.observations["passthrough_after"]), ("watch", None))
-        self.advance(18_000)
+        self.advance(6_000)
         self.assertEqual((window.count_label.text(), self.offered()), ("0", ["Passthrough unchanged", "Something changed"]))
         self.click("Passthrough unchanged")
         self.assertEqual((window.phase, sorted(self.buttons())), ("result", ["Close"]))
         report = self.saved()
         self.assertEqual(report["guide"]["observations"],
                          {"starting_state": "colour_stable", "passthrough_after": "unchanged",
-                          "headset": "removed_and_back", "watch_seconds_elapsed": 30.0, "watch_completed": True})
+                          "headset": "removed_and_back", "watch_seconds_elapsed": 10.0, "watch_completed": True})
         self.assertEqual((report["status"], report["reason"], report["confirmation"], report["guide"]["confirmation"],
                           report["guide"]["watch"]),
                          ("helper_ended_early", "headset_removed", "operator_window", "operator_window", "held"))
@@ -1837,7 +1837,7 @@ class WindowTests(unittest.TestCase):
         self.assertIn(command.CONFIRM_QUESTION, self.visible_texts())
         self.assertFalse(self.config.report_path.exists())
         self.press("Go back")
-        self.assertEqual((window.phase, window.count_label.text()), ("watch", "25"))  # The count went on meanwhile.
+        self.assertEqual((window.phase, window.count_label.text()), ("watch", "5"))  # The count went on meanwhile.
         self.press("Something changed")
         self.press("Confirm")
         observations = self.saved()["guide"]["observations"]
@@ -2436,7 +2436,7 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual((code, report["reason"], seen["windowed"]), (1, "confirmation_declined", True))
         self.assertEqual((config.script, config.limits, config.camera, config.target, config.validation, config.scale,
                           config.watch_seconds, config.guard_seconds, config.start_dwell_seconds, config.close_dwell_seconds),
-                         ("positions", {"fps": 5, "max_seconds": 30, "max_frames": 150}, 0, "bottle", False, 1.0, 30,
+                         ("positions", {"fps": 5, "max_seconds": 30, "max_frames": 150}, 0, "bottle", False, 1.0, 10,
                           1.2, 5.0, 3.0))
         self.assertEqual((config.late_frame_limit_ms, config.removal_end_limit_ms, config.report_path),
                          (2000, 6000, self.report))

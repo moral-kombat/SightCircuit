@@ -21,7 +21,7 @@ Start is the informed start of this one run; the report records
 (4) The guided run: one instruction at a time with a drawn picture, a progress
 bar while a step is recorded, the time left, and Stop. (5) After a run in
 which the wearer clicked that the headset was coming off, whether it did and
-is back on; then the passthrough watch, 30 seconds with a countdown, answered
+is back on; then the passthrough watch, 10 seconds with a countdown, answered
 "Passthrough unchanged" or "Something changed", the second asked once more to
 confirm. (6) The result in plain words, the report's path and Close.
 
