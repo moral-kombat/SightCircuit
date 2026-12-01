@@ -876,14 +876,16 @@ which needs the fetched seed images. The still panel's own real output is
 retired (`still_panel_real_output_retired_use_camera_hud_synthetic_picture`).
 
 Every display notice ends its account of what is saved with the owner's
-sentence of 2026-11-28, "The approval record is marked as used (run id,
-step and time; no camera data)." The scope's ledger entry
+sentence of 2026-11-28, as reworded on 2026-11-30 ("Yes, add process id"):
+"The approval record is marked as used (run id, step, time and process id;
+no camera data)." The scope's ledger entry
 (`artifacts/scope-ledger/<run id>.json`, written when the record verifies)
 holds `run_id`, `step`, `consumed_utc` and `process_id`.
 
-**`--window`** (work-order item L20, part 1) is not a mode but a front end
-of three: `--synthetic-boxes`, and `--camera --step L-D4` or `L-D5` on the box
-panel (`display_guide.flow_for`; any other is refused by name,
+**`--window`** (work-order item L20) is not a mode but a front end
+of five flows: `--synthetic-boxes`, `--synthetic-picture` and
+`--synthetic-targets` (the last two with their camera run, part 2, below),
+and `--camera --step L-D4` or `L-D5` on the box panel (`display_guide.flow_for`; any other is refused by name,
 `window_flow_unsupported`, before anything is asked). `main` checks the
 arguments with `prepare`, the function the terminal path uses, then opens
 the window (`sightcircuit/hud/display_window.py`, PySide6) instead of
@@ -908,12 +910,55 @@ reason `stop_button`, exit code 1; `command.confirmation` is
 (`display_guide.WINDOW_KEYS`) and is checked with it. `--hold-start PATH`
 (checked as `camera_guide` checks it) and `--watch-seconds` (10 or 30) belong
 to `--window`, which needs `--report` and takes no `--cue`, `--key-marks` or
-`--mark-labels`. `--validate` runs the three flows offscreen
-(`window_boxes`, `window_l_d4`, `window_l_d5`; validation schema 6): each
+`--mark-labels`. `--validate` runs the five flows offscreen
+(`window_boxes`, `window_l_d4`, `window_l_d5`, `window_canary`,
+`window_targets`; validation schema 7): each
 window's worker runs on the validation bridge, the camera flows with the fake
 helper and the presence stand-in, and a part passes when the run completed
 from the window's Start with every answer and cue recorded and the watch
 held.
+
+**Part 2: a camera run beside the display.** `--synthetic-picture
+--window` and `--synthetic-targets --window` take `--allow-camera-input`
+and `--camera-report PATH` (and `--camera-seconds`, `--camera-region`,
+`--camera-rotation`). The display half is part 1's worker on the terminal
+path's own command line, the camera half's options and opt-in removed
+(`worker_arguments`). The camera half is `CameraHalf` in
+`commands/camera_hud.py`: `camera_guide`'s own worker (`camera_guide
+--worker`), launched through `camera/guided_run.py` (the run side moved out
+of `camera_guide`: `Config` and its `spec`, `run_limits`, `Worker`, the
+deadlines, the unstarted and interrupted reports, so that no command imports
+another), with the helper and watcher the manifest pins, held to the
+manifest's own SHA-256 for each (read from `--manifest` before the window
+opens, from bytes that must hash to the scope record's `manifest_sha256`;
+not covered: a record and a manifest swapped together before the window and
+both put back for Start, since the window trusts the record file it reads
+then and the display worker tells it nothing of the record it consumed), handed through the worker to `camera_recognize.recognize`, which
+refuses a file that differs at the launch. The pinned helper's `--describe` runs after the
+watcher's digest check and before the watcher's launch, and a helper of another contract digest is refused
+(`contract_digest_mismatch`) before anything else is launched; the helper is rebuilt on the Frame first. Its report
+is the recognition report (its frame, `new_report` and `write_report`, now
+in `camera/recognition_report.py`) with `camera_guide`'s `guide` block,
+written to `--camera-report`, whose name the report's Camera Data statement
+gives. The display starts first; the camera half starts on the bridge's
+first presented update; Stop ends both, the display first; either half
+failing ends both; the pages after the run wait for both reports, and for a
+camera half whose helper's end is not confirmed also for its bound. The
+window's block (window schema 3) gains `paired`
+(`display_guide.PAIRED_KEYS`): the camera script and class, the camera
+report's SHA-256, size, status, reason and `cleanup_ok`, the camera start and
+reader-ready times, which half ended the pair, and after a clean camera end
+the canary's counts (from each frame's `labels`) or the solver's result in
+numbers, with `camera_derived: true` and a `camera_data` name saying which
+when it holds either. In a paired run the top-level `camera_opened` is true
+when the camera half's helper was launched for the export
+(`paired.camera_report.helper_launched`, from the camera report's
+`capture.supervision.worker_pid`), or when the window cannot know (the
+helper's ready was accepted, or the half was started and its end is
+unconfirmed), and false when the half was refused or failed before that; the top-level `camera_derived` stays about
+what the panel showed and is false by construction. The second notice page
+is `confirmation.paired_window_notice`, derived from the approved notice
+(approved by the owner on 2026-12-01: [scope](../poc-scope.md#architecture-decisions-2026-11-07), the row "The paired page of the canary and the alignment targets by window").
 
 Since the review of #133 the camera flows are timelines that carry their
 rows (`display_guide.TIMELINES`: L-D4's three turns away and the removal,

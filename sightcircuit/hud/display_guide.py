@@ -22,6 +22,15 @@ The flows of part 1, each one driver under one record:
   60-second window, the four other places, out of view for 5 s and back, and
   the removal. At each place the window asks where the box is.
 
+Part 2 adds the two flows whose display needs a camera run without display
+beside it, both under one Start (``PAIRED``): ``canary_picture``, step L-D2's
+picture with the camera half's ``canary`` script (the panel alone, then the
+print held in view), and ``alignment_targets``, step B4's targets with its
+``targets`` script. Their questions come after the run; the ``paired`` block
+of the window's report says how the two halves started and ended, with the
+canary's counts (``canary_counts``) or the solver's result in numbers
+(``alignment_summary``) once both have ended.
+
 Answers belong to a place. Each cue that asks starts a new place with its
 own state, unanswered until the wearer presses; the buttons say which place
 they are for, are dead for the guard interval after the place appears
@@ -46,8 +55,14 @@ from ..runtime import scope
 from .contract import BRIDGE_READY_WAIT_SECONDS, HUD_CONFIG
 
 MS = 1_000_000
-FLOW_BOXES, FLOW_L_D4, FLOW_L_D5 = FLOWS = ("synthetic_boxes", "camera_l_d4", "camera_l_d5")
-WINDOW_SCHEMA_VERSION = 2
+FLOW_BOXES, FLOW_L_D4, FLOW_L_D5 = PART_1_FLOWS = ("synthetic_boxes", "camera_l_d4", "camera_l_d5")
+# Part 2: the two displayed steps whose display needs a camera run without display beside it, both under one Start.
+FLOW_CANARY, FLOW_TARGETS = PAIRED_FLOWS = ("canary_picture", "alignment_targets")
+FLOWS = PART_1_FLOWS + PAIRED_FLOWS
+# Each paired flow: its display mode, the camera half's script (``camera.guide``) and the class it looks for.
+PAIRED = {FLOW_CANARY: ("--synthetic-picture", guidance.SCRIPT_CANARY, "horse"),
+          FLOW_TARGETS: ("--synthetic-targets", guidance.SCRIPT_TARGETS, "bottle")}
+WINDOW_SCHEMA_VERSION = 3
 WATCH_SECONDS = (10, 30)  # The scope row of 2026-11-28: 10 s, and 30 s on the first run of each displayed step.
 DEFAULT_WATCH_SECONDS = 10
 YES, NO, UNANSWERED = "yes", "no", "unanswered"
@@ -75,6 +90,10 @@ FLOW_QUESTIONS = {
                 ("back_in_view", "When you brought the bottle back, did the box come back?", (YES, NO), False),
                 ("panel_gone_after_removal", "When you put the headset back on, was the panel blank?", (YES, NO),
                  False)),
+    FLOW_CANARY: (("picture_solid", "Was the picture of horses solid, hiding the room behind it?", (YES, NO), False),
+                  ("print_held", "Did you hold the printed picture up when the screen asked?", (YES, NO), False)),
+    FLOW_TARGETS: (("held_in_each_box", "Did you hold the bottle inside each box, filling it from top to bottom?",
+                    (YES, NO), False),),
 }
 PLACE_QUESTION = "box_on_bottle"
 # The questions after the run that ask about a part of the timeline: asked only if that part's cue was shown, and
@@ -142,8 +161,22 @@ PLANS = {
                 "screen names, then out of view and back, then take the headset off.",
                 "At each place, say where the box is with the buttons. Four questions follow the run.",
                 "Press Stop at any passthrough change, any green input, or if you want to stop."),
+    FLOW_CANARY: ("Stay seated. The headset shows a picture of horses over the middle of your view; a camera run "
+                  "without display starts once the picture is up.",
+                  "The screen says what to do: first hands down, looking at the picture; then hold the printed copy "
+                  "up. The camera run ends after about 30 seconds and the picture stays until the run ends. Two "
+                  "questions follow the run.",
+                  "Press Stop at any passthrough change, any green input, or if you want to stop. Stop ends both "
+                  "runs."),
+    FLOW_TARGETS: ("The headset shows a box at five places in turn; a camera run without display starts once the "
+                   "first box is up.",
+                   "Hold the bottle inside each box, nearer or farther until it just fills it from top to bottom, "
+                   "and move it when the box moves. The camera run ends after about 30 seconds; keep holding until "
+                   "the boxes stop. One question follows the run, then the alignment's numbers.",
+                   "Press Stop at any passthrough change, any green input, or if you want to stop. Stop ends both "
+                   "runs."),
 }
-STEP_OF = {FLOW_BOXES: "L-D3", FLOW_L_D4: "L-D4", FLOW_L_D5: "L-D5"}
+STEP_OF = {FLOW_BOXES: "L-D3", FLOW_L_D4: "L-D4", FLOW_L_D5: "L-D5", FLOW_CANARY: "L-D2", FLOW_TARGETS: "B4"}
 # The steps' bounds the timelines are laid for: L-D4's 40 s (scope.STEPS since 2026-11-29) and L-D5's 100 s, the
 # owner's decision of the same day, which waits for the helper's export contract (its runs end at 90 s).
 STEP_SECONDS = {FLOW_L_D4: 40, FLOW_L_D5: 100}
@@ -151,8 +184,9 @@ FLOW_UNSUPPORTED = "window_flow_unsupported"
 WINDOW_L_D5_WAITS = "window_l_d5_waits_for_contract_100_s"  # Until item L25 (export contract version 3, 100 s).
 # The window's ends, beyond the run's own.
 ENDED_BY = (ENDED_RUN, ENDED_STOP, ENDED_CANCEL, ENDED_CLOSED, ENDED_SIGNAL, ENDED_NOT_STARTED, ENDED_HOLD_TIMEOUT,
-            ENDED_UNRESPONSIVE) = ("run", "stop_button", "cancel_button", "window_closed", "signal", "not_started",
-                                   "start_hold_timeout", "worker_unresponsive")
+            ENDED_UNRESPONSIVE, ENDED_CAMERA) = ("run", "stop_button", "cancel_button", "window_closed", "signal",
+                                                "not_started", "start_hold_timeout", "worker_unresponsive",
+                                                "camera_half_ended")
 # The window's own statuses when the worker gave no usable report.
 WORKER_UNRESPONSIVE = "window_worker_unresponsive"
 WORKER_NOT_LAUNCHED = "window_worker_not_launched"
@@ -163,23 +197,28 @@ WORKER_REPORT_INVALID = "window_worker_report_invalid"
 WATCH_NOT_FINISHED, WATCH_SKIPPED = "watch_not_finished", "watch_skipped"
 # Why a run the window stopped was stopped, as the report's reason: Stop, a signal to the window, the window closed.
 STOP_REASONS = {"stop_button": "stop_button", "signal": "signal", "window_closed": "window_closed",
-                "worker_unresponsive": "stop_button"}
+                "worker_unresponsive": "stop_button", "camera_half_ended": "camera_half_ended"}
 MAX_ANSWERS = 64  # Answers kept in the report; the count covers them all.
 WINDOW_KEYS = ("schema_version", "flow", "step", "confirmation", "starting_state", "notices_shown", "started_ns",
                "ended_by", "start_hold", "first_presented_ns", "cues_shown", "places", "answers", "answers_recorded",
-               "answers_dropped", "final_answers", "panel_gone", "late_events", "start_up", "watch")
+               "answers_dropped", "final_answers", "panel_gone", "late_events", "start_up", "paired", "watch")
 START_UP_KEYS = ("basis", "bridge_ready_ms", "first_frame_ms")
-WATCH_KEYS = ("seconds", "state", "answer", "confirmed", "started_after", "paused_ms", "pauses")
+WATCH_KEYS = ("seconds", "state", "answer", "confirmed", "started_after", "paused_ms", "pauses", "seconds_counted")
 
 
 def flow_for(prepared):
     """The window flow of a checked device mode (``camera_hud.Prepared``), or ``ValueError(FLOW_UNSUPPORTED)``.
 
     Part 1 drives the synthetic boxes, and the camera steps L-D4 and L-D5 on
-    the box panel; any other mode is refused by name before the window opens.
+    the box panel; part 2 the canary's picture (L-D2) and the alignment
+    targets (B4), each with its camera run beside it. Any other mode is
+    refused by name before the window opens.
     """
     if prepared.synthetic == "--synthetic-boxes":
         return FLOW_BOXES
+    for flow, (mode, _, _) in PAIRED.items():
+        if prepared.synthetic == mode:
+            return flow
     # A camera run draws on one of the contract's fixed layouts: the strip, or the box panel (never named here).
     if prepared.synthetic is None and prepared.layout_id is not None and prepared.layout_id != HUD_CONFIG.layout_id:
         if prepared.step == "L-D4":
@@ -333,16 +372,19 @@ def start_up(report):
     return {"basis": "after_bridge_launch", "bridge_ready_ms": after(ready), "first_frame_ms": after(first)}
 
 
-def watch_block(seconds, *, state, answer=None, confirmed=None, started_after=None, pauses=()):
-    """The watch's part of the window block: its length, whether it was held, the answer, how it began, pauses."""
+def watch_block(seconds, *, state, answer=None, confirmed=None, started_after=None, pauses=(), counted=None):
+    """The watch's part of the window block: its length, whether it was held, the answer, how it began, pauses, and
+    the seconds it counted (from its start to its answer or the window's end, less the pauses; ``None`` if its count
+    never began)."""
     pauses = [{"off_ns": off, "on_ns": on} for off, on in pauses][:8]
     paused = sum((pause["on_ns"] - pause["off_ns"]) for pause in pauses if pause["on_ns"] is not None)
     return {"seconds": seconds, "state": state, "answer": answer, "confirmed": confirmed,
-            "started_after": started_after, "paused_ms": round(paused / MS, 3), "pauses": pauses}
+            "started_after": started_after, "paused_ms": round(paused / MS, 3), "pauses": pauses,
+            "seconds_counted": counted}
 
 
 def window_block(flow, answers, *, starting_state, notices_shown, started_ns, ended_by, start_hold, watch,
-                 first_presented_ns=None, panel_gone=None, late_events=0, start_up=None,
+                 first_presented_ns=None, panel_gone=None, late_events=0, start_up=None, paired=None,
                  confirmation=guidance.OPERATOR_WINDOW):
     """The report's ``window`` block (``WINDOW_KEYS``): what the window showed, when Start was pressed, the places
     and the wearer's answers with their times, the start hold and the watch. Closed values and times only.
@@ -358,5 +400,144 @@ def window_block(flow, answers, *, starting_state, notices_shown, started_ns, en
             "places": [{key: value for key, value in place.items() if key != "entry"} for place in answers.places][:16],
             "answers": list(answers.recorded), "answers_recorded": len(answers.recorded),
             "answers_dropped": answers.dropped, "final_answers": answers.final(), "panel_gone": panel_gone,
-            "late_events": late_events, "start_up": start_up,
+            "late_events": late_events, "start_up": start_up, "paired": paired,
             "watch": watch}
+
+
+# ---- part 2: the two runs under one Start ---------------------------------------------------------------------------
+# The window's ``paired`` block for the canary and the targets (``None`` for part 1's flows): the camera half's script,
+# its report bound by SHA-256 and size (the file itself is the camera half's, saved apart), when the camera half was
+# started and when its reader was ready, which half ended the pair, and after the run the canary's counts or the
+# alignment's solution in numbers. Closed values, counts and times only.
+PAIRED_KEYS = ("camera_script", "camera_target", "camera_report", "camera_started_ns", "camera_ready_ns", "ended_pair",
+               "canary", "alignment", "camera_derived", "camera_data")
+# What ``paired`` holds that came from camera frames, when it holds any: counts of the camera report's frames (the
+# canary) or the alignment's numbers worked out from them (the targets); never a frame, a box or a label list.
+PAIRED_CAMERA_DATA = {FLOW_CANARY: "label_counts_from_the_camera_reports_frames",
+                      FLOW_TARGETS: "alignment_numbers_from_the_camera_reports_frames"}
+# The run screen once the camera half has ended while the display runs on (it keeps no stale instruction).
+CAMERA_DONE_TEXT = {FLOW_CANARY: "The camera run has ended. The picture stays up until the run ends: keep your hands "
+                                 "down and wait",
+                    FLOW_TARGETS: "The camera run has ended. The boxes go on until the run ends"}
+CAMERA_REPORT_KEYS = ("saved", "sha256", "bytes", "status", "reason", "cleanup_ok", "helper_launched")
+
+
+def helper_launched(camera_report):
+    """Whether the camera report shows the helper launched for the export: its source report's supervision block
+    names the helper's process (``capture.supervision.worker_pid``). A run refused or failed before the launch (a
+    changed helper or watcher, a watch not armed, a stop before it) has none."""
+    capture = (camera_report or {}).get("capture") if isinstance((camera_report or {}).get("capture"), dict) else {}
+    supervision = capture.get("supervision") if isinstance(capture.get("supervision"), dict) else {}
+    return type(supervision.get("worker_pid")) is int
+# Which half ended both: neither (the display reached its end, the camera half had ended on its own bound), the
+# window's Stop or a signal, the display half (it ended while the camera half ran), the camera half (it failed or
+# refused), or the display half before the camera half was started (then the camera half launched nothing).
+ENDED_PAIR = (PAIR_ENDED_TOGETHER, PAIR_ENDED_BY_WINDOW, PAIR_ENDED_BY_DISPLAY, PAIR_ENDED_BY_CAMERA,
+              PAIR_CAMERA_NOT_STARTED) = ("neither", "window", "display_half", "camera_half", "camera_not_started")
+CAMERA_NOT_STARTED = "camera_half_not_started"  # The camera half's report when the display half ended first.
+CANARY_KEYS = ("label", "basis", "frames", "frames_panel_only", "label_frames_panel_only", "frames_print",
+               "label_frames_print", "frames_outside_picture", "no_label_while_panel_only", "print_detected")
+ALIGNMENT_KEYS = ("status", "for_scope_record", "refusals", "staging", "caution", "given_alignment", "region",
+                  "rotation")
+
+
+def canary_counts(display, camera, label="horse"):
+    """Row G8's reading as counts, from the two finished reports: the camera frames acquired while the panel showed
+    the picture (between the bridge's first and last presented update, ``picture``), split at the camera half's
+    ``in_view`` mark (the print held up); in each part how many frames had ``label`` among the frame's ``labels``
+    (the detector's whole answer; the listed ``detections`` are cut at 20). ``None`` when either report lacks what the
+    join needs, a frame without its ``labels`` list, with labels that are not all names, or whose detector failed
+    (``run_detector_failed``) included: such a frame is not a frame without the label. It decides nothing about the row: ``no_label_while_panel_only`` and
+    ``print_detected`` say only what the counts say."""
+    picture = (display or {}).get("picture") if isinstance((display or {}).get("picture"), dict) else {}
+    first, last = picture.get("first_presented_ns"), picture.get("last_presented_ns")
+    records = (camera or {}).get("detections")
+    if type(first) is not int or type(last) is not int or type(records) is not list:
+        return None
+    recorded = ((camera or {}).get("marks") or {}).get("recorded") if isinstance((camera or {}).get("marks"), dict) else None
+    print_ns = next((mark.get("monotonic_ns") for mark in recorded or () if isinstance(mark, dict)
+                     and mark.get("label") == "in_view" and type(mark.get("monotonic_ns")) is int), None)
+    counts = dict.fromkeys(("frames", "frames_panel_only", "label_frames_panel_only", "frames_print",
+                            "label_frames_print", "frames_outside_picture"), 0)
+    for record in records:
+        observed = record.get("observed_ns") if isinstance(record, dict) else None
+        labels = record.get("labels") if isinstance(record, dict) else None
+        # A frame whose detector failed, or whose labels are not all names, says nothing about the label either way.
+        if (type(observed) is not int or type(labels) is not list or record.get("run_detector_failed")
+                or not all(type(item) is str for item in labels)):
+            return None
+        found = label in labels
+        counts["frames"] += 1
+        if not first <= observed <= last:
+            counts["frames_outside_picture"] += 1
+        elif print_ns is not None and observed >= print_ns:
+            counts["frames_print"] += 1
+            counts["label_frames_print"] += found
+        else:
+            counts["frames_panel_only"] += 1
+            counts["label_frames_panel_only"] += found
+    return {"label": label, "basis": "host_monotonic_ns", **counts,
+            "no_label_while_panel_only": counts["frames_panel_only"] > 0 and counts["label_frames_panel_only"] == 0,
+            "print_detected": counts["label_frames_print"] > 0}
+
+
+def alignment_summary(solution, region, rotation):
+    """The solver's result as the display report keeps it, in numbers and identifiers only (the report's rule):
+    its status, whether it is for a scope record, the refusals and cautions by name, the ``given`` alignment's five
+    numbers (the turn is 0) and the region they are for. The staging line itself is prose and is shown in the window
+    (``alignment_lines``), not kept here; ``--solve-alignment`` on the two saved files prints it again."""
+    solution = solution if isinstance(solution, dict) else {}
+    given = solution.get("given") if isinstance(solution.get("given"), dict) else {}
+    numbers = given.get("numbers") if isinstance(given.get("numbers"), dict) else None
+    refusals = solution.get("refusals") if isinstance(solution.get("refusals"), list) else []
+    caution = solution.get("caution") if isinstance(solution.get("caution"), list) else []
+    return {"status": solution.get("status") if type(solution.get("status")) is str else None,
+            "for_scope_record": solution.get("for_scope_record") is True,
+            "refusals": [str(item) for item in refusals][:8], "staging": solution.get("staging") is not None,
+            "caution": [str(item) for item in caution][:4],
+            "given_alignment": None if numbers is None else {**{key: numbers.get(key) for key in (
+                "scale_x", "scale_y", "offset_x", "offset_y")}, "turn": 0},
+            "region": None if region is None else dict(zip(("x0", "y0", "x1", "y1"), (float(v) for v in region))),
+            "rotation": rotation}
+
+
+def alignment_lines(solution):
+    """The result page's lines for the solver's result: its staging line and caution as it prints them, and the
+    ``--alignment`` value for a solve that is for a scope record; or its refusals by name."""
+    solution = solution if isinstance(solution, dict) else {}
+    given = solution.get("given") if isinstance(solution.get("given"), dict) else {}
+    if type(solution.get("staging")) is str:
+        lines = [f"Alignment: {solution['staging']}"]
+    else:
+        refusals = [str(item) for item in solution.get("refusals") or []][:8]
+        lines = [f"Alignment: {solution.get('status')} ({', '.join(refusals) or 'no reason given'})"]
+    if solution.get("caution"):
+        lines.append("Caution: " + ", ".join(str(item) for item in solution["caution"]))
+    if solution.get("for_scope_record") is True and type(given.get("alignment")) is str:
+        lines.append(f"For the L-D4 record: --region {given.get('region')} --rotation {given.get('rotation')} "
+                     f"--alignment {given['alignment']}")
+    return lines
+
+
+def paired_lines(paired, solution=None):
+    """The result page's lines for a paired flow: the camera half's end and the canary's counts from its block, and
+    for the targets the solver's own lines (``alignment_lines``)."""
+    if not isinstance(paired, dict):
+        return []
+    camera = paired.get("camera_report") or {}
+    if camera.get("cleanup_ok") is False:  # The helper's end is not confirmed: camera_guide's own words, no counts.
+        reason = camera.get("reason") or ""
+        unsaved = [] if camera.get("saved") is not False else ["The camera run's report was NOT saved."]
+        return [guidance.LINE_INTERRUPTED if reason.startswith("guide_worker") else guidance.LINE_UNCLEAN, *unsaved,
+                guidance.TELL_THE_MANAGER]
+    lines = [f"Camera run: {camera.get('status')}" + (f", {camera.get('reason')}" if camera.get("reason") else "")
+             + ("; its report was saved." if camera.get("saved") else "; its report was NOT saved. Tell the Frame "
+                                                                      "manager.")]
+    canary = paired.get("canary")
+    if isinstance(canary, dict):
+        lines.append(f"Picture only: {canary['label_frames_panel_only']} of {canary['frames_panel_only']} camera "
+                     f"frames had a {canary['label']}. Print held: {canary['label_frames_print']} of "
+                     f"{canary['frames_print']}. Outside the picture's time: {canary['frames_outside_picture']}.")
+    if isinstance(paired.get("alignment"), dict):
+        lines += alignment_lines(solution)
+    return lines

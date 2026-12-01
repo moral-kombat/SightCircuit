@@ -36,7 +36,7 @@ if hud_tests.NUMPY_CV2:
     from sightcircuit.observed_frames import ObservedFrameClient
     from sightcircuit.overlay import DEFAULT_BRIDGE
 SECOND = 1_000_000_000
-OWNER_SENTENCE = "The approval record is marked as used (run id, step and time; no camera data)."
+OWNER_SENTENCE = "The approval record is marked as used (run id, step, time and process id; no camera data)."
 
 
 class NoticeTests(unittest.TestCase):
@@ -65,7 +65,8 @@ class NoticeTests(unittest.TestCase):
                          "second, picture darknet-horses, 0 scheduled pauses, no camera.\nType yes to continue: ")
 
     def test_every_display_notice_carries_the_owners_sentence_directly_after_what_is_saved(self):
-        # The owner's sentence of 2026-11-28, exactly, once, and right after the sentence that says what is saved.
+        # The owner's sentence (2026-11-28, with the process id since 2026-11-30), exactly, once, and right after the
+        # sentence that says what is saved.
         saved = {"DISPLAY_NOTICE": "The command saves no image;", "BOX_DISPLAY_NOTICE": "The command saves no image;",
                  "SYNTHETIC_NOTICE": "Nothing is saved but", "SYNTHETIC_BOXES_NOTICE": "Nothing is saved but",
                  "SYNTHETIC_TARGETS_NOTICE": "Nothing is saved but", "SYNTHETIC_PICTURE_NOTICE": "Nothing is saved but"}
@@ -493,7 +494,7 @@ class DocumentedCommandTests(unittest.TestCase):
                   if args.step == "L-D2"]
         displays = [args for args in (camera_hud.build_parser().parse_args(arguments)
                                       for arguments in commands(reader, "scripts/camera_hud.py"))
-                    if args.synthetic_picture]
+                    if args.synthetic_picture and not args.window]  # The window's: tests/test_paired_window.py.
         (stage,), (display,) = staged, displays
         self.assertEqual((stage.layout, stage.region, stage.rotation, stage.alignment, stage.presence_watch,
                           stage.max_seconds, stage.valid_minutes),

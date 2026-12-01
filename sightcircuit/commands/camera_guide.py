@@ -49,7 +49,7 @@ when the report does not confirm a clean shutdown the window says only that.
 No image is ever shown, saved or written: the pictures are shapes drawn by
 this file. The window never opens the overlay bridge or SteamVR.
 
-Four scripts (``--script``), each shown to the wearer before Start.
+Five scripts (``--script``), each shown to the wearer before Start.
 ``removal`` needs one click in the run: the target is held at about half a
 metre when Start is clicked (mark ``near`` as soon as the reader is ready,
 about four seconds), then moved to about a metre when the screen says so
@@ -70,8 +70,12 @@ up). A detector that fails part way is dropped and named, and the other
 carries on; a scan's summary has no coverage, which would read as G7's. ``targets`` (item B4): one
 instruction for the whole run, the target held inside the box the headset shows, filling it from top to bottom, and moved
 when the box moves (``camera_hud --synthetic-targets``, run beside it); the report's per-frame target records
-and acquire times are what ``camera_hud --solve-alignment`` joins with the display's report. ``--region`` and
-``--rotation`` give the other three scripts one fixed region (``sightcircuit.camera.region``).
+and acquire times are what ``camera_hud --solve-alignment`` joins with the display's report. ``canary`` (item L21): the
+panel's picture of horses alone for about 14 seconds, the wearer's hands down,
+then its printed copy held in view for about 10 seconds; ``camera_hud``'s
+headset window runs it beside ``--synthetic-picture`` under one Start
+(item L20, part 2). ``--region`` and
+``--rotation`` give the other scripts one fixed region (``sightcircuit.camera.region``).
 Marks are ``marks.VOCABULARY``'s, recorded with source
 ``window``; the summaries are ``marks.summarize``'s. Because ``remove`` is
 clicked before the headset comes off, each removal entry also has the time
@@ -115,7 +119,6 @@ window is a procedure, not an approval. ``--validate`` runs the whole window
 flow offscreen against the helper's fake build with a scripted detector.
 """
 import argparse
-from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
@@ -143,23 +146,14 @@ from sightcircuit.runtime import coredump, guard, window_worker
 from sightcircuit.runtime.window_worker import (MIN_UNIT, check_hold_path, check_report_path, hold_released,  # noqa: F401
                                                 unit_for)
 from sightcircuit.sources import camera_helper
+from sightcircuit.camera.guided_run import (  # noqa: F401  The run side, shared with camera_hud's window (L20).
+    CLOSE_DWELL_SECONDS, DEFAULT_FPS, DEFAULT_TARGET, GUARD_SECONDS, HELPER_GONE_MARGIN_SECONDS, LEFT_CAMERA,
+    MAX_FPS, MAX_FRAMES, MAX_SECONDS, RUN_MARGIN_SECONDS, START_DWELL_SECONDS, VALIDATION_GUARD_SECONDS,
+    VALIDATION_HELPER_ARGS, VALIDATION_SCALE, WORKER_FD_FLAG, INTERRUPTED_TEXT, WORKER_FLAG, WORKER_PATIENCE_SECONDS, Config, Worker,
+    arming_seconds, interrupted_report, run_limits, saved, unstarted_report)
 
-MAX_SECONDS, MAX_FRAMES, MAX_FPS = camera_recognize.MAX_SECONDS, camera_recognize.MAX_FRAMES, camera_recognize.MAX_FPS
-DEFAULT_FPS = camera_recognize.DEFAULT_FPS
-DEFAULT_TARGET = "bottle"
-LEFT_CAMERA = camera_helper.LEFT_CAMERA
 TICK_MS = 50  # The window's clock: how often the run screen and the countdowns are brought up to date.
-GUARD_SECONDS = guidance.GUARD_MS / 1000  # A button is dead for this long after it appears.
-START_DWELL_SECONDS = 5.0  # The notice is on the screen this long before Start can be clicked.
-CLOSE_DWELL_SECONDS = 3.0  # The result is on the screen this long before Close can be clicked.
-# After Stop, or past the run's own deadline, how long the window waits for the worker's report before it sends the
-# worker SIGTERM, and then before it gives up and reports that. The worker is never killed: its helper is its own.
-WORKER_PATIENCE_SECONDS = 25.0
-RUN_MARGIN_SECONDS = camera_helper.LAUNCH_MARGIN_SECONDS + 20  # Beyond max_seconds: the launch, the detector, the joins.
-# From the Start click, when a helper whose worker died is gone by its own bound and the reader's watchdog.
-HELPER_GONE_MARGIN_SECONDS = camera_helper.LAUNCH_MARGIN_SECONDS
 EARLY_STOP_GRACE_SECONDS = 3.0  # A stop during the launch waits this long for the helper's ready, so it ends cleanly.
-WORKER_FLAG, WORKER_FD_FLAG = "--worker", "--worker-fd"
 SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, name))
 FAKE_HELPER = "artifacts/camera-helper-fake/sightcircuit-camera-helper-fake"  # scripts/build_camera_helper.sh --fake
 DESCRIBE_TIMEOUT_SECONDS = 10
@@ -176,92 +170,10 @@ TEXT_BACK_ON, TEXT_NOT_REMOVED = "Yes, off and back on", "No, I kept it on"
 BACK_QUESTION = "Did you take the headset off? If it is off, put it back on first"
 WATCH_QUESTION = "Look around. Is the view through the headset the same as before the run?"
 CONFIRM_QUESTION = "You said the passthrough picture changed."
-INTERRUPTED_TEXT = "The run was interrupted. Please wait until the camera reader is certain to have ended"
 PHASES = (PHASE_STATE, PHASE_PLAN, PHASE_NOTICE, PHASE_RUN, PHASE_INTERRUPTED, PHASE_BACK, PHASE_WATCH,
           PHASE_CONFIRM, PHASE_RESULT) = (
     "starting_state", "plan", "notice", "run", "interrupted", "headset_back", "watch", "confirm_changed", "result")
 BANDS = BAND_LOWER, BAND_UPPER = ("lower", "upper")  # Where a screen's buttons sit; consecutive screens alternate.
-
-
-@dataclass
-class Config:
-    """One launch of the window: the run it may start and where its report goes."""
-    script: str
-    helper: str
-    report_path: Path
-    limits: dict
-    camera: int = LEFT_CAMERA
-    target: str = DEFAULT_TARGET
-    detector: str = DEFAULT_DETECTOR
-    threshold: float = POC_THRESHOLD
-    helper_args: tuple = ()
-    late_frame_limit_ms: int = marks.LATE_FRAME_LIMIT_MS
-    removal_end_limit_ms: int = marks.REMOVAL_END_LIMIT_MS
-    # Shorter only in the checks, which run the whole flow in seconds; the command line sets none of these.
-    scale: float = 1.0
-    watch_seconds: float = guidance.WATCH_SECONDS
-    guard_seconds: float = GUARD_SECONDS
-    start_dwell_seconds: float = START_DWELL_SECONDS
-    close_dwell_seconds: float = CLOSE_DWELL_SECONDS
-    validation: bool = False  # The worker uses the scripted detector; never set from the command line of a run.
-    presence_watcher: str = None  # The sightcircuit-presence-watcher binary, or None for a run without the watch.
-    worker_env: dict = field(default_factory=dict)
-    # Item L14. ``region`` is ``(x0, y0, x1, y1)`` as fractions of the frame, or None for the whole frame; the scan
-    # script ignores both and takes its own schedule, with every detector of ``scan_detectors`` on each frame.
-    region: tuple | None = None
-    rotation: int = 0
-    scan_detectors: tuple = ()
-    # Item L18. The release file's path, or None for a window whose Start is not held; the worker is not told.
-    hold_start: Path | None = None
-    hold_timeout_seconds: float = guidance.HOLD_TIMEOUT_SECONDS  # Shorter only in the checks.
-
-    def spec(self):
-        """What the worker is told: the run's arguments, nothing else."""
-        return {"helper": str(self.helper), "limits": dict(self.limits), "camera": self.camera, "target": self.target,
-                "detector": self.detector, "threshold": self.threshold, "helper_args": list(self.helper_args),
-                "late_frame_limit_ms": self.late_frame_limit_ms, "removal_end_limit_ms": self.removal_end_limit_ms,
-                "validation": bool(self.validation), "region": None if self.region is None else list(self.region),
-                "rotation": self.rotation,
-                "scan_detectors": list(self.scan_detectors) if self.script == guidance.SCRIPT_SCAN else None,
-                "presence_watcher": None if self.presence_watcher is None else str(self.presence_watcher)}
-
-
-def run_limits(script, seconds=None, max_frames=None, fps=DEFAULT_FPS):
-    """``{fps, max_seconds, max_frames}`` for a script, inside ``camera_recognize``'s bounds, else ``ValueError``."""
-    seconds = guidance.DEFAULT_SECONDS[script] if seconds is None else seconds
-    if type(seconds) is not int or not 1 <= seconds <= MAX_SECONDS or type(fps) is not int or not 1 <= fps <= MAX_FPS:
-        raise ValueError(f"a run is at most {MAX_SECONDS} seconds at 1 to {MAX_FPS} frames a second")
-    max_frames = min(MAX_FRAMES, seconds * fps) if max_frames is None else max_frames
-    if type(max_frames) is not int or not 1 <= max_frames <= MAX_FRAMES:
-        raise ValueError(f"a run is at most {MAX_FRAMES} frames")
-    return {"fps": fps, "max_seconds": seconds, "max_frames": max_frames}
-
-
-def unstarted_report(config, reason):
-    """The report of a launch that started no run: ``camera_recognize``'s shape, nothing launched, no model loaded."""
-    report = camera_recognize.new_report("recognize")
-    report.update(confirmation=None, seconds_requested=config.limits["max_seconds"],
-                  max_frames_requested=config.limits["max_frames"], fps_requested=config.limits["fps"],
-                  cameras_requested=[config.camera], status="error", reason=reason, phase="closed")
-    if config.presence_watcher is not None:  # Named and never launched: requested, not armed, nothing to clean up.
-        report["presence_watch"] = presence.unstarted_report()
-    return report
-
-
-def interrupted_report(config, reason):
-    """The report the window writes for a started run whose worker gave none: the helper's end is not confirmed.
-
-    Nor is the presence watcher's, when one was named: the block says its state is not known.
-    """
-    report = dict(unstarted_report(config, reason), confirmation=OPERATOR_WINDOW, cleanup_ok=False)
-    if config.presence_watcher is not None:
-        report["presence_watch"] = presence.unknown_report()
-    return report
-
-
-def arming_seconds(config):
-    """What arming the presence watch may add before the helper is launched: nothing without a watcher."""
-    return 0.0 if config.presence_watcher is None else presence.READY_WAIT_SECONDS + presence.STOP_WAIT_SECONDS
 
 
 # ---- the worker: the run itself, in its own process ---------------------------------------------------------------
@@ -339,6 +251,11 @@ def worker_main(descriptor, stdin=None, stdout=None):
         watcher = spec.get("presence_watcher")
         if watcher is not None and not isinstance(watcher, str):
             raise ValueError("the presence watcher is a path")
+        digests = {name: spec.get(name) for name in ("helper_sha256", "presence_watcher_sha256")}
+        for value in digests.values():  # Digests a launching window took (camera_hud's); absent for this command's.
+            if value is not None and (type(value) is not str or len(value) != 64
+                                      or value.strip("0123456789abcdef")):
+                raise ValueError("a digest is 64 lowercase hex characters")
         if watcher is not None:  # Whatever this process reports from here on says the watcher was named.
             report["presence_watch"] = presence.unstarted_report()
         region, scan_detectors = None, spec.get("scan_detectors")
@@ -410,6 +327,7 @@ def worker_main(descriptor, stdin=None, stdout=None):
                 removal_end_limit_ms=spec["removal_end_limit_ms"], region=region,
                 scan_detectors=None if scan_detectors is None else tuple(scan_detectors),
                 scan_detector_factory=scan_factory, presence_watcher=watcher,
+                helper_sha256=digests["helper_sha256"], watcher_sha256=digests["presence_watcher_sha256"],
                 abort=stop_requested)  # A Stop click while the watch arms is honoured at once: nothing is launched.
         except _StoppedBeforeLaunch:
             report.update(confirmation=OPERATOR_WINDOW, status="stopped", reason="stopped_before_launch", cleanup_ok=True)
@@ -432,15 +350,6 @@ HANDSHAKE_SECONDS = window_worker.HANDSHAKE_SECONDS  # How long the worker waits
 def worker_handshake(descriptor):
     """``window_worker.worker_handshake`` with this command's patience (``HANDSHAKE_SECONDS``)."""
     return window_worker.worker_handshake(descriptor, HANDSHAKE_SECONDS)
-
-
-class Worker(window_worker.RunWorker):
-    """The window's handle on the run's process (``window_worker.RunWorker``), this command's ``--worker`` by default."""
-
-    def __init__(self, spec, on_event, *, env=None, command=None, token=None):
-        super().__init__(spec, on_event, env=env, token=token, name="camera-guide-worker",
-                         command=[sys.executable, str(Path(__file__).resolve()), WORKER_FLAG] if command is None
-                         else command, fd_flag=WORKER_FD_FLAG)
 
 
 # ---- the window ----------------------------------------------------------------------------------------------------
@@ -1165,12 +1074,9 @@ def describe_helper(binary):
     return next((line for line in lines if isinstance(line, dict) and line.get("event") == "describe"), None)
 
 
-VALIDATION_SCALE = 0.06  # A four-second step is 0.24 s.
 VALIDATION_WATCH_SECONDS = 0.5
-VALIDATION_GUARD_SECONDS = 0.3
 VALIDATION_DWELL_SECONDS = 0.5
 VALIDATION_WAIT_SECONDS = 40.0
-VALIDATION_HELPER_ARGS = ("--pixel-path", "cpu_linear", "--fake-scenario")
 VALIDATION_SIZE = (1280, 800)
 
 
@@ -1235,14 +1141,6 @@ def validation_config(directory, name, script, helper, scenario, seconds, runtim
                   scale=scale, watch_seconds=VALIDATION_WATCH_SECONDS, guard_seconds=VALIDATION_GUARD_SECONDS,
                   start_dwell_seconds=VALIDATION_DWELL_SECONDS, close_dwell_seconds=VALIDATION_DWELL_SECONDS,
                   validation=True, worker_env={"XDG_RUNTIME_DIR": str(runtime_directory)})
-
-
-def saved(config):
-    """The report a flow left at its path, or None."""
-    try:
-        return json.loads(Path(config.report_path).read_text())
-    except (OSError, ValueError):
-        return None
 
 
 def validate(helper=None):
@@ -1561,7 +1459,9 @@ def build_parser():
                         help="removal: two distances, then the headset comes off (one click); positions: five places, "
                              "no click; scan: the target held still straight ahead while a fixed schedule of regions "
                              "and rotations of the image is tried, no click; targets: the target held so that it "
-                             "fills the box the headset shows (camera_hud --synthetic-targets), no click")
+                             "fills the box the headset shows (camera_hud --synthetic-targets), no click; canary: the "
+                             "panel's picture alone, then its print held in view (camera_hud --synthetic-picture, "
+                             "item L21), no click")
     parser.add_argument("--region", metavar="X0,Y0,X1,Y1",
                         help="removal, positions and targets: look only at this rectangle of the frame, given as fractions "
                              "(origin top left), cropped before the resize; boxes are reported over the whole frame")

@@ -89,17 +89,16 @@ and the run can end early only on the helper's own frame-gap stop, as before.
 import argparse
 import json
 import math
-import os
 from pathlib import Path
 import sys
 import threading
 import time
+import types
 
 if not __package__:  # Run as a file: import the package beside this one.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from sightcircuit import gates
-from sightcircuit.camera import contract, fake_export, marks, presence
+from sightcircuit.camera import fake_export, marks, presence
 from sightcircuit.camera import region as regions
 # The informed start, shared with ``camera_hud`` (work-order item L9); the names stay this module's.
 from sightcircuit.camera.confirmation import CONFIRMATION_ANSWER, OPERATOR_TERMINAL, confirm_on_terminal  # noqa: F401
@@ -114,46 +113,12 @@ from sightcircuit.pipeline import TimingSample
 from sightcircuit.runtime import coredump, guard
 from sightcircuit.sources import camera_helper
 
-REPORT_KIND = "camera_recognition"
-# 2 adds the timebase, wall-clock times, marks, the target and the summaries (item L15). 3 (item L14): with a region
-# or a scan a record's ``box_coordinate_space`` may be ``whole_frame_processing_pixels`` (then ``detector_input_size``
-# is not the box space; ``box_space_size`` is) and the report may carry ``view`` and ``scan``.
-# 4 (item L16, the presence stop): ``presence_watch`` is always present, each removal entry carries the presence
-# fields, ``marks.marks_refused_after_end`` exists and the statuses ``presence_ended`` and ``presence_watch_lost`` may occur.
-SCHEMA_VERSION = 4
-# The command's bounds (work-order item S7), inside the helper's own (``contract.LIMITS``: 100 s, 1000 frames).
-MAX_SECONDS, MAX_FRAMES = 30, 300
-MAX_FPS = contract.LIMITS["fps"][1]
-assert MAX_SECONDS <= contract.LIMITS["max_seconds"][1] and MAX_FRAMES <= contract.LIMITS["max_frames"][1]
-DEFAULT_FPS = 5
+# The report's frame, shared with ``camera_hud``'s headset window (item L20, part 2); the names stay this module's.
+from sightcircuit.camera.recognition_report import (  # noqa: F401
+    REPORT_KIND, SCHEMA_VERSION, MAX_SECONDS, MAX_FRAMES, MAX_FPS, DEFAULT_FPS, CAMERA_DATA_STATEMENT, GATE_STATEMENT, SCOPE, new_report, write_report)
 MAX_LISTED_DETECTIONS = 20
 PROCESSOR_JOIN_SECONDS = 15.0
-CAMERA_DATA_STATEMENT = (
-    "Detections, labels, scores and boxes derived from camera frames are Camera Data under the Arcturus camera SDK "
-    "agreement (sections 1 and 3.2); every per-frame record in this report is Camera Data. The owner's consent "
-    "decision of 2026-11-09 allows counts, labels, boxes, inference timings and format metadata to be saved locally "
-    "and published in evidence; pixels, stills, previews and calibration data are never saved or published. The "
-    "report holds no pixels and is written only to the path the operator names with --report, which is the "
-    "operator's explicit action to save it.")
-GATE_STATEMENT = ("Confirmed use outside the live-input gate (owner decision 2026-11-09, the E48 pattern): bounded, "
-                  "no display, no saved image; every gate stays closed and none is lifted")
-SCOPE = ("Bounded recognition on frames the camera helper exported; camera identity, clocks and the pixel path are "
-         "what the helper declares; no display, no preview, no still; a device run needs the owner's approval")
 TIMINGS = ("input_age_ms", "processing_ms", "inference_ms")
-
-
-def new_report(mode):
-    return {"report_kind": REPORT_KIND, "schema_version": SCHEMA_VERSION, "mode": mode, "status": "not_started", "exit_code": 1,
-            "cleanup_ok": True, "images_saved": False, "pixels_in_report": False, "display_started": False,
-            "overlay_requested": False, "source_kind": "arcturus_camera_export", "live_input_verified": False,
-            "camera_data": {"detections_are_camera_data": True, "statement": CAMERA_DATA_STATEMENT,
-                            "report_saved_by_operator": False, "report_path": None},
-            "gate_statement": GATE_STATEMENT, **gates.claims(),
-            "frames_received": 0, "frames_processed": 0, "stale_inputs_skipped": 0, "pending_frames_replaced": 0,
-            "labels_seen": [], "maximum_pending_frames": 1, "maximum_input_observation_age_ms": MAX_DISPLAY_AGE_MS,
-            "inference_p95_budget_ms": LIVE_INFERENCE_P95_BUDGET_MS, "inference_p95_within_budget": None,
-            "confidence_is_calibrated_probability": False, "scope": SCOPE,
-            "presence_watch": presence.not_requested(), **coredump.status()}
 
 
 def frame_record(frame, result, image, input_age_ms, processing_ms, *, clock=None, target_label=None, threshold=0.0,
@@ -299,7 +264,8 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
               extra_args=(), stop=None, timeout=None, confirmed=False, cues=(), mark_labels=(), key_fd=None,
               target_label=None, terminal=None, confirmation=OPERATOR_TERMINAL, on_session=None, on_ready=None,
               late_frame_limit_ms=marks.LATE_FRAME_LIMIT_MS, removal_end_limit_ms=marks.REMOVAL_END_LIMIT_MS,
-              region=None, scan_detectors=None, scan_detector_factory=None, presence_watcher=None, abort=None):
+              region=None, scan_detectors=None, scan_detector_factory=None, presence_watcher=None, abort=None,
+              helper_sha256=None, watcher_sha256=None):
     """One bounded run: load the detector, export frames through the helper, detect on the latest; return the report.
 
     ``detector`` names a ``DETECTORS`` entry; an injected ``detector_factory``
@@ -343,6 +309,11 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
     ``create_detector`` for the scan's models (the checks' stand-ins), the
     run's own included unless a ``detector_factory`` gives that one.
 
+    ``helper_sha256`` and ``watcher_sha256``, when given, are the digests the
+    files must have (``camera_hud``'s headset window passes the checkpoint
+    manifest's): a helper or watcher that does not match is refused by the
+    source's and the watch's own checks before it is launched, as under a
+    scope record.
     ``presence_watcher`` names the ``sightcircuit-presence-watcher`` binary
     (the helper's path rules). When given, the watch is armed before the
     helper is launched and the run does not read the camera without it:
@@ -424,10 +395,30 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
                           scan_detectors=scan_models, detector_name=detector)
     session = marks.MarkSession(clock, cues, mark_labels, key_fd, sys.stderr if terminal is None else terminal)
     stop = threading.Event() if stop is None else stop
-    # The helper's contract digest is asked for now, before the watch arms; run_export refuses another by name.
-    camera_helper.prefetch_contract_digest(binary)
+    if helper_sha256 is None:
+        # The helper's contract digest is asked for now, before the watch arms; run_export refuses another by name.
+        camera_helper.prefetch_contract_digest(binary)
     watch = None if presence_watcher is None else presence.PresenceWatch(
         presence_watcher, limits["max_seconds"], stop, on_signal=session.freeze)  # No mark after the ending signal.
+    if watch is not None and watcher_sha256 is not None:  # The pinned digest: a watcher that differs is refused.
+        watch.expected_sha256 = watcher_sha256
+    if helper_sha256 is not None:
+        # Pinned (camera_hud's paired window): as the stage does it. The describe runs only for the pinned helper (its
+        # file digest is compared first), after the watcher's digest check and before the watcher's launch, so a wrong
+        # watcher launches nothing; another contract digest refuses the run by name before anything else is launched,
+        # and a stop or the window's abort ends the describe and launches nothing after it.
+        def prefetch():
+            ended = types.SimpleNamespace(is_set=lambda: stop.is_set() or (abort is not None and abort.is_set()))
+            answer = camera_helper.prefetch_contract_digest(binary, expected_sha256=helper_sha256, abort=ended)
+            if answer is not None:
+                from sightcircuit.camera import native
+                if answer[0] != native.contract_digest():
+                    return camera_helper.CONTRACT_DIGEST_MISMATCH
+            return None
+        if watch is None:
+            prefetch()  # Without a watch the source refuses another digest itself.
+        else:
+            watch.before_launch = prefetch
 
     def on_frame(frame):
         if watch is not None:
@@ -456,7 +447,8 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
             captured = camera_helper.run_export(binary, limits, cameras, on_frame=on_frame, stop=stop,
                                                 extra_args=extra_args, timeout=timeout, confirmed=confirmed,
                                                 on_end=None if watch is None else on_end,
-                                                on_ready=None if on_ready is None else lambda _header: on_ready())
+                                                on_ready=None if on_ready is None else lambda _header: on_ready(),
+                                                expected_sha256=helper_sha256)
         finally:
             returned_ns = time.monotonic_ns()
             if watch is not None:
@@ -489,6 +481,8 @@ def finish_unlaunched(report, watch, clock):
     report.update(cleanup_ok=watch.cleanup_ok, helper_launched=False, phase="closed")
     if watch.refusal == presence.STOPPED_WHILE_ARMING or (watch.refusal is None and watch.stop_set_by is None):
         report.update(status="stopped", reason="stopped_before_launch")  # The caller's own stop came first.
+    elif watch.refusal == camera_helper.CONTRACT_DIGEST_MISMATCH:  # The pinned helper states another contract.
+        report.update(status="refused", reason=camera_helper.CONTRACT_DIGEST_MISMATCH)
     elif watch.refusal is not None:
         report.update(status="error", reason=presence.REASON_NOT_ARMED)
     elif watch.ended_run():
@@ -632,18 +626,6 @@ def validate(limits=fake_export.LIMITS):
         report.update(status="validation_failed", reason=coredump.REFUSAL)
     report["exit_code"] = 0 if report["status"] == "validated" else 1
     return report
-
-
-def write_report(path, report):
-    """Write the report to a new ``.json`` file the operator named; refuses to overwrite anything."""
-    target = Path(path).expanduser()
-    if target.suffix.lower() != ".json" or not target.parent.is_dir() or target.exists() or target.is_symlink():
-        raise ValueError("--report needs a new .json path in an existing directory")
-    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o644)
-    with os.fdopen(descriptor, "w") as output:
-        json.dump(report, output, indent=2)
-        output.write("\n")
-    return str(target)
 
 
 def parse_cameras(text):

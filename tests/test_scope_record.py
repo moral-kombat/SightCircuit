@@ -2240,8 +2240,12 @@ class LayoutBindingTests(ScopeCase):
         still = (ROOT / "sightcircuit/hud/still_panel.py").read_text()
         for absent in ("Popen", "\"--fixed-hud\"", "\"--stdin\"", "ObservedFrameClient", "submit_observed"):
             self.assertNotIn(absent, still)  # The validation stream through ``OverlayClient``: no launch of its own.
-        self.assertNotIn("--fixed-hud\"", (ROOT / "sightcircuit/commands/camera_hud.py").read_text().replace(
-            '("bridge_mode", "--fixed-hud")', ""))
+        # camera_hud spells the fixed-HUD mode once, as its reports' ``bridge_mode`` value; the gated launch takes the
+        # mode from observed_frames. Counted from the parsed source, so the quotes it is written in do not matter.
+        text = (ROOT / "sightcircuit/commands/camera_hud.py").read_text()
+        self.assertEqual(fixed_hud_spellings(text), 1)
+        for mutant in ('\nMODE = b"--fixed-hud"\n', "\nMODE = '--fixed-hud'\n", '\nMODE = "x --fixed-hud"\n'):
+            self.assertEqual(fixed_hud_spellings(text + mutant), 2, mutant)  # Bytes and either quote are counted.
 
     def test_no_route_outside_camera_hud_reaches_a_real_output_mode_of_the_bridge(self):
         # Work-order item L24 (owner, 2026-11-29): camera_hud under a one-run record is the only way to show
@@ -2323,7 +2327,11 @@ LAUNCH_CALLS = {"subprocess": {"Popen", "run", "call", "check_call", "check_outp
 # The repository's own launchers, counted as launch calls wherever they are called by name or as an attribute: the
 # supervised worker runners of sightcircuit/runtime/ (guard.supervise, guard._supervise_owned,
 # supervision.supervise_owned) and the agent runner's run_task, each of which ends in a Popen of its argument.
-REPO_LAUNCHERS = frozenset({"supervise", "supervise_owned", "_supervise_owned", "run_task"})
+# Since item L20 part 2 also the headset windows' worker handles, ``window_worker.RunWorker`` and its subclass
+# ``Worker`` (``camera.guided_run``, whose ``start`` ends in that Popen), and any call that hands a window its
+# worker's command line (a ``worker_command=`` keyword: ``display_window.Config``'s, which ``RunWorker`` launches).
+REPO_LAUNCHERS = frozenset({"supervise", "supervise_owned", "_supervise_owned", "run_task", "RunWorker", "Worker"})
+LAUNCH_KEYWORDS = frozenset({"worker_command"})
 # The stream client and its subclasses: only these two may derive from them, each in its own module.
 CLIENT_CLASSES = {"ObservedFrameClient": "sightcircuit/observed_frames.py", "MarkerClient": "sightcircuit/hud/marker.py"}
 # The files allowed to spell a real-output mode, and which: the one gated launch and its report check; the report
@@ -2346,11 +2354,12 @@ ALLOWED_BRIDGE_NAMES = {
     "sightcircuit/agent/tasks.py": {"<bridge path>"},
 }
 # Every launch call in each of those files, pinned: the stream client's validation stream, the gated fixed-HUD
-# launch, the marker client's validation marker, camera_hud's helper --describe, the manifest's git and pacman, and
+# launch, the marker client's validation marker, camera_hud's helper --describe and, since item L20 part 2, its two
+# headset-window launches (the camera half's ``guided_run.Worker`` and the display window's ``worker_command``), the manifest's git and pacman, and
 # the validation worker that fallback_measure and hud_marker_check each run through ``supervise``.
 ALLOWED_LAUNCHES = {
     "sightcircuit/overlay.py": 1, "sightcircuit/observed_frames.py": 1, "sightcircuit/hud/marker.py": 1,
-    "sightcircuit/commands/camera_hud.py": 1, "sightcircuit/runtime/manifest.py": 2, "sightcircuit/runtime/scope.py": 0,
+    "sightcircuit/commands/camera_hud.py": 3, "sightcircuit/runtime/manifest.py": 2, "sightcircuit/runtime/scope.py": 0,
     "sightcircuit/agent/tasks.py": 0, "sightcircuit/commands/fallback_measure.py": 1,
     "sightcircuit/commands/hud_marker_check.py": 1, "sightcircuit/commands/hud_marker_observer.py": 0,
 }
@@ -2360,6 +2369,16 @@ SHELL_MODE = re.compile(r"(?:^|[\s\"'=,\[(])--(?:stdin|fixed-hud|test-panel|cali
                         r"|overlay)(?![\w-])")
 SHELL_STEM = re.compile(r"(?<![\w-])(?:stdin|fixed-hud|test-panel|calibration-marker|allow-calibration-output)(?![\w-])")
 SHELL_BUILT_OPTION = re.compile(r"(?:^|[\s\"'=,\[(])--\$")
+
+
+def fixed_hud_spellings(text):
+    """How many str or bytes constants of a Python source spell the fixed-HUD mode as a token, whatever the quotes."""
+    found = 0
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+            value = node.value if isinstance(node.value, str) else node.value.decode("latin-1")
+            found += "--fixed-hud" in re.split(r"[\s\"'=,\[\]()]+", value)
+    return found
 
 
 def spelled(node):
@@ -2401,6 +2420,7 @@ def python_route_facts(text):
             names |= {alias.name.rsplit(".", 1)[-1] for alias in node.names} & BRIDGE_NAMES
         elif isinstance(node, ast.Call):
             func = node.func
+            launches += sum(keyword.arg in LAUNCH_KEYWORDS for keyword in node.keywords)
             if (func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)) in REPO_LAUNCHERS:
                 launches += 1
             elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
@@ -2520,6 +2540,19 @@ class RouteGuardTests(unittest.TestCase):
             "a new file naming the bridge and launching through a helper": {"python": {"scripts/new_route.py": (
                 "from sightcircuit.overlay import DEFAULT_BRIDGE\nfrom sightcircuit.runtime.guard import supervise\n"
                 "def show(mode, base):\n    return supervise([str(DEFAULT_BRIDGE), mode], base, 10, None)\n")}},
+            # Item L20 part 2: a launch through the headset windows' worker handles in the gated command.
+            "the bridge through guided_run.Worker in the gated command": {"append": {
+                "sightcircuit/commands/camera_hud.py": (
+                    "def bypass(on_event):\n    return guided_run.Worker({}, on_event, "
+                    "command=[str(DEFAULT_BRIDGE), '--fixed-hud'])\n")}},
+            "the bridge through RunWorker in the gated command": {"append": {
+                "sightcircuit/commands/camera_hud.py": (
+                    "def bypass(on_event):\n    return window_worker.RunWorker({}, on_event, "
+                    "command=[str(pinned(manifest.BRIDGE)), '--fixed-hud'])\n")}},
+            "the bridge as a window's worker_command in the gated command": {"append": {
+                "sightcircuit/commands/camera_hud.py": (
+                    "def bypass(config):\n    return dataclasses.replace(config, "
+                    "worker_command=[str(DEFAULT_BRIDGE), '--fixed-hud'])\n")}},
         }
         for name, case in cases.items():
             with self.subTest(case=name):

@@ -174,7 +174,7 @@ launch, a second notice and a second Start.
   nothing launched, and the result says "Not started: the Frame manager did
   not say go in time. Nothing was launched. Tell the Frame manager."
 
-## The three scripts
+## The scripts
 
 Each is shown to the wearer before Start, and each takes the command's whole
 30 seconds. The time left on the screen is counted from the Start click,
@@ -217,6 +217,15 @@ the reader is ready: "Hold the bottle inside the box the headset shows,
 nearer or farther until it just fills the box from top to bottom. When the
 box moves, move the bottle with it"; see
 [the targets](#the-targets-the-box-panels-alignment-item-b4) below.
+
+`--script canary` (items L21 and L20 part 2) is two clock steps, no click:
+"Keep your hands down and look straight ahead at the picture. Do not hold up
+the print yet" for about 14 s, marked `out_of_view` when the reader is ready,
+then "Now hold the printed picture in front of you, near enough that it
+covers the picture in the headset, and keep it there" for about 10 s, marked
+`in_view`. It is the camera side of step L-D2: `camera_hud
+--synthetic-picture --window` runs it beside the picture under one Start
+([the canary by window](camera-hud.md#the-canary-by-window-l-d2-row-g8)).
 
 Marks are from the [closed vocabulary](camera-recognize.md#times-marks-and-the-target-summary)
 and are recorded with source `window`; the summaries are the recognition

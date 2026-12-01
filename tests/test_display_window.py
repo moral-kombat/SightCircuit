@@ -41,7 +41,7 @@ class NoticeVariantTests(unittest.TestCase):
     """The window variants: the terminal notices with only the keyboard wording replaced, pinned for the owner."""
 
     def test_the_window_variants_are_pinned_sentence_for_sentence(self):
-        ledger = "The approval record is marked as used (run id, step and time; no camera data)."
+        ledger = "The approval record is marked as used (run id, step, time and process id; no camera data)."
         window_end = ["Stop by pressing Stop at any passthrough change, any green input, or when the wearer asks.",
                       "Pressing Start starts this one run; it is not an approval and creates no scope record."]
         self.assertEqual(confirmation.window_notice(confirmation.SYNTHETIC_BOXES_NOTICE), " ".join([
@@ -88,7 +88,8 @@ class NoticeVariantTests(unittest.TestCase):
 
 class FlowModelTests(unittest.TestCase):
     def test_flows_questions_timelines_and_the_watch(self):
-        self.assertEqual(flows.FLOWS, ("synthetic_boxes", "camera_l_d4", "camera_l_d5"))
+        self.assertEqual(flows.PART_1_FLOWS, ("synthetic_boxes", "camera_l_d4", "camera_l_d5"))
+        self.assertEqual(flows.FLOWS, (*flows.PART_1_FLOWS, "canary_picture", "alignment_targets"))  # Part 2.
         self.assertEqual([(name, during) for name, _, _, during in flows.BOX_QUESTIONS],
                          [("right_way_up", True), ("see_through", True), ("counter_advances", False),
                           ("blank_in_each_pause", False)])
@@ -693,6 +694,54 @@ class WindowTests(unittest.TestCase):
         self.advance(50)
         self.assertEqual((worker.stopped, worker.terminated), (1, 1))
 
+    def test_a_signal_after_stop_outranks_the_stop_and_leaves_with_the_report(self):
+        # On main since #133 a signal between Stop and the worker's report did not leave (the review of #142): a signal
+        # outranks any stop in progress, the reason is the signal's and the exit code 128 + n.
+        window, worker = self.started()
+        worker.on_event(("display", "first_presented", self.now))
+        self.press(display_window.TEXT_STOP)
+        window.signal_number, window.signal_count = 2, 1
+        self.advance(50)
+        self.assertEqual((worker.stopped, window.ended_by), (1, flows.ENDED_SIGNAL))
+        worker.on_event(("report", run_report("cancelled", "stop_button")))
+        self.advance(50)
+        self.assertEqual((window.phase, window.leave, window.final["reason"], window.final["command"]["exit_code"],
+                          window.final["window"]["ended_by"]), ("result", True, "signal", 130, "signal"))
+        self.assertEqual(len(self.finished), 1)  # The report, saved once.
+
+    def test_not_changed_after_all_returns_to_the_running_count_and_unchanged_waits_for_its_end(self):
+        # On main since #133 "Something changed" then "No, it did not" ended the watch as held with seconds left.
+        window, worker = self.started()
+        worker.on_event(("display", "first_presented", self.now))
+        worker.on_event(("report", run_report()))
+        self.advance(50)
+        self.press(display_window.TEXT_NEXT)
+        self.assertEqual(window.phase, "watch")
+        self.press(display_window.TEXT_CHANGED)
+        self.press(display_window.TEXT_NOT_CHANGED)
+        self.assertEqual((window.phase, window.final), ("watch", None))  # Back to the count, which ran on.
+        self.assertGreater(window.watch_left(self.now), 0)
+        self.assertFalse(window.buttons[display_window.TEXT_UNCHANGED].isVisible())
+        window.pressed(display_window.TEXT_UNCHANGED)  # Refused before the count's end, whatever calls it.
+        self.assertIsNone(window.final)
+        self.advance(10_000)
+        self.press(display_window.TEXT_UNCHANGED)
+        watch = window.final["window"]["watch"]
+        self.assertEqual((watch["state"], watch["answer"]), ("held", "unchanged"))
+        self.assertGreaterEqual(watch["seconds_counted"], 10.0)
+        # Changed, confirmed during the count: held as changed, with the seconds it had counted.
+        window, worker = self.started()
+        worker.on_event(("display", "first_presented", self.now))
+        worker.on_event(("report", run_report()))
+        self.advance(50)
+        self.press(display_window.TEXT_NEXT)
+        self.advance(3_000)
+        self.press(display_window.TEXT_CHANGED)
+        self.press(display_window.TEXT_CONFIRM_CHANGED)
+        watch = window.final["window"]["watch"]
+        self.assertEqual((watch["state"], watch["answer"]), ("held", "changed"))
+        self.assertLess(watch["seconds_counted"], 10.0)
+
     def test_a_worker_that_does_not_answer_stop_is_ended_and_the_window_says_so(self):
         window, worker = self.started(stop_grace_seconds=15.0)
         self.press(display_window.TEXT_STOP)
@@ -960,8 +1009,9 @@ class CommandLineTests(unittest.TestCase):
                     ([*boxes, "--window", "--report", report, "--watch-seconds", "20"], "--watch-seconds is 10 or 30"),
                     (["--synthetic-rows", *self.DEVICE, "--seconds", "20", "--window", "--report", report],
                      "window_flow_unsupported"),
+                    # Part 2 drives the targets with their camera run beside them (tests/test_paired_window.py).
                     (["--synthetic-targets", *self.DEVICE, "--seconds", "30", "--window", "--report", report],
-                     "window_flow_unsupported"),
+                     "it needs --camera-report and --allow-camera-input"),
                     ([*panel[:-4], "--names-only", "--orientation", "identity", "--window", "--report", report],
                      "window_flow_unsupported"),  # The strip: part 1 drives the box panel only.
                     ([*panel, "--window", "--report", report, "--cue", "5:left"], "no --cue"),
@@ -1001,6 +1051,8 @@ class CommandLineTests(unittest.TestCase):
         commands = hud_tests.GuideAndTemplateTests.commands
         reader = type("Reader", (), {"GUIDE": hud_tests.GuideAndTemplateTests.GUIDE})()
         windows = [arguments for arguments in commands(reader, "scripts/camera_hud.py") if "--window" in arguments]
+        parsed = [camera_hud.build_parser().parse_args(arguments) for arguments in windows]
+        windows = [arguments for arguments in windows if "--camera-report" not in arguments]  # Part 2's are its own.
         parsed = [camera_hud.build_parser().parse_args(arguments) for arguments in windows]
         self.assertEqual([("boxes" if args.synthetic_boxes else args.step) for args in parsed],
                          ["boxes", "L-D4"])  # L-D5 by window is described in prose (the L-D4 command with --step L-D5).

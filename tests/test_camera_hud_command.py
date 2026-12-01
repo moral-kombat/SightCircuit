@@ -145,8 +145,9 @@ class BoundaryTests(unittest.TestCase):
             "The panel shows no camera image",
             "The command saves no image; its report holds counts, labels, timings and format metadata, printed on "
             "this terminal and written to a file only if you named --report",
-            # The owner's sentence of 2026-11-28 (item L21), in every display notice after what is saved.
-            "The approval record is marked as used (run id, step and time; no camera data)",
+            # The owner's sentence of 2026-11-28 (item L21), worded since 2026-11-30 with the process id, in every
+            # display notice after what is saved.
+            "The approval record is marked as used (run id, step, time and process id; no camera data)",
             "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks",
             "Typing yes starts this one run; it is not an approval and creates no scope record."])
         # The strip's display notice and the synthetic rows' notice, sentence for sentence (pinned with item L21,
@@ -159,7 +160,7 @@ class BoundaryTests(unittest.TestCase):
             "The tile shows no camera image",
             "The command saves no image; its report holds counts, labels, timings and format metadata, printed on "
             "this terminal and written to a file only if you named --report",
-            "The approval record is marked as used (run id, step and time; no camera data)",
+            "The approval record is marked as used (run id, step, time and process id; no camera data)",
             "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks",
             "Typing yes starts this one run; it is not an approval and creates no scope record."])
         self.assertEqual([sentence.strip() for sentence in confirmation.SYNTHETIC_NOTICE.split(". ")], [
@@ -169,7 +170,7 @@ class BoundaryTests(unittest.TestCase):
             "No camera is opened and nothing is detected",
             "Nothing is saved but the report of counts and timings, printed on this terminal and written to a file "
             "only if you named --report",
-            "The approval record is marked as used (run id, step and time; no camera data)",
+            "The approval record is marked as used (run id, step, time and process id; no camera data)",
             "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks",
             "Typing yes starts this one run; it is not an approval and creates no scope record."])
         shown = io.StringIO()
@@ -293,7 +294,7 @@ class SyntheticBoxesTests(unittest.TestCase):
             "No camera is opened and nothing is detected",
             "Nothing is saved but the report of counts and timings, printed on this terminal and written to a file "
             "only if you named --report",
-            "The approval record is marked as used (run id, step and time; no camera data)",
+            "The approval record is marked as used (run id, step, time and process id; no camera data)",
             "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks",
             "Typing yes starts this one run; it is not an approval and creates no scope record."])
         # The driver is the rows' driver with another picture: only for a client that names the panel, and the
@@ -469,7 +470,9 @@ class GuideAndTemplateTests(unittest.TestCase):
         # (``tests/test_synthetic_targets.py`` checks both further); the canary's picture (L-D2,
         # ``tests/test_synthetic_picture.py`` checks it further); and the headset window's two flows given (item L20:
         # the boxes and L-D4 on the panel; L-D5 by window waits for item L25; ``tests/test_display_window.py``).
-        self.assertEqual(len(commands), 11)
+        # Since part 2 of item L20 also the window's canary and targets, each with its camera run, and the solver on
+        # the window's two reports (``tests/test_paired_window.py``).
+        self.assertEqual(len(commands), 14)
         modes = []
         for arguments in commands:
             with self.subTest(arguments=arguments[:1]), contextlib.redirect_stderr(io.StringIO()):
@@ -510,7 +513,7 @@ class GuideAndTemplateTests(unittest.TestCase):
                     plan = synthetic_rows.schedule(args.seconds, args.stops, args.stop_seconds)
                     self.assertGreaterEqual(sum(value for kind, value in plan if kind == "rows"), 375)  # Row G9.
         self.assertEqual(modes, ["validate", "rows", "camera", "camera", "boxes", "panel", "targets", "solve",
-                                 "picture", "boxes", "panel"])
+                                 "picture", "boxes", "panel", "picture", "targets", "solve"])
         # No documented command names a watcher or turns the watch off: there is no such option.
         # (``--watch-seconds`` is the headset window's passthrough watch after the run, 10 or 30 s, not the presence
         # watch; nothing else may say "watch".)
@@ -708,9 +711,11 @@ def window_parts(failing=()):
     """A stand-in for ``camera_hud.validate_window``: the window flows run once, in the whole-path test and in
     ``tests/test_display_window.py``; the tests that spoil parts in this process cannot reach the windows' workers,
     so they take these parts, ``ok`` unless the flow is named in ``failing``."""
+    from sightcircuit.hud import display_guide
+
     def part(flow, *_arguments):
-        return {**dict.fromkeys(camera_hud.WINDOW_PART), "status": "completed", "flow": flow,
-                "ok": flow not in failing}
+        keys = camera_hud.PAIRED_PART if flow in display_guide.PAIRED_FLOWS else camera_hud.WINDOW_PART
+        return {**dict.fromkeys(keys), "status": "completed", "flow": flow, "ok": flow not in failing}
     return mock.patch.object(camera_hud, "validate_window", side_effect=part)
 
 
@@ -822,9 +827,22 @@ class ValidateTests(unittest.TestCase):
             self.assertEqual((part["status"], part["ended_by"], part["confirmation"], part["answers_recorded"],
                               part["cues_shown"], part["watch_state"], part["ok"]),
                              ("completed", "run", "operator_window", answers, cues, "held", True), name)
+        # Part 2 (item L20): the canary's picture and the targets, each with its camera half under one Start, which
+        # started after the display's first update, ended on its own bound and left its report in a file of its own;
+        # the canary's counts over the fake's frames, and the solver's named refusal (the fake's frames hold no bottle).
+        for name, script in (("window_canary", "canary"), ("window_targets", "targets")):
+            part = report[name]
+            self.assertEqual((part["status"], part["ended_by"], part["confirmation"], part["watch_state"],
+                              part["camera_status"], part["camera_script"], part["camera_report_saved"],
+                              part["camera_validation_only"], part["camera_presence_armed"],
+                              part["camera_started_after_display"], part["ended_pair"], part["ok"]),
+                             ("completed", "run", "operator_window", "held", "recognized", script, True, True, True,
+                              True, "neither", True), name)
+        self.assertGreater(report["window_canary"]["canary_frames"], 0)
+        self.assertEqual(report["window_targets"]["alignment_status"], "refused")
         # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture,
-        # 6 since the window's flows.
-        self.assertEqual(report["schema_version"], 6)
+        # 6 since the window's flows, 7 since part 2's two.
+        self.assertEqual(report["schema_version"], 7)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
 
     def test_validate_refuses_any_helper_that_does_not_describe_itself_as_the_fake(self):
@@ -922,6 +940,29 @@ class ValidateTests(unittest.TestCase):
             parts = {name: {"ok": name not in spoiled} for name, _ in camera_hud.VALIDATION_PARTS}
             self.assertEqual(camera_hud.failed_parts(parts)[0], reason)
         self.assertEqual(camera_hud.failed_parts({name: {"ok": True} for name in parts}), [])
+        # A paired flow whose camera half ran without its presence watch armed fails by its own name (review of #142,
+        # item F): its part is made by ``paired_part`` from the saved camera report, here with the watch unarmed.
+        from sightcircuit.camera import guided_run
+        from sightcircuit.hud import display_guide
+        with tempfile.TemporaryDirectory() as directory:
+            camera = guided_run.Config(script="canary", helper="h", report_path=Path(directory) / "camera.json",
+                                       limits=guided_run.run_limits("canary"), validation=True)
+            first = 1_000_000_000
+            config = type("Config", (), {"flow": display_guide.FLOW_CANARY})()
+            for armed, expected in ((True, True), (False, False)):
+                camera.report_path.unlink(missing_ok=True)
+                camera.report_path.write_text(json.dumps({"status": "recognized", "presence_watch": {"armed": armed},
+                                                          "guide": {"script": "canary", "validation_only": True}}))
+                window = {"first_presented_ns": first, "paired": {
+                    "camera_started_ns": first + 1, "ended_pair": "neither", "canary": {"frames": 5},
+                    "alignment": None, "camera_report": {"saved": True}}}
+                part = camera_hud.paired_part({**dict.fromkeys(camera_hud.WINDOW_PART), "ok": True,
+                                               "_report": {"window": window}}, config, camera)
+                with self.subTest(armed=armed):
+                    self.assertEqual((part["camera_presence_armed"], part["ok"]), (armed, expected))
+            parts = {name: {"ok": True} for name, _ in camera_hud.VALIDATION_PARTS}
+            parts["window_canary"] = part
+            self.assertEqual(camera_hud.failed_parts(parts), ["window_canary_failed"])
 
     def test_validate_fails_its_panel_part_by_name_when_the_boxes_block_is_missing_or_says_nothing_was_sent(self):
         # The panel's pass is judged on its boxes block: without the block, or with one that counts nothing

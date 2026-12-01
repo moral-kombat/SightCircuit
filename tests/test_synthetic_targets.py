@@ -102,8 +102,9 @@ class TargetPlanTests(unittest.TestCase):
             "detected.",
             "Nothing is saved but the report of counts and timings, printed on this terminal and written to a file "
             "only if you named --report.",
-            # The owner's sentence of 2026-11-28 (item L21), in every display notice after what is saved.
-            "The approval record is marked as used (run id, step and time; no camera data).",
+            # The owner's sentence of 2026-11-28 (item L21), worded since 2026-11-30 with the process id, in every
+            # display notice after what is saved.
+            "The approval record is marked as used (run id, step, time and process id; no camera data).",
             "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks.",
             "Typing yes starts this one run; it is not an approval and creates no scope record."]
         self.assertEqual(confirmation.SYNTHETIC_TARGETS_NOTICE, " ".join(sentences))
@@ -996,7 +997,9 @@ class DocumentedCommandTests(unittest.TestCase):
                   if args.step == "B4"]
         displays = [args for args in (camera_hud.build_parser().parse_args(arguments)
                                       for arguments in commands(reader, "scripts/camera_hud.py"))
-                    if args.synthetic_targets or args.solve_alignment]
+                    # The terminal procedure's; the window's (part 2, with --camera-report) are tests/test_paired_window.py's.
+                    if (args.synthetic_targets and not args.window)
+                    or (args.solve_alignment and "window" not in args.solve_alignment[0].name)]
         guides = [camera_guide.build_parser().parse_args(arguments)
                   for arguments in commands(reader, "scripts/camera_guide.py")]
         (stage,), (display, solve), (guide,) = staged, displays, guides

@@ -33,7 +33,7 @@ DISPLAY_NOTICE = (
     "edge of the view in the headset, for the bounds shown below. A name is taken down about one second after "
     "the camera frame it came from unless a newer frame shows it again. The tile shows no camera image. The command saves no image; its report holds "
     "counts, labels, timings and format metadata, printed on this terminal and written to a file only if you named "
-    "--report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer "
+    "--report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer "
     "asks. Typing yes starts this one run; it is not an approval and creates no scope record.")
 # The same for a run on the box panel (work-order item B5): what the wearer will see is a box and a name over the
 # scene, not a tile at the edge. The owner accepted this wording as it stands on 2026-11-25 (owner decision C of
@@ -45,7 +45,7 @@ BOX_DISPLAY_NOTICE = (
     "trails when the head turns. A box is taken down about one second after the camera frame it came from unless "
     "a newer frame shows it again. The panel shows no camera image. The command saves no image; its report holds "
     "counts, labels, timings and format metadata, printed on this terminal and written to a file only if you named "
-    "--report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer "
+    "--report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer "
     "asks. Typing yes starts this one run; it is not an approval and creates no scope record.")
 # The synthetic boxes on the panel (work-order item B5): what the wearer will see is the orientation scene. The
 # owner accepted this wording on 2026-11-25 with one sentence changed, relayed by the coordinator ("Yes, with the
@@ -57,10 +57,10 @@ SYNTHETIC_BOXES_NOTICE = (
     "headset, for the bounds shown below, with scheduled pauses in which the panel must go blank within about a "
     "second. The largest box, which is wider than tall, should appear at the top left. No camera is opened and "
     "nothing is detected. Nothing is saved but the report of counts and timings, printed on this terminal and written to a "
-    "file only if you named --report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the "
+    "file only if you named --report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the "
     "wearer asks. Typing yes starts this one run; it is not an approval and creates no scope record.")
 # The alignment targets on the panel (work-order item B4, owner decision of 2026-11-28, "Yes go with B"): what
-# the wearer will see is one plain target box at a time. Proposed to the owner with the pull request that adds it;
+# the wearer will see is one plain target box at a time. Approved by the owner as written on 2026-11-30;
 # ``tests/test_synthetic_targets.py`` pins it sentence for sentence, so a change to it is a change the owner is
 # asked about.
 SYNTHETIC_TARGETS_NOTICE = (
@@ -70,11 +70,11 @@ SYNTHETIC_TARGETS_NOTICE = (
     "the box, nearer or farther until it just fills the box from top to bottom, and moves it when the box moves. "
     "The boxes are drawn here and come from no camera: no camera is opened by this command and nothing is detected. Nothing is saved but the "
     "report of counts and timings, printed on this terminal and written to a file only if you named --report. "
-    "The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes starts this "
+    "The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes starts this "
     "one run; it is not an approval and creates no scope record.")
 # The canary's public picture on the panel (work-order item L21, owner decision of 2026-11-28, "Yes, record and
-# notice (Recommended)"): what the wearer will see is an opaque picture over the middle of the view. Proposed to the
-# owner with the pull request that adds it; ``tests/test_synthetic_picture.py`` pins it sentence for sentence, so a
+# notice (Recommended)"): what the wearer will see is an opaque picture over the middle of the view. Approved by
+# the owner as written on 2026-11-30; ``tests/test_synthetic_picture.py`` pins it sentence for sentence, so a
 # change to it is a change the owner is asked about.
 SYNTHETIC_PICTURE_NOTICE = (
     "camera_hud --synthetic-picture: shows a public test picture on a panel in the middle of the view in the "
@@ -83,14 +83,14 @@ SYNTHETIC_PICTURE_NOTICE = (
     "wide, so the wearer sits for this run. It is a public test picture from the project's evaluation set and "
     "comes from no camera: no camera is opened by this command and nothing is detected. Nothing is saved but the "
     "report of counts, timings and which picture was shown, printed on this terminal and written to a file only "
-    "if you named --report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green "
+    "if you named --report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green "
     "input, or when the wearer asks. Typing yes starts this one run; it is not an approval and creates no scope "
     "record.")
 SYNTHETIC_NOTICE = (
     "camera_hud --synthetic-rows: shows a counter row on a small tile at the edge of the view in the headset, "
     "for the bounds shown below, with scheduled pauses in which the tile must go blank within about a second. "
     "No camera is opened and nothing is detected. Nothing is saved but the report of counts and timings, printed "
-    "on this terminal and written to a file only if you named --report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough "
+    "on this terminal and written to a file only if you named --report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough "
     "change, any green input, or when the wearer asks. Typing yes starts this one run; it is not an approval "
     "and creates no scope record.")
 
@@ -165,8 +165,8 @@ def confirm_synthetic_rows(seconds, hz, *, stdin=None, output=None, notice=SYNTH
 # ---- the headset window's variants (work-order item L20) --------------------------------------------------------------
 # The window shows every notice the terminal prints, in full, with only the keyboard wording replaced: pressing Stop
 # for Ctrl-C, pressing Start for typing yes. The terminal's notices stay exactly as they are; these are derived from
-# them sentence by sentence (``window_notice``), so the two cannot drift apart in anything else. Proposed to the owner
-# with the pull request that adds them; ``tests/test_display_window.py`` pins every variant sentence for sentence.
+# them sentence by sentence (``window_notice``), so the two cannot drift apart in anything else. Approved by the owner
+# on 2026-11-30 (``docs/poc-scope.md``, "Notice wordings approved"); ``tests/test_display_window.py`` pins every variant sentence for sentence.
 TERMINAL_STOP = "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks."
 WINDOW_STOP = "Stop by pressing Stop at any passthrough change, any green input, or when the wearer asks."
 TERMINAL_START = "Typing yes starts this one run; it is not an approval and creates no scope record."
@@ -193,3 +193,86 @@ def window_notice(notice, *, last=True):
     if notice.count(TERMINAL_STOP) != 1 or notice.count(TERMINAL_START) != 1:
         raise ValueError("the notice no longer holds the terminal's Stop and Start sentences once each")
     return notice.replace(TERMINAL_STOP, WINDOW_STOP).replace(TERMINAL_START, WINDOW_START)
+
+
+# ---- the paired window's last page (work-order item L20, part 2) ----------------------------------------------------
+# Approved by the owner on 2026-12-01 ("Yes, approve them (Recommended)"; the scope row "The paired page of the
+# canary and the alignment targets by window (2026-12-01)"), as the coordinator put it with PR #142's pages. The
+# canary and the targets by window
+# put a camera run without display beside the display under one Start, so three sentences of the display's approved
+# notice, shown on the page in front of that Start, would be false of what Start does: that no camera is opened, that
+# nothing but this run's report is saved, and that Start starts this one run. ``paired_window_notice`` derives the
+# page from the approved notice's window variant by replacing exactly those three sentences, found by how they begin,
+# never from a second copy of the notice; every other sentence stays word for word. ``paired_bounds`` is the page's
+# bounds line. ``tests/test_paired_window.py`` pins both pages sentence for sentence.
+PAIRED_START = {
+    "picture": ("Pressing Start starts this run and, once the picture is up, the camera run; it is not an approval "
+                "and creates no scope record."),
+    "targets": ("Pressing Start starts this run and, once the first box is up, the camera run; it is not an approval "
+                "and creates no scope record."),
+}
+PAIRED_CAMERA = {
+    "picture": ("It is a public test picture from the project's evaluation set and comes from no camera. A camera run "
+                "of the kind the previous page calls a recognition command runs beside it: it starts once the picture "
+                "is up, shows nothing in the headset, and nothing it detects is shown in this window until both runs "
+                "have ended."),
+    "targets": ("The boxes are drawn here and come from no camera. A camera run of the kind the previous page calls a "
+                "recognition command runs beside it: it starts once the first box is up, shows nothing in the "
+                "headset, and nothing it detects is shown in this window until both runs have ended."),
+}
+PAIRED_SAVED = {
+    "picture": ("Nothing is saved but two reports: this run's report of counts, timings and which picture was shown, "
+                "together with any counts worked out from the camera run, printed on this terminal and written to "
+                "the file you named with --report; and the camera run's report, as the previous page describes it "
+                "for a recognition command, written to the file you named with --camera-report."),
+    "targets": ("Nothing is saved but two reports: this run's report of counts and timings, together with any "
+                "alignment result worked out from the two runs, printed on this terminal and written to the file you "
+                "named with --report; and the camera run's report, as the previous page describes it for a "
+                "recognition command, written to the file you named with --camera-report."),
+}
+# What none of the page may still say once the three sentences are replaced: a notice punctuated otherwise (say
+# "... no camera. No camera is opened ...") would leave part of a replaced sentence behind, so it is refused.
+PAIRED_LEFT_OVER = ("no camera is opened", "opens no camera", "nothing is detected", "nothing is saved but the report",
+                    "only if you named", "this one run")
+# The sentence each replacement takes the place of, by how it begins in the approved notice.
+PAIRED_REPLACED = {"picture": ("It is a public test picture", "Nothing is saved but"),
+                   "targets": ("The boxes are drawn here", "Nothing is saved but")}
+
+
+def paired_window_notice(notice):
+    """The paired window's last page for ``notice`` (``SYNTHETIC_PICTURE_NOTICE`` or ``SYNTHETIC_TARGETS_NOTICE``):
+    its window variant with the camera sentence, the saving sentence and the Start sentence replaced, each found
+    exactly once, else ``ValueError``. Approved by the owner on 2026-12-01 (see above)."""
+    kind = {SYNTHETIC_PICTURE_NOTICE: "picture", SYNTHETIC_TARGETS_NOTICE: "targets"}.get(notice)
+    if kind is None:
+        raise ValueError("only the canary's and the targets' notices have a paired page")
+    return paired_page(notice, kind)
+
+
+def paired_page(notice, kind):
+    """The derivation itself, for ``kind`` ``picture`` or ``targets`` (``paired_window_notice`` passes only the two
+    approved notices; the checks take any text, so that a notice worded otherwise is refused, not half replaced)."""
+    text = window_notice(notice)
+    sentences = text.split(". ")
+    for start, new in zip(PAIRED_REPLACED[kind], (PAIRED_CAMERA[kind], PAIRED_SAVED[kind])):
+        found = [index for index, sentence in enumerate(sentences) if sentence.startswith(start)]
+        if len(found) != 1:
+            raise ValueError(f"the notice no longer holds one sentence beginning {start!r}")
+        sentences[found[0]] = new.removesuffix(".")
+    text = ". ".join(sentences)
+    if text.count(WINDOW_START) != 1:
+        raise ValueError("the notice no longer holds the window's Start sentence once")
+    text = text.replace(WINDOW_START, PAIRED_START[kind])
+    left = [phrase for phrase in PAIRED_LEFT_OVER if phrase in text.lower()]
+    if left:
+        raise ValueError(f"part of a replaced sentence is left on the page: {left[0]!r}")
+    return text
+
+
+def paired_bounds(display_bounds, camera_bounds_line):
+    """The paired page's bounds line: the display's (``synthetic_bounds``, without its ", no camera") and the camera
+    run's (``camera_bounds``). Approved by the owner with the page (2026-12-01)."""
+    if not display_bounds.endswith(", no camera."):
+        raise ValueError("the display's bounds line no longer ends with its camera clause")
+    return (f"Bounds of this run: {display_bounds.removesuffix(', no camera.')}. Bounds of the camera run beside it, "
+            f"without display: {camera_bounds_line}")
