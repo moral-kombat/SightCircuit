@@ -779,7 +779,15 @@ the arming with no watcher launched. The order of launches is:
   watcher, no bridge and no export, and the report's `command.remedy` is
   `rebuild_camera_helper` (the report keeps no free text, so it cannot carry
   the digests). The record is spent, as a refusal by the helper's file digest
-  finds it. The Python fake
+  finds it.
+
+The `--describe` runs in a session of its own and is ended with everything
+it started (its whole process group, the pipe closed rather than drained) on
+the caller's stop, on its 10 s timeout, and on any exception while it is
+awaited, Ctrl-C and SIGTERM included. If the watch's hook fails for any
+other reason, the watch arms as before and `run_export` asks `--describe`
+itself, between the arming and the export: the checks still happen, only
+later. The Python fake
 producer (`sightcircuit/camera/fake_export.py`) and the test stand-in state
 this checkout's digest, never a silent null. `--hello` and `--probe-frames`
 have no Python route: they are run by hand, as the [probe

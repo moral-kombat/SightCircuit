@@ -39,9 +39,10 @@ command uses it yet and ``run_pipeline`` refuses it.
 """
 import hashlib
 import json
-import subprocess
 import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
 import threading
 import time
@@ -329,22 +330,35 @@ def described_contract_digest(path, abort=None):
     which. ``--describe`` connects nothing, opens no camera and makes no SDK
     call.
     """
-    try:
+    try:  # In a session of its own, so that ending it ends whatever it started too.
         process = subprocess.Popen([path, DESCRIBE_FLAG], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL)
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError as error:
         return None, f"--describe did not start: {type(error).__name__}"
-    deadline = time.monotonic() + DESCRIBE_TIMEOUT_SECONDS
-    while True:
+
+    def end():
+        """Kill its whole group and reap it; the pipe is closed, not drained, so a child that held it open
+        cannot hold this call."""
         try:
-            stdout, _ = process.communicate(timeout=DESCRIBE_POLL_SECONDS)
-            break
-        except subprocess.TimeoutExpired:
-            stopped = abort is not None and abort.is_set()
-            if stopped or time.monotonic() >= deadline:
-                process.kill()
-                process.communicate()
-                return None, "--describe was stopped" if stopped else "--describe did not complete in time"
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        process.stdout.close()
+        process.wait()
+    try:
+        deadline = time.monotonic() + DESCRIBE_TIMEOUT_SECONDS
+        while True:
+            try:
+                stdout, _ = process.communicate(timeout=DESCRIBE_POLL_SECONDS)
+                break
+            except subprocess.TimeoutExpired:
+                stopped = abort is not None and abort.is_set()
+                if stopped or time.monotonic() >= deadline:
+                    end()
+                    return None, "--describe was stopped" if stopped else "--describe did not complete in time"
+    except BaseException:  # Ctrl-C, SIGTERM as an exception, anything: no describe outlives the call.
+        end()
+        raise
     if process.returncode != 0:
         return None, f"--describe exited {process.returncode}"
     records = []

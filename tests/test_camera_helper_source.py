@@ -38,6 +38,22 @@ LIMITS = {"fps": 10, "max_seconds": 3, "max_frames": 5}
 CATALOGUE_LIMITS = fake_export.LIMITS  # The invalid streams echo these.
 
 
+def wait_until_gone(pids, seconds=3.0):
+    """Whether every process in ``pids`` has gone (or is a zombie no one will reap) within ``seconds``."""
+    def running(pid):
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        except (OSError, IndexError):
+            return False
+        return state != "Z"
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not any(running(pid) for pid in pids):
+            return True
+        time.sleep(0.02)
+    return False
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "Owned sessions and process groups")
 class RunExportTests(unittest.TestCase):
     @classmethod
@@ -182,6 +198,41 @@ class RunExportTests(unittest.TestCase):
             with mock.patch.object(camera_helper, "DESCRIBE_TIMEOUT_SECONDS", 0.3):
                 self.assertEqual(camera_helper.described_contract_digest(str(slow)),
                                  (None, "--describe did not complete in time"))
+
+    def test_a_describe_ends_with_everything_it_started_on_an_exception_a_stop_or_the_timeout(self):
+        """Whatever ends the wait (an exception such as Ctrl-C, the caller's stop, the timeout), the describe and the
+        children it started are gone, and a child that holds its stdout open does not hold the call."""
+        with tempfile.TemporaryDirectory() as directory:
+            pids = Path(directory) / "pids"
+            holder = Path(directory) / "holder"  # A child that keeps stdout open, as an `exec`-less script's would.
+            holder.write_text(f"#!/bin/sh\nsleep 30 &\necho $$ $! > {pids}\nwait\n")
+            holder.chmod(0o755)
+
+            def gone():
+                return wait_until_gone([int(pid) for pid in pids.read_text().split()])
+
+            class Interrupt:  # An abort whose question raises, as a signal turned into an exception would.
+                def is_set(self):
+                    if pids.exists():
+                        raise KeyboardInterrupt
+                    return False
+            with self.assertRaises(KeyboardInterrupt):
+                camera_helper.described_contract_digest(str(holder), Interrupt())
+            self.assertTrue(gone())
+            pids.unlink()
+            abort = threading.Event()
+            threading.Timer(0.5, abort.set).start()
+            started = time.monotonic()
+            self.assertEqual(camera_helper.described_contract_digest(str(holder), abort), (None, "--describe was stopped"))
+            self.assertLess(time.monotonic() - started, 2.5)
+            self.assertTrue(gone())
+            pids.unlink()
+            started = time.monotonic()
+            with mock.patch.object(camera_helper, "DESCRIBE_TIMEOUT_SECONDS", 0.5):
+                self.assertEqual(camera_helper.described_contract_digest(str(holder)),
+                                 (None, "--describe did not complete in time"))
+            self.assertLess(time.monotonic() - started, 2.5)
+            self.assertTrue(gone())
 
     def test_a_ready_of_another_contract_is_refused_before_any_frame_and_the_helper_is_stopped(self):
         """The second line: a helper whose --describe agrees but whose ready names another digest, or none."""
