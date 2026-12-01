@@ -14,13 +14,13 @@ So the passthrough rule's stop is lifted for this one run only. Every camera run
 
 ## Pinned revision
 
-`main` at `dc4b0a4743cfe89ab19f13f377ecc7936eabf90a` (#137 merged) (CI green). Stay on it.
+`main` at `f250af836f286e571721357acdf2b424c4f68019` (#133, #137, #138 and #139 merged; CI green on each pull request). Stay on it. Since #139 the camera export is version 3: the helper must be rebuilt before any camera command, or it is refused by name.
 
 ## Part 0: preparation (no camera, nothing displayed)
 
 1. State: boot, OS build, SteamVR build, the usual counts and `record.sh` baseline; whether the camera service's socket is present (not needed for this run).
 2. Check out the pinned revision with a clean tree.
-3. Rebuild everything (the bridge, the watcher, the helper and the shm reader sources changed):
+3. Rebuild everything (the bridge, the watcher, the helper and the shm reader sources changed, and the camera export is now version 3):
 
    ```bash
    bash scripts/build_camera_helper.sh --sdk DIR
@@ -38,7 +38,8 @@ So the passthrough rule's stop is lifted for this one run only. Every camera run
      --write artifacts/camera-hud/checkpoint-manifest.json --camera-hud
    ```
 
-6. `.venv-replay/bin/python scripts/camera_hud.py --validate`: expect `validated`, exit 0.
+6. Fetch the public seed images (checksum-pinned, from the project's evaluation set; the canary's validation part needs them): `.venv-replay/bin/python scripts/evaluate_detectors.py --fetch`.
+7. `.venv-replay/bin/python scripts/camera_hud.py --validate`: expect `validated`, exit 0.
 
 Report Part 0 to me in one message.
 
