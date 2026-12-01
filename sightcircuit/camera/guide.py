@@ -69,7 +69,7 @@ START_COLOUR_STABLE, START_SOMETHING_ELSE = STARTING_STATES = ("colour_stable", 
 PASSTHROUGH_UNCHANGED, PASSTHROUGH_CHANGED = PASSTHROUGH_ANSWERS = ("unchanged", "changed")
 HEADSET_REMOVED_AND_BACK, HEADSET_NOT_REMOVED, HEADSET_NOT_ASKED = HEADSET_ANSWERS = (
     "removed_and_back", "not_removed", "not_asked")
-# Whether the 30-second watch was held, and if not why.
+# Whether the passthrough watch (``WATCH_SECONDS``) was held, and if not why.
 WATCH_HELD, WATCH_NOT_STARTED, WATCH_NO_FRAME_READ = WATCH_STATES = ("held", "run_not_started", "no_frame_read")
 # How a run's guidance ended.
 ENDED_BY = (ENDED_HELPER, ENDED_STOP, ENDED_WINDOW_CLOSED, ENDED_CANCEL, ENDED_SIGNAL, ENDED_NOT_STARTED,
@@ -98,9 +98,9 @@ def start_line(seconds_left, *, held=False, released=False):
         return TEXT_HOLD_WAITING
     line = "You can start now" if seconds_left <= 0 else f"You can start in {int(-(-seconds_left // 1))} s"
     return f"{TEXT_HOLD_RELEASED}. {line}" if held else line
-# The passthrough watch after a run: the 30 s of the passthrough rule as it stood until 2026-11-28. Since the
-# owner's decision of that day the rule asks 10 s after a run that shows nothing; this count was not changed with it.
-WATCH_SECONDS = 30
+# The passthrough watch after a run: 10 s, the rule of 2026-11-28 for a run that shows nothing in the headset, since
+# the owner's answer of 2026-12-01 ("Yes, 10 seconds (Recommended)"; 30 s until then, the rule as it stood before).
+WATCH_SECONDS = 10
 # Pictures the window draws from shapes; none is an image and none comes from a camera.
 PICTURES = ("wait", "near", "far", "headset_off", "centre", "left", "right", "up", "down", "out_of_view", "done")
 # 2: one click in the removal script, the budget from Start, the watch state. 3: the scan script (item L14).
@@ -402,7 +402,7 @@ def frame_read(report):
 
 
 def watch_needed(report):
-    """Whether the 30-second passthrough watch follows this run.
+    """Whether the passthrough watch (``WATCH_SECONDS``) follows this run.
 
     Not after a launch that started nothing, and not after a clean run that
     read no frame and did not end on a presence stop (a failed launch: the

@@ -96,16 +96,18 @@ from the window's own size.
 5. **After the run.** If the wearer clicked that the headset was coming off:
    "Did you take the headset off? If it is off, put it back on first", with
    "Yes, off and back on" and "No, I kept it on". Then the passthrough
-   watch: a 30-second countdown with "Something changed", which can be
+   watch: a 10-second countdown with "Something changed", which can be
    clicked during the watch, and "Passthrough unchanged", which can be
    clicked when the count reaches 0. "Something changed" is asked once more
    ("You said the passthrough picture changed", **Confirm** or **Go back**),
    because under the passthrough rule that answer stops the camera track.
-   The window counts 30 seconds, as the rule's watch was until 2026-11-28;
-   since the owner's decision of that day
-   ([scope](../poc-scope.md#architecture-decisions-2026-11-07)) the rule
-   asks 10 seconds after a run that shows nothing, which is why the notice
-   says "at least 10 seconds", and the window's count is longer than that.
+   The window counts the rule's 10 seconds for a run that shows nothing
+   ([scope](../poc-scope.md#architecture-decisions-2026-11-07): the rule of
+   2026-11-28, and the owner's answer of 2026-12-01 that this window counts
+   it, "Yes, 10 seconds (Recommended)"; it counted 30 until then), as the
+   notice's "at least 10 seconds" says. The wait after a run whose helper is
+   not proven ended, for the helper's own bound, is not the watch and is
+   unchanged.
 6. **Result.** The run in plain words (for example "bottle seen in 9 of 11
    seconds while it was held in view"), the report's path and **Close**,
    which can be clicked after the result has been up for 3 seconds.
