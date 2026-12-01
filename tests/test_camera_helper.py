@@ -199,6 +199,9 @@ class CameraHelperTests(unittest.TestCase):
         self.assertIsNone(record["sdk_release"])
         self.assertTrue(record["compiler"])
         self.assertIn("build_commit", record)
+        # The contract it was built from, for the parent to refuse another before launching an export.
+        from sightcircuit.camera import native
+        self.assertEqual(record["contract_digest"], native.contract_digest())
         self.assertEqual(list(Path(self.runtime.name).iterdir()), [])
         self.assertFalse(result.stderr)
 

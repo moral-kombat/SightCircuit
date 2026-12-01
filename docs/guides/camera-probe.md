@@ -227,8 +227,12 @@ the phase; nothing in them needs the owner's Camera Switch change.
 
    Repeat this build after any checkout change that touches the export
    contract: from camera export v3 (100 seconds, 1000 frames) a helper built
-   earlier is refused on its first packet (`unsupported_version`), so the
-   operator rebuilds on the Frame before any run with a v3 checkout.
+   earlier is refused on its first packet (`unsupported_version`), and a v3
+   helper built from another contract text is refused by name
+   (`contract_digest_mismatch`) by every command that exports frames, so the
+   operator rebuilds on the Frame before any run with a v3 checkout. This
+   guide's `--hello` and `--probe-frames` are run by hand and nothing compares
+   the digest for them: the rebuild is their only protection.
 
    Expect `Built …/artifacts/camera-helper/sightcircuit-camera-helper` and the
    reminder that the binary and the library are never committed, uploaded or

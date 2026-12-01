@@ -424,6 +424,8 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
                           scan_detectors=scan_models, detector_name=detector)
     session = marks.MarkSession(clock, cues, mark_labels, key_fd, sys.stderr if terminal is None else terminal)
     stop = threading.Event() if stop is None else stop
+    # The helper's contract digest is asked for now, before the watch arms; run_export refuses another by name.
+    camera_helper.prefetch_contract_digest(binary)
     watch = None if presence_watcher is None else presence.PresenceWatch(
         presence_watcher, limits["max_seconds"], stop, on_signal=session.freeze)  # No mark after the ending signal.
 

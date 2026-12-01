@@ -569,10 +569,10 @@ class GuideAndTemplateTests(unittest.TestCase):
                          "The run ends by itself at its bound and on Ctrl-C exactly as `--synthetic-rows` does",
                          "The rotation is a parameter in both commands, not a finding",
                          "A helper built before 2026-11-25 must be rebuilt before its next use",
-                         # The watch sentence of 2026-11-30 moved the digest and not the version: the helpers the
-                         # reader does not refuse are the version 3 ones, named by what they lack and not by a date.
+                         # The watch sentence of 2026-11-30 moved the digest and not the version: since 2026-12-01
+                         # a version 3 helper of another digest is refused by name, as the version 2 ones are.
                          "a version 3 helper built from a checkout without that change must be rebuilt before its "
-                         "next use** as well, and the reader does not refuse it",
+                         "next use** as well, and is refused by name until it is (`contract_digest_mismatch`",
                          "Nothing on the panel has run on the Frame either."):
             self.assertIn(sentence, text)
         self.assertIn("(guides/camera-hud.md)", (ROOT / "docs/on-device.md").read_text())
@@ -580,8 +580,10 @@ class GuideAndTemplateTests(unittest.TestCase):
         self.assertIn("a helper built before that change must be rebuilt before its next use", helper_reference)
         self.assertIn("a version 3 helper built from a checkout without this change must be rebuilt before its next use",
                       helper_reference)
-        self.assertIn("This checkout's reader does not refuse a version 3 helper built from a checkout without the "
-                      "change", helper_reference)
+        self.assertIn("since then a version 3 helper built from a checkout without the change is refused by name",
+                      helper_reference)
+        self.assertIn("ends the run `refused`/`contract_digest_mismatch` with nothing launched for the export",
+                      helper_reference)
         from sightcircuit.camera import native
         self.assertIn(native.contract_digest(), helper_reference)  # The digest the page names is this checkout's.
 
@@ -1782,6 +1784,54 @@ class LedgerBudgetTests(unittest.TestCase):
             plain.expired(index * 2 * second + second)
         plain.finish(10 ** 13)
         self.assertEqual((plain.count, plain.dropped, plain.target_dropped), (camera_stage.MAX_SPELLS, 5, 0))
+
+
+@unittest.skipUnless(RUNNABLE and fake_vrclient.available(), NEEDS + ", the OpenVR SDK checkout and g++")
+class OtherContractHelperTests(DeviceModeCase):
+    """A pinned helper built from another camera export contract text is refused by name; no frame is shown."""
+    OTHER_DIGEST = "3" * 64
+
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.directory.cleanup)
+        cls.runtime_env, cls.log = fake_vrclient.runtime(Path(cls.directory.name) / "vr")
+
+    def install_binaries(self):
+        super().install_binaries()
+        # The manifest pins this helper (its file digest matches), so only the contract digest tells it apart.
+        self.helper.write_text(fake_camera_export.SHEBANG_INSTALL_DIGEST.format(python=sys.executable, root=str(ROOT),
+                                                                                digest=self.OTHER_DIGEST))
+
+    def test_the_camera_run_is_refused_by_the_contract_digest_with_no_frame_sent(self):
+        self.log.unlink(missing_ok=True)
+        path, record = self.staged("L-D4")
+        real, launched = subprocess.Popen, []
+
+        def recorded(arguments, *more, **options):
+            if str(arguments[0]) != "git":  # The record's verification asks git read-only questions; nothing else.
+                launched.append([str(item) for item in arguments])
+            return real(arguments, *more, **options)
+        with mock.patch.object(subprocess, "Popen", side_effect=recorded):
+            report = self.camera(self.camera_scope(path), client_env={**os.environ, **self.runtime_env},
+                                 directions=False, orientation="identity")
+        camera_stage.check_report(report, camera_hud.CAMERA_BLOCKS, camera_hud.MAX_REPORT_BYTES)
+        # Known before the watcher is launched: the run ends by that name, and the one process it started is the
+        # pinned helper's --describe. No watcher, no bridge, no export; SteamVR's runtime saw nothing.
+        self.assertEqual(launched, [[str(self.helper), "--describe"]])
+        self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"],
+                          report["command"]["remedy"], report["cleanup"]["ok"]),
+                         ("error", "contract_digest_mismatch", 1, "rebuild_camera_helper", True))
+        watch = report["presence_watch"]
+        self.assertEqual((watch["requested"], watch["armed"], watch["refusal"]), (True, False, "contract_digest_mismatch"))
+        self.assertEqual((report["bridge"]["started"], report["source"]["status"], report["source"]["export"],
+                          report["frames"]["sent"]), (False, "not_started", None, 0))
+        self.assertFalse(self.log.exists() and fake_vrclient.calls(self.log))
+        self.assertNotIn(self.OTHER_DIGEST, json.dumps(report))  # The report keeps no free text and no digest.
+        self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)
+        # The record is spent: the helper's --describe can be asked only once the record has verified which helper
+        # is the pinned one, as a refusal by the helper's file digest (helper_digest_mismatch) finds it spent too.
+        self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
 
 
 class OperatorDefectTests(DeviceModeCase):

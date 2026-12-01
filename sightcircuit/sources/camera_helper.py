@@ -20,6 +20,19 @@ and collects it between SDK calls), on the deadline, and on Ctrl+C or SIGTERM
 (the primitive's cancellation). The report carries headers, counts and the
 primitive's block, never a pixel. Nothing here lifts a gate.
 
+A helper built from another camera export contract text is refused by name
+(``contract_digest_mismatch``), twice. Before the export is launched, the
+helper's ``--describe`` (build facts only: no connect, no camera, no SDK call)
+must state this checkout's ``native.contract_digest()``; a helper whose
+``--describe`` states another digest, or none (one built before the digest was
+added to it), is refused with nothing launched for the export. Then the
+reader refuses a ``ready`` whose ``build.contract_digest`` differs, before any
+frame, as a second line: by then the helper has connected and activated its
+frame reader, which is why the first check comes first. A command that arms
+a presence watch before the launch asks first (``prefetch_contract_digest``),
+so that the ``--describe`` run does not fall between the watch and the
+export; ``run_export`` then uses that answer once instead of asking again.
+
 ``CameraHelperSource`` (work-order item L5) wraps ``run_export`` as a frame
 source for ``Pipeline``: the left camera only, kind ``arcturus_camera``. No
 command uses it yet and ``run_pipeline`` refuses it.
@@ -28,6 +41,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
 import threading
 import time
@@ -50,6 +65,11 @@ MAX_DIAGNOSTIC_LINE_BYTES = 8192
 PROTECTION_WAIT_SECONDS = 2.0
 HELPER_UNPROTECTED = "helper_core_files_not_prevented"
 MAX_HELPER_BYTES = 256 * 1024 * 1024  # Largest binary hashed for the report.
+DESCRIBE_FLAG = "--describe"  # Build facts only: the helper connects nothing, opens no camera and makes no SDK call.
+DESCRIBE_TIMEOUT_SECONDS = 10
+DESCRIBE_POLL_SECONDS = 0.05  # How often a running --describe looks at the caller's abort.
+MAX_DESCRIBE_BYTES = 65536
+CONTRACT_DIGEST_MISMATCH = "contract_digest_mismatch"  # Also the reader's reason for a ``ready`` of another contract.
 EXEC_FAILED_EXIT = 127
 TREE_EXCEPTION = "artifacts"  # The one ignored directory of the checkout a helper may live in.
 EXPORT_FLAG = "--export-frames"
@@ -300,10 +320,112 @@ class FrameReader(threading.Thread):
         return report
 
 
+def described_contract_digest(path, abort=None):
+    """The contract digest the helper's ``--describe`` record states: ``(digest, detail)``.
+
+    ``digest`` is None when the helper states none (a helper built before
+    ``--describe`` carried it), when the record is missing or malformed, or
+    when the run failed, timed out or was ended by ``abort`` (an object with
+    ``is_set()``, looked at every ``DESCRIBE_POLL_SECONDS``); ``detail`` says
+    which. ``--describe`` connects nothing, opens no camera and makes no SDK
+    call.
+    """
+    try:  # In a session of its own, so that ending it ends whatever it started too.
+        process = subprocess.Popen([path, DESCRIBE_FLAG], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as error:
+        return None, f"--describe did not start: {type(error).__name__}"
+
+    def end():
+        """Kill its whole group and reap it; the pipe is closed, not drained, so a child that held it open
+        cannot hold this call."""
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        process.stdout.close()
+        process.wait()
+    try:
+        deadline = time.monotonic() + DESCRIBE_TIMEOUT_SECONDS
+        while True:
+            try:
+                stdout, _ = process.communicate(timeout=DESCRIBE_POLL_SECONDS)
+                break
+            except subprocess.TimeoutExpired:
+                stopped = abort is not None and abort.is_set()
+                if stopped or time.monotonic() >= deadline:
+                    end()
+                    return None, "--describe was stopped" if stopped else "--describe did not complete in time"
+    except BaseException:  # Ctrl-C, SIGTERM as an exception, anything: no describe outlives the call.
+        end()
+        raise
+    if process.returncode != 0:
+        return None, f"--describe exited {process.returncode}"
+    records = []
+    for line in stdout[:MAX_DESCRIBE_BYTES].decode("utf-8", "replace").splitlines():
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict) and record.get("event") == "describe":
+            records.append(record)
+    if len(records) != 1:
+        return None, f"--describe wrote {len(records)} describe records"
+    digest = records[0].get("contract_digest")
+    if not isinstance(digest, str):
+        return None, "--describe states no contract digest (a helper built before it did)"
+    return digest, "stated by --describe"
+
+
+_PREFETCHED = {}  # (resolved path, SHA-256 of the binary) -> (digest, detail): one prefetch, used by one run_export.
+_PREFETCH_LOCK = threading.Lock()
+
+
+def prefetch_contract_digest(binary, *, expected_sha256=None, abort=None):
+    """Ask the helper's ``--describe`` for its contract digest now, for the next ``run_export`` of this binary.
+
+    ``expected_sha256``, when given (the checkpoint manifest's pin), is
+    compared with the file's digest first: a binary that is not the pinned
+    one is never executed, and ``run_export`` refuses it as before
+    (``helper_digest_mismatch``) with nothing launched. ``abort`` ends a
+    running ``--describe`` early (``described_contract_digest``); a stopped
+    one is not kept.
+
+    A command calls it before it arms anything timed (the presence watch), so
+    the describe run happens before, not between the watch and the launch.
+    The answer is kept for the binary's resolved path and file digest and is
+    used by one ``run_export`` (a replaced file is asked again); nothing is
+    refused or raised here, and whatever fails is left to the source.
+    """
+    try:
+        from ..camera import native
+        native.contract_digest()  # Imported and rendered now too, so the run's own comparison costs nothing timed.
+        path = helper_path(binary)
+        key = (path, helper_digest(path))
+        if expected_sha256 is not None and key[1] != expected_sha256:
+            return None
+        answer = described_contract_digest(path, abort)
+        if abort is not None and abort.is_set():
+            return None
+    except Exception:  # Only a head start: run_export asks again, and refuses or fails by name, as without it.
+        return None
+    with _PREFETCH_LOCK:
+        _PREFETCHED[key] = answer
+    return answer
+
+
+def _stated_contract_digest(path, digest):
+    """The prefetched answer for this binary, used once, or a fresh ``--describe``."""
+    with _PREFETCH_LOCK:
+        answer = _PREFETCHED.pop((path, digest), None)
+    return answer if answer is not None else described_contract_digest(path)
+
+
 def new_export_report():
     return {"report_kind": "camera_helper_export", "schema_version": 1, "protocol": contract.PROTOCOL,
             "status": "not_started", "cleanup_ok": True, "images_saved": False, "pixels_in_report": False,
             "frames_read": 0, "helper": None, "supervision": None, "stream": None, "diagnostics": None,
+            "contract_digest": None,
             "scope": ("Frames exported by sightcircuit-camera-helper over its stdout; the helper's camera identity, "
                       "clocks and pixel path are what its headers declare and are not verified here")}
 
@@ -343,7 +465,11 @@ def run_export(binary, limits, cameras, *, on_frame, stop=None, extra_args=(), t
     helper must have (the checkpoint manifest's, for a run under a scope
     record): the binary is hashed here, right before the launch, and a
     different digest ends the run ``error``/``helper_digest_mismatch`` with
-    nothing launched.
+    nothing launched. Then the helper's ``--describe`` must state this
+    checkout's contract digest (``native.contract_digest()``); another digest,
+    or none, ends the run ``refused``/``contract_digest_mismatch`` with nothing
+    launched for the export. ``contract_digest`` in the report holds both
+    (``checkout``, ``helper``) and where the helper's came from.
     """
     report = new_export_report()
     try:
@@ -364,6 +490,16 @@ def run_export(binary, limits, cameras, *, on_frame, stop=None, extra_args=(), t
     if expected_sha256 is not None and digest != expected_sha256:
         report.update(status="error", reason="helper_digest_mismatch",
                       error="The helper binary is not the one the checkpoint manifest recorded")
+        return report
+    from ..camera import native  # Here, not at import: the launch trampoline imports this module and needs none of it.
+    expected = native.contract_digest()
+    stated, detail = _stated_contract_digest(path, digest)
+    report["contract_digest"] = {"checkout": expected, "helper": stated, "source": "describe", "detail": detail}
+    if stated != expected:
+        report.update(status="refused", reason=CONTRACT_DIGEST_MISMATCH,
+                      error=f"The helper was built from another camera export contract (it states {stated}, this "
+                            f"checkout's is {expected}; {detail}): rebuild the helper from this checkout "
+                            "(scripts/build_camera_helper.sh)")
         return report
     stop = threading.Event() if stop is None else stop
     frames_read, frames_write = os.pipe()
