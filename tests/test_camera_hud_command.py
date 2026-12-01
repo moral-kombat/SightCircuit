@@ -1804,7 +1804,6 @@ class OtherContractHelperTests(DeviceModeCase):
                                                                                 digest=self.OTHER_DIGEST))
 
     def test_the_camera_run_is_refused_by_the_contract_digest_with_no_frame_sent(self):
-        from sightcircuit.camera import native
         self.log.unlink(missing_ok=True)
         path, record = self.staged("L-D4")
         report = self.camera(self.camera_scope(path), client_env={**os.environ, **self.runtime_env}, directions=False,
@@ -1813,7 +1812,9 @@ class OtherContractHelperTests(DeviceModeCase):
         export = report["source"]["export"]
         self.assertEqual((report["source"]["status"], report["source"]["reason"], export["status"], export["reason"]),
                          ("error", "contract_digest_mismatch", "refused", "contract_digest_mismatch"))
-        self.assertIn(f"it states {self.OTHER_DIGEST}, this checkout's is {native.contract_digest()}", export["error"])
+        # This report withholds free text (the source's error, which names both digests): the reason says it by name.
+        self.assertNotIn("error", export)
+        self.assertNotIn(self.OTHER_DIGEST, json.dumps(report))
         self.assertIsNone(export["supervision"])  # The helper gave its build facts and was not launched to export.
         self.assertEqual((report["frames"]["sent"], report["command"]["exit_code"], report["cleanup"]["ok"]), (0, 1, True))
         self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)

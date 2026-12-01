@@ -91,7 +91,7 @@ from ..pipeline import PERCENTILE_METHOD, TIMINGS, Pipeline, TimingSample
 from ..runtime.manifest import CAMERA_HELPER as PINNED_HELPER
 from ..runtime.manifest import PRESENCE_WATCHER as PINNED_WATCHER
 from ..runtime.scope import CAMERA_INPUT, CAMERA_LEFT, WHOLE_FRAME, RunScope, pinned_binary, view_value
-from ..sources.camera_helper import LEFT_CAMERA, CameraHelperSource
+from ..sources.camera_helper import LEFT_CAMERA, CameraHelperSource, prefetch_contract_digest
 from .box_render import draw_boxes
 from .boxes import BOX_REPORT_KEYS, Alignment, boxes_report, camera_boxes
 from .camera import MAX_DETECTIONS, ORIENTATIONS, camera_rows
@@ -1191,6 +1191,10 @@ class CameraHudStage:
             self.client.withdraw()  # A refused run gives its scope back: nothing can start under it later.
             raise
         stop = threading.Event() if stop is None else stop
+        if isinstance(self.source, CameraHelperSource):
+            # The helper's contract digest, asked for now that the record allows the run and before the watch arms,
+            # so the --describe run is not timed by the watch; the source refuses another digest by name.
+            prefetch_contract_digest(self.source.binary)
         if watch is not None and not self._arm(watch, stop):
             return self.report()  # Not armed, or ended while arming: nothing was launched.
         self.pipeline = Pipeline(self.source, self.detector, [self], threshold=self.threshold, max_fps=self.max_fps,

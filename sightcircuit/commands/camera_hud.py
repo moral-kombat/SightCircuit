@@ -581,8 +581,6 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
         camera_helper.helper_path(helper)
     except SightCircuitError as error:
         refusal = error.reason
-    else:  # Its contract digest, asked for before the watch arms; the source refuses another by name.
-        camera_helper.prefetch_contract_digest(helper)
     if refusal is None and not bridge_usable(bridge):
         refusal = "overlay_bridge_missing"
     if refusal is None and presence_watcher is not None:

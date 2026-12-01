@@ -360,17 +360,18 @@ def prefetch_contract_digest(binary):
     the describe run happens before, not between the watch and the launch.
     The answer is kept for the binary's resolved path and file digest and is
     used by one ``run_export`` (a replaced file is asked again); nothing is
-    refused here, and a path the source would refuse is left to it.
+    refused or raised here, and whatever fails is left to the source.
     """
-    from ..camera import native
-    native.contract_digest()  # Imported and rendered now too, so the run's own comparison costs nothing timed.
     try:
+        from ..camera import native
+        native.contract_digest()  # Imported and rendered now too, so the run's own comparison costs nothing timed.
         path = helper_path(binary)
-    except SightCircuitError:
+        answer = described_contract_digest(path)
+        key = (path, helper_digest(path))
+    except Exception:  # Only a head start: run_export asks again, and refuses or fails by name, as without it.
         return None
-    answer = described_contract_digest(path)
     with _PREFETCH_LOCK:
-        _PREFETCHED[(path, helper_digest(path))] = answer
+        _PREFETCHED[key] = answer
     return answer
 
 
