@@ -14,14 +14,17 @@ So the passthrough rule's stop is lifted for this one run only. Every camera run
 
 ## Pinned revision
 
-`main` at `8fa371c8d2c5f6ea0abc8c9ee2e9d5a0afbc6e2c` (#133, #137, #138, #139, #140, #141, #143, #144 and #145 merged; CI green on each pull request). Stay on it. This replaces the earlier pins (`f250af8`, `40d294f`, `b2054b4`); anything prepared at an earlier commit is redone at this one.
+`main` at `4daa08449671b1e3ea38583f3164702a88b85cea` (#133, #137 to #148 merged; CI green on each pull request). Stay on it. This replaces the earlier pins (`f250af8`, `40d294f`, `b2054b4`, `8fa371c`); anything prepared at an earlier commit is redone at this one.
 
 What changed since the earlier pin, all of it rebuilt by Part 0:
 - #141 and #144: the bridge has no `--test-panel`, no `--stdin` and no real `--calibration-marker` mode any more (every spelling exits 64 before any OpenVR call). `--fixed-hud` is the one mode that shows anything. Its connect, run and end are unchanged: in review the bridge from before #144 and the one after it made the same OpenVR calls in the same order on a fake runtime in 31 scenarios. The end that this check is about is #137's.
 - #143 and #145: the watch sentence in the camera helper's notices changed by the owner's decision of 2026-11-30, so the contract digest moved to `947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b`; and since #145 a helper states that digest in `--describe`, and every command that exports frames refuses a helper that states another digest or none (`contract_digest_mismatch`) before anything is launched for the export. Every helper built on the Frame so far states none, so the rebuild in Part 0 is what makes the next camera step possible. After it, `--describe` of the SDK-built helper shows `contract_digest` equal to the value above; report it.
-- #140: documents only.
+- #142 and #147: Python and documents only, no native program. #142 adds the headset window's second part (the canary and the alignment targets by window, each with a camera run); this run does not use the window. Both change notices by the owner's decisions: the ledger sentence names the process id (2026-11-30) and the pause clause is a sentence of its own (2026-12-01). #147 also sets the guided camera window's watch to 10 s.
+- #140, #146: documents only. #148: tests only.
 
-This run opens no camera. The notice it shows is the synthetic boxes notice, unchanged.
+This run opens no camera. The notice it shows is the synthetic boxes notice. It now reads, in full, so that you can compare it with the terminal:
+
+> camera_hud --synthetic-boxes: shows five named boxes on a transparent panel in the middle of the view in the headset, for the bounds shown below. In any scheduled pause the panel must go blank within about a second. The largest box, which is wider than tall, should appear at the top left. No camera is opened and nothing is detected. Nothing is saved but the report of counts and timings, printed on this terminal and written to a file only if you named --report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes starts this one run; it is not an approval and creates no scope record.
 
 ## Part 0: preparation (no camera, nothing displayed)
 
