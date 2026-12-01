@@ -14,10 +14,10 @@ So the passthrough rule's stop is lifted for this one run only. Every camera run
 
 ## Pinned revision
 
-`main` at `40d294fab140c9f22b8d4deac4ea81c91c13a278` (#133, #137, #138, #139, #140, #141 and #143 merged; CI green on each pull request). Stay on it. This replaces the earlier pin (`f250af8`); anything prepared at an earlier commit is redone at this one.
+`main` at `b2054b492c7000e5663c6e1062dea1854cae0ce3` (#133, #137, #138, #139, #140, #141, #143 and #144 merged; CI green on each pull request). Stay on it. This replaces the earlier pins (`f250af8`, `40d294f`); anything prepared at an earlier commit is redone at this one.
 
 What changed since the earlier pin, all of it rebuilt by Part 0:
-- #141: the bridge has no `--test-panel` mode any more (every spelling exits 64 before any OpenVR call). The `--fixed-hud` end that this check is about is #137's, unchanged.
+- #141 and #144: the bridge has no `--test-panel`, no `--stdin` and no real `--calibration-marker` mode any more (every spelling exits 64 before any OpenVR call). `--fixed-hud` is the one mode that shows anything. Its connect, run and end are unchanged: in review the bridge from before #144 and the one after it made the same OpenVR calls in the same order on a fake runtime in 31 scenarios. The end that this check is about is #137's.
 - #143: the watch sentence in the camera helper's notices changed by the owner's decision of 2026-11-30, so the contract digest moved to `947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b`. Since #139 the camera export is version 3. The helper must be rebuilt before any camera command. A helper built before #139 is refused by name; one built between #139 and #143 is not refused yet, so the rebuild is yours to do and to report (`build_commit` in `--describe`).
 - #140: documents only.
 
