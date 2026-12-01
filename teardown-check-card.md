@@ -48,7 +48,7 @@ This run opens no camera. The notice it shows is the synthetic boxes notice, unc
 6. Fetch the public seed images (checksum-pinned, from the project's evaluation set; the canary's validation part needs them): `.venv-replay/bin/python scripts/evaluate_detectors.py --fetch`.
 7. `.venv-replay/bin/python scripts/camera_hud.py --validate`: expect `validated`, exit 0. It took about 75 to 90 s in a cloud container; allow several minutes on the Frame's two cores.
 
-Report Part 0 to me in one message, with the helper's and the bridge's `build_commit` and the new manifest's digest.
+Report Part 0 to me in one message, with the helper's `build_commit` (from `--describe`), the bridge binary's SHA-256 and the new manifest's digest.
 
 ## Part 1: one synthetic boxes run, 30 s, no camera (owner's approval needed)
 
