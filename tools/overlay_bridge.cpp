@@ -3,13 +3,11 @@
 // reporting and sensing units (overlay_bridge_*.cpp, declared in
 // overlay_bridge.hpp) hold the rest. Never requests a tracked-camera interface.
 #include "overlay_bridge.hpp"
-#include <chrono>
 #include <csignal>
 #include <cstring>
 #include <stdexcept>
 #include <string>
 #include <sys/prctl.h>
-#include <thread>
 #include <unistd.h>
 
 using namespace sightcircuit_bridge;
@@ -25,13 +23,17 @@ int main(int argc, char* argv[]) {
     if (mode=="--help" && argc==2) return lifecycle::write_protocol(usage_text()) ? 0 : 1;
     if (mode=="--render-calibration-marker") return render_marker(argc,argv);
     Json::Value report=closed_report(mode);
-    const bool marker=mode=="--calibration-marker" || mode=="--validate-calibration-marker";
-    const bool validate=mode=="--validate-stdin" || mode=="--validate-calibration-marker";
+    // Since work-order item L24 the marker exists in its validation mode alone, and --fixed-hud is the one mode
+    // that reaches the runtime and shows something: the replay stream's real output (--stdin), the marker's
+    // (--calibration-marker ... --allow-calibration-output) and the test panel are removed, and each is an
+    // unknown mode, refused below before any OpenVR call.
+    const bool marker=mode=="--validate-calibration-marker";
+    const bool validate=mode=="--validate-stdin" || marker;
     const bool view_record=mode=="--headset-view-record";
     const bool fixed_hud=mode=="--fixed-hud";
-    const bool runtime_mode=mode=="--stdin" || mode=="--calibration-marker" || fixed_hud;
+    const bool runtime_mode=fixed_hud;
     bool background_only=false;
-    int seconds=10;
+    int seconds=0;  // The validation marker's display time, read below; no other mode has one.
     try {
         // A trailing "--connect-as overlay|background" is read only for the runtime modes.
         if (argc>=4 && std::string(argv[argc-2])=="--connect-as") {
@@ -53,17 +55,14 @@ int main(int argc, char* argv[]) {
             if (argc!=3 || std::string(argv[2])!="--allow-runtime-query")
                 throw std::runtime_error("view_record_requires_explicit_opt_in");
         } else if (marker) {
-            if (argc!=(validate ? 4 : 5) || std::string(argv[2])!="--seconds" ||
-                    (!validate && std::string(argv[4])!="--allow-calibration-output"))
-                throw std::runtime_error("calibration_requires_separate_explicit_opt_in");
+            if (argc!=4 || std::string(argv[2])!="--seconds")
+                throw std::runtime_error("validation_marker_requires_seconds");
             std::size_t used=0;
             seconds=std::stoi(argv[3],&used);
             if (used!=std::strlen(argv[3]) || seconds<contract::kMarkerMinSeconds || seconds>contract::kMarkerMaxSeconds)
                 throw std::runtime_error("seconds_out_of_range");
-        } else if (!(argc==2 && (mode=="--stdin" || mode=="--validate-stdin" || fixed_hud))) {
-            // The former --test-panel mode is removed (work-order item L24): it showed a test pattern in the
-            // headset with no one-run scope record, and no step needs it. It is an unknown mode like any other.
-            throw std::runtime_error("Choose --stdin, --validate-stdin or --fixed-hud; --help shows usage");
+        } else if (!(argc==2 && (mode=="--validate-stdin" || fixed_hud))) {
+            throw std::runtime_error("unknown_mode_or_arguments; --help shows usage");
         }
     } catch (const std::exception& error) {
         report["event"]=argc==1 ? "not_run" : "error";
@@ -78,7 +77,7 @@ int main(int argc, char* argv[]) {
     std::signal(SIGHUP,stop_signal);
     std::signal(SIGTSTP,SIG_IGN); std::signal(SIGTTIN,SIG_IGN); std::signal(SIGTTOU,SIG_IGN);
     std::signal(SIGPIPE,SIG_IGN);
-    // It may hold recording frames (replay_window --overlay): no core file, set and checked before anything.
+    // It may hold pixels it was sent: no core file, set and checked before anything.
     if (!lifecycle::forbid_core_files().ok()) {
         report["event"]="error"; report["error"]="core_files_not_prevented";
         report["exit_code"]=1; emit(report); return 1;
@@ -121,7 +120,7 @@ int main(int argc, char* argv[]) {
             report["status"]="view_recorded";
             throw Stopped{};  // Nothing to stream: go straight to cleanup.
         }
-        if (!validate) overlay.init(marker,background_only,report["connect"]);
+        if (!validate) overlay.init(background_only,report["connect"]);  // --fixed-hud alone.
         watchdog(mode,"run",kWatchdogStallSeconds);
         if (marker && monotonic_ns()>=marker_deadline)
             throw std::runtime_error("calibration_deadline_before_marker");
@@ -133,13 +132,8 @@ int main(int argc, char* argv[]) {
             if (stopping) throw Stopped{};
             if (monotonic_ns()>=marker_deadline) throw std::runtime_error("calibration_deadline_before_marker");
             report["marker_request_ns"]=Json::UInt64(monotonic_ns());
-            if (!validate) {
-                overlay.frame(contract::kHudWidthPx,contract::kHudHeightPx,pixels.data());
-                report["frames_submitted"]=1U;
-            }
             report["marker_submit_returned_ns"]=Json::UInt64(monotonic_ns());
             if (monotonic_ns()>=marker_deadline) throw std::runtime_error("calibration_submit_overran_deadline");
-            if (!validate) overlay.calibration_visibility(report["visibility_after_submit"]);
             // The display timer stays the authority. Beside it, stdin is polled for the visibility requests
             // of fallback cycles (F3a); a run that receives none is the marker run the observer has always had.
             MarkerInput input;
@@ -155,9 +149,8 @@ int main(int argc, char* argv[]) {
             // The timer ended with a request still pending: it is reported missing, fail closed.
             overlay.settle_visibility(monotonic_ns(), true);
             report["visibility_events_missing"]=overlay.visibility_events_missing;
-        } else stream(overlay,validate ? StreamMode::Validation : fixed_hud ? StreamMode::FixedHud : StreamMode::Replay,
-                      report);
-        report["status"]=marker ? (validate ? "validated_marker" : "marker_complete") : (validate ? "validated" : "closed");
+        } else stream(overlay,validate ? StreamMode::Validation : StreamMode::FixedHud,report);
+        report["status"]=marker ? "validated_marker" : (validate ? "validated" : "closed");
     } catch (const Stopped&) {
         if (!view_record || report["status"]!="view_recorded") report["status"]="stopped";
     } catch (const std::exception& error) {

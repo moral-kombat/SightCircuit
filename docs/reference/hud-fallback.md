@@ -131,7 +131,7 @@ opcode `5` of the pipe protocol, payload `uint32 cycle, uint32 visible`
 (`VISIBILITY_FIELDS`, `OPCODE_VISIBILITY` in `sightcircuit/hud/contract.py`,
 `kVisibility*` and `kOpcodeVisibility` in the regenerated header), encoded by
 `sightcircuit.overlay.visibility_packet(cycle, visible)` and sent by
-`OverlayClient.request_visibility` (F2). The bridge's stream modes (`--stdin`, `--validate-stdin`) write the
+`OverlayClient.request_visibility` (F2). The bridge's stream modes (`--validate-stdin` and `--fixed-hud`; `--stdin`, the replay stream's real output, was one until L24 removed it) write the
 seven lines above with the fields in the table, each also carrying
 `validation_only` as `frame_expired` does; the test-panel mode (removed since L24) was unchanged,
 and the marker mode was until F3a (below). The request line is written before `ShowOverlay`/`HideOverlay`, the
@@ -173,7 +173,7 @@ only tile the device has been approved to show is the calibration marker
 through the bridge's marker mode, which is also the only pattern the mirror can
 be read for reliably (`locate_copies`, [E90](../evidence/e090.md)). So the
 measurements use the marker tile in marker mode, driven by F1's visibility
-opcode. The marker modes (`--calibration-marker`,
+opcode. The marker modes (`--calibration-marker`, removed from the bridge since L24, and
 `--validate-calibration-marker`) now accept that one packet kind on stdin,
 polled beside the display timer, and answer with the seven lines above from
 the same reporting unit through the one decoded-request path the stream loop

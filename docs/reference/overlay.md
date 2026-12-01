@@ -15,8 +15,11 @@ not proof of general Frame compatibility.
 
 ## Connect order, output and watchdog (package K, 2026-11-04)
 
-Every runtime mode (`--stdin`, `--fixed-hud`,
-`--calibration-marker`) joins an already running SteamVR only. Since 2026-11-29 only `--fixed-hud` is launched
+`--fixed-hud` is the bridge's one runtime mode and the one mode that shows anything; it joins an already
+running SteamVR only. The replay stream's real output (`--stdin`), the marker's
+(`--calibration-marker --seconds N --allow-calibration-output`) and the test panel are removed from the binary
+(the third and second parts of L24): each, in every spelling, is an unknown mode, exit 64 before any OpenVR call,
+and `--allow-calibration-output` is no longer an argument of any mode. Since 2026-11-29 only `--fixed-hud` is launched
 from Python, by `camera_hud` under a one-run scope record: the stream client's real output
 (`overlay_stream_real_output_retired`), the marker client's (`hud_marker_calibration_output_retired`) and
 `replay_window --overlay` (`replay_window_overlay_retired`) are retired and refused by name before any process
@@ -169,11 +172,10 @@ changes.
 | `ready` line | `frame_expiry_supported: true`, `observed_frames_supported: true` and `fixed_hud: true`; `layout_id` only when `--layout` was given |
 
 `frame_expiry_supported` and `observed_frames_supported` are true in
-`--validate-stdin` and `--fixed-hud` and in no other mode. `--stdin` still ends
-a run that sends opcode `4` with `expiring_frames_validation_only` (and one
-that sends opcode `6` with `observed_frames_fixed_hud_or_validation_only`), the
-marker modes still take the visibility request alone. (The test panel, which read
-no input, is removed since L24.)
+`--validate-stdin` and `--fixed-hud`, the two stream modes left, and the validation marker still takes the
+visibility request alone. (The replay stream's real output, `--stdin`, which refused every frame with a deadline,
+and the test panel, which read no input, are removed since L24; `observed_frames_fixed_hud_or_validation_only`,
+the refusal only `--stdin` gave, is gone with it.)
 
 ### Fixed layouts (work-order item B3, 2026-11-24)
 
@@ -381,8 +383,8 @@ what the bridge would; `ObservedFrameClient` (L8) is its only sender.
   close that hid, cleared, destroyed and disconnected within 43
   microseconds. One crash and one survival cannot tell a race from a state
   left by the run's hide and show cycling, so every end of a session
-  (`--fixed-hud`, `--stdin` and the calibration marker,
-  which shares `Overlay::close`; the
+  (`--fixed-hud`, the one runtime mode since L24 removed `--stdin` and the
+  calibration marker's real output, which shared `Overlay::close`; the
   bound, a stop packet, end of input, a signal, an error, the parent's death)
   now runs the same sequence:
   1. `HideOverlay`, as fast as before: the acceptance rows time the hide.
@@ -639,7 +641,9 @@ line and one that ends mid-request. No runtime has produced an
 
 ## Marker mode input (fallback item F3a, 2026-11-08)
 
-(Since 2026-11-29 the marker client starts the validation marker only; its real output is retired, L24.)
+(Since 2026-11-29 the marker client starts the validation marker only, and since the third part of L24 the
+bridge has no real marker mode: `--calibration-marker` is an unknown mode, exit 64. What follows is kept as the
+record of F3a; it holds now for `--validate-calibration-marker` alone.)
 The marker modes (`--calibration-marker`, `--validate-calibration-marker`)
 read stdin for one packet kind only, the visibility request (opcode `5`), so
 that the F3 device measurements can hide and show the one tile the device has
@@ -705,11 +709,11 @@ mode and no-server refusal pass against the rebuilt binary unchanged.
 | File | Unit | Holds |
 | --- | --- | --- |
 | `overlay_bridge.hpp` | shared header | the `Overlay` state (connection, handle, retirement, event flags, settings), the stop flag, the watchdog budgets, `Settings`, and the declarations of the four units |
-| `overlay_bridge.cpp` | entry point | `main`: argument parsing, the opt-in checks, and the connect, run, cleanup, report sequence |
-| `overlay_bridge_lifecycle.cpp` | lifecycle | the stop signal, arming a watchdog phase, the Background-then-Overlay connect (`Overlay::init`), error names, and `Overlay::close` |
+| `overlay_bridge.cpp` | entry point | `main`: argument parsing (`--fixed-hud`, the validation modes, the marker renderer and the view record; every other mode is unknown, exit 64), and the connect, run, cleanup, report sequence |
+| `overlay_bridge_lifecycle.cpp` | lifecycle | the stop signal, arming a watchdog phase, the Background-then-Overlay connect of `--fixed-hud` (`Overlay::init`), error names, and `Overlay::close` |
 | `overlay_bridge_rendering.cpp` | rendering | settings decoding and bounds, `hud_settings`, `layout_settings` and `marker_settings`, the calibration marker, `SetOverlayRaw`, show and hide, and `--render-calibration-marker` |
 | `overlay_bridge_reporting.cpp` | reporting | `emit` (the only JSON writer), the watchdog line, the usage text, the initial, marker, connect and final report fields, and the `ready`, `frame_*` and visibility lines |
-| `overlay_bridge_sensing.cpp` | sensing | `monotonic_ns` (the clock every reported timestamp reads), the stdin protocol loop with its bounded reads and expiry poll, the decoded visibility request shared by both loops and the marker mode's stdin poll (`MarkerInput`), runtime event polling, the visibility queries and the read-only headset view record |
+| `overlay_bridge_sensing.cpp` | sensing | `monotonic_ns` (the clock every reported timestamp reads), the stdin protocol loop with its bounded reads and expiry poll, the decoded visibility request shared by both loops and the validation marker's stdin poll (`MarkerInput`), runtime event polling, the visibility queries and the read-only headset view record |
 
 `overlay_lifecycle.hpp` (stdout isolation, the SIGALRM handler, the connect
 order) and `overlay_frame.hpp` (packet decoding, each stream mode's packet rule, the fixed layouts and their size rule, the frame deadline, retirement) stay the OpenVR-free

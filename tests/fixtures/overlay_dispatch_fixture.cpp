@@ -56,16 +56,14 @@ int main() {
         const char* name = packet_refusal(mode, kind, size);
         return std::string(name ? name : "");
     };
-    assert(!frame_expiry_supported(StreamMode::Replay));
-    assert(frame_expiry_supported(StreamMode::Validation) && frame_expiry_supported(StreamMode::FixedHud));
-    for (auto mode : {StreamMode::Replay, StreamMode::Validation, StreamMode::FixedHud}) {
-        const bool fixed = mode == StreamMode::FixedHud, replay = mode == StreamMode::Replay;
+    // The replay stream's mode is removed (work-order item L24): validation and the fixed HUD are the two left.
+    for (auto mode : {StreamMode::Validation, StreamMode::FixedHud}) {
+        const bool fixed = mode == StreamMode::FixedHud;
         assert(refusal(mode, contract::kOpcodeStop, 0).empty());
         assert(refusal(mode, contract::kOpcodeVisibility, contract::kVisibilityBytes).empty());
-        assert(refusal(mode, contract::kOpcodeObservedFrame, contract::kObservedFramePrefixBytes + pixels) ==
-               (replay ? "observed_frames_fixed_hud_or_validation_only" : ""));
+        assert(refusal(mode, contract::kOpcodeObservedFrame, contract::kObservedFramePrefixBytes + pixels).empty());
         assert(refusal(mode, contract::kOpcodeExpiringFrame, contract::kExpiringFramePrefixBytes + pixels) ==
-               (replay ? "expiring_frames_validation_only" : fixed ? "fixed_hud_requires_observed_frame" : ""));
+               (fixed ? "fixed_hud_requires_observed_frame" : ""));
         assert(refusal(mode, contract::kOpcodeSettings, contract::kSettingsBytes) ==
                (fixed ? "fixed_hud_refuses_settings" : ""));
         assert(refusal(mode, contract::kOpcodeFrame, contract::kFramePrefixBytes + 4) ==
@@ -79,8 +77,7 @@ int main() {
         assert(refusal(mode, contract::kOpcodeVisibility, 4) == "invalid_packet_size");
         assert(refusal(mode, contract::kOpcodeExpiringFrame, 8) ==
                (fixed ? "fixed_hud_requires_observed_frame" : "expiring_frames_validation_only"));
-        assert(refusal(mode, contract::kOpcodeObservedFrame, 8) ==
-               (replay ? "observed_frames_fixed_hud_or_validation_only" : "invalid_packet_size"));
+        assert(refusal(mode, contract::kOpcodeObservedFrame, 8) == "invalid_packet_size");
     }
     // The fixed HUD presents the contract's tile size only; the other modes keep every valid size.
     const FrameView tile{contract::kHudWidthPx, contract::kHudHeightPx, deadline, nullptr};
@@ -88,7 +85,6 @@ int main() {
     for (const FrameView& other : {FrameView{contract::kHudHeightPx, contract::kHudWidthPx, deadline, nullptr},
                                    FrameView{contract::kHudWidthPx, contract::kHudHeightPx + 1, deadline, nullptr},
                                    FrameView{1, 1, deadline, nullptr}}) {
-        check_frame_size(StreamMode::Replay, other);
         check_frame_size(StreamMode::Validation, other);
         rejected = false;
         try { check_frame_size(StreamMode::FixedHud, other); }
