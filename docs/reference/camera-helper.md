@@ -238,8 +238,9 @@ fields or the limits, so the protocol version is still 3; the contract
 digest moved from
 `2dfaec4a04ccd40de1788a39234f5cb420dbb1b2058f9a347658d692be277b6d` to
 `947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b`, for the
-notice alone, and **a helper built before this change must be rebuilt before
-its next use** ([build](#build)): the reader does not refuse it.
+notice alone, and **a version 3 helper built from a checkout without this
+change must be rebuilt before its next use** ([build](#build)): the reader
+does not refuse it, as it does a version 2 helper.
 
 Standard error carries the helper's own records as JSON lines, and the
 helper keeps it that way while text from the libraries it loads arrives
@@ -673,28 +674,37 @@ version 2 (or 1) and the reader refuses its first packet
 (`unsupported_version`), before any frame; a version 2 binary asked for more
 than 90 s exits 64 on its arguments before any packet (`helper_exit_code`).
 
-**Rebuild for the notice of 2026-11-25.** The export notice is compiled into
-the helper (`kExportNotice` in the generated header) and is part of the
-contract digest. One clause of it changed on 2026-11-25
+**Rebuild for the notice of 2026-11-25.** The export notice
+(`kExportNotice` in the generated header) is part of the contract digest,
+and the digest is compiled into the helper; the helper does not use the
+text and never prints it (its terminal notices are its own, and the notice
+read before an export is shown by the command or window that asks, from
+its checkout's contract). One clause of it changed on 2026-11-25
 ([the export mode](#the-export-mode-s6)), so a helper built before that
-prints the earlier notice to the wearer and reports the earlier digest in
-its `--describe` record. The reader does not refuse such a helper by the
-digest: the prefix and the packets are unchanged. It is the operator's
-step, for every command that launches the helper (`camera_probe`,
-`camera_recognize`, `camera_guide`, `camera_hud`): rebuild with `--sdk DIR`
-before the next use, then write a new checkpoint manifest, since the
-helper's file digest changed with it and a displayed run launches only the
-helper the manifest pins.
+reports the earlier digest, as `contract_digest` in the `build` of its
+`ready` packet (its `--describe` record carries no contract digest; it
+names the revision the helper was built from, `build_commit`). The reader
+does not refuse such a helper by the digest: the prefix and the packets
+are unchanged. It is the operator's step, for every command that launches
+the helper (`camera_probe`, `camera_recognize`, `camera_guide`,
+`camera_hud`): rebuild with `--sdk DIR` before the next use, then write a
+new checkpoint manifest, since the helper's file digest changed with it and
+a displayed run launches only the helper the manifest pins.
 
 **Rebuild for the notices of 2026-11-30.** The watch sentence of the export
-notice changed that day, and with it the helper's own three notices
-([the export mode](#the-export-mode-s6)) and the contract digest; the
-version is still 3. This checkout's reader does not refuse a helper built
-before the change, because the prefix and the packets are the same. Checked
-in the cloud with the fake-backend helper built from the revision before the
-change: the source read every frame it exported and ended `exported`, and
-`camera_recognize` ended `recognized`. Such a helper gives the earlier digest
-as `contract_digest` in the `build` of its `ready` packet
+notice was changed by the owner's decisions of that day, and with it the
+helper's own three notices ([the export mode](#the-export-mode-s6)) and the
+contract digest; the version is still 3. This checkout's reader does not
+refuse a version 3 helper built from a checkout without the change (the
+revision that brought version 3, work-order item L25, or a later one that
+lacks it), because the prefix and the packets are the same; a helper built
+from any earlier revision is version 2 or 1 and is refused as above
+(`unsupported_version`). Checked in the cloud with fake-backend helpers:
+from the helper built at the revision before the change the source read
+every frame it exported and ended `exported`, and `camera_recognize` ended
+`recognized`; the one built at the revision before L25 was refused on its
+first packet with no frame read. A version 3 helper without the change gives
+the earlier digest as `contract_digest` in the `build` of its `ready` packet
 (`capture.stream.ready.build` in `camera_recognize`'s report), which nothing
 compares at run time. What the operator reads before a camera run is this
 checkout's sentence, since the command or window that asks shows the

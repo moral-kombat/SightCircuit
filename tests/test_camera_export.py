@@ -143,6 +143,11 @@ def expected_rows(scenario, frame, camera):
     return bytes(rows), stride
 
 
+def header_contract_digest():
+    """``kContractDigest`` of the generated header: what a helper built from this checkout has compiled in."""
+    return re.search(r'constexpr char kContractDigest\[\] = "([0-9a-f]{64})";', PROTOCOL_HEADER.read_text()).group(1)
+
+
 def parse_packets(data):
     """Every packet of a stream, as (header, payload); fails on any trailing or torn bytes."""
     packets = []
@@ -370,6 +375,7 @@ class CameraExportTests(unittest.TestCase):
             self.assertIn(build["hello_camera_count"], (None, 2))  # null when the run ended before the connect
             self.assertIsNone(build["controls_digest_start"])
         self.assertRegex(build["contract_digest"], r"^[0-9a-f]{64}$")
+        self.assertEqual(build["contract_digest"], header_contract_digest())  # The header it was built from.
         for value in build.values():  # scalars, or objects of scalars: no arrays anywhere
             for scalar in (value.values() if isinstance(value, dict) else [value]):
                 self.assertIsInstance(scalar, (str, int, bool, type(None)), build)
@@ -789,6 +795,21 @@ class CameraExportTests(unittest.TestCase):
         self.assertEqual(code, 0)
         _, end = self.check_stream(packets, "export_nv12")
         self.assertEqual(end["counts"]["exported"], 2)
+
+    def test_the_helper_reports_the_contract_digest_of_the_checkout_it_was_built_from(self):
+        # The reader refuses a helper by its version alone and nothing compares the digest at run time, so
+        # ready.build.contract_digest is what tells a helper built without a notice change from one built with it
+        # (the watch sentence of 2026-11-30 moved the digest and left the version at 3). The freshly built helper
+        # gives the Python contract's digest, which is the generated header's.
+        import sys
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from sightcircuit.camera import native
+        code, packets, _ = self.export_parent_confirmed("export_nv12", max_frames=1)
+        self.assertEqual(code, 0)
+        ready, _ = self.check_stream(packets, "export_nv12")
+        self.assertEqual(ready["build"]["contract_digest"], native.contract_digest())
+        self.assertEqual(header_contract_digest(), native.contract_digest())
 
     def test_the_parent_may_give_the_confirmation_in_the_export_mode_only(self):
         code, packets, records = self.export_parent_confirmed("export_nv12", "--cameras", "0,1", "--pixel-path", "cpu_linear",

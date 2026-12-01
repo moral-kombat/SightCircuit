@@ -85,16 +85,23 @@ All of this is preparation. None of it opens the camera or shows anything.
    pinned by the manifest of step 4 since its schema version 4, and every
    camera run launches it. **A helper built before 2026-11-25 must be
    rebuilt before its next use**, for any command: one clause of the
-   export notice the helper prints changed that day (a display command
+   export notice changed that day (a display command
    "shows the names of detected objects in the headset, with approximate
    arrows or as boxes drawn around them"), which moved the camera contract
-   digest; an older helper prints the earlier notice and reports the
-   earlier digest ([the helper's reference](../reference/camera-helper.md#build)).
-   The notice's watch sentence changed on 2026-11-30 (the owner's wording:
-   "for at least 10 seconds afterwards, 30 seconds on the first run of a
-   displayed step"), in the contract and in the helper's own notices, and
-   moved the digest again: a helper built before 2026-11-30 must be rebuilt
-   before its next use as well, and the reader does not refuse it.
+   digest; an older helper reports the earlier digest in its `ready`
+   packet ([the helper's reference](../reference/camera-helper.md#build)).
+   The watch sentence was changed after that by the owner's decisions of
+   2026-11-30: the export notice, in the contract and in the helper's own
+   text, says "for at least 10 seconds afterwards, 30 seconds on the first
+   run of a displayed step", and the helper's two probe notices say "for at
+   least 10 seconds afterwards". The digest moved again and the version
+   stayed 3, so **a version 3 helper built from a checkout without that
+   change must be rebuilt before its next use** as well, and the reader
+   does not refuse it (a helper built before work-order item L25 is
+   version 2 or 1, and those it refuses: `unsupported_version`). The
+   helper's `--describe` record names the revision it was built from
+   (`build_commit`), and the `build` of its `ready` packet gives its
+   contract digest.
    The SDK directory `DIR` is the operator's own copy, outside the
    checkout, as in the
    [probe guide's preparation](camera-probe.md#preparation):

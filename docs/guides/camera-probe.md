@@ -550,6 +550,9 @@ the lane's pull request. The flag names, the bounds (1 to 50 frame sets, 1 to
 10 seconds, 100 to 1000 ms between passes, a 1 to 10000 ms connect timeout),
 the 50 ms frame timeout, the watchdog formula, the exit codes, the record
 events and field names, the notice texts and the lock's location are the
-helper's as of that commit. If the pull request's review changes any of them,
-the matching line here changes with it, in the same pull request or the next;
-the guide never describes a helper that is not on `main`.
+helper's as of that commit, but for the notices' watch sentence, which is
+the owner's of 2026-11-30 ("for at least 10 seconds afterwards", where that
+commit's two notices said "for 30 seconds afterwards"). If the pull
+request's review changes any of them, the matching line here changes with
+it, in the same pull request or the next; the guide never describes a helper
+that is not on `main`.

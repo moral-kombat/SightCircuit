@@ -77,18 +77,23 @@ END_REASONS = ("max_seconds", "max_frames", "stop_signal", "headset_removed", "s
 # the helper's own terminal; ``ready`` and ``end`` say which.
 CONFIRMATIONS = ("parent", "terminal")
 PARENT_CONFIRMED_FLAG = "--parent-confirmed"  # Accepted by the helper only together with --export-frames.
-# The export mode's notice, printed verbatim by whichever side asks for the typed confirmation (owner decision
-# 2026-11-09). One text for both uses of the export (owner decision 14, 2026-11-16): bounded recognition without
+# The export mode's notice, printed verbatim by the command that asks for the typed confirmation in the helper's
+# place (the parent's confirmation, owner decision 2026-11-09); a window shows it with only the closing instruction
+# to type taken off or replaced (``confirmation``). The helper does not use this text: asked on its own terminal it
+# prints its own notice (``notice_for`` in tools/camera_helper.cpp).
+# One text for both uses of the export (owner decision 14, 2026-11-16): bounded recognition without
 # display, and a display command that shows labels and approximate arrows in the headset and saves only the
 # report the operator names (revised 2026-11-16, work-order item L9: the display command has ``--report``).
 # The text is part of the contract digest; the layout and the protocol version (2) were unchanged by it. One
 # clause was revised on 2026-11-25 (owner decision B of work-order item B5): what a display command shows is the names of
-# detected objects, with approximate arrows or as boxes drawn around them. A helper built before that prints
-# the earlier notice and carries the earlier digest; nothing compares the digest at run time, so rebuilding it
-# before its next use is the operator's step (docs/reference/camera-helper.md, "Build"). The watch sentence was
-# revised on 2026-11-30 (owner decision of that day, after the watch rule of 2026-11-28: 10 s after a run, 30 s
-# on the first run of each displayed step); it said "for 30 seconds afterwards". Again the digest moved, the
-# layout and the protocol version (3) did not, and a helper built before it is rebuilt before its next use.
+# detected objects, with approximate arrows or as boxes drawn around them. A helper built before that carries
+# the earlier digest (``contract_digest`` in its ready packet's build); nothing compares the digest at run time,
+# so rebuilding it before its next use is the operator's step (docs/reference/camera-helper.md, "Build"). The
+# watch sentence was revised by the owner's decision of 2026-11-30, after the watch rule of 2026-11-28 (10 s
+# after a run, 30 s on the first run of each displayed step); it said "for 30 seconds afterwards". Again the
+# digest moved, the layout and the protocol version (3) did not, and a version 3 helper built without that
+# change is rebuilt before its next use (the reader does not refuse it; an earlier helper is version 2 or 1,
+# which it does).
 EXPORT_NOTICE = (
     "sightcircuit-camera-helper --export-frames: activates this client's frame reader for the selected passthrough "
     "cameras and exports their frames, within the frame and time bounds shown below, to the parent process, which runs "
