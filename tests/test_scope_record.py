@@ -2203,6 +2203,12 @@ class LayoutBindingTests(ScopeCase):
         # Work-order item L24 (owner, 2026-11-29): camera_hud under a one-run record is the only way to show
         # anything. What the scan catches is stated in ``route_violations``; RouteGuardTests holds it to mutations.
         self.assertEqual(route_violations(*tree_sources()), [])
+        # The bridge itself (the units the manifest pins, and its build) has no test panel since L24: no unit
+        # names the mode, the pattern it drew or its line, and the build script builds the one binary.
+        for path in (*manifest.NATIVE_SOURCES, "scripts/build_overlay_bridge.sh", "scripts/build_openvr_tool.sh"):
+            text = (ROOT / path).read_text()
+            for absent in ('"--test-panel"', "test_panel_submitted", "pattern()"):
+                self.assertNotIn(absent, text, path)
         # Beside the scan, the two launching clients each refuse real output before their one launch.
         tree = ast.parse((ROOT / "sightcircuit/hud/marker.py").read_text())
         start = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "start_marker")

@@ -15,12 +15,13 @@ not proof of general Frame compatibility.
 
 ## Connect order, output and watchdog (package K, 2026-11-04)
 
-Every runtime mode (`--test-panel`, `--stdin`, `--fixed-hud`,
+Every runtime mode (`--stdin`, `--fixed-hud`,
 `--calibration-marker`) joins an already running SteamVR only. Since 2026-11-29 only `--fixed-hud` is launched
 from Python, by `camera_hud` under a one-run scope record: the stream client's real output
 (`overlay_stream_real_output_retired`), the marker client's (`hud_marker_calibration_output_retired`) and
 `replay_window --overlay` (`replay_window_overlay_retired`) are retired and refused by name before any process
-exists, and the test panel follows (owner decision, work-order item L24,
+exists, and the bridge's own test panel is removed (`--test-panel` is an unknown mode, exit 64, since the
+second part of L24, after L23; owner decision, work-order item L24,
 [scope](../poc-scope.md#architecture-decisions-2026-11-07)). The route guard in `tests/test_scope_record.py` (`route_violations`, held to its own mutations by `RouteGuardTests`) reads every Python file under `sightcircuit/` and `scripts/` and every shell script under `scripts/`. It fails when a Python file outside its lists spells a real-output mode (a str or bytes literal, a `+` of literals, or an f-string's literal text) or names the bridge (`DEFAULT_BRIDGE`, `BRIDGE`, `PINNED_BRIDGE`, `FIXED_HUD_MODE`, `VALIDATION_MODE`, `USE_BINARIES`, `PINNED_BINARIES`, or the binary's path); when, in a file that names the bridge or a mode, the number of direct calls changes of `subprocess`'s launchers, `os.exec*`, `os.spawn*`, `os.posix_spawn*`, `os.system`, `os.popen`, `asyncio`'s subprocesses, `pty.spawn` or the repository's own launchers (`supervise`, `supervise_owned`, `_supervise_owned`, `run_task`); when a class derives from the stream client or its subclasses outside `ObservedFrameClient` and `MarkerClient`; and when a shell line spells a mode, its stem or `--overlay`, builds a `--` option from a variable, or names the binary beyond the build's two lines. It does not catch a mode or path assembled at run time from non-literal pieces, or a client's `.binary` read, in a file that names neither; a launcher passed as a value, wrapped in `functools.partial` or loaded through `importlib`; a launcher or bridge name it does not list; or code outside those folders. (The read-only `--headset-view-record` mode
 stops after the Background probe; see
 [the prediction cross-check](../hud-qualification.md#geometric-prediction-cross-check-2026-11-04).)
@@ -49,7 +50,7 @@ connection and never connects as Overlay (`connect.sequence` is
 the validation-only and view-record modes. The device check was to be a person-run
 `--test-panel --seconds 10 --connect-as background` with the owner wearing the
 headset, then the HUD, `SetOverlayRaw` and overlay-event checks listed below;
-it never ran, and the test panel is retired (L24). Until a Frame result exists the
+it never ran, and the test panel is removed from the bridge (L24). Until a Frame result exists the
 Python clients keep the default. The validation-only modes make no OpenVR
 call and carry no `connect` object.
 
@@ -171,8 +172,8 @@ changes.
 `--validate-stdin` and `--fixed-hud` and in no other mode. `--stdin` still ends
 a run that sends opcode `4` with `expiring_frames_validation_only` (and one
 that sends opcode `6` with `observed_frames_fixed_hud_or_validation_only`), the
-marker modes still take the visibility request alone, and the test panel reads
-no input.
+marker modes still take the visibility request alone. (The test panel, which read
+no input, is removed since L24.)
 
 ### Fixed layouts (work-order item B3, 2026-11-24)
 
@@ -380,7 +381,7 @@ what the bridge would; `ObservedFrameClient` (L8) is its only sender.
   close that hid, cleared, destroyed and disconnected within 43
   microseconds. One crash and one survival cannot tell a race from a state
   left by the run's hide and show cycling, so every end of a session
-  (`--fixed-hud`, `--stdin`, `--test-panel` and the calibration marker,
+  (`--fixed-hud`, `--stdin` and the calibration marker,
   which shares `Overlay::close`; the
   bound, a stop packet, end of input, a signal, an error, the parent's death)
   now runs the same sequence:
@@ -457,8 +458,9 @@ overrun (`observed_ns` and `hide_returned_ns` against `deadline_ns`); they do
 not prevent it. `frame_expired` reports calls and the runtime's own answer,
 not what the headset displayed.
 
-**Python stays the outer guard.** `OverlayClient` starts `--validate-stdin` or
-`--stdin` and nothing else, and `submit_frame(expires_ns=...)` and
+**Python stays the outer guard.** `OverlayClient` starts `--validate-stdin` and
+nothing else (its real output, `--stdin`, is refused by name since L24,
+`overlay_stream_real_output_retired`), and `submit_frame(expires_ns=...)` and
 `freeze_settings` still refuse real output through `LIVE_HUD_OUTPUT`, whatever
 a bridge reports. The mode's client, `ObservedFrameClient` (L8, the
 [camera HUD reference](camera-hud.md#the-observed-frame-client)), starts the
@@ -705,7 +707,7 @@ mode and no-server refusal pass against the rebuilt binary unchanged.
 | `overlay_bridge.hpp` | shared header | the `Overlay` state (connection, handle, retirement, event flags, settings), the stop flag, the watchdog budgets, `Settings`, and the declarations of the four units |
 | `overlay_bridge.cpp` | entry point | `main`: argument parsing, the opt-in checks, and the connect, run, cleanup, report sequence |
 | `overlay_bridge_lifecycle.cpp` | lifecycle | the stop signal, arming a watchdog phase, the Background-then-Overlay connect (`Overlay::init`), error names, and `Overlay::close` |
-| `overlay_bridge_rendering.cpp` | rendering | settings decoding and bounds, `hud_settings`, `layout_settings` and `marker_settings`, the test pattern and the calibration marker, `SetOverlayRaw`, show and hide, and `--render-calibration-marker` |
+| `overlay_bridge_rendering.cpp` | rendering | settings decoding and bounds, `hud_settings`, `layout_settings` and `marker_settings`, the calibration marker, `SetOverlayRaw`, show and hide, and `--render-calibration-marker` |
 | `overlay_bridge_reporting.cpp` | reporting | `emit` (the only JSON writer), the watchdog line, the usage text, the initial, marker, connect and final report fields, and the `ready`, `frame_*` and `test_panel_submitted` lines |
 | `overlay_bridge_sensing.cpp` | sensing | `monotonic_ns` (the clock every reported timestamp reads), the stdin protocol loop with its bounded reads and expiry poll, the decoded visibility request shared by both loops and the marker mode's stdin poll (`MarkerInput`), runtime event polling, the visibility queries and the read-only headset view record |
 
