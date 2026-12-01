@@ -1818,6 +1818,9 @@ class OtherContractHelperTests(DeviceModeCase):
         self.assertIsNone(export["supervision"])  # The helper gave its build facts and was not launched to export.
         self.assertEqual((report["frames"]["sent"], report["command"]["exit_code"], report["cleanup"]["ok"]), (0, 1, True))
         self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)
+        # The record is spent: the helper's --describe can be asked only once the record has verified which helper
+        # is the pinned one, as a refusal by the helper's file digest (helper_digest_mismatch) finds it spent too.
+        self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
 
 
 class OperatorDefectTests(DeviceModeCase):

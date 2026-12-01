@@ -826,8 +826,12 @@ class CameraSiteTests(ScopeCase):
         return watch
 
     def assert_only_the_watcher_ran(self, seen, record):
-        """The one process a run launched is the pinned watcher, with the record already in the ledger."""
-        self.assertEqual(seen, [([str(self.watcher), "--watch", "--seconds", mock.ANY], [f"{record['run_id']}.json"])])
+        """The processes a run launched: the pinned helper's ``--describe`` (its contract digest, asked once its file
+        digest matched the manifest's), then the pinned watcher, each with the record already in the ledger, in
+        that order and nothing else."""
+        spent = [f"{record['run_id']}.json"]
+        self.assertEqual(seen, [([str(self.helper), "--describe"], spent),
+                                ([str(self.watcher), "--watch", "--seconds", mock.ANY], spent)])
 
     def source(self, binary=None):
         return CameraHelperSource(binary or self.helper, LIMITS, confirmed=True)

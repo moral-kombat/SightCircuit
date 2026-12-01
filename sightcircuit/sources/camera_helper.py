@@ -353,8 +353,13 @@ _PREFETCHED = {}  # (resolved path, SHA-256 of the binary) -> (digest, detail): 
 _PREFETCH_LOCK = threading.Lock()
 
 
-def prefetch_contract_digest(binary):
+def prefetch_contract_digest(binary, *, expected_sha256=None):
     """Ask the helper's ``--describe`` for its contract digest now, for the next ``run_export`` of this binary.
+
+    ``expected_sha256``, when given (the checkpoint manifest's pin), is
+    compared with the file's digest first: a binary that is not the pinned
+    one is never executed, and ``run_export`` refuses it as before
+    (``helper_digest_mismatch``) with nothing launched.
 
     A command calls it before it arms anything timed (the presence watch), so
     the describe run happens before, not between the watch and the launch.
@@ -366,8 +371,10 @@ def prefetch_contract_digest(binary):
         from ..camera import native
         native.contract_digest()  # Imported and rendered now too, so the run's own comparison costs nothing timed.
         path = helper_path(binary)
-        answer = described_contract_digest(path)
         key = (path, helper_digest(path))
+        if expected_sha256 is not None and key[1] != expected_sha256:
+            return None
+        answer = described_contract_digest(path)
     except Exception:  # Only a head start: run_export asks again, and refuses or fails by name, as without it.
         return None
     with _PREFETCH_LOCK:

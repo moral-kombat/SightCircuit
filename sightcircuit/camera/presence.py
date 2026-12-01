@@ -246,6 +246,9 @@ class PresenceWatch:
         # A caller that pins the watcher (a displayed run under a scope record) sets the digest it must have;
         # a watcher with any other is refused before it is launched (``watcher_not_pinned``).
         self.expected_sha256 = None
+        # Called once on the launching thread after the watcher's digest has been compared and before the watcher
+        # is launched (a displayed run asks the pinned helper's contract digest there); what it raises is ignored.
+        self.before_launch = None
         self.events_first, self.events_last = [], collections.deque(maxlen=EVENTS_KEPT_EACH_END)
         self.signal_counts = dict.fromkeys(SIGNALS, 0)
         self.event_count, self.heartbeats, self.frames_after_signal = 0, 0, 0
@@ -281,6 +284,11 @@ class PresenceWatch:
         self.sha256 = camera_helper.helper_digest(self.path)
         if self.expected_sha256 is not None and self.sha256 != self.expected_sha256:
             return self._refuse("watcher_not_pinned")
+        if self.before_launch is not None:
+            try:
+                self.before_launch()
+            except Exception:
+                pass
         self.launched_ns = time.monotonic_ns()
         try:
             self.process = subprocess.Popen([self.path, "--watch", "--seconds", str(self.max_seconds)],

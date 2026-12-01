@@ -755,11 +755,18 @@ The export report's `contract_digest` holds both digests (`checkout`,
 (`capture.contract_digest` in `camera_recognize`'s report); the pipeline
 source's report, which keeps no digest field, and a refusal on the `ready`
 name both digests in their error text. `camera_recognize` (and so
-`camera_guide`'s worker) and `camera_hud --camera` (once its scope record
-has been checked and consumed, since nothing is launched before that) ask
-the helper's `--describe` before they arm the presence watch, so that its
-run does not fall between the watch and the export, and the source uses that
-answer once. The Python fake
+`camera_guide`'s worker) and `camera_hud --camera` ask the helper's
+`--describe` before they arm the presence watch, so that its run does not
+fall between the watch and the export, and the source uses that answer once.
+In `camera_hud --camera` that is after the scope record has been verified
+and consumed (before then nothing tells which binary is the pinned one, and
+nothing is launched), after the watcher's digest has been compared with the
+manifest's (a wrong watcher launches nothing, this `--describe` included)
+and only if the helper's file digest is the manifest's (a helper that is not
+the pinned one is never executed; it is refused `helper_digest_mismatch` as
+before). A refusal by contract digest there therefore finds the record
+spent, as a refusal by the helper's file digest does; a correct run launches
+the pinned helper's `--describe`, then the pinned watcher, then the export. The Python fake
 producer (`sightcircuit/camera/fake_export.py`) and the test stand-in state
 this checkout's digest, never a silent null. `--hello` and `--probe-frames`
 have no Python route: they are run by hand, as the [probe
