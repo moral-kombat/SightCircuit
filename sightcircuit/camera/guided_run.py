@@ -143,5 +143,3 @@ def saved(config):
         return json.loads(Path(config.report_path).read_text())
     except (OSError, ValueError):
         return None
-
-
