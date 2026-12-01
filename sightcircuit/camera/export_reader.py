@@ -1,4 +1,4 @@
-"""Strict reader of the camera export v2 packet stream (``sightcircuit.camera.contract``).
+"""Strict reader of the camera export v3 packet stream (``sightcircuit.camera.contract``).
 
 ``ExportReader`` reads packets from a binary stream or a file descriptor and
 validates every byte of framing and every header field against the contract:

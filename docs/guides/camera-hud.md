@@ -43,7 +43,7 @@ configuration value or typed answer opens a gate or creates a record.
 | `--synthetic-targets` | Step B4 on the box panel: one plain target at a time (centre, left, right, up, down) five times a second, a stop after each whole cycle; at least one stop. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step B4, naming the panel |
 | `--synthetic-picture` | Step L-D2's canary on the box panel: the letterboxed public seed picture (always `darknet-horses`, the one the L-D2 record serves; verified by its SHA-256 before it is decoded) five times a second, a megabyte per update, each with its one-second deadline; stops allowed, none by default. Opaque over the middle of the view: the wearer sits. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D2, naming the panel |
 | `--solve-alignment` | Offline: the alignment from a `--synthetic-targets` report and the `camera_guide --script targets` report made beside it. Launches nothing | none |
-| `--camera` | Steps L-D4 and L-D5: the left camera through the stage (detector, rows or boxes, one observed frame per result), at most 90 s, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4 or L-D5, presence watch required |
+| `--camera` | Steps L-D4 and L-D5: the left camera through the stage (detector, rows or boxes, one observed frame per result), at most 100 s, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4 or L-D5, presence watch required |
 
 A device mode has no option to name another bridge, helper, watcher, camera
 or source, and none that turns the presence watch off. It launches only the
@@ -80,7 +80,7 @@ All of this is preparation. None of it opens the camera or shows anything.
 
 1. Check out the approved revision with a clean tree.
 2. Rebuild the helper, the bridge and the presence watcher on the Frame from
-   that revision. The helper speaks camera export v2, and the bridge on the
+   that revision. The helper speaks camera export v3, and the bridge on the
    Frame predates `--fixed-hud`, so both must be rebuilt; the watcher is
    pinned by the manifest of step 4 since its schema version 4, and every
    camera run launches it. **A helper built before 2026-11-25 must be
@@ -139,7 +139,7 @@ the approval by an identifier; it is not the approval.
 `stage_scope_record.py` is not an operator command and `camera_hud` cannot
 write a record. The record is bound to the commit, the manifest's digest, a
 single-use run id, an absolute UTC deadline (the whole run must end before
-it), a duration bound (at most 120 s for L-D3 and B4, 40 s for L-D4 since the owner's decision of 2026-11-29, 90 s for L-D5, 180 s for L-D2),
+it), a duration bound (at most 120 s for L-D3 and B4, 40 s for L-D4 and 100 s for L-D5 since the owner's decision of 2026-11-29, 180 s for L-D2),
 the source, the step, and since its schema version 2 exactly what the run
 shows and through which view: the layout (`--layout`, which has no default),
 and for a camera step the region and rotation, the alignment where the
@@ -325,10 +325,10 @@ turning away at least three times, the headset removed once at the end.
   --report artifacts/camera-hud/l-d4.json
 ```
 
-L-D5, row G10: the 90 s bound, the bottle within 1 m, head turns, the bottle
+L-D5, row G10: the 100 s bound, the bottle within 1 m, head turns, the bottle
 out of view for 5 seconds and back. The pause is cued at 70 s, after the
 60-second window: G10 needs a contiguous 60 s with no gap over 2 s, so a
-5-second pause in the middle of a 90 s run would leave no such window on
+5-second pause in the middle of a 100 s run would leave no such window on
 either side. The cues count from the first camera frame, which leaves room
 for the bridge's start before the window and for the return after the pause.
 
@@ -337,7 +337,7 @@ for the bridge's start before the window and for the return after the pause.
   --allow-camera-input --allow-hud-output \
   --scope-record artifacts/camera-hud/scope-L-D5.json \
   --manifest artifacts/camera-hud/checkpoint-manifest.json \
-  --step L-D5 --seconds 90 --fps 5 --names-only --orientation identity \
+  --step L-D5 --seconds 100 --fps 5 --names-only --orientation identity \
   --target-label bottle --cue 70:out_of_view --cue 75:in_view \
   --report artifacts/camera-hud/l-d5.json
 ```
@@ -588,7 +588,7 @@ notice: a box sits on its object only while the head is still and trails
 when the head turns, and it is taken down about one second after the camera
 frame it came from unless a newer frame shows it again. L-D5 on the panel is
 the same pair of commands with `--step L-D5`, its own file names and
-`--seconds 90`; the numbers its acceptance asks for on the panel are not
+`--seconds 100`; the numbers its acceptance asks for on the panel are not
 settled here (work-order item B6).
 
 Expect `report_kind: camera_hud_stage` with `config.hud_config_id:
@@ -1027,10 +1027,10 @@ run whose start is that slow ends on its bound, which takes the panel down
 and is recorded as such. The report of a camera window run carries its own
 start-up in `window.start_up`: `bridge_ready_ms` and `first_frame_ms`, both
 counted from the bridge's launch (the bound's origin), so the first device
-runs measure it. **L-D5 by window waits for item L25**: until the step's record
-allows its 100 s, `--window --step L-D5` is refused by name
-(`window_l_d5_waits_for_contract_100_s`), because at 90 s the removal's cue
-and signal can fall past the run's end. L-D4 asks where the box is only
+runs measure it. **L-D5 by window needs the step's 100 s**, which camera export v3 allows
+(item L25); a record or build with a shorter L-D5 bound refuses
+`--window --step L-D5` by name (`window_l_d5_waits_for_contract_100_s`),
+because at 90 s the removal's cue and signal can fall past the run's end. L-D4 asks where the box is only
 while the bottle is held, because three answer windows of 3 s between the
 turns would push the removal past the bound; its turns are checked by the
 questions after the run. The 60-second window is held at the centre, before
@@ -1098,9 +1098,12 @@ ROTATION=90
   --report artifacts/camera-hud/l-d4-window-panel.json
 ```
 
-The acceptance run on the panel (L-D5) by window waits for item L25 (the
-export contract's 100 s and the helper rebuilt on the Frame): until then the
-window refuses it by name, and its command is not given here.
+The acceptance run on the panel (L-D5) by window is the L-D4 window command
+above with `--step L-D5` and `--seconds 100`, under a record staged with
+`--step L-D5` and the same view, and its own file names; its first run
+passes `--watch-seconds 30`. It needs camera export v3 (item L25): the
+helper must be rebuilt on the Frame from this checkout first, and a record
+or build with a shorter L-D5 bound refuses it by name.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
@@ -1111,7 +1114,7 @@ touch artifacts/camera-hud/l-d4-window-panel.go
 ```
 
 Each `touch` is run only for the window that is open, once the companion
-work is ready; the three are listed together here for reference. The
+work is ready; the two are listed together here for reference. The
 export notice the camera flows show still says to watch passthrough "for 30
 seconds afterwards", which is the helper's contract text; the window's watch
 is the one `--watch-seconds` sets (10 s, or 30 s on a first run). Whether the window and the panel get in

@@ -48,9 +48,10 @@ T0 = 1_000 * SECOND
 # The camera export contract's digest. A deliberate contract change moves this value with the generated header:
 # it was f3afd174...e600a4 from 7f3afc9 (the revision the Frame's helper was rebuilt at on 2026-11-19) until one
 # clause of the export notice was revised on 2026-11-25 (owner decision B of work-order item B5: a display command
-# may show boxes). The Frame's helper built before that carries the earlier digest and must be rebuilt before its
-# next use on a checkout that has the change.
-CONTRACT_DIGEST = "9ff5ff5ff024a3acdf666dbda38e3686fffc6760d9e734239bcd0ff8be9e3196"
+# may show boxes), then 9ff5ff5f...9e3196 until camera export v3 raised the run limits to 100 s and 1000 frames on
+# 2026-11-29 (work-order item L25, the owner's decision: "Yes, add 10 s to each (Recommended)"). The Frame's helper
+# built before that is version 2 and is refused (unsupported_version) until rebuilt on a checkout that has the change.
+CONTRACT_DIGEST = "2dfaec4a04ccd40de1788a39234f5cb420dbb1b2058f9a347658d692be277b6d"
 ALL_CLOSED = {name: False for name in gates.claims()}
 
 

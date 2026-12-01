@@ -1,4 +1,4 @@
-"""Camera export v2: the packet stream of ``sightcircuit-camera-helper --export-frames``, as data.
+"""Camera export v3: the packet stream of ``sightcircuit-camera-helper --export-frames``, as data.
 
 The helper's stdout is a sequence of packets and nothing else. A packet is a
 16-byte prefix (``PREFIX_FORMAT``: the magic ``SCCF``, the version, the header
@@ -35,15 +35,24 @@ unchanged. The two versions refuse each other on the first packet: the prefix
 carries ``VERSION``, a reader accepts only its own (``unsupported_version``),
 and ``ready.protocol`` repeats it. A helper binary is therefore rebuilt from
 the checkout whose reader will launch it.
+
+Version 3 (work-order item L25, the owner's decision of 2026-11-29: "Yes, add
+10 s to each (Recommended)") differs from version 2 only in the run limits:
+``max_seconds`` to 100 and ``max_frames`` to 1000 (100 s at the highest
+``fps``, 10), where version 2 had 90 and 900, so that SteamVR's standby signal,
+5 to 8 s after the headset comes off, lands inside step L-D5's run. The packet
+layout, the header fields and the notice text are unchanged. A version 2 helper
+is refused by this reader on its first packet (``unsupported_version``), so a
+Frame whose helper was not rebuilt fails closed.
 """
 from dataclasses import dataclass
 import struct
 
 from ..frame import MAX_NATIVE_SIDE
 
-PROTOCOL = "camera-export/2"
+PROTOCOL = "camera-export/3"
 MAGIC = b"SCCF"
-VERSION = 2
+VERSION = 3
 # The packet prefix: magic, version, header_bytes, payload_bytes; little-endian, 16 bytes.
 PREFIX_FIELDS = (("magic", "4s"), ("version", "I"), ("header_bytes", "I"), ("payload_bytes", "I"))
 PREFIX_FORMAT = "<" + "".join(code for _, code in PREFIX_FIELDS)
@@ -72,8 +81,8 @@ PARENT_CONFIRMED_FLAG = "--parent-confirmed"  # Accepted by the helper only toge
 # 2026-11-09). One text for both uses of the export (owner decision 14, 2026-11-16): bounded recognition without
 # display, and a display command that shows labels and approximate arrows in the headset and saves only the
 # report the operator names (revised 2026-11-16, work-order item L9: the display command has ``--report``).
-# The text is part of the contract digest; the layout and the protocol version (2) are unchanged. One clause was
-# revised on 2026-11-25 (owner decision B of work-order item B5): what a display command shows is the names of
+# The text is part of the contract digest; the layout and the protocol version (2) were unchanged by it. One
+# clause was revised on 2026-11-25 (owner decision B of work-order item B5): what a display command shows is the names of
 # detected objects, with approximate arrows or as boxes drawn around them. A helper built before that prints
 # the earlier notice and carries the earlier digest; nothing compares the digest at run time, so rebuilding it
 # before its next use is the operator's step (docs/reference/camera-helper.md, "Build").
@@ -103,9 +112,10 @@ U64_MAX = 2**64 - 1
 I64_MIN, I64_MAX = -2**63, 2**63 - 1
 
 # The run limits the helper accepts (``--fps``, ``--max-seconds``, ``--max-frames``) and echoes in ``ready``: the
-# helper's own bounds (work-order item S6, raised by item L4 so the 60 s display acceptance has margin).
+# helper's own bounds (work-order item S6, raised by item L4 so the 60 s display acceptance has margin, and by item
+# L25 to 100 s and 1000 frames so the acceptance run's bound takes in SteamVR's standby signal after removal).
 # ``camera_recognize`` asks for at most 30 s and 300 frames (item S7). The frame ``sequence`` bound follows.
-LIMITS = {"fps": (1, 10), "max_seconds": (1, 90), "max_frames": (1, 900)}
+LIMITS = {"fps": (1, 10), "max_seconds": (1, 100), "max_frames": (1, 1000)}
 
 
 @dataclass(frozen=True)

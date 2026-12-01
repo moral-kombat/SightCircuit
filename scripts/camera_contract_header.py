@@ -1,4 +1,4 @@
-"""Write or check tools/camera_export_protocol.hpp, the native copy of camera export v2."""
+"""Write or check tools/camera_export_protocol.hpp, the native copy of camera export v3."""
 import argparse
 from pathlib import Path
 import sys

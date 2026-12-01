@@ -376,7 +376,7 @@ operator commands are unchanged.
 | `manifest_sha256` | the SHA-256 of the [checkpoint manifest](hud-development.md#checkpoint-manifest-identity-and-verification) file, which must be of schema version 4 and carry the `camera_hud` group, and so pins the camera helper, the presence watcher, the bridge, the models, every module, the inference runtime's version and the camera HUD's scripts, and records each fixed layout's digest |
 | `run_id` | 32 random hexadecimal characters; single-use through the ledger |
 | `created_utc`, `deadline_utc` | absolute UTC times; the deadline is at most 240 minutes after creation, and the whole run must fit before it |
-| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 40 s for L-D4 (30 s until the owner's decision of 2026-11-29), 90 s for L-D5 (raised to 100 s by the same decision once the helper's export contract allows it), 180 s for L-D2 |
+| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 40 s for L-D4 and 100 s for L-D5 (30 s and 90 s until the owner's decision of 2026-11-29; L-D5's 100 s needs camera export v3) |
 | `approval` | a reference to the owner's approval: an identifier of at most 64 characters, never free text |
 | `statement` | the fixed sentence that the record is a procedural control, opens no gate and is not an approval |
 
@@ -948,7 +948,7 @@ the stage's `bridge` block now records `launched_ns` (set just after the
 output deadline, before the bridge starts) and `ready_ns` (its ready line
 taken); it is null for the boxes. `--window --step L-D5` is refused
 (`window_l_d5_waits_for_contract_100_s`) while the step's record allows less
-than the 100 s its timeline is laid for (item L25). A signal on any page, the Result page included, writes the report and
+than the 100 s its timeline is laid for (since item L25, camera export v3, it allows 100 s). A signal on any page, the Result page included, writes the report and
 leaves. A report directory that the group may write to is accepted for the
 hold file (only others' write permission is refused). A run that got past Start always ends with a saved report
 of its mode's schema holding the window block, the worker's own when it fits

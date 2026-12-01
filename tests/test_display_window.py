@@ -154,13 +154,19 @@ class FlowModelTests(unittest.TestCase):
         self.assertEqual(flows.margin_ms(flows.FLOW_L_D5, 100), 0)
         self.assertLess(flows.margin_ms(flows.FLOW_L_D5, 100), flows.REACTION_MS)
         self.assertEqual(flows.margin_ms(flows.FLOW_L_D5, 100, bridge_ms=flows.TYPICAL_BRIDGE_MS), 7_950)
-        # At today's 90 s the removal's cue and signal fall past the bound, so L-D5 by window is refused by name.
-        self.assertLess(flows.margin_ms(flows.FLOW_L_D5, scope.STEPS["L-D5"][1]), 0)
-        self.assertEqual((scope.STEPS["L-D5"][1], flows.l_d5_waits()), (90, True))
+        # Since item L25 (camera export v3) the step's record allows the 100 s the timeline is laid for, so L-D5 by
+        # window runs; below that bound it would be refused by name (the coordinator kept 100 s on 2026-11-29: the
+        # worst case assumes the bridge's whole 8 s ready wait; on the Frame it took about 50 ms).
+        self.assertEqual((scope.STEPS["L-D5"][1], flows.l_d5_waits()), (100, False))
+        self.assertEqual(flows.margin_ms(flows.FLOW_L_D5, scope.STEPS["L-D5"][1]), 0)
+        self.assertLess(flows.margin_ms(flows.FLOW_L_D5, 90), 0)
+        from unittest import mock
         from sightcircuit.hud.contract import BOX_PANEL_CONFIG
         prepared = type("Prepared", (), {"synthetic": None, "layout_id": BOX_PANEL_CONFIG.layout_id, "step": "L-D5"})()
-        with self.assertRaisesRegex(ValueError, "^window_l_d5_waits_for_contract_100_s$"):
-            flows.flow_for(prepared)
+        self.assertEqual(flows.flow_for(prepared), flows.FLOW_L_D5)
+        with mock.patch.dict(scope.STEPS, {"L-D5": (scope.CAMERA_LEFT, 90)}):
+            with self.assertRaisesRegex(ValueError, "^window_l_d5_waits_for_contract_100_s$"):
+                flows.flow_for(prepared)
         prepared.step = "L-D4"
         self.assertEqual(flows.flow_for(prepared), flows.FLOW_L_D4)
 
@@ -962,8 +968,6 @@ class CommandLineTests(unittest.TestCase):
                     ([*panel, "--window", "--report", report, "--key-marks"], "no --cue, --key-marks"),
                     ([*panel[:-6], "--seconds", "15", "--step", "L-D4", "--layout", PANEL.layout_id, "--alignment",
                       "1,1,0,0,0", "--window", "--report", report], "within the run's 15 seconds"),
-                    # L-D5's timeline is laid for its 100 s, which waits for the helper's contract (item L25).
-                    ([*panel, "--window", "--report", report], "window_l_d5_waits_for_contract_100_s"),
                     (["--validate", "--window"], "--window belongs to a device mode"),
                     (["--solve-alignment", "a.json", "b.json", "--window"], "--window belongs to a device mode"),
                     ([*boxes, "--win", "--report", report], "unrecognized arguments: --win"),  # No abbreviations.
@@ -976,6 +980,13 @@ class CommandLineTests(unittest.TestCase):
                     code, printed, shown = hud_tests.run_main(arguments)
                     self.assertEqual((code, printed), (2, None))
                     self.assertIn(said, shown)
+            # L-D5's timeline is laid for its 100 s (camera export v3, item L25); a shorter L-D5 bound refuses it.
+            from unittest import mock
+            from sightcircuit.runtime import scope
+            with mock.patch.dict(scope.STEPS, {"L-D5": (scope.CAMERA_LEFT, 90)}):
+                code, printed, shown = hud_tests.run_main([*panel, "--window", "--report", report])
+            self.assertEqual((code, printed), (2, None))
+            self.assertIn("window_l_d5_waits_for_contract_100_s", shown)
         # The worker prepares from the same command line less the window's own options, plus L-D5's places.
         raw = ["--camera", "--window", "--report", "r.json", "--hold-start=go", "--watch-seconds", "30", "--step",
                "L-D5", "--seconds", "90"]
@@ -992,7 +1003,7 @@ class CommandLineTests(unittest.TestCase):
         windows = [arguments for arguments in commands(reader, "scripts/camera_hud.py") if "--window" in arguments]
         parsed = [camera_hud.build_parser().parse_args(arguments) for arguments in windows]
         self.assertEqual([("boxes" if args.synthetic_boxes else args.step) for args in parsed],
-                         ["boxes", "L-D4"])  # L-D5 by window waits for item L25.
+                         ["boxes", "L-D4"])  # L-D5 by window is described in prose (the L-D4 command with --step L-D5).
         for arguments, args in zip(windows, parsed):
             with self.subTest(step=args.step or "boxes"):
                 self.assertTrue(args.window and args.report and args.hold_start and args.allow_hud_output)

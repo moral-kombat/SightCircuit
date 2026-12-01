@@ -37,7 +37,7 @@ nothing and needs no record.
 
 ``--camera`` is the driver of steps L-D4 and L-D5: the left camera through
 ``CameraHudStage`` (detector, rows or boxes, tile, one observed frame per
-result) for at most 90 seconds. ``--layout`` names what it draws: the strip
+result) for at most 100 seconds. ``--layout`` names what it draws: the strip
 (the default) or the box panel, on which a box and a name are drawn for
 each detection through ``--alignment``, the wearer's five numbers (the
 project's own, never the SDK's calibration; neutral is ``1,1,0,0,0``).
@@ -146,7 +146,7 @@ from sightcircuit.sources.camera_helper import CameraHelperSource
 
 RUNNER = scope.RUNNER  # The name a scope record must carry for this command.
 VALIDATION_KIND = "camera_hud_validation"
-MAX_SECONDS = 90  # The camera mode's bound (the export contract's); a record's step bounds it further.
+MAX_SECONDS = 100  # The camera mode's bound (the export contract's, v3); a record's step bounds it further.
 MAX_FPS, DEFAULT_FPS = 10, 5
 CAMERA_STEPS = tuple(step for step, (source, _) in scope.STEPS.items() if source == scope.CAMERA_LEFT)
 # The synthetic steps by name: the rows and the boxes run under L-D3, the alignment targets under B4, the canary's
@@ -1319,7 +1319,7 @@ def build_parser():
                        help="Offline: the panel's alignment from a --synthetic-targets report and the camera_guide "
                             "--script targets report made beside it; nothing is launched")
     modes.add_argument("--camera", action="store_true",
-                       help="Device steps L-D4 and L-D5: names from the left camera on the fixed HUD, at most 90 s")
+                       help="Device steps L-D4 and L-D5: names from the left camera on the fixed HUD, at most 100 s")
     parser.add_argument("--allow-hud-output", action="store_true",
                         help="Opt in to real HUD output; required by both device modes and permits nothing by itself")
     parser.add_argument("--allow-camera-input", action="store_true",

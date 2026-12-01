@@ -1,4 +1,4 @@
-"""Camera export v2 as data: the contract module, its generated header and the header script.
+"""Camera export v3 as data: the contract module, its generated header and the header script.
 
 Standard library only; nothing here opens a camera or builds the helper.
 """
@@ -17,7 +17,7 @@ from sightcircuit.hud import native as hud_native  # noqa: E402
 
 HEADER = ROOT / "tools/camera_export_protocol.hpp"
 
-# The wearer-facing notice of camera export v2, in full. Changing it is a contract change (the digest follows).
+# The wearer-facing notice of camera export v2, unchanged in v3, in full. Changing it is a contract change (the digest follows).
 EXPORT_NOTICE_V2 = (
     "sightcircuit-camera-helper --export-frames: activates this client's frame reader for the selected passthrough "
     "cameras and exports their frames, within the frame and time bounds shown below, to the parent process, which runs "
@@ -35,11 +35,11 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(contract.PREFIX_FORMAT, "<4sIII")
         self.assertEqual(contract.PREFIX_BYTES, 16)
         self.assertEqual(contract.MAGIC, b"SCCF")
-        self.assertEqual(contract.VERSION, 2)
-        self.assertEqual(contract.PROTOCOL, "camera-export/2")
+        self.assertEqual(contract.VERSION, 3)
+        self.assertEqual(contract.PROTOCOL, "camera-export/3")
         prefix = contract.pack_prefix(5, 7)
-        self.assertEqual(prefix, b"SCCF" + struct.pack("<III", 2, 5, 7))
-        self.assertEqual(contract.unpack_prefix(prefix), (b"SCCF", 2, 5, 7))
+        self.assertEqual(prefix, b"SCCF" + struct.pack("<III", 3, 5, 7))
+        self.assertEqual(contract.unpack_prefix(prefix), (b"SCCF", 3, 5, 7))
         with self.assertRaises(ValueError):
             contract.unpack_prefix(prefix[:-1])
 
@@ -65,10 +65,10 @@ class ContractTests(unittest.TestCase):
         self.assertNotIn(contract.PIXEL_PATH_UNDECIDED, contract.DERIVATIONS)
         ready = {field.name: field for field in contract.HEADERS["ready"]}
         self.assertEqual(ready["pixel_path"].choices, ("cpu_linear", "gpu_convert", "undecided"))
-        self.assertEqual(contract.LIMITS, {"fps": (1, 10), "max_seconds": (1, 90), "max_frames": (1, 900)})
+        self.assertEqual(contract.LIMITS, {"fps": (1, 10), "max_seconds": (1, 100), "max_frames": (1, 1000)})
         frame = {field.name: field for field in contract.HEADERS["frame"]}
-        self.assertEqual((frame["sequence"].minimum, frame["sequence"].maximum), (1, 900))  # Follows LIMITS.
-        self.assertEqual((ready["protocol"].minimum, ready["protocol"].maximum), (2, 2))
+        self.assertEqual((frame["sequence"].minimum, frame["sequence"].maximum), (1, 1000))  # Follows LIMITS.
+        self.assertEqual((ready["protocol"].minimum, ready["protocol"].maximum), (3, 3))
         self.assertEqual(contract.MAX_SIDE, 4096)
         self.assertEqual(contract.source_id(0), "arcturus_camera_left")
         self.assertEqual(contract.source_id(1), "arcturus_camera_right")
@@ -114,9 +114,9 @@ class HeaderTests(unittest.TestCase):
 
     def test_every_contract_value_reaches_the_header(self):
         text = native.header_text()
-        for name, value in (("kMagic", '"SCCF"'), ("kVersion", "2"), ("kProtocol", '"camera-export/2"'), ("kPrefixBytes", "16"),
+        for name, value in (("kMagic", '"SCCF"'), ("kVersion", "3"), ("kProtocol", '"camera-export/3"'), ("kPrefixBytes", "16"),
                             ("kMaxHeaderBytes", "16384"), ("kMaxPayloadBytes", "33554432"), ("kFourcc", '"BGR3"'),
-                            ("kMaxSide", "4096"), ("kMaxFrames", "900"), ("kMaxSeconds", "90"), ("kMaxFps", "10"),
+                            ("kMaxSide", "4096"), ("kMaxFrames", "1000"), ("kMaxSeconds", "100"), ("kMaxFps", "10"),
                             ("kMinFps", "1"), ("kCameraCount", "2"), ("kSourceIdLeft", '"arcturus_camera_left"')):
             with self.subTest(name=name):
                 self.assertIn(f" {name}[] = {value};" if value.startswith('"') else f" {name} = {value};", text)
@@ -149,7 +149,7 @@ class HeaderTests(unittest.TestCase):
             header = Path(temporary) / "camera_export_protocol.hpp"
             header.write_text(HEADER.read_text())
             self.assertEqual(command.main(["--check", "--header", str(header)]), 0)
-            header.write_text(header.read_text().replace("kMaxFrames = 900", "kMaxFrames = 901"))
+            header.write_text(header.read_text().replace("kMaxFrames = 1000", "kMaxFrames = 1001"))
             self.assertEqual(command.main(["--check", "--header", str(header)]), 1)
             self.assertEqual(command.main(["--write", "--header", str(header)]), 0)
             self.assertEqual(header.read_text(), native.header_text())

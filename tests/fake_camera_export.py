@@ -2,7 +2,7 @@
 
 Run as a program with the helper's export arguments (``--export-frames --fps F
 --max-seconds S --max-frames M --cameras 0,1 --parent-confirmed``; without the
-confirmation flag it refuses with exit 5 as the helper does) it writes a camera export v2
+confirmation flag it refuses with exit 5 as the helper does) it writes a camera export v3
 stream on stdout and JSON diagnostic lines on stderr, paced at ``fps`` with
 real host clocks, ending on the frame or time bound (or on SIGTERM/SIGINT
 with reason ``stop_signal`` and exit 130, as the helper does). ``--fake-scenario``
@@ -35,8 +35,8 @@ happened; ``--fake-report-pid`` puts the process id in ``ready.build``;
 frame (a stop signal in that wait ends the run with no frame).
 ``--fake-clock virtual``
 is the time control: the pacing and the time bound are counted in frame
-periods (``1 / fps`` each) without sleeping, so a 90-second run at 5 frames a
-second writes its 450 frames and ends ``max_seconds`` in well under a second;
+periods (``1 / fps`` each) without sleeping, so a 100-second run at 5 frames a
+second writes its 500 frames and ends ``max_seconds`` in well under a second;
 frames are still stamped with the real host clock. The tests install it as an executable file
 outside the checkout and point ``camera_helper.run_export`` at it. Never a
 camera, never the SDK.

@@ -9,7 +9,7 @@ variable or piped answer), and only then launches the helper with
 ``sightcircuit-camera-helper`` binary the operator names (``--helper``) in
 ``--export-frames`` mode under the supervision primitive, with the same
 limits the command enforces (``--seconds`` at most 30 and ``--max-frames`` at
-most 300, both required; ``--fps`` at most 10), and reads its camera export v2
+most 300, both required; ``--fps`` at most 10), and reads its camera export v3
 stream with the strict reader. Each validated frame is kept in a one-frame
 latest slot; the processing thread converts it to the detector's input (at
 most 960 pixels), skips it when its acquisition is older than the one-second
@@ -121,7 +121,7 @@ REPORT_KIND = "camera_recognition"
 # 4 (item L16, the presence stop): ``presence_watch`` is always present, each removal entry carries the presence
 # fields, ``marks.marks_refused_after_end`` exists and the statuses ``presence_ended`` and ``presence_watch_lost`` may occur.
 SCHEMA_VERSION = 4
-# The command's bounds (work-order item S7), inside the helper's own (``contract.LIMITS``: 90 s, 900 frames).
+# The command's bounds (work-order item S7), inside the helper's own (``contract.LIMITS``: 100 s, 1000 frames).
 MAX_SECONDS, MAX_FRAMES = 30, 300
 MAX_FPS = contract.LIMITS["fps"][1]
 assert MAX_SECONDS <= contract.LIMITS["max_seconds"][1] and MAX_FRAMES <= contract.LIMITS["max_frames"][1]
