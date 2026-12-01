@@ -696,6 +696,97 @@ class UnknownEndOpenedTests(unittest.TestCase):
         self.assertEqual((paired["camera_report"]["helper_launched"], opened), (False, False))
 
 
+@unittest.skipUnless(QT and hud_tests.NUMPY_CV2, "Needs PySide6, NumPy and OpenCV")
+class ContractPrefetchTests(unittest.TestCase):
+    """#145 joined with the paired half's pins: a binary that is not the pinned one is never executed in any mode, a
+    wrong watcher launches nothing, and another contract digest launches nothing but the pinned helper's --describe."""
+
+    def setUp(self):
+        import os
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.base = Path(self.directory.name)
+        runtime = self.base / "runtime"
+        runtime.mkdir(mode=0o700)
+        from unittest import mock
+        patch = mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(runtime)})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def recorder(self, name, describe_digest="0" * 64):
+        """An executable that appends its arguments to ``<name>.log`` and, asked --describe, states a digest."""
+        log, path = self.base / f"{name}.log", self.base / name
+        path.write_text(f"#!/bin/sh\necho \"$*\" >> {log}\nif [ \"$1\" = --describe ]; then\n"
+                        f"  echo '{{\"event\":\"describe\",\"contract_digest\":\"{describe_digest}\"}}'\nfi\nexit 3\n")
+        path.chmod(0o755)
+        return path, log
+
+    def run_recognize(self, helper, **options):
+        from sightcircuit.commands import camera_recognize
+        return camera_recognize.recognize(str(helper), {"fps": 5, "max_seconds": 2, "max_frames": 5}, (0,),
+                                          detector_factory=camera_hud.ValidationDetector, confirmed=True, **options)
+
+    @staticmethod
+    def lines(log):
+        return log.read_text().splitlines() if log.exists() else []
+
+    def test_a_helper_that_is_not_the_pinned_one_is_never_run_in_any_mode(self):
+        helper, helper_log = self.recorder("helper")
+        watcher, _ = self.recorder("watcher")
+        for options in ({}, {"presence_watcher": str(watcher), "watcher_sha256": camera_hud.file_sha256(watcher)}):
+            with self.subTest(watched=bool(options)):
+                report = self.run_recognize(helper, helper_sha256="0" * 64, **options)
+                self.assertEqual(self.lines(helper_log), [])  # Not even --describe.
+                self.assertEqual(report["frames_received"], 0)
+
+    def test_a_watcher_that_is_not_the_pinned_one_runs_nothing(self):
+        helper, helper_log = self.recorder("helper")
+        watcher, watcher_log = self.recorder("watcher")
+        report = self.run_recognize(helper, helper_sha256=camera_hud.file_sha256(helper), presence_watcher=str(watcher),
+                                    watcher_sha256="0" * 64)
+        self.assertEqual((self.lines(helper_log), self.lines(watcher_log)), ([], []))
+        self.assertEqual((report["reason"], report["helper_launched"]), ("presence_watch_not_armed", False))
+
+    def test_another_contract_digest_runs_only_the_pinned_helpers_describe_and_opens_no_camera(self):
+        helper, helper_log = self.recorder("helper", describe_digest="f" * 64)
+        watcher, watcher_log = self.recorder("watcher")
+        report = self.run_recognize(helper, helper_sha256=camera_hud.file_sha256(helper), presence_watcher=str(watcher),
+                                    watcher_sha256=camera_hud.file_sha256(watcher))
+        self.assertEqual((self.lines(helper_log), self.lines(watcher_log)), (["--describe"], []))
+        self.assertEqual((report["status"], report["reason"]), ("refused", "contract_digest_mismatch"))
+        # Through the paired half and the command's finish: no helper launched, no camera opened.
+        camera = camera_hud.camera_half_config(flows.FLOW_TARGETS, {"region": None, "rotation": 0, "seconds": None},
+                                               self.base / "c.json", helper=helper, watcher=watcher)
+        config = camera_hud.window_config(camera_hud.validation_prepared(flows.FLOW_TARGETS), flows.FLOW_TARGETS, [],
+                                          camera=camera)
+        half = config.companion
+        half.worker_factory = lambda spec, on_event: CameraWorker(spec, on_event, [])
+        half.start(lambda event: None, T0)
+        half.on_event(("report", report), T0 + MS)
+        paired = half.finish(None, watch=flows.watch_block(10, state="run_not_started"), starting_state=None,
+                             ended_by=flows.ENDED_RUN, ended_pair=flows.PAIR_ENDED_BY_CAMERA, started_ns=T0)
+        block = flows.window_block(flows.FLOW_TARGETS, flows.Answers(flows.FLOW_TARGETS), starting_state=None,
+                                   notices_shown=[1, 2], started_ns=T0, ended_by="run", start_hold=None,
+                                   watch=flows.watch_block(10, state="run_not_started"), paired=paired)
+        final = config.finish(None, block, flows.WORKER_NO_REPORT)
+        self.assertEqual((paired["camera_report"]["reason"], paired["camera_report"]["helper_launched"],
+                          final["camera_opened"]), ("contract_digest_mismatch", False, False))
+
+    def test_without_pins_the_describe_comes_first_as_on_main(self):
+        # camera_guide alone and camera_recognize name no digest: the prefetch runs before the watch, as on main.
+        from unittest import mock
+        from sightcircuit.commands import camera_recognize
+        helper, _ = self.recorder("helper")
+        order = []
+        with mock.patch.object(camera_recognize.camera_helper, "prefetch_contract_digest",
+                               side_effect=lambda binary, **options: order.append(("prefetch", options))), \
+                mock.patch.object(camera_recognize.camera_helper, "run_export",
+                                  side_effect=AssertionError("stop here")):
+            with self.assertRaises(AssertionError):
+                self.run_recognize(helper)
+        self.assertEqual(order, [("prefetch", {})])
+
+
 class RealWorkerGiveUpTests(unittest.TestCase):
     def test_closing_a_worker_given_up_on_does_not_wait_for_its_reader(self):
         import sys

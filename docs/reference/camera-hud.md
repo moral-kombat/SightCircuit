@@ -930,8 +930,13 @@ of `camera_guide`: `Config` and its `spec`, `run_limits`, `Worker`, the
 deadlines, the unstarted and interrupted reports, so that no command imports
 another), with the helper and watcher the manifest pins, held to the
 manifest's own SHA-256 for each (read from `--manifest` before the window
-opens, from bytes that must hash to the scope record's `manifest_sha256`), handed through the worker to `camera_recognize.recognize`, which
-refuses a file that differs at the launch. Its report
+opens, from bytes that must hash to the scope record's `manifest_sha256`;
+not covered: a record and a manifest swapped together before the window and
+both put back for Start, since the window trusts the record file it reads
+then and the display worker tells it nothing of the record it consumed), handed through the worker to `camera_recognize.recognize`, which
+refuses a file that differs at the launch. The pinned helper's `--describe` runs after the
+watcher's digest check and before the watcher's launch, and a helper of another contract digest is refused
+(`contract_digest_mismatch`) before anything else is launched; the helper is rebuilt on the Frame first. Its report
 is the recognition report (its frame, `new_report` and `write_report`, now
 in `camera/recognition_report.py`) with `camera_guide`'s `guide` block,
 written to `--camera-report`, whose name the report's Camera Data statement

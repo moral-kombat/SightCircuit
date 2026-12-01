@@ -93,6 +93,7 @@ from pathlib import Path
 import sys
 import threading
 import time
+import types
 
 if not __package__:  # Run as a file: import the package beside this one.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -394,12 +395,30 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
                           scan_detectors=scan_models, detector_name=detector)
     session = marks.MarkSession(clock, cues, mark_labels, key_fd, sys.stderr if terminal is None else terminal)
     stop = threading.Event() if stop is None else stop
-    # The helper's contract digest is asked for now, before the watch arms; run_export refuses another by name.
-    camera_helper.prefetch_contract_digest(binary)
+    if helper_sha256 is None:
+        # The helper's contract digest is asked for now, before the watch arms; run_export refuses another by name.
+        camera_helper.prefetch_contract_digest(binary)
     watch = None if presence_watcher is None else presence.PresenceWatch(
         presence_watcher, limits["max_seconds"], stop, on_signal=session.freeze)  # No mark after the ending signal.
-    if watch is not None and watcher_sha256 is not None:  # A digest taken earlier: a watcher changed since is refused.
+    if watch is not None and watcher_sha256 is not None:  # The pinned digest: a watcher that differs is refused.
         watch.expected_sha256 = watcher_sha256
+    if helper_sha256 is not None:
+        # Pinned (camera_hud's paired window): as the stage does it. The describe runs only for the pinned helper (its
+        # file digest is compared first), after the watcher's digest check and before the watcher's launch, so a wrong
+        # watcher launches nothing; another contract digest refuses the run by name before anything else is launched,
+        # and a stop or the window's abort ends the describe and launches nothing after it.
+        def prefetch():
+            ended = types.SimpleNamespace(is_set=lambda: stop.is_set() or (abort is not None and abort.is_set()))
+            answer = camera_helper.prefetch_contract_digest(binary, expected_sha256=helper_sha256, abort=ended)
+            if answer is not None:
+                from sightcircuit.camera import native
+                if answer[0] != native.contract_digest():
+                    return camera_helper.CONTRACT_DIGEST_MISMATCH
+            return None
+        if watch is None:
+            prefetch()  # Without a watch the source refuses another digest itself.
+        else:
+            watch.before_launch = prefetch
 
     def on_frame(frame):
         if watch is not None:
@@ -462,6 +481,8 @@ def finish_unlaunched(report, watch, clock):
     report.update(cleanup_ok=watch.cleanup_ok, helper_launched=False, phase="closed")
     if watch.refusal == presence.STOPPED_WHILE_ARMING or (watch.refusal is None and watch.stop_set_by is None):
         report.update(status="stopped", reason="stopped_before_launch")  # The caller's own stop came first.
+    elif watch.refusal == camera_helper.CONTRACT_DIGEST_MISMATCH:  # The pinned helper states another contract.
+        report.update(status="refused", reason=camera_helper.CONTRACT_DIGEST_MISMATCH)
     elif watch.refusal is not None:
         report.update(status="error", reason=presence.REASON_NOT_ARMED)
     elif watch.ended_run():

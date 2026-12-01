@@ -1153,7 +1153,10 @@ applies; what part 2 adds:
   `camera_guide`'s bounds (at most 30 s and 300 frames, the left camera),
   arms the presence watch before the helper is launched and refuses to read
   the camera without it, and opens no display. The helper and the watcher
-  are the files the manifest pins. Its report is `camera_guide`'s, with that
+  are the files the manifest pins, held to the manifest's digests; a helper
+  of another contract digest is refused (`contract_digest_mismatch`) before
+  anything else is launched, so the helper is rebuilt on the Frame from this
+  checkout first. Its report is `camera_guide`'s, with that
   command's `guide` block, saved to `--camera-report`; the display's report
   is saved to `--report`. The two stay separate files, read as they are by
   the solver and the canary's reading.
