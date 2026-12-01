@@ -87,13 +87,14 @@ PARENT_CONFIRMED_FLAG = "--parent-confirmed"  # Accepted by the helper only toge
 # The text is part of the contract digest; the layout and the protocol version (2) were unchanged by it. One
 # clause was revised on 2026-11-25 (owner decision B of work-order item B5): what a display command shows is the names of
 # detected objects, with approximate arrows or as boxes drawn around them. A helper built before that carries
-# the earlier digest (``contract_digest`` in its ready packet's build); nothing compares the digest at run time,
-# so rebuilding it before its next use is the operator's step (docs/reference/camera-helper.md, "Build"). The
+# the earlier digest (``contract_digest`` in its ready packet's build and, since 2026-12-01, in its --describe
+# record), and since 2026-12-01 it is refused by name (``contract_digest_mismatch``); rebuilding it before its next
+# use is the operator's step (docs/reference/camera-helper.md, "Build"). The
 # watch sentence was revised by the owner's decision of 2026-11-30, after the watch rule of 2026-11-28 (10 s
 # after a run, 30 s on the first run of each displayed step); it said "for 30 seconds afterwards". Again the
 # digest moved, the layout and the protocol version (3) did not, and a version 3 helper built without that
-# change is rebuilt before its next use (the reader does not refuse it; an earlier helper is version 2 or 1,
-# which it does).
+# change is rebuilt before its next use (refused by its digest since 2026-12-01; an earlier helper is version 2 or
+# 1, refused by its version).
 EXPORT_NOTICE = (
     "sightcircuit-camera-helper --export-frames: activates this client's frame reader for the selected passthrough "
     "cameras and exports their frames, within the frame and time bounds shown below, to the parent process, which runs "

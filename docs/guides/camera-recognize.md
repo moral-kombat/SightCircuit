@@ -111,7 +111,11 @@ flags; without it nothing is launched.
 
 **Rebuild the helper first.** The checkout speaks camera export v3. A helper
 built from an earlier checkout writes version 2 (or 1), and the reader refuses its
-first packet (`refused`, `unsupported_version`) before any frame is read, so
+first packet (`refused`, `unsupported_version`) before any frame is read; a
+version 3 helper built from a checkout with another contract text (another
+notice) is refused by name before its export is launched (`refused`,
+`contract_digest_mismatch`, from its `--describe` record; see [refusal by
+contract digest](../reference/camera-helper.md#refusal-by-contract-digest)). So
 the operator rebuilds the helper on the Frame
 (`bash scripts/build_camera_helper.sh --sdk DIR`, the build step of the [probe guide](camera-probe.md#preparation))
 before any run with this checkout.

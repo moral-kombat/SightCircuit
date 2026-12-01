@@ -10,11 +10,13 @@ builders. Nothing here touches a camera; the pixels are a synthetic gradient.
 """
 import json
 
-from . import contract
+from . import contract, native
 
 WIDTH, HEIGHT, STRIDE = 64, 48, 200  # Small frames with eight padding bytes per row (stride > width x 3).
 LIMITS = {"fps": 5, "max_seconds": 2, "max_frames": 6}
-BUILD = {"contract_digest": None, "commit": "0000000000000000000000000000000000000000", "dirty": False,
+# The build facts of a helper built from this checkout: its contract digest is this checkout's (the reader refuses
+# any other), never a silent None.
+BUILD = {"contract_digest": native.contract_digest(), "commit": "0000000000000000000000000000000000000000", "dirty": False,
          "sdk_release": {"source_revision": "fake", "agreement_version": "2026-11-08"}}
 ACQUISITION_FORMAT = {"drm_fourcc": "0x3231564e", "modifier": "0x0500000000000001", "plane_count": 2,
                       "planes": [{"offset": 0, "stride": 2464, "size": 6071296},
@@ -138,6 +140,12 @@ INVALID = {
     "version_1_helper": (lambda: encode(ready_header(protocol=1), version=1), "unsupported_version"),
     # A helper built from a version 2 checkout (90 s, 900 frames), not rebuilt after item L25: refused the same way.
     "version_2_helper": (lambda: encode(ready_header(protocol=2), version=2), "unsupported_version"),
+    # A version 3 helper built from another contract text (another notice), or one that states no digest.
+    "contract_digest_other": (lambda: encode(ready_header(build=dict(BUILD, contract_digest="0" * 64))),
+                              "contract_digest_mismatch"),
+    "contract_digest_missing": (lambda: encode(ready_header(build={key: value for key, value in BUILD.items()
+                                                                   if key != "contract_digest"})),
+                                "contract_digest_mismatch"),
     "header_empty": (lambda: encode(ready_header(), header_bytes=0), "header_empty"),
     "header_too_large_prefix": (lambda: encode(ready_header(), header_bytes=contract.MAX_HEADER_BYTES + 1),
                                 "header_too_large"),

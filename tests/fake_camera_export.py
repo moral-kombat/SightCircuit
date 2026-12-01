@@ -1,5 +1,8 @@
 """The stand-in for ``sightcircuit-camera-helper --export-frames``: a producer of valid and invalid export streams.
 
+Run with ``--describe`` alone it writes the helper's describe record, whose
+``contract_digest`` is this checkout's unless ``install`` was given another
+(or None, for a helper built before ``--describe`` carried it).
 Run as a program with the helper's export arguments (``--export-frames --fps F
 --max-seconds S --max-frames M --cameras 0,1 --parent-confirmed``; without the
 confirmation flag it refuses with exit 5 as the helper does) it writes a camera export v3
@@ -57,14 +60,37 @@ from sightcircuit.runtime import coredump  # noqa: E402
 
 EXIT_CANCELLED, EXIT_REFUSED, EXIT_INVALID_ARGUMENTS = 130, 5, 64
 SHEBANG_INSTALL = "#!{python}\nimport sys\nsys.path.insert(0, {root!r})\nfrom tests.fake_camera_export import main\nsys.exit(main())\n"
+# The same, for a stand-in whose ``--describe`` states another contract digest (or none).
+SHEBANG_INSTALL_DIGEST = ("#!{python}\nimport sys\nsys.path.insert(0, {root!r})\nfrom tests import fake_camera_export\n"
+                          "fake_camera_export.DESCRIBED_DIGEST = {digest!r}\nsys.exit(fake_camera_export.main())\n")
+CHECKOUT_DIGEST = "checkout"  # ``install``'s default: ``--describe`` states this checkout's contract digest.
+DESCRIBED_DIGEST = CHECKOUT_DIGEST  # Set by the installed file; None leaves the digest out, as an older helper did.
 
 
-def install(directory, python=sys.executable):
-    """Write the executable stand-in into ``directory`` (outside the checkout); return its path."""
+def install(directory, python=sys.executable, *, contract_digest=CHECKOUT_DIGEST):
+    """Write the executable stand-in into ``directory`` (outside the checkout); return its path.
+
+    ``contract_digest`` is what its ``--describe`` states: this checkout's by
+    default, another string for a helper built from another contract text, or
+    None for one built before ``--describe`` carried the digest.
+    """
     path = Path(directory) / "sightcircuit-camera-helper-fake"
-    path.write_text(SHEBANG_INSTALL.format(python=python, root=str(ROOT)))
+    template = SHEBANG_INSTALL if contract_digest == CHECKOUT_DIGEST else SHEBANG_INSTALL_DIGEST
+    path.write_text(template.format(python=python, root=str(ROOT), digest=contract_digest))
     path.chmod(0o755)
     return path
+
+
+def describe():
+    """``--describe``: the build facts on stdout, as the helper writes them; no connect, no camera, exit 0."""
+    record = {"report_kind": "sightcircuit_camera_helper", "event": "describe", "backend": "fake",
+              "build_commit": fake_export.BUILD["commit"]}
+    if DESCRIBED_DIGEST is not None:
+        record["contract_digest"] = (fake_export.BUILD["contract_digest"] if DESCRIBED_DIGEST == CHECKOUT_DIGEST
+                                     else DESCRIBED_DIGEST)
+    sys.stdout.write(json.dumps(record) + "\n")
+    sys.stdout.flush()
+    return 0
 
 
 def note(event, **fields):
@@ -158,7 +184,10 @@ class Leaving:
 
 
 def main(argv=None):
-    args = parse(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    if list(argv) == ["--describe"]:
+        return describe()
+    args = parse(argv)
     if args is None or not args.export_frames or None in (args.fps, args.max_seconds, args.max_frames):
         note("final", reason="invalid_arguments", exit_code=EXIT_INVALID_ARGUMENTS)
         return EXIT_INVALID_ARGUMENTS

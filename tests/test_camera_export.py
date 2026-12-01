@@ -797,9 +797,9 @@ class CameraExportTests(unittest.TestCase):
         self.assertEqual(end["counts"]["exported"], 2)
 
     def test_the_helper_reports_the_contract_digest_of_the_checkout_it_was_built_from(self):
-        # The reader refuses a helper by its version alone and nothing compares the digest at run time, so
-        # ready.build.contract_digest is what tells a helper built without a notice change from one built with it
-        # (the watch sentence of 2026-11-30 moved the digest and left the version at 3). The freshly built helper
+        # ready.build.contract_digest (and, since 2026-12-01, the --describe record's) is what tells a helper built
+        # without a notice change from one built with it (the watch sentence of 2026-11-30 moved the digest and left
+        # the version at 3); the source and the reader refuse any other digest by name. The freshly built helper
         # gives the Python contract's digest, which is the generated header's.
         import sys
         if str(ROOT) not in sys.path:
@@ -810,6 +810,41 @@ class CameraExportTests(unittest.TestCase):
         ready, _ = self.check_stream(packets, "export_nv12")
         self.assertEqual(ready["build"]["contract_digest"], native.contract_digest())
         self.assertEqual(header_contract_digest(), native.contract_digest())
+
+    def test_the_source_refuses_a_real_helper_of_another_contract_by_name(self):
+        """This binary against a checkout that expects another digest (patched): the --describe check refuses it with
+        nothing launched for the export; past that check (patched to agree), the reader refuses its ready before
+        any frame, and the helper is stopped and reaped."""
+        import sys
+        from unittest import mock
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from sightcircuit.camera import native
+        from sightcircuit.runtime.supervision import RECORD_AND_POLL
+        from sightcircuit.sources import camera_helper
+        for number in RECORD_AND_POLL.numbers:
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+        actual, other = native.contract_digest(), "5" * 64
+        limits = {"fps": 10, "max_seconds": 8, "max_frames": 4}
+        frames = []
+
+        def export():
+            return camera_helper.run_export(self.binary, limits, (0,), on_frame=frames.append, confirmed=True,
+                                            extra_args=("--fake-scenario", "export_nv12"))
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(native, "contract_digest", lambda: other):
+            report = export()
+            self.assertEqual((report["status"], report["reason"], report["frames_read"], report["supervision"]),
+                             ("refused", "contract_digest_mismatch", 0, None))
+            self.assertEqual((report["contract_digest"]["checkout"], report["contract_digest"]["helper"]), (other, actual))
+            with mock.patch.object(camera_helper, "described_contract_digest", lambda path: (other, "patched to agree")):
+                report = export()
+        self.assertEqual((report["status"], report["reason"], report["frames_read"], frames),
+                         ("refused", "contract_digest_mismatch", 0, []))
+        self.assertIn(f"contract {actual}; this checkout's is {other}", report["error"])
+        self.assertEqual((report["stream"]["refusal"]["reason"], report["stream"]["frames_read"]),
+                         ("contract_digest_mismatch", 0))
+        self.assertTrue(report["cleanup_ok"])
+        self.assertTrue(report["supervision"]["worker_reaped"] and report["supervision"]["worker_tree_reaped"])
 
     def test_the_parent_may_give_the_confirmation_in_the_export_mode_only(self):
         code, packets, records = self.export_parent_confirmed("export_nv12", "--cameras", "0,1", "--pixel-path", "cpu_linear",

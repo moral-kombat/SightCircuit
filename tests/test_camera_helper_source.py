@@ -22,7 +22,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from sightcircuit.camera import contract, fake_export  # noqa: E402
+from sightcircuit.camera import contract, fake_export, native  # noqa: E402
 from sightcircuit import pipeline as pipeline_module  # noqa: E402
 from sightcircuit.camera.export_reader import ExportReader  # noqa: E402
 from sightcircuit.context import CaptureContext  # noqa: E402
@@ -129,6 +129,39 @@ class RunExportTests(unittest.TestCase):
         self.assertIn("accepts only version 3 (camera-export/3)", report["error"])
         self.assertIn("rebuild the helper", report["error"])
         self.assertTrue(report["cleanup_ok"])
+
+    def test_a_helper_of_another_contract_is_refused_by_name_before_the_export_is_launched(self):
+        """Its --describe states another digest, or none (built before --describe carried it): nothing is launched."""
+        with tempfile.TemporaryDirectory() as directory:
+            for stated in ("0" * 64, None):
+                with self.subTest(stated=stated):
+                    binary = fake_camera_export.install(directory, contract_digest=stated)
+                    frames = []
+                    report = camera_helper.run_export(binary, LIMITS, (0, 1), on_frame=frames.append, confirmed=True)
+                    self.assertEqual((report["status"], report["reason"], report["frames_read"], frames),
+                                     ("refused", "contract_digest_mismatch", 0, []))
+                    self.assertIsNone(report["supervision"])  # Nothing was launched for the export.
+                    self.assertIsNone(report["stream"])
+                    self.assertEqual((report["contract_digest"]["checkout"], report["contract_digest"]["helper"],
+                                      report["contract_digest"]["source"]), (native.contract_digest(), stated, "describe"))
+                    self.assertIn("rebuild the helper", report["error"])
+                    self.assertIn(native.contract_digest(), report["error"])
+                    self.assertTrue(report["cleanup_ok"])
+        # The stand-in installed by default states this checkout's digest, and is accepted.
+        report, frames = self.run_export()
+        self.assertEqual((report["status"], report["contract_digest"]["helper"]), ("exported", native.contract_digest()))
+
+    def test_a_ready_of_another_contract_is_refused_before_any_frame_and_the_helper_is_stopped(self):
+        """The second line: a helper whose --describe agrees but whose ready names another digest, or none."""
+        for scenario in ("invalid:contract_digest_other", "invalid:contract_digest_missing"):
+            with self.subTest(scenario=scenario):
+                report, frames = self.run_export(scenario, limits=CATALOGUE_LIMITS)
+                self.assertEqual((report["status"], report["reason"], report["frames_read"], frames),
+                                 ("refused", "contract_digest_mismatch", 0, []))
+                self.assertEqual(report["contract_digest"]["helper"], native.contract_digest())  # --describe agreed.
+                self.assertIn(f"this checkout's is {native.contract_digest()}", report["error"])
+                self.assertTrue(report["cleanup_ok"])
+                self.assertTrue(report["supervision"]["worker_reaped"] and report["supervision"]["worker_tree_reaped"])
 
     def test_a_version_1_helper_is_refused_by_name_and_stopped(self):
         report, frames = self.run_export("invalid:version_1_helper", limits=CATALOGUE_LIMITS)
@@ -817,6 +850,7 @@ class CameraHelperSourceTests(unittest.TestCase):
         cases = (("invalid:bad_magic", CATALOGUE_LIMITS, "bad_magic"), ("invalid:version_1_helper", CATALOGUE_LIMITS,
                                                                         "unsupported_version"),
                  ("invalid:version_2_helper", CATALOGUE_LIMITS, "unsupported_version"),
+                 ("invalid:contract_digest_other", CATALOGUE_LIMITS, "contract_digest_mismatch"),
                  ("wrong_limits", LIMITS, "limits_differ_from_requested"), ("no_end", LIMITS, "stream_ended_without_end"),
                  ("refuse", LIMITS, "helper_exit_code"), ("exit_failure", LIMITS, "helper_exit_code"),
                  ("undecided", LIMITS, "watchdog"), ("end:stop_signal", LIMITS, "helper_exit_code"))
@@ -832,6 +866,19 @@ class CameraHelperSourceTests(unittest.TestCase):
         stats, error = self.drive(source)
         self.assertEqual((error.reason, source.status), ("helper_deadline", "error"))
         self.assert_helper_gone(source)
+
+    def test_a_helper_of_another_contract_is_a_source_error_with_nothing_launched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = fake_camera_export.install(directory, contract_digest="1" * 64)
+            source = camera_helper.CameraHelperSource(binary, LIMITS, confirmed=True)
+            stats, error = self.drive(source)
+        self.assertIsInstance(error, SightCircuitError)
+        self.assertEqual((error.reason, source.status, source.reason, stats.frames_received),
+                         ("contract_digest_mismatch", "error", "contract_digest_mismatch", 0))
+        export = source.report()["export"]
+        self.assertIsNone(export["supervision"])  # The helper was asked for its build facts only.
+        self.assertEqual((export["contract_digest"]["checkout"], export["contract_digest"]["helper"]),
+                         (native.contract_digest(), "1" * 64))
 
     def test_a_consumer_failure_while_the_helper_exports_stops_the_helper(self):
         """The detector raises on its second frame while the helper would go on for 20 s."""
