@@ -88,7 +88,8 @@ class NoticeVariantTests(unittest.TestCase):
 
 class FlowModelTests(unittest.TestCase):
     def test_flows_questions_timelines_and_the_watch(self):
-        self.assertEqual(flows.FLOWS, ("synthetic_boxes", "camera_l_d4", "camera_l_d5"))
+        self.assertEqual(flows.PART_1_FLOWS, ("synthetic_boxes", "camera_l_d4", "camera_l_d5"))
+        self.assertEqual(flows.FLOWS, (*flows.PART_1_FLOWS, "canary_picture", "alignment_targets"))  # Part 2.
         self.assertEqual([(name, during) for name, _, _, during in flows.BOX_QUESTIONS],
                          [("right_way_up", True), ("see_through", True), ("counter_advances", False),
                           ("blank_in_each_pause", False)])
@@ -960,8 +961,9 @@ class CommandLineTests(unittest.TestCase):
                     ([*boxes, "--window", "--report", report, "--watch-seconds", "20"], "--watch-seconds is 10 or 30"),
                     (["--synthetic-rows", *self.DEVICE, "--seconds", "20", "--window", "--report", report],
                      "window_flow_unsupported"),
+                    # Part 2 drives the targets with their camera run beside them (tests/test_paired_window.py).
                     (["--synthetic-targets", *self.DEVICE, "--seconds", "30", "--window", "--report", report],
-                     "window_flow_unsupported"),
+                     "it needs --camera-report and --allow-camera-input"),
                     ([*panel[:-4], "--names-only", "--orientation", "identity", "--window", "--report", report],
                      "window_flow_unsupported"),  # The strip: part 1 drives the box panel only.
                     ([*panel, "--window", "--report", report, "--cue", "5:left"], "no --cue"),
@@ -1001,6 +1003,8 @@ class CommandLineTests(unittest.TestCase):
         commands = hud_tests.GuideAndTemplateTests.commands
         reader = type("Reader", (), {"GUIDE": hud_tests.GuideAndTemplateTests.GUIDE})()
         windows = [arguments for arguments in commands(reader, "scripts/camera_hud.py") if "--window" in arguments]
+        parsed = [camera_hud.build_parser().parse_args(arguments) for arguments in windows]
+        windows = [arguments for arguments in windows if "--camera-report" not in arguments]  # Part 2's are its own.
         parsed = [camera_hud.build_parser().parse_args(arguments) for arguments in windows]
         self.assertEqual([("boxes" if args.synthetic_boxes else args.step) for args in parsed],
                          ["boxes", "L-D4"])  # L-D5 by window is described in prose (the L-D4 command with --step L-D5).

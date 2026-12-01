@@ -60,6 +60,7 @@ from .confirmation import OPERATOR_WINDOW
 MS = 1_000_000
 ADVANCE_CLICK, ADVANCE_CLOCK = "click", "clock"
 SCRIPT_REMOVAL, SCRIPT_POSITIONS, SCRIPT_SCAN, SCRIPT_TARGETS = "removal", "positions", "scan", "targets"
+SCRIPT_CANARY = "canary"
 # View states of the run screen.
 STARTING, WAITING, RECORDING, FINISHED, OUT_OF_TIME, STOPPING = (
     "starting", "waiting", "recording", "finished", "out_of_time", "stopping")
@@ -168,12 +169,24 @@ def targets_steps(max_seconds):
 
 
 TARGETS_STEPS = targets_steps(30)
+# The canary's camera side (items L21 and L20 part 2, step L-D2): the headset shows the public picture of horses
+# (``camera_hud --synthetic-picture``, in the same window); first the panel alone, the wearer's hands down, then a
+# printed copy of the same picture held in view, near enough that it covers the headset's picture, for the run's last
+# ten seconds (row G8's positive control). The panel-alone span is marked ``out_of_view`` (no print in view) when the
+# reader is ready, the print ``in_view``; a 30 s run whose reader is ready within 4 s fits both (14 s and 10 s).
+CANARY_PANEL_TEXT = "Keep your hands down and look straight ahead at the picture. Do not hold up the print yet"
+CANARY_PRINT_TEXT = ("Now hold the printed picture in front of you, near enough that it covers the picture in the "
+                     "headset, and keep it there")
+CANARY_STEPS = (
+    Step("out_of_view", CANARY_PANEL_TEXT, "out_of_view", ADVANCE_CLOCK, 14000, 1000, "", CANARY_PANEL_TEXT),
+    Step("in_view", CANARY_PRINT_TEXT, "centre", ADVANCE_CLOCK, 10000, 6000, "", CANARY_PRINT_TEXT),
+)
 SCRIPTS = {SCRIPT_REMOVAL: REMOVAL_STEPS, SCRIPT_POSITIONS: POSITION_STEPS, SCRIPT_SCAN: SCAN_STEPS,
-           SCRIPT_TARGETS: TARGETS_STEPS}
+           SCRIPT_TARGETS: TARGETS_STEPS, SCRIPT_CANARY: CANARY_STEPS}
 ONE_STEP_SCRIPTS = {SCRIPT_SCAN: scan_steps, SCRIPT_TARGETS: targets_steps}  # A bar tied to the run's bound.
 # The time bound a script asks for when the operator names none: the command's whole bound. The budget is counted
 # from the Start click, so what the helper's launch takes comes out of it before the first step.
-DEFAULT_SECONDS = {SCRIPT_REMOVAL: 30, SCRIPT_POSITIONS: 30, SCRIPT_SCAN: 30, SCRIPT_TARGETS: 30}
+DEFAULT_SECONDS = {SCRIPT_REMOVAL: 30, SCRIPT_POSITIONS: 30, SCRIPT_SCAN: 30, SCRIPT_TARGETS: 30, SCRIPT_CANARY: 30}
 assert all(step.label in marks.VOCABULARY and step.picture in PICTURES for steps in SCRIPTS.values() for step in steps)
 TEXT_STARTING = "Starting the camera reader. Please wait"
 TEXT_STARTING_HELP = "If this does not change, click Stop and tell the Frame manager"
@@ -200,6 +213,11 @@ PLANS = {
         "The headset shows a box at the centre, left, right, top and bottom of your view in turn, a few seconds each.",
         "Hold the {target} inside the box, nearer or farther until it just fills the box from top to bottom. When the "
         "box moves, move the {target} with it, and hold it still until the box moves again. Keep the headset on."),
+    SCRIPT_CANARY: (
+        "This run takes about 30 seconds. No click is needed after Start.",
+        "The headset shows a picture of horses. First keep your hands down and look at it, about 14 seconds.",
+        "When the screen says so, hold the printed copy of the picture in front of you, near enough that it covers "
+        "the picture in the headset, for about 10 seconds. Keep the headset on."),
 }
 START_REMINDERS = {
     SCRIPT_REMOVAL: "Hold the {target} about half a metre in front of you, and keep holding it when you click Start.",
@@ -207,6 +225,7 @@ START_REMINDERS = {
     SCRIPT_SCAN: "Hold the {target} upright, straight ahead of you, about half a metre away, and keep it there when "
                  "you click Start.",
     SCRIPT_TARGETS: "Have the {target} in your hand when you click Start, ready to hold it inside the box.",
+    SCRIPT_CANARY: "Have the printed picture beside you, face down, when you click Start.",
 }
 
 

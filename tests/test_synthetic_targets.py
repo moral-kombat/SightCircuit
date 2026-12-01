@@ -996,7 +996,9 @@ class DocumentedCommandTests(unittest.TestCase):
                   if args.step == "B4"]
         displays = [args for args in (camera_hud.build_parser().parse_args(arguments)
                                       for arguments in commands(reader, "scripts/camera_hud.py"))
-                    if args.synthetic_targets or args.solve_alignment]
+                    # The terminal procedure's; the window's (part 2, with --camera-report) are tests/test_paired_window.py's.
+                    if (args.synthetic_targets and not args.window)
+                    or (args.solve_alignment and "window" not in args.solve_alignment[0].name)]
         guides = [camera_guide.build_parser().parse_args(arguments)
                   for arguments in commands(reader, "scripts/camera_guide.py")]
         (stage,), (display, solve), (guide,) = staged, displays, guides

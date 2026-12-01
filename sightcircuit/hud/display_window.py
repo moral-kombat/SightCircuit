@@ -34,6 +34,28 @@ raises no bound. Its screens, one thing on each:
    "Passthrough unchanged" once the count is over.
 6. The result in words, and Close.
 
+Part 2 (the canary's picture, L-D2, and the alignment targets, B4) puts a
+camera run without display beside the display under the same Start
+(``Config.companion``, the camera half, which ``camera_hud`` makes from
+``camera_guide``'s worker). Its export notice is a page of its own before the
+display's, so Start comes on only once every page of both halves has been
+read. Start starts the display half first, exactly as in part 1: its worker
+verifies and consumes the record, and a refusal there leaves the record
+unspent and the camera half unstarted. The camera half is started when the
+bridge has presented the display's first update (the content-free signal),
+so that the camera's every frame is taken while the panel shows something
+and a display that never came up never opens the camera. During the run the
+window shows the camera half's script as text (``camera.guide.Guide``: the
+script and the clock, nothing else). Stop ends both, the display first. The
+display half ending while the camera half runs ends the camera half; the
+camera half failing or refusing ends the display half; the camera half
+ending on its own bound leaves the display to its own. The pages after the
+run wait for both reports. The camera half's report is saved to its own
+file, with ``camera_guide``'s block, and the display report's window block
+gains ``paired``: the camera report's digest, the start times, which half
+ended both, and after the run the canary's counts or the alignment's
+solution (``display_guide.paired_lines`` puts them on the result page).
+
 Every run that got past Start ends with a report that holds the window's
 block, whatever the worker did: its own report when it fits, else a named
 status of the window's (``display_guide.WORKER_*``) with the worker's reason.
@@ -117,6 +139,8 @@ class Config:
     run_margin_seconds: float = RUN_MARGIN_SECONDS
     hold_timeout_seconds: float = guidance.HOLD_TIMEOUT_SECONDS
     worker_env: dict = field(default_factory=dict)
+    # Part 2: the camera half run beside the display under the same Start (``camera_hud.CameraHalf``), or None.
+    companion: object = None
 
 
 def result_text(report):
@@ -207,6 +231,9 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             self.late_events, self.place_prompt = 0, ""
             self.leave = False  # After a signal: leave as soon as the report is final, without waiting for Close.
             self.signals_seen = 0
+            self.camera = config.companion  # The camera half (part 2), or None.
+            self.ended_pair = None  # Which half ended both (``display_guide.ENDED_PAIR``).
+            self.paired = None  # The paired block, made once at the end.
             left_top = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
             self.title = label("", "title")
             self.notice_label = label("", "small", align=left_top)
@@ -338,7 +365,9 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.offer(TEXT_NOT_CHANGED, TEXT_CONFIRM_CHANGED)
             elif phase == PHASE_RESULT:
                 self.title.setText("Result")
-                self.body.setText(result_text(self.final))
+                paired = (self.final.get("window") or {}).get("paired") if isinstance(self.final, dict) else None
+                self.body.setText("\n".join([result_text(self.final), *flows.paired_lines(
+                    paired, None if self.camera is None else self.camera.solution)]))
                 self.offer(TEXT_CLOSE)
             self.fit_texts()
             self.layout().invalidate()
@@ -431,6 +460,15 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
 
         def tick_run(self, now):
             """The run's deadlines, and the answers' buttons for the place shown."""
+            if self.camera is not None:
+                if self.camera.tick(now):  # Its worker gave no report after its stop and SIGTERM: given up on.
+                    self.camera_ended()
+                    return
+                text = self.camera.instruction(now) if self.camera.started and not self.camera.done else ""
+                if text and self.big.text() != text:
+                    self.big.setText(text)
+                if self.report_seen:  # The display has ended; the camera half's end is waited for.
+                    return
             if self.stop_ns is None and (now - self.started_ns) / 1e9 > config.run_seconds + config.run_margin_seconds:
                 self.ended_by = flows.ENDED_UNRESPONSIVE
                 self.request_stop(now)
@@ -445,6 +483,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                     # and watches, as after any run that may have shown something.
                     self.ended_by, self.end_reason = flows.ENDED_UNRESPONSIVE, flows.WORKER_UNRESPONSIVE
                     self.worker.kill()
+                    if self.camera is not None:
+                        self.camera.give_up()
                     self.report_seen, self.report = True, None
                     self.place = None
                     self.watch_started_after = ("headset_back_on" if flows.planned_removal(None, self.answers)
@@ -580,11 +620,19 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.body.setText(TEXT_STOPPING)
                 for widget in (*self.answer_buttons.values(), self.buttons[TEXT_STOP]):
                     widget.setEnabled(False)
-                self.worker.stop()
+                self.worker.stop()  # The display first: its panel comes down without waiting for the camera.
+                if self.camera is not None:
+                    self.ended_pair = self.ended_pair or flows.PAIR_ENDED_BY_WINDOW
+                    self.camera.stop(now)
 
         def end_early(self, ended_by):
             if ended_by == flows.ENDED_SIGNAL:
                 self.leave = True  # The report is written as soon as it is final; Close is not waited for.
+            if self.phase == PHASE_RUN and self.camera is not None and self.report_seen and not self.camera.done:
+                # The display has ended and the camera half's end is awaited: it is stopped, then the report.
+                self.ended_by = ended_by
+                self.camera.stop(clock())
+                return
             if self.phase == PHASE_RUN and self.worker is not None and not self.report_seen:
                 if self.stop_ns is None:
                     self.ended_by = ended_by
@@ -604,6 +652,9 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
 
         # ---- the worker ----------------------------------------------------------------------------------------------
         def on_event(self, event):
+            if event[0] == "camera":
+                self.on_camera_event(event[1])
+                return
             if self.report_seen and event == ("report", None):
                 return  # The reader's own end of stream after the run's end: not an event of the worker's.
             if self.report_seen and event[0] in ("display", "cue", "report"):
@@ -613,6 +664,9 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 if self.first_presented_ns is None and self.phase == PHASE_RUN:
                     self.first_presented_ns = event[2]
                     self.body.setText(TEXT_RUNNING)
+                    if self.camera is not None and self.stop_ns is None and not self.camera.started:
+                        # The display is up: the camera half starts now, its events tagged for this queue.
+                        self.camera.start(lambda inner: self.events.put(("camera", inner)), clock())
                     if self.stop_ns is None:
                         during = tuple(name for name, _, _, asked in flows.FLOW_QUESTIONS[config.flow] if asked)
                         self.show_rows(during + ((flows.PLACE_QUESTION,) if self.place is not None else ()))
@@ -645,26 +699,57 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.place = None
                 for widget in (*self.answer_buttons.values(), self.buttons[TEXT_STOP]):
                     widget.setEnabled(False)
-                closed_clean = (self.ended_by == flows.ENDED_CLOSED and self.report is not None
-                                and flows.cleanup_confirmed(self.report))
-                if closed_clean:
-                    self.leave = True  # Closed: the report is written now, without a second Close.
-                if self.ended_by == flows.ENDED_SIGNAL or closed_clean:
-                    # A signal: the report now, no watch, no Close. A closed window whose run confirms the panel
-                    # was taken down: the report now. (An unconfirmed cleanup still asks and watches, below.)
-                    self.watch_state = (flows.WATCH_SKIPPED if flows.display_possible(self.report)
-                                        else guidance.WATCH_NOT_STARTED)
-                    self.finish_run(reason=None if self.report is not None else flows.WORKER_NO_REPORT)
-                elif not flows.display_possible(self.report):
-                    self.watch_state = guidance.WATCH_NOT_STARTED
-                    self.finish_run()
+                if self.camera is not None:
+                    if not self.camera.started:  # The display ended before it came up: no camera was started.
+                        self.ended_pair = self.ended_pair or flows.PAIR_CAMERA_NOT_STARTED
+                        self.camera.not_started()
+                    elif not self.camera.done:  # The display ended first: the camera half is ended too.
+                        self.ended_pair = self.ended_pair or flows.PAIR_ENDED_BY_DISPLAY
+                        self.camera.stop(clock())
+                        self.body.setText(TEXT_STOPPING)
+                        return  # The pages after the run wait for the camera half's report.
+                self.after_reports()
+
+        def on_camera_event(self, inner):
+            """The camera half's events: its reader is ready, or its report (or its end without one)."""
+            if self.camera is None or self.camera.done:
+                return
+            if self.camera.on_event(inner, clock()):
+                self.camera_ended()
+
+        def camera_ended(self):
+            """The camera half has ended: a failure or refusal ends the display too; both in, the pages after."""
+            if not self.report_seen:
+                if not self.camera.ended_well() and self.stop_ns is None:
+                    # The camera half failed or refused: the display half is ended too.
+                    self.ended_pair = self.ended_pair or flows.PAIR_ENDED_BY_CAMERA
+                    self.ended_by = flows.ENDED_CAMERA
+                    self.request_stop(clock())
+                return  # The display runs on (to its own end) or is stopping; its report comes next.
+            self.after_reports()
+
+        def after_reports(self):
+            """Both halves have reported (or the only half): the pages after the run, or the report at once."""
+            closed_clean = (self.ended_by == flows.ENDED_CLOSED and self.report is not None
+                            and flows.cleanup_confirmed(self.report))
+            if closed_clean:
+                self.leave = True  # Closed: the report is written now, without a second Close.
+            if self.ended_by == flows.ENDED_SIGNAL or closed_clean:
+                # A signal: the report now, no watch, no Close. A closed window whose run confirms the panel
+                # was taken down: the report now. (An unconfirmed cleanup still asks and watches, below.)
+                self.watch_state = (flows.WATCH_SKIPPED if flows.display_possible(self.report)
+                                    else guidance.WATCH_NOT_STARTED)
+                self.finish_run(reason=None if self.report is not None else flows.WORKER_NO_REPORT)
+            elif not flows.display_possible(self.report):
+                self.watch_state = guidance.WATCH_NOT_STARTED
+                self.finish_run()
+            else:
+                self.watch_started_after = ("headset_back_on" if flows.planned_removal(self.report, self.answers)
+                                            else "run_end")
+                if self.report is None or not flows.cleanup_confirmed(self.report):
+                    self.show_phase(PHASE_PANEL)  # The panel may still be showing: ask, then the watch.
                 else:
-                    self.watch_started_after = ("headset_back_on" if flows.planned_removal(self.report, self.answers)
-                                                else "run_end")
-                    if self.report is None or not flows.cleanup_confirmed(self.report):
-                        self.show_phase(PHASE_PANEL)  # The panel may still be showing: ask, then the watch.
-                    else:
-                        self.after_run()
+                    self.after_run()
 
         def after_run(self):
             """The pages after a run that may have shown something: the flow's questions, then the watch."""
@@ -683,11 +768,17 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                                       answer=self.watch_answer, confirmed=self.watch_confirmed,
                                       started_after=self.watch_started_after,
                                       pauses=[tuple(pause) for pause in self.pauses])
+            if self.camera is not None and self.paired is None:
+                self.paired = self.camera.finish(self.report, watch=watch, starting_state=self.starting_state,
+                                                 ended_by=ended_by, ended_pair=self.ended_pair or (
+                                                     flows.PAIR_ENDED_TOGETHER if self.camera.started
+                                                     else flows.PAIR_CAMERA_NOT_STARTED),
+                                                 started_ns=self.started_ns)
             return flows.window_block(config.flow, self.answers, starting_state=self.starting_state,
                                       notices_shown=self.notices_shown, started_ns=self.started_ns,
                                       ended_by=ended_by, start_hold=self.hold_block(), watch=watch,
                                       first_presented_ns=self.first_presented_ns, panel_gone=self.panel_gone,
-                                      late_events=self.late_events)
+                                      late_events=self.late_events, paired=self.paired)
 
         def finish_unstarted(self, reason, ended_by):
             self.final = config.finish(config.unstarted(reason), self.block(ended_by), None)

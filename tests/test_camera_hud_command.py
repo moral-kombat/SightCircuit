@@ -469,7 +469,9 @@ class GuideAndTemplateTests(unittest.TestCase):
         # (``tests/test_synthetic_targets.py`` checks both further); the canary's picture (L-D2,
         # ``tests/test_synthetic_picture.py`` checks it further); and the headset window's two flows given (item L20:
         # the boxes and L-D4 on the panel; L-D5 by window waits for item L25; ``tests/test_display_window.py``).
-        self.assertEqual(len(commands), 11)
+        # Since part 2 of item L20 also the window's canary and targets, each with its camera run, and the solver on
+        # the window's two reports (``tests/test_paired_window.py``).
+        self.assertEqual(len(commands), 14)
         modes = []
         for arguments in commands:
             with self.subTest(arguments=arguments[:1]), contextlib.redirect_stderr(io.StringIO()):
@@ -510,7 +512,7 @@ class GuideAndTemplateTests(unittest.TestCase):
                     plan = synthetic_rows.schedule(args.seconds, args.stops, args.stop_seconds)
                     self.assertGreaterEqual(sum(value for kind, value in plan if kind == "rows"), 375)  # Row G9.
         self.assertEqual(modes, ["validate", "rows", "camera", "camera", "boxes", "panel", "targets", "solve",
-                                 "picture", "boxes", "panel"])
+                                 "picture", "boxes", "panel", "picture", "targets", "solve"])
         # No documented command names a watcher or turns the watch off: there is no such option.
         # (``--watch-seconds`` is the headset window's passthrough watch after the run, 10 or 30 s, not the presence
         # watch; nothing else may say "watch".)
@@ -698,9 +700,11 @@ def window_parts(failing=()):
     """A stand-in for ``camera_hud.validate_window``: the window flows run once, in the whole-path test and in
     ``tests/test_display_window.py``; the tests that spoil parts in this process cannot reach the windows' workers,
     so they take these parts, ``ok`` unless the flow is named in ``failing``."""
+    from sightcircuit.hud import display_guide
+
     def part(flow, *_arguments):
-        return {**dict.fromkeys(camera_hud.WINDOW_PART), "status": "completed", "flow": flow,
-                "ok": flow not in failing}
+        keys = camera_hud.PAIRED_PART if flow in display_guide.PAIRED_FLOWS else camera_hud.WINDOW_PART
+        return {**dict.fromkeys(keys), "status": "completed", "flow": flow, "ok": flow not in failing}
     return mock.patch.object(camera_hud, "validate_window", side_effect=part)
 
 
@@ -812,9 +816,22 @@ class ValidateTests(unittest.TestCase):
             self.assertEqual((part["status"], part["ended_by"], part["confirmation"], part["answers_recorded"],
                               part["cues_shown"], part["watch_state"], part["ok"]),
                              ("completed", "run", "operator_window", answers, cues, "held", True), name)
+        # Part 2 (item L20): the canary's picture and the targets, each with its camera half under one Start, which
+        # started after the display's first update, ended on its own bound and left its report in a file of its own;
+        # the canary's counts over the fake's frames, and the solver's named refusal (the fake's frames hold no bottle).
+        for name, script in (("window_canary", "canary"), ("window_targets", "targets")):
+            part = report[name]
+            self.assertEqual((part["status"], part["ended_by"], part["confirmation"], part["watch_state"],
+                              part["camera_status"], part["camera_script"], part["camera_report_saved"],
+                              part["camera_validation_only"], part["camera_started_after_display"],
+                              part["ended_pair"], part["ok"]),
+                             ("completed", "run", "operator_window", "held", "recognized", script, True, True, True,
+                              "neither", True), name)
+        self.assertGreater(report["window_canary"]["canary_frames"], 0)
+        self.assertEqual(report["window_targets"]["alignment_status"], "refused")
         # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture,
-        # 6 since the window's flows.
-        self.assertEqual(report["schema_version"], 6)
+        # 6 since the window's flows, 7 since part 2's two.
+        self.assertEqual(report["schema_version"], 7)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
 
     def test_validate_refuses_any_helper_that_does_not_describe_itself_as_the_fake(self):

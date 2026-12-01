@@ -493,7 +493,7 @@ class DocumentedCommandTests(unittest.TestCase):
                   if args.step == "L-D2"]
         displays = [args for args in (camera_hud.build_parser().parse_args(arguments)
                                       for arguments in commands(reader, "scripts/camera_hud.py"))
-                    if args.synthetic_picture]
+                    if args.synthetic_picture and not args.window]  # The window's: tests/test_paired_window.py.
         (stage,), (display,) = staged, displays
         self.assertEqual((stage.layout, stage.region, stage.rotation, stage.alignment, stage.presence_watch,
                           stage.max_seconds, stage.valid_minutes),
