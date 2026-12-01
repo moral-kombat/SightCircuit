@@ -36,7 +36,7 @@ if hud_tests.NUMPY_CV2:
     from sightcircuit.observed_frames import ObservedFrameClient
     from sightcircuit.overlay import DEFAULT_BRIDGE
 SECOND = 1_000_000_000
-OWNER_SENTENCE = "The approval record is marked as used (run id, step and time; no camera data)."
+OWNER_SENTENCE = "The approval record is marked as used (run id, step, time and process id; no camera data)."
 
 
 class NoticeTests(unittest.TestCase):

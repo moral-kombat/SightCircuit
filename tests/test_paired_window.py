@@ -25,7 +25,7 @@ if hud_tests.NUMPY_CV2:
 if QT:
     from sightcircuit.hud import display_window
 MS, T0 = part1.MS, part1.T0
-LEDGER = "The approval record is marked as used (run id, step and time; no camera data)."
+LEDGER = "The approval record is marked as used (run id, step, time and process id; no camera data)."
 WINDOW_END = ["Stop by pressing Stop at any passthrough change, any green input, or when the wearer asks.",
               "Pressing Start starts this one run; it is not an approval and creates no scope record."]
 

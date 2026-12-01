@@ -33,7 +33,7 @@ DISPLAY_NOTICE = (
     "edge of the view in the headset, for the bounds shown below. A name is taken down about one second after "
     "the camera frame it came from unless a newer frame shows it again. The tile shows no camera image. The command saves no image; its report holds "
     "counts, labels, timings and format metadata, printed on this terminal and written to a file only if you named "
-    "--report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer "
+    "--report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer "
     "asks. Typing yes starts this one run; it is not an approval and creates no scope record.")
 # The same for a run on the box panel (work-order item B5): what the wearer will see is a box and a name over the
 # scene, not a tile at the edge. The owner accepted this wording as it stands on 2026-11-25 (owner decision C of
@@ -45,7 +45,7 @@ BOX_DISPLAY_NOTICE = (
     "trails when the head turns. A box is taken down about one second after the camera frame it came from unless "
     "a newer frame shows it again. The panel shows no camera image. The command saves no image; its report holds "
     "counts, labels, timings and format metadata, printed on this terminal and written to a file only if you named "
-    "--report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer "
+    "--report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer "
     "asks. Typing yes starts this one run; it is not an approval and creates no scope record.")
 # The synthetic boxes on the panel (work-order item B5): what the wearer will see is the orientation scene. The
 # owner accepted this wording on 2026-11-25 with one sentence changed, relayed by the coordinator ("Yes, with the
@@ -57,7 +57,7 @@ SYNTHETIC_BOXES_NOTICE = (
     "headset, for the bounds shown below, with scheduled pauses in which the panel must go blank within about a "
     "second. The largest box, which is wider than tall, should appear at the top left. No camera is opened and "
     "nothing is detected. Nothing is saved but the report of counts and timings, printed on this terminal and written to a "
-    "file only if you named --report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the "
+    "file only if you named --report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the "
     "wearer asks. Typing yes starts this one run; it is not an approval and creates no scope record.")
 # The alignment targets on the panel (work-order item B4, owner decision of 2026-11-28, "Yes go with B"): what
 # the wearer will see is one plain target box at a time. Proposed to the owner with the pull request that adds it;
@@ -70,7 +70,7 @@ SYNTHETIC_TARGETS_NOTICE = (
     "the box, nearer or farther until it just fills the box from top to bottom, and moves it when the box moves. "
     "The boxes are drawn here and come from no camera: no camera is opened by this command and nothing is detected. Nothing is saved but the "
     "report of counts and timings, printed on this terminal and written to a file only if you named --report. "
-    "The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes starts this "
+    "The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks. Typing yes starts this "
     "one run; it is not an approval and creates no scope record.")
 # The canary's public picture on the panel (work-order item L21, owner decision of 2026-11-28, "Yes, record and
 # notice (Recommended)"): what the wearer will see is an opaque picture over the middle of the view. Proposed to the
@@ -83,14 +83,14 @@ SYNTHETIC_PICTURE_NOTICE = (
     "wide, so the wearer sits for this run. It is a public test picture from the project's evaluation set and "
     "comes from no camera: no camera is opened by this command and nothing is detected. Nothing is saved but the "
     "report of counts, timings and which picture was shown, printed on this terminal and written to a file only "
-    "if you named --report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough change, any green "
+    "if you named --report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green "
     "input, or when the wearer asks. Typing yes starts this one run; it is not an approval and creates no scope "
     "record.")
 SYNTHETIC_NOTICE = (
     "camera_hud --synthetic-rows: shows a counter row on a small tile at the edge of the view in the headset, "
     "for the bounds shown below, with scheduled pauses in which the tile must go blank within about a second. "
     "No camera is opened and nothing is detected. Nothing is saved but the report of counts and timings, printed "
-    "on this terminal and written to a file only if you named --report. The approval record is marked as used (run id, step and time; no camera data). Stop with Ctrl-C at any passthrough "
+    "on this terminal and written to a file only if you named --report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough "
     "change, any green input, or when the wearer asks. Typing yes starts this one run; it is not an approval "
     "and creates no scope record.")
 

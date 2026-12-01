@@ -146,7 +146,7 @@ class BoundaryTests(unittest.TestCase):
             "The command saves no image; its report holds counts, labels, timings and format metadata, printed on "
             "this terminal and written to a file only if you named --report",
             # The owner's sentence of 2026-11-28 (item L21), in every display notice after what is saved.
-            "The approval record is marked as used (run id, step and time; no camera data)",
+            "The approval record is marked as used (run id, step, time and process id; no camera data)",
             "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks",
             "Typing yes starts this one run; it is not an approval and creates no scope record."])
         # The strip's display notice and the synthetic rows' notice, sentence for sentence (pinned with item L21,
@@ -159,7 +159,7 @@ class BoundaryTests(unittest.TestCase):
             "The tile shows no camera image",
             "The command saves no image; its report holds counts, labels, timings and format metadata, printed on "
             "this terminal and written to a file only if you named --report",
-            "The approval record is marked as used (run id, step and time; no camera data)",
+            "The approval record is marked as used (run id, step, time and process id; no camera data)",
             "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks",
             "Typing yes starts this one run; it is not an approval and creates no scope record."])
         self.assertEqual([sentence.strip() for sentence in confirmation.SYNTHETIC_NOTICE.split(". ")], [
@@ -169,7 +169,7 @@ class BoundaryTests(unittest.TestCase):
             "No camera is opened and nothing is detected",
             "Nothing is saved but the report of counts and timings, printed on this terminal and written to a file "
             "only if you named --report",
-            "The approval record is marked as used (run id, step and time; no camera data)",
+            "The approval record is marked as used (run id, step, time and process id; no camera data)",
             "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks",
             "Typing yes starts this one run; it is not an approval and creates no scope record."])
         shown = io.StringIO()
@@ -293,7 +293,7 @@ class SyntheticBoxesTests(unittest.TestCase):
             "No camera is opened and nothing is detected",
             "Nothing is saved but the report of counts and timings, printed on this terminal and written to a file "
             "only if you named --report",
-            "The approval record is marked as used (run id, step and time; no camera data)",
+            "The approval record is marked as used (run id, step, time and process id; no camera data)",
             "Stop with Ctrl-C at any passthrough change, any green input, or when the wearer asks",
             "Typing yes starts this one run; it is not an approval and creates no scope record."])
         # The driver is the rows' driver with another picture: only for a client that names the panel, and the

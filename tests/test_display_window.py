@@ -41,7 +41,7 @@ class NoticeVariantTests(unittest.TestCase):
     """The window variants: the terminal notices with only the keyboard wording replaced, pinned for the owner."""
 
     def test_the_window_variants_are_pinned_sentence_for_sentence(self):
-        ledger = "The approval record is marked as used (run id, step and time; no camera data)."
+        ledger = "The approval record is marked as used (run id, step, time and process id; no camera data)."
         window_end = ["Stop by pressing Stop at any passthrough change, any green input, or when the wearer asks.",
                       "Pressing Start starts this one run; it is not an approval and creates no scope record."]
         self.assertEqual(confirmation.window_notice(confirmation.SYNTHETIC_BOXES_NOTICE), " ".join([
