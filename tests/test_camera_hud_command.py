@@ -788,6 +788,19 @@ class GuideAndTemplateTests(unittest.TestCase):
 SEED_IMAGES = (ROOT / ".cache/sightcircuit/evaluation/darknet-horses.jpg").is_file()
 
 
+def logged_uploads(log):
+    """The fake runtime's ``SetOverlayRaw`` start times, from the complete lines of its log only.
+
+    The fake appends one line per call while a test's own thread may be reading the file: a last line still being
+    written is left for the next read, never parsed half-written (``fake_vrclient.calls`` would raise on it)."""
+    try:
+        text = Path(log).read_text()
+    except FileNotFoundError:
+        return []
+    complete = text[:text.rfind("\n") + 1]
+    return [call["start_ns"] for call in map(json.loads, complete.splitlines()) if call["call"] == "SetOverlayRaw"]
+
+
 def documented_run_view(run, layout):
     """The view a documented run command asks its scope for, as ``main`` converts it: ``scope.view_value``'s answer."""
     from sightcircuit.camera import region as regions
@@ -2687,7 +2700,7 @@ class SignalTests(DeviceModeCase):
 
         def signal_each_once_it_uploads():
             while not finished.wait(0.02):
-                uploads = [call["start_ns"] for call in fake_vrclient.calls(self.log) if call["call"] == "SetOverlayRaw"]
+                uploads = logged_uploads(self.log)
                 for process, launched_ns in list(bridges):
                     if process.pid not in signalled and any(start_ns > launched_ns for start_ns in uploads):
                         signalled.add(process.pid)
@@ -2726,6 +2739,24 @@ class SignalTests(DeviceModeCase):
                                                                                             step="L-D4")))
         self.assertEqual((report["reason"], report["cleanup"]["bridge_ok"], report["cleanup"]["ok"]),
                          (camera_hud.REPORT_INVALID, True, True))  # run_camera's own block
+
+
+class LoggedUploadsTests(unittest.TestCase):
+    """``logged_uploads``, which ``bridge_killed_from_outside`` polls while the fake runtime writes its log."""
+
+    def test_a_last_line_still_being_written_is_read_once_it_is_complete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "calls.jsonl"
+            self.assertEqual(logged_uploads(log), [])  # No log yet: nothing uploaded.
+            first = json.dumps({"call": "CreateOverlay", "start_ns": 1, "end_ns": 2})
+            second = json.dumps({"call": "SetOverlayRaw", "start_ns": 3, "end_ns": 4, "ok": True})
+            log.write_text(first + "\n" + second[:20])
+            self.assertEqual(logged_uploads(log), [])  # The upload's line is half-written: not read yet, no error.
+            log.write_text(first + "\n" + second + "\n")
+            self.assertEqual(logged_uploads(log), [3])
+            log.write_text(first + "\n" + second[:-1] + "\n")  # A complete line that is not JSON still fails.
+            with self.assertRaises(ValueError):
+                logged_uploads(log)
 
 
 class BridgeCleanupTableTests(unittest.TestCase):
