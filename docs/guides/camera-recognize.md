@@ -127,6 +127,25 @@ before any run with this checkout.
   --report artifacts/camera/run-01.json
 ```
 
+### The 10-second camera check
+
+The camera check of 2026-11-28 ([E107](../evidence/e107.md), check 1b): a
+10 s recognition run through the first-light region turned 90, looking for
+the bottle, with nothing displayed. It is one of the camera checks that are
+repeated before any camera run after a SteamOS, SteamVR, Mesa or Arcturus
+update (the [current work order](../live-capture.md#current-work-order)),
+and like every run of this command it is a device step that needs the
+owner's approval:
+
+```bash
+mkdir -p artifacts/camera
+.venv-replay/bin/python scripts/camera_recognize.py --allow-camera-input \
+  --helper artifacts/camera-helper/sightcircuit-camera-helper \
+  --seconds 10 --max-frames 50 --fps 5 --cameras 0 \
+  --region 0.19,0.33,0.83,0.97 --rotation 90 --target-label bottle \
+  --report artifacts/camera/first-light-check.json
+```
+
 The terminal confirmation is the command line's only path to the helper. Its
 code is `sightcircuit/camera/confirmation.py`, shared with
 [`camera_hud`](camera-hud.md) since work-order item L9 so that neither

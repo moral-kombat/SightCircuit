@@ -1209,7 +1209,8 @@ def validate_window(flow, helper, bridge, standin):
     except ImportError:
         keys = PAIRED_PART if flow in display_guide.PAIRED_FLOWS else WINDOW_PART
         return {**dict.fromkeys(keys), "status": "error", "flow": flow, "ok": False, "reason": "window_needs_pyside6"}
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    # Forced, as camera_guide's validation forces it: whatever the environment names, nothing is put on a display.
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
     prepared = validation_prepared(flow)
     paired = flow in display_guide.PAIRED_FLOWS
     with tempfile.TemporaryDirectory(prefix="sightcircuit-camera-hud-paired-") as directory:
@@ -2050,6 +2051,7 @@ def paired_camera(parser, args):
     # digest the display's verification at Start compares too), and the pins are taken from those same bytes: a
     # manifest swapped before the window and put back for Start cannot set the camera half's pins.
     digests = paired_pins(parser, args.manifest, args.scope_record)
+    pinned_helper_preflight(parser, helper, digests[0], "the camera half")
     config = camera_half_config(flow, {"region": region, "rotation": rotation, "seconds": args.camera_seconds},
                                 report_path, helper=helper, watcher=watcher, helper_sha256=digests[0],
                                 watcher_sha256=digests[1])
@@ -2062,6 +2064,24 @@ def paired_camera(parser, args):
     if config.target not in model.classes:
         parser.error("the camera half: target_label_unknown")
     return config
+
+
+def pinned_helper_preflight(parser, helper, pinned_sha256, what):
+    """Before any window and before the record is spent: the helper must be the one the record's manifest pins (its
+    file digest, compared first, so that no other binary is ever executed), and that helper's ``--describe`` must
+    state this checkout's contract digest. ``parser.error`` otherwise: a usage error, nothing shown, the record
+    unspent. The launch-time checks (the source's digest, the stage's or the run's contract prefetch) stay."""
+    try:
+        path = camera_helper.helper_path(helper)
+    except SightCircuitError as error:
+        parser.error(f"{what}: {error}")
+    if camera_helper.helper_digest(path) != pinned_sha256:
+        parser.error(f"{what}: helper_digest_mismatch (the helper is not the one the manifest pins; nothing was run)")
+    stated, detail = camera_helper.described_contract_digest(path)  # The pinned helper's --describe, and only it.
+    from sightcircuit.camera import native
+    if stated != native.contract_digest():
+        parser.error(f"{what}: {camera_helper.CONTRACT_DIGEST_MISMATCH} ({detail}); rebuild the helper from this "
+                     "checkout before its next use")
 
 
 def paired_pins(parser, manifest_path, record_path):
@@ -2174,6 +2194,11 @@ def main(argv=None):
                 parser.error(f"{error}: --window drives --synthetic-boxes, --synthetic-picture and --synthetic-targets "
                              "(each of the last two with its camera run), and --camera --step L-D4 or L-D5 on the box "
                              "panel")
+            if flow in (display_guide.FLOW_L_D4, display_guide.FLOW_L_D5):
+                # The camera steps by window: the pinned helper's contract checked before the window opens, as the
+                # paired flows do, so that a stale helper never costs the record (the stage checks again at launch).
+                pinned_helper_preflight(parser, pinned(manifest.CAMERA_HELPER),
+                                        paired_pins(parser, args.manifest, args.scope_record)[0], "the camera run")
             # The headset window (item L20): its Start in place of the typed answer, the same run in a worker.
             report = run_in_window(args, prepared, flow, worker_arguments(raw, flow), hold, camera)
             return emit(args, report, True)  # The window always saves the report it ends with, its block in it.

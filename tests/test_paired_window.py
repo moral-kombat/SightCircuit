@@ -9,11 +9,13 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import sys
 import tempfile
 import unittest
 
 from sightcircuit.camera import confirmation, contract, guided_run, marks
 from sightcircuit.camera import guide as guidance
+from sightcircuit.camera import region as regions
 from sightcircuit.hud import display_guide as flows
 from tests import test_camera_hud_command as hud_tests
 from tests import test_display_window as part1
@@ -787,6 +789,25 @@ class ContractPrefetchTests(unittest.TestCase):
         self.assertEqual(order, [("prefetch", {})])
 
 
+@unittest.skipUnless(QT and hud_tests.NUMPY_CV2, "Needs PySide6, NumPy and OpenCV")
+class ValidationOffscreenTests(unittest.TestCase):
+    def test_validate_puts_its_windows_offscreen_whatever_the_environment_names(self):
+        # L12's third review, item 11: forced, as camera_guide's validation forces it.
+        import os
+        from unittest import mock
+        seen = []
+
+        def drive(config, **_options):
+            seen.append(os.environ.get("QT_QPA_PLATFORM"))
+            raise TimeoutError("stopped here")
+        with mock.patch.dict(os.environ, {"QT_QPA_PLATFORM": "xcb"}), \
+                mock.patch.object(display_window, "drive_validation", side_effect=drive):
+            for flow in flows.FLOWS:
+                part = camera_hud.validate_window(flow, Path(__file__), Path("/nonexistent/bridge"), Path(__file__))
+                self.assertEqual(part["ok"], False)
+        self.assertEqual(seen, ["offscreen"] * len(flows.FLOWS))
+
+
 class RealWorkerGiveUpTests(unittest.TestCase):
     def test_closing_a_worker_given_up_on_does_not_wait_for_its_reader(self):
         import sys
@@ -1011,35 +1032,19 @@ class MainPairedTests(hud_tests.DeviceModeCase):
                 self.assertFalse(set(argv) & {"--allow-camera-input", *camera_hud.CAMERA_HALF_OPTIONS})
                 self.assertNotIn("0.07,0.33,0.93,0.97", argv)
 
-    def test_a_helper_changed_before_the_window_opens_is_held_to_the_manifests_digest_not_its_own(self):
-        # Item E: with the manifest's digest, a file changed before the window and swapped back for the display's
-        # check at Start, then changed again, cannot pass the camera half's launch: the spec never holds its digest.
-        from sightcircuit.runtime import manifest, scope
-        pinned = scope.read_manifest(self.path)["pins"][manifest.CAMERA_HELPER]
+    def test_a_helper_changed_before_the_window_opens_is_refused_before_it(self):
+        # Item E of #142's second review held the camera half to the manifest's digest at its launch; since L12's
+        # third review (item 2(b)) a helper that differs from the manifest's pin is refused before the window opens,
+        # without being run, and the launch-time check stays behind it.
+        from unittest import mock
         arguments = self.arguments(flows.FLOW_TARGETS)  # Staged first, while the checkout verifies.
         original = self.helper.read_bytes()
         self.helper.write_bytes(original + b"\n# changed\n")
         self.addCleanup(self.helper.write_bytes, original)
-        spec = self.captured(flows.FLOW_TARGETS, arguments).companion.config.spec()
-        self.assertEqual(spec["helper_sha256"], pinned)
-        self.assertNotEqual(spec["helper_sha256"], hashlib.sha256(self.helper.read_bytes()).hexdigest())
-
-    def test_a_manifest_other_than_the_records_cannot_set_the_camera_halfs_pins(self):
-        # The second check's item 1: M' with the helper pin set to a changed helper's digest, written before main,
-        # is refused before any window or camera process: its bytes are not the manifest the record binds.
-        from unittest import mock
-        arguments = self.arguments(flows.FLOW_TARGETS)  # The record is staged against the real manifest M.
-        data = json.loads(self.path.read_text())
-        from sightcircuit.runtime import manifest
-        data[manifest.CAMERA_GROUP][manifest.CAMERA_HELPER] = "f" * 64
-        original = self.path.read_bytes()
-        self.path.write_text(json.dumps(data))
-        self.addCleanup(self.path.write_bytes, original)
-        with mock.patch.object(display_window, "run_window", side_effect=AssertionError("window")), \
-                mock.patch.object(camera_hud.guided_run, "Worker", side_effect=AssertionError("camera")):
+        with mock.patch.object(display_window, "run_window", side_effect=AssertionError("window")):
             code, printed, shown = hud_tests.run_main(arguments)
         self.assertEqual((code, printed), (2, None))
-        self.assertIn("scope_manifest_digest_mismatch", shown)
+        self.assertIn("the camera half: helper_digest_mismatch", shown)
 
     def test_no_window_without_the_helpers_lock_directory_or_the_pinned_watcher(self):
         import os
@@ -1065,6 +1070,58 @@ class MainPairedTests(hud_tests.DeviceModeCase):
             code, printed, shown = hud_tests.run_main(self.arguments(flows.FLOW_CANARY))
         self.assertEqual((code, printed), (2, None))
         self.assertIn("detector_unavailable", shown)
+
+
+@unittest.skipUnless(QT and hud_tests.RUNNABLE, hud_tests.NEEDS)
+class StaleHelperBeforeTheWindowTests(hud_tests.DeviceModeCase):
+    """L12's third review, item 2(b): a stale helper is refused before the window opens, the record unspent. The
+    fixture's pinned helper is a stand-in whose --describe states another contract digest; the manifest pins it."""
+
+    def install_binaries(self):
+        super().install_binaries()
+        from tests import fake_camera_export
+        self.helper.write_text(fake_camera_export.SHEBANG_INSTALL_DIGEST.format(
+            python=sys.executable, root=str(Path(__file__).resolve().parents[1]), digest="e" * 64))
+        self.helper.chmod(0o755)
+
+    def refused(self, arguments, record):
+        from unittest import mock
+        from sightcircuit.runtime import scope
+        ledger = Path(scope.ROOT) / scope.LEDGER
+        before = sorted(ledger.iterdir()) if ledger.exists() else []
+        with mock.patch.object(display_window, "run_window", side_effect=AssertionError("window")):
+            code, printed, shown = hud_tests.run_main(arguments)
+        self.assertEqual((code, printed), (2, None))
+        self.assertEqual(sorted(ledger.iterdir()) if ledger.exists() else [], before)  # The record is unspent.
+        return shown
+
+    def test_the_paired_flows_and_the_camera_window_refuse_another_contract_digest_before_the_window(self):
+        record, _ = self.staged("B4", hud_config=PANEL)
+        shown = self.refused(["--synthetic-targets", "--allow-hud-output", "--scope-record", str(record), "--manifest",
+                              str(self.path), "--seconds", "110", "--dwell-seconds", "4", "--stop-seconds", "3",
+                              "--window", "--report", str(self.out / "b4.json"), "--allow-camera-input",
+                              "--camera-report", str(self.out / "b4-camera.json")], record)
+        self.assertIn("the camera half: contract_digest_mismatch", shown)
+        region, alignment = "0.07,0.33,0.93,0.97", "1.093121,0.874402,0.01231,-0.031077,0"
+        record, _ = self.staged("L-D4", hud_config=PANEL, region=list(regions.parse_region(region)), rotation=90,
+                                alignment={"scale_x": 1.093121, "scale_y": 0.874402, "offset_x": 0.01231,
+                                           "offset_y": -0.031077, "turn": 0})
+        shown = self.refused(["--camera", "--allow-camera-input", "--allow-hud-output", "--scope-record", str(record),
+                              "--manifest", str(self.path), "--step", "L-D4", "--seconds", "40", "--fps", "5",
+                              "--layout", PANEL.layout_id, "--region", region, "--rotation", "90",
+                              "--alignment", alignment, "--target-label", "bottle", "--window",
+                              "--report", str(self.out / "l-d4.json")], record)
+        self.assertIn("the camera run: contract_digest_mismatch", shown)
+
+    def test_a_helper_that_is_not_the_pinned_one_is_refused_before_the_window_and_never_run(self):
+        record, _ = self.staged("L-D2", hud_config=PANEL)
+        log = self.out / "ran.log"
+        self.helper.write_text(f"#!/bin/sh\necho \"$*\" >> {log}\nexit 3\n")  # Changed after the manifest.
+        shown = self.refused(["--synthetic-picture", "--allow-hud-output", "--scope-record", str(record), "--manifest",
+                              str(self.path), "--seconds", "130", "--window", "--report", str(self.out / "l-d2.json"),
+                              "--allow-camera-input", "--camera-report", str(self.out / "l-d2-camera.json")], record)
+        self.assertIn("helper_digest_mismatch", shown)
+        self.assertFalse(log.exists())  # Not executed in any mode.
 
 
 class DigestTests(unittest.TestCase):
