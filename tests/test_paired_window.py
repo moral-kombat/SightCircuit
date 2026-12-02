@@ -1113,19 +1113,6 @@ class StaleHelperBeforeTheWindowTests(hud_tests.DeviceModeCase):
                               "--report", str(self.out / "l-d4.json")], record)
         self.assertIn("the camera run: contract_digest_mismatch", shown)
 
-    def test_the_terminal_camera_run_refuses_another_contract_digest_before_its_question(self):
-        # Review of L12's third review, item 3: at the terminal too the pinned helper's contract is checked before the
-        # typed question, so a stale helper no longer spends the record (#145's check after the record stays).
-        # A usage error (exit 2, nothing printed as a report) comes before the question, which would otherwise be
-        # asked on this test's empty terminal and declined.
-        record, _ = self.staged("L-D4")
-        shown = self.refused(["--camera", "--allow-camera-input", "--allow-hud-output", "--scope-record", str(record),
-                              "--manifest", str(self.path), "--step", "L-D4", "--seconds", "40", "--fps", "5",
-                              "--names-only", "--orientation", "identity", "--target-label", "bottle",
-                              "--report", str(self.out / "l-d4.json")], record)
-        self.assertIn("the camera run: contract_digest_mismatch", shown)
-        self.assertIn("rebuild the helper from this checkout", shown)
-
     def test_a_helper_that_is_not_the_pinned_one_is_refused_before_the_window_and_never_run(self):
         record, _ = self.staged("L-D2", hud_config=PANEL)
         log = self.out / "ran.log"

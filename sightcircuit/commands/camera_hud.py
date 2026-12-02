@@ -2185,14 +2185,6 @@ def main(argv=None):
                 args.cue = display_guide.cue_arguments(display_guide.FLOW_L_D4 if args.step == "L-D4"
                                                        else display_guide.FLOW_L_D5)
         prepared = prepare(parser, args)
-        if args.camera:
-            # Every camera device run, at the terminal or by window: the pinned helper (the manifest the record binds,
-            # its file digest first, so no other binary is executed) is asked for its contract digest before the
-            # confirmation or the window, so that a stale helper never costs the record. The scope's checks after
-            # the record (#145) and the stage's launch-time prefetch stay as the second line.
-            pinned_helper_preflight(parser, pinned(manifest.CAMERA_HELPER),
-                                    paired_pins(parser, args.manifest, args.scope_record, "the camera run")[0],
-                                    "the camera run")
         if args.window:
             try:
                 flow = display_guide.flow_for(prepared)
@@ -2203,6 +2195,14 @@ def main(argv=None):
                 parser.error(f"{error}: --window drives --synthetic-boxes, --synthetic-picture and --synthetic-targets "
                              "(each of the last two with its camera run), and --camera --step L-D4 or L-D5 on the box "
                              "panel")
+            if flow in (display_guide.FLOW_L_D4, display_guide.FLOW_L_D5):
+                # The camera steps by window: the pinned helper's contract checked before the window opens, as the
+                # paired flows do, so that a stale helper never costs the record (the stage checks again at launch).
+                # The terminal's --camera keeps its order (nothing launched before the typed yes; #145's check after
+                # the record): see the pull request of L12's third review, item 3.
+                pinned_helper_preflight(parser, pinned(manifest.CAMERA_HELPER),
+                                        paired_pins(parser, args.manifest, args.scope_record, "the camera run")[0],
+                                        "the camera run")
             # The headset window (item L20): its Start in place of the typed answer, the same run in a worker.
             report = run_in_window(args, prepared, flow, worker_arguments(raw, flow), hold, camera)
             return emit(args, report, True)  # The window always saves the report it ends with, its block in it.

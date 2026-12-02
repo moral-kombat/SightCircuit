@@ -558,11 +558,16 @@ def bridge_retired_itself(report, client):
 def bridge_cleanup_ok(report, client):
     """What a report's ``cleanup.bridge_ok`` states: the bridge's teardown is confirmed. Either the client confirmed it
     (``cleanup_confirmed``: this side's stop, a clean reap and the native report's cleanup), or the bridge left by
-    itself and its own final report shows a clean, paced retirement (``bridge_retired_itself``), for example when it
-    was ended by a signal from outside before this side sent its stop. That says nothing of why the run ended: a
-    bridge that left first still fails or cancels the run by its own rules (``_excused``)."""
+    itself, before this side ever asked it to stop (the close report's ``stop_requested`` false), with no failure of
+    the client's own (its error, if any, only the pipe closing under a write as the bridge went:
+    ``writer_lost_bridge``), and its own final report shows a clean, paced retirement (``bridge_retired_itself``): for
+    example a bridge ended by a signal from outside. After a failure of the client's own (its writer, its listener)
+    the bridge is not confirmed by this: that error leaves this side's teardown unconfirmed. Nothing here says why
+    the run ended: a bridge that left first still fails or cancels the run by its own rules (``_excused``)."""
     report = report or {}
-    return report.get("cleanup_confirmed") is True or bridge_retired_itself(report, client)
+    own_failure = bool(getattr(client, "error", None)) and getattr(client, "writer_lost_bridge", False) is not True
+    return report.get("cleanup_confirmed") is True or (report.get("stop_requested") is False and not own_failure
+                                                       and bridge_retired_itself(report, client))
 
 
 # The view of a stage that states none (the strip from the whole frame, unturned, no alignment, no watch), as a

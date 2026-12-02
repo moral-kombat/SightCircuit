@@ -334,6 +334,9 @@ class ObservedFrameClient(OverlayClient):
         self._last_frame_id = None
         self._cycle = 0
         self.frames_submitted = self.frames_replaced = self.frames_withdrawn = self.frames_expired_before_send = 0
+        # Whether the writer's failure was only the bridge having gone (the pipe closed under a write), not a failure
+        # of this side's own (a listener, a packet): ``camera_stage.bridge_cleanup_ok`` reads it.
+        self.writer_lost_bridge = False
         self.take_downs = self.shows = self.keepalives = 0
         self.first_frame = None  # The bridge's first-frame line, with ``read_ns``.
         # When the bridge was launched (the output bound's origin, set just after the deadline) and when its ready line
@@ -680,6 +683,8 @@ class ObservedFrameClient(OverlayClient):
                     last_packet = time.monotonic()
         except Exception as error:  # Anything, a listener's failure included: the client fails and says so.
             if not self.stopping.is_set():
+                self.writer_lost_bridge = (not self.error and (isinstance(error, (BrokenPipeError, ConnectionError))
+                                                               or str(error) == "Overlay bridge pipe closed"))
                 self._fail(error if str(error) else type(error).__name__)
         finally:
             self.process.stdin.close()

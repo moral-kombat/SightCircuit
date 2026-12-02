@@ -2411,6 +2411,7 @@ class SignalTests(DeviceModeCase):
                                   report["cleanup"]["ok"]), (True, True, True))
                 self.assertEqual(report["status"], "error")  # Nothing signalled the run: the bridge's leaving fails it.
                 self.assertIs(report["end"]["bridge_left_on_signal"], False)
+                self.assertIs(report["end"]["bridge_ended_first"], True)
 
 
 @unittest.skipUnless(RUNNABLE and fake_vrclient.available(), NEEDS + ", the OpenVR SDK checkout and g++")

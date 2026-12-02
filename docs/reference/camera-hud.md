@@ -1103,10 +1103,13 @@ the signal is still reported (`end.signal_recorded` in the stage's report,
 bridge exit is still an error. That judgement is the stage's and the driver's; the client's
 own `cleanup_confirmed` is unchanged. `cleanup.bridge_ok` says only that the
 bridge's teardown is confirmed, never why the run ended: the client's
-`cleanup_confirmed`, or a clean retirement of the bridge's own
-(`camera_stage.bridge_cleanup_ok`), so a bridge ended by SIGTERM from outside
+`cleanup_confirmed`, or a clean retirement of the bridge's own before this
+side ever asked it to stop (`camera_stage.bridge_cleanup_ok`: the close
+report's `stop_requested` false, the client's only error the pipe closing
+under a write as the bridge went), so a bridge ended by SIGTERM from outside
 that retired paced and reported its own cleanup is `bridge_ok` true in a run
-that is still an error.
+that is still an error. A bridge asked to stop after a failure of the client's
+own (its writer thread) stays `bridge_ok` false.
 
 **Preconditions before the record.** The `--report` path (before the
 question), the pinned helper and bridge, for a camera run the pinned
