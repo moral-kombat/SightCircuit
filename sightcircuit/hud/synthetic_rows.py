@@ -39,7 +39,7 @@ from .. import gates
 from ..observed_frames import BRIDGE_COUNTS, ObservedFrameClient
 from ..overlay import BRIDGE_INPUT_POLL_NS, CLOSE_REPORT_FIELDS, rgba_from_bgr
 from ..runtime.scope import STEPS
-from .camera_stage import (HOST_CLOCK, MAX_REPORTED_EXPIRIES, _identifier, bridge_retired_itself, check_report,
+from .camera_stage import (HOST_CLOCK, MAX_REPORTED_EXPIRIES, _identifier, bridge_cleanup_ok, bridge_retired_itself, check_report,
                            report_value)
 from .contract import (HUD_CONFIG, MAX_DISPLAY_AGE_MS, MAX_DISPLAY_AGE_NS, NO_DIRECTION, HudRow, config_digest,
                        row_label)
@@ -398,7 +398,7 @@ class SyntheticRows:
             bridge_block["final_report"] = report_value({**native, "bridge_error": native.get("error")}, withheld)
             bridge_block["visibility_latency"] = (report_value(client.visibility_latency(), withheld)
                                                   if hasattr(client, "visibility_latency") else None)
-        bridge_ok = bridge is not None and (bridge.get("cleanup_confirmed") is True or self.bridge_left_on_stop)
+        bridge_ok = bridge is not None and (bridge_cleanup_ok(bridge, client) or self.bridge_left_on_stop)
         stops = self._stops(client.validation_only)
         stops["events"] = report_value(stops["events"], withheld)
         sent = client.frames_sent

@@ -149,12 +149,17 @@ from sightcircuit.sources import camera_helper
 from sightcircuit.camera.guided_run import (  # noqa: F401  The run side, shared with camera_hud's window (L20).
     CLOSE_DWELL_SECONDS, DEFAULT_FPS, DEFAULT_TARGET, GUARD_SECONDS, HELPER_GONE_MARGIN_SECONDS, LEFT_CAMERA,
     MAX_FPS, MAX_FRAMES, MAX_SECONDS, RUN_MARGIN_SECONDS, START_DWELL_SECONDS, VALIDATION_GUARD_SECONDS,
-    VALIDATION_HELPER_ARGS, VALIDATION_SCALE, WORKER_FD_FLAG, INTERRUPTED_TEXT, WORKER_FLAG, WORKER_PATIENCE_SECONDS, Config, Worker,
+    VALIDATION_HELPER_ARGS, VALIDATION_SCALE, WORKER_FD_FLAG, INTERRUPTED_TEXT, WORKER_FLAG, WORKER_PATIENCE_SECONDS,
+    WORKER_TERMINAL_SIGNALS, Config, Worker,
     arming_seconds, interrupted_report, run_limits, saved, unstarted_report)
 
 TICK_MS = 50  # The window's clock: how often the run screen and the countdowns are brought up to date.
 EARLY_STOP_GRACE_SECONDS = 3.0  # A stop during the launch waits this long for the helper's ready, so it ends cleanly.
-SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, name))
+# The window's: SIGTSTP too (Ctrl-Z), which would otherwise suspend the window, report unsaved, while its worker, in
+# the terminal's process group, ends the run (the review of #150, G9). Each ends the window as SIGTERM does.
+SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGTSTP")
+                if hasattr(signal, name))
+
 FAKE_HELPER = "artifacts/camera-helper-fake/sightcircuit-camera-helper-fake"  # scripts/build_camera_helper.sh --fake
 DESCRIBE_TIMEOUT_SECONDS = 10
 VALIDATION_KIND = "camera_guide_validation"
@@ -207,6 +212,10 @@ class _Discard:
 
 class _StoppedBeforeLaunch(Exception):
     """The stop came before the helper was launched: nothing is launched."""
+
+
+def _ignore_signal(_number, _frame):
+    """The worker process's handler for SIGHUP and SIGTSTP outside its run: nothing (see ``main``)."""
 
 
 def worker_main(descriptor, stdin=None, stdout=None):
@@ -317,8 +326,34 @@ def worker_main(descriptor, stdin=None, stdout=None):
 
         def scan_factory(_name):
             return factory()
+    # The worker stays in its window's process group (a Ctrl-C or a hang-up to the group reaches it, as #142's endings
+    # need), so a terminal's SIGHUP and SIGTSTP (Ctrl-Z) reach it too, where by default the first would end it without
+    # a report and the second suspend it under a live display. Each is taken as the window's Stop is: the handler only
+    # notes it, a thread turns the note into the run's own stop request (never set from the handler itself), and the
+    # run ends by its own path with its own report and cleanup, then marked ``cancelled`` for the signal. During the
+    # export the helper's supervision records both itself, as before. The window launched the worker with both blocked
+    # (``guided_run.WORKER_TERMINAL_SIGNALS``): the handlers go in while they are still blocked, and the unblock inside
+    # the ``try`` delivers one held since the launch, so neither ever has its default action. Everything the run
+    # launches starts after the unblock.
+    noted, caused = [], []
+
+    def note(number, _frame):
+        noted.append(number)
+
+    def stop_on_note():
+        while not noted and not run_over.is_set():
+            run_over.wait(0.02)
+        if noted:
+            if not stop_requested.is_set():  # The note is what asks for the stop (not the window's Stop before it).
+                caused.append(True)
+            stop_requested.set()
+    run_over = threading.Event()
+    threading.Thread(target=stop_on_note, name="camera-guide-worker-signal", daemon=True).start()
+    terminal_stops = {number: signal.signal(number, note) for number in WORKER_TERMINAL_SIGNALS}
+    entry_mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])  # As launched: blocked by a window, else as it was.
     with guard.sigterm_cancels():
         try:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, WORKER_TERMINAL_SIGNALS)
             report = camera_recognize.recognize(
                 helper, limits, cameras, threshold=spec["threshold"], detector=spec["detector"],
                 detector_factory=factory, extra_args=tuple(spec["helper_args"]), stop=stop, confirmed=True,
@@ -339,6 +374,24 @@ def worker_main(descriptor, stdin=None, stdout=None):
             report.update(confirmation=OPERATOR_WINDOW, status="error", reason="guide_worker_failed",
                           error=f"{type(error).__name__}: {error}"[:1024])
             presence.apply_failure(report, error, watcher is not None)
+        finally:
+            # The mask it was launched with, on this thread, then the handlers it had: in the worker's own process
+            # those are ``main``'s do-nothing handlers, so from here to the exit neither signal suspends or ends it in
+            # any thread (the mask is per thread; the handlers are the process's). An in-process caller gets its own
+            # handlers and mask back.
+            signal.pthread_sigmask(signal.SIG_SETMASK, entry_mask)
+            for number, handler in terminal_stops.items():
+                signal.signal(number, handler)
+            run_over.set()
+    if noted:
+        # One precedence, the project's: only the stop the signal caused (the run's own ``stopped`` ending, before its
+        # launch included, where the note set the stop request rather than a Stop before it) becomes ``cancelled``; a failure or a timeout keeps its status, reason and exit code
+        # and a run that completed stays completed, the signal still reported beside it (``signal_recorded``, as the
+        # stage's report records one).
+        if report.get("status") == "stopped" and caused:
+            report.update(status="cancelled", reason="signal", signal=noted[0], exit_code=128 + noted[0])
+        elif report.get("status") != "cancelled":
+            report["signal_recorded"] = noted[0]
     report["window_marks_refused"] = state["marks_refused"]
     emit({"event": "report", "report": report})
     return 0
@@ -1510,7 +1563,21 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.worker:
-        return worker_main(args.worker_fd)
+        # The worker's own process, from here to its exit: SIGHUP and SIGTSTP never have their default action in any
+        # thread. A handler that does nothing is installed first (a catching handler keeps a signal held by the launch
+        # mask pending, where SIG_IGN would discard it, and is reset to the default in what this process launches);
+        # ``worker_main`` replaces it with its noting handler for the run and gives this one back after it, so a signal
+        # after the run, between its end and the report, or after the report, ends nothing and suspends nothing.
+        for number in WORKER_TERMINAL_SIGNALS:
+            signal.signal(number, _ignore_signal)
+        try:
+            return worker_main(args.worker_fd)
+        finally:
+            # On the way out, ignored outright: the interpreter's finalization puts every signal it caught back to
+            # the default while the run's daemon threads still exist, and SIG_IGN is the one disposition it leaves.
+            # Nothing is launched after this, so no child inherits it.
+            for number in WORKER_TERMINAL_SIGNALS:
+                signal.signal(number, signal.SIG_IGN)
     run_arguments = (args.allow_camera_input or args.script or args.report or args.seconds or args.max_frames
                      or args.helper_arg or args.windowed or args.region or args.rotation or args.scan_detectors
                      or args.presence_watcher or args.hold_start)

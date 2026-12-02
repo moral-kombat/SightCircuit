@@ -113,8 +113,12 @@ from the window's own size.
    which can be clicked after the result has been up for 3 seconds.
 
 Stop, closing the window or a signal during the run (SIGINT, SIGTERM, the
-SIGQUIT of Ctrl-\\, or the SIGHUP of a dropped SSH session or a closed
-terminal) ends the helper cleanly and still leaves the report. Neither of the
+SIGQUIT of Ctrl-\\, the SIGTSTP of Ctrl-Z, or the SIGHUP of a dropped SSH
+session or a closed terminal) ends the helper cleanly and still leaves the
+report; Ctrl-Z ends the window as SIGTERM does instead of suspending it. A
+further Ctrl-Z after the report is written, while the command is leaving,
+can still suspend the leaving process; nothing is shown or running by then,
+and `fg` lets it exit. Neither of the
 command's processes can leave a core file
 ([no core files](../reference/camera-helper.md#no-core-files); the report's
 `core_limit_zero` and `not_dumpable`). One launch is one run: a second run is a second

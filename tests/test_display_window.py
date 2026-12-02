@@ -439,6 +439,21 @@ class WindowTests(unittest.TestCase):
         self.assertEqual((window.final["reason"], window.final["window"]["ended_by"], FakeWorker.made),
                          ("confirmation_declined", "cancel_button", []))
 
+    def test_a_signal_before_start_is_cancelled_with_128_plus_the_signal_and_nothing_launched(self):
+        # Review of L12's third review, item 4: as the terminal path reports a signal at its question. Before, the
+        # window said status error, reason signal, exit 1.
+        for number, real in ((15, False), (2, True), (20, True)):
+            with self.subTest(signal=number, real_finish=real):
+                window = self.window(real_finish=real)
+                self.press(display_window.TEXT_COLOUR_STABLE)
+                window.signal_number, window.signal_count = number, window.signal_count + 1
+                self.advance(50)
+                final = window.final
+                self.assertEqual((final["status"], final["reason"], final["command"]["exit_code"],
+                                  final["window"]["ended_by"], final["window"]["started_ns"], FakeWorker.made),
+                                 ("cancelled", "signal", 128 + number, "signal", None, []))
+                self.assertTrue(window.leave)
+
     def test_the_boxes_questions_wait_for_the_display_and_are_all_asked_after_the_run(self):
         window, worker = self.started()
         self.advance(3000)

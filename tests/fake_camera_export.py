@@ -193,6 +193,9 @@ def main(argv=None):
         note("final", reason="invalid_arguments", exit_code=EXIT_INVALID_ARGUMENTS)
         return EXIT_INVALID_ARGUMENTS
     scenario = args.fake_scenario
+    if os.environ.get("FAKE_CAMERA_LAUNCH_FILE"):  # A test's hold: launched, not yet ready (nor armed), for a while.
+        Path(os.environ["FAKE_CAMERA_LAUNCH_FILE"]).write_text(str(os.getpid()))
+        time.sleep(float(os.environ.get("FAKE_CAMERA_LAUNCH_HOLD_SECONDS", "8")))
     # As the helper: no core file, said on stderr before any record or packet (``silent_exit`` writes nothing at all).
     if scenario != "silent_exit":
         note("protection", **(dict.fromkeys(coredump.FIELDS, False) if scenario == "unprotected"
@@ -226,6 +229,8 @@ def main(argv=None):
     echoed = dict(limits, max_frames=limits["max_frames"] + 1) if scenario == "wrong_limits" else limits
     build = dict(fake_export.BUILD, fake_pid=os.getpid()) if args.fake_report_pid else dict(fake_export.BUILD)
     emit(fake_export.encode(fake_export.ready_header(limits=echoed, cameras=cameras, build=build)))
+    if os.environ.get("FAKE_CAMERA_READY_FILE"):  # A test's marker: the ready packet is out, the export under way.
+        Path(os.environ["FAKE_CAMERA_READY_FILE"]).write_text(str(os.getpid()))
     if scenario == "stderr_noise":
         sys.stderr.write("plain text the helper should never write\n")
         sys.stderr.write("x" * 9000 + "\n")

@@ -18,6 +18,7 @@ here opens a camera, a bridge or a window, and nothing lifts a gate.
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
+import signal
 import sys
 
 from sightcircuit.camera import guide as guidance
@@ -42,6 +43,12 @@ RUN_MARGIN_SECONDS = camera_helper.LAUNCH_MARGIN_SECONDS + 20  # Beyond max_seco
 # From the Start click, when a helper whose worker died is gone by its own bound and the reader's watchdog.
 HELPER_GONE_MARGIN_SECONDS = camera_helper.LAUNCH_MARGIN_SECONDS
 WORKER_FLAG, WORKER_FD_FLAG = "--worker", "--worker-fd"
+# What a terminal sends the worker's process group beyond SIGINT, SIGTERM and SIGQUIT: the worker stays in its
+# window's group (a Ctrl-C or a hang-up to the group reaches it, as #142's endings need), so it takes these two like
+# SIGTERM around its run. It is launched with them blocked (the mask survives exec), so one that arrives before its
+# handlers are in is held, not acted on by default (a suspension, or an end without a report), and is delivered to
+# them once the run begins; they are blocked again after the run. What the worker launches inherits neither.
+WORKER_TERMINAL_SIGNALS = tuple(getattr(signal, name) for name in ("SIGHUP", "SIGTSTP") if hasattr(signal, name))
 INTERRUPTED_TEXT = "The run was interrupted. Please wait until the camera reader is certain to have ended"
 VALIDATION_SCALE = 0.06  # A four-second step is 0.24 s.
 VALIDATION_GUARD_SECONDS = 0.3
@@ -142,6 +149,7 @@ class Worker(window_worker.RunWorker):
 
     def __init__(self, spec, on_event, *, env=None, command=None, token=None):
         super().__init__(spec, on_event, env=env, token=token, name="camera-guide-worker",
+                         blocked_signals=WORKER_TERMINAL_SIGNALS,
                          command=[sys.executable, str(COMMAND), WORKER_FLAG] if command is None
                          else command, fd_flag=WORKER_FD_FLAG)
 

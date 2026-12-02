@@ -109,7 +109,19 @@ All of this is preparation. None of it opens the camera or shows anything.
    change must be rebuilt before its next use** as well, and is refused by
    name until it is (`contract_digest_mismatch`, before its export is
    launched; a helper built before work-order item L25 is version 2 or 1 and
-   is refused as `unsupported_version`). The helper's `--describe` record
+   is refused as `unsupported_version`). A headset window with a camera half
+   or a camera run (the canary, the alignment targets, L-D4 and L-D5 by
+   window) whose record would be granted asks the pinned helper's
+   `--describe` once before it opens and refuses such a helper by name there
+   (`contract_digest_mismatch`, nothing shown, the record unspent); with a
+   record that would not be granted (expired, for another step or layout,
+   already spent, a ledger that is not a writable directory, and the like) it
+   opens as before and Start refuses by name. Only a ledger that refuses the
+   write itself is found at Start, after that one offline `--describe`. The
+   synthetic boxes' window launches no helper. The
+   terminal's `--camera` keeps its order: the record is checked first, then
+   only `--describe` is launched and nothing is shown, so there a stale helper
+   still spends the record. The helper's `--describe` record
    names the revision it was built from (`build_commit`) and its contract
    digest (`contract_digest`), as the `build` of its `ready` packet does
    ([refusal by contract digest](../reference/camera-helper.md#refusal-by-contract-digest)).
@@ -1142,10 +1154,12 @@ ends with, whatever ended it (an unstarted end included, so a second launch
 needs a new `--report` path); a run that got past Start ends with that
 block in a report of its mode's schema even if the worker failed or gave
 none (`window_worker_failed`, `window_worker_ended_without_report`,
-`window_worker_report_invalid`). A signal (SIGINT, SIGTERM, SIGHUP or
-SIGQUIT) stops the run, writes the report as soon as the run's own report
-is in, and leaves without waiting for Close; a second signal ends the
-worker at once. `--window` needs `--report` and takes no `--cue`,
+`window_worker_report_invalid`). A signal (SIGINT, SIGTERM, SIGHUP, SIGQUIT
+or the SIGTSTP of Ctrl-Z) stops the run, writes the report as soon as the
+run's own report is in, and leaves without waiting for Close; a second signal
+ends the worker at once. A further Ctrl-Z after the report is written, while
+the command is leaving, can still suspend the leaving process; nothing is
+shown or running by then, and `fg` lets it exit. `--window` needs `--report` and takes no `--cue`,
 `--key-marks` or `--mark-labels`.
 
 The synthetic boxes (L-D3), with the panel's record staged as above:

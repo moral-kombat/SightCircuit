@@ -456,6 +456,8 @@ class Prepared:
     cues: tuple
     step: object
     layout_id: object
+    # The run's scope as ``execute`` builds it (a new, unconsulted ``RunScope`` per call); None for the validation.
+    make_scope: object = None
 
 
 def window_ended(report, window_stop, confirmed_by):
@@ -645,7 +647,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
         finally:
             session.stop()
     cleanup = {"source_ok": source.cleanup_ok is True or stage._nothing_launched,
-               "bridge_ok": (stage._bridge_report or {}).get("cleanup_confirmed") is True}
+               "bridge_ok": camera_stage.bridge_cleanup_ok(stage._bridge_report, stage.client)}
     cleanup["ok"] = cleanup["source_ok"] and cleanup["bridge_ok"] and (watch is None or watch.cleanup_ok)
     try:
         report = stage.report() if invalid is None else None
@@ -733,7 +735,7 @@ def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, br
                 status = ("refused", str(error))  # The gate refused: the bridge was not launched.
                 client.withdraw()  # A refused run gives its scope back: nothing can start under it later.
                 command["refusal"] = scope_refusal(run_scope)
-    bridge_ok = (driver._bridge_report or {}).get("cleanup_confirmed") is True or driver.bridge_left_on_stop
+    bridge_ok = camera_stage.bridge_cleanup_ok(driver._bridge_report, client) or driver.bridge_left_on_stop
     cleanup = {"bridge_ok": bridge_ok, "ok": bridge_ok}
     try:
         report = driver.report()
@@ -1209,7 +1211,8 @@ def validate_window(flow, helper, bridge, standin):
     except ImportError:
         keys = PAIRED_PART if flow in display_guide.PAIRED_FLOWS else WINDOW_PART
         return {**dict.fromkeys(keys), "status": "error", "flow": flow, "ok": False, "reason": "window_needs_pyside6"}
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    # Forced, as camera_guide's validation forces it: whatever the environment names, nothing is put on a display.
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
     prepared = validation_prepared(flow)
     paired = flow in display_guide.PAIRED_FLOWS
     with tempfile.TemporaryDirectory(prefix="sightcircuit-camera-hud-paired-") as directory:
@@ -1951,6 +1954,27 @@ def prepare(parser, args):
                                                        **picture_options)
         return confirmation.confirm_on_terminal(limits, (camera_helper.LEFT_CAMERA,), notices=notices[1:])
 
+    def make_scope():
+        """The run's scope, built from exactly what the run is built from: the one ``execute`` asks, and the one the
+        headset window's pre-check asks without consuming (``RunScope.check``)."""
+        if synthetic:
+            # The boxes' record names the panel, the rows' the strip: a record for one never runs the other.
+            # The targets and the picture ask for their own steps: an L-D3 record never runs them, nor a B4
+            # or an L-D2 record anything but its own mode.
+            panel = args.synthetic_boxes or args.synthetic_targets or args.synthetic_picture
+            step = (TARGETS_STEP if args.synthetic_targets else PICTURE_STEP if args.synthetic_picture else
+                    SYNTHETIC_STEP)
+            return scope.RunScope(args.scope_record, args.manifest, runner=RUNNER, step=step, source=scope.SYNTHETIC,
+                                  seconds=args.seconds + SYNTHETIC_ALLOWANCE_SECONDS,
+                                  **({"hud_config": camera_stage.box_layout()} if panel else {}))
+        # The scope is asked for exactly what the stage is built from; each is compared with the
+        # record before anything is launched (the scope's steps 1 and 3, which consume nothing).
+        return scope.RunScope(args.scope_record, args.manifest, runner=RUNNER, step=args.step,
+                              source=scope.CAMERA_LEFT, seconds=args.seconds, hud_config=layout,
+                              region=list(region.fractions), rotation=region.rotation,
+                              alignment=None if alignment is None else alignment.report(),
+                              presence_watch=True)  # Always: the run holds the watch.
+
     def execute(recorded, *, window_stop=None, terminal=None, cue_output=None, confirmed_by=None, on_presented=None,
                 scopes=None):
         """The run itself, after the informed start: the scope verified and consumed, then the driver.
@@ -1967,16 +1991,7 @@ def prepare(parser, args):
         built, so that a caller whose run fails after it can still report it.
         """
         if synthetic:
-            # The boxes' record names the panel, the rows' the strip: a record for one never runs the other.
-            # The targets and the picture ask for their own steps: an L-D3 record never runs them, nor a B4
-            # or an L-D2 record anything but its own mode.
-            panel = args.synthetic_boxes or args.synthetic_targets or args.synthetic_picture
-            step = (TARGETS_STEP if args.synthetic_targets else PICTURE_STEP if args.synthetic_picture else
-                    SYNTHETIC_STEP)
-            run_scope = scope.RunScope(args.scope_record, args.manifest, runner=RUNNER, step=step,
-                                       source=scope.SYNTHETIC,
-                                       seconds=args.seconds + SYNTHETIC_ALLOWANCE_SECONDS,
-                                       **({"hud_config": camera_stage.box_layout()} if panel else {}))
+            run_scope = make_scope()
             if scopes is not None:
                 scopes.append(run_scope)
             stop = RecordedStop(recorded, window_stop)
@@ -1987,13 +2002,7 @@ def prepare(parser, args):
                                         image_id=image_id, mode=mode,
                                         on_presented=on_presented and (lambda: on_presented("first_presented")))
         else:
-            # The scope is asked for exactly what the stage is built from; each is compared with the
-            # record before anything is launched (the scope's steps 1 and 3, which consume nothing).
-            run_scope = scope.RunScope(args.scope_record, args.manifest, runner=RUNNER, step=args.step,
-                                       source=scope.CAMERA_LEFT, seconds=args.seconds, hud_config=layout,
-                                       region=list(region.fractions), rotation=region.rotation,
-                                       alignment=None if alignment is None else alignment.report(),
-                                       presence_watch=True)  # Always: the run holds the watch.
+            run_scope = make_scope()
             if scopes is not None:
                 scopes.append(run_scope)
             with relayed_stop(recorded, window_stop) as stop:
@@ -2010,7 +2019,8 @@ def prepare(parser, args):
 
     return Prepared(mode=mode, blocks=blocks, kind=kind, notices=notices, bounds=bounds, ask=ask_on_terminal,
                     execute=execute, synthetic=synthetic, seconds=args.seconds, cues=tuple(cues if not synthetic else ()),
-                    step=None if synthetic else args.step, layout_id=None if synthetic else layout.layout_id)
+                    step=None if synthetic else args.step, layout_id=None if synthetic else layout.layout_id,
+                    make_scope=make_scope)
 
 
 def paired_camera(parser, args):
@@ -2064,26 +2074,89 @@ def paired_camera(parser, args):
     return config
 
 
-def paired_pins(parser, manifest_path, record_path):
+# What may end the pre-window check of a camera window as a cancellation (SIGINT raises KeyboardInterrupt already).
+PRE_WINDOW_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGQUIT", "SIGHUP", "SIGTSTP")
+                           if hasattr(signal, name))
+
+
+def window_helper_check(parser, args, prepared, flow, camera):
+    """The camera windows' check of the pinned helper, the last thing before the window opens.
+
+    For a window with a camera half (the canary, the targets) or a camera run
+    (L-D4, L-D5), and only if the scope record would be granted now
+    (``RunScope.check`` on the scope the run will ask, which consumes and
+    writes nothing): the pinned helper's file digest against the manifest's
+    pin, then its ``--describe`` (offline: no camera, no SteamVR call) against
+    this checkout's contract digest, a usage error otherwise
+    (``pinned_helper_preflight``). With a record that would not be granted,
+    or none, nothing is launched here: the window opens and Start refuses by
+    name, as before. A signal while the describe runs ends its group
+    (``described_contract_digest``) and returns a ``cancelled`` report with
+    exit 128 + the signal; None otherwise.
+    """
+    if camera is not None:
+        helper, pin, what = camera.helper, camera.helper_sha256, "the camera half"
+    elif flow in (display_guide.FLOW_L_D4, display_guide.FLOW_L_D5):
+        helper, pin, what = pinned(manifest.CAMERA_HELPER), None, "the camera run"
+    else:
+        return None  # The synthetic boxes' window launches no helper.
+    if prepared.make_scope().check() is not None:
+        return None
+    previous = {number: signal.signal(number, guard.stop_on_signal) for number in PRE_WINDOW_SIGNALS}
+    try:
+        if pin is None:
+            pin = paired_pins(parser, args.manifest, args.scope_record, what)[0]
+        pinned_helper_preflight(parser, helper, pin, what)
+    except guard.CANCELLATION as error:
+        report = refused_before_start(prepared.mode, "signal", prepared.blocks, prepared.kind)
+        report.update(status="cancelled")
+        report["command"]["exit_code"] = 128 + guard.signal_number(error)
+        return report
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+    return None
+
+
+def pinned_helper_preflight(parser, helper, pinned_sha256, what):
+    """Before any window and before the record is spent: the helper must be the one the record's manifest pins (its
+    file digest, compared first, so that no other binary is ever executed), and that helper's ``--describe`` must
+    state this checkout's contract digest. ``parser.error`` otherwise: a usage error, nothing shown, the record
+    unspent. The launch-time checks (the source's digest, the stage's or the run's contract prefetch) stay."""
+    try:
+        path = camera_helper.helper_path(helper)
+    except SightCircuitError as error:
+        parser.error(f"{what}: {error}")
+    if camera_helper.helper_digest(path) != pinned_sha256:
+        parser.error(f"{what}: helper_digest_mismatch (the helper is not the one the manifest pins; nothing was run)")
+    stated, detail = camera_helper.described_contract_digest(path)  # The pinned helper's --describe, and only it.
+    from sightcircuit.camera import native
+    if stated != native.contract_digest():
+        parser.error(f"{what}: {camera_helper.CONTRACT_DIGEST_MISMATCH} ({detail}); rebuild the helper from this "
+                     "checkout before its next use")
+
+
+def paired_pins(parser, manifest_path, record_path, what="the camera half"):
     """``(helper_sha256, watcher_sha256)`` from the checkpoint manifest at ``manifest_path``, whose bytes must hash
-    to the ``manifest_sha256`` of the scope record at ``record_path``; ``parser.error`` otherwise."""
+    to the ``manifest_sha256`` of the scope record at ``record_path``; ``parser.error`` otherwise (named ``what``).
+    Nothing is consumed: the record is read, not verified, and the scope verifies it again at the run."""
     record, refusal = scope.read_record(record_path)
     if record is None:
-        parser.error(f"the camera half: {refusal}")
+        parser.error(f"{what}: {refusal}")
     try:
         with Path(manifest_path).open("rb") as source:
             data = source.read(manifest.MAX_MANIFEST_BYTES + 1)
     except OSError:
-        parser.error("the camera half: the checkpoint manifest cannot be read")
+        parser.error(f"{what}: the checkpoint manifest cannot be read")
     if hashlib.sha256(data).hexdigest() != record.get("manifest_sha256"):
-        parser.error("the camera half: scope_manifest_digest_mismatch (the manifest is not the one the record binds)")
+        parser.error(f"{what}: scope_manifest_digest_mismatch (the manifest is not the one the record binds)")
     try:
         camera = json.loads(data).get(manifest.CAMERA_GROUP)
         digests = (camera.get(manifest.CAMERA_HELPER), camera.get(manifest.PRESENCE_WATCHER))
     except (ValueError, AttributeError, RecursionError):
         digests = (None, None)
     if not all(type(value) is str and len(value) == 64 for value in digests):
-        parser.error("the camera half: the manifest records no digest for the camera helper and the presence watcher")
+        parser.error(f"{what}: the manifest records no digest for the camera helper and the presence watcher")
     return digests
 
 
@@ -2174,6 +2247,9 @@ def main(argv=None):
                 parser.error(f"{error}: --window drives --synthetic-boxes, --synthetic-picture and --synthetic-targets "
                              "(each of the last two with its camera run), and --camera --step L-D4 or L-D5 on the box "
                              "panel")
+            cancelled = window_helper_check(parser, args, prepared, flow, camera)
+            if cancelled is not None:
+                return emit(args, cancelled, False)  # Before the window: nothing ran, the record is unspent.
             # The headset window (item L20): its Start in place of the typed answer, the same run in a worker.
             report = run_in_window(args, prepared, flow, worker_arguments(raw, flow), hold, camera)
             return emit(args, report, True)  # The window always saves the report it ends with, its block in it.

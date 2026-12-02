@@ -193,7 +193,7 @@ class RunWorker:
     """
 
     def __init__(self, spec, on_event, *, command, env=None, token=None, name="window-worker", fd_flag="--worker-fd",
-                 labelled_events=None, new_session=False):
+                 labelled_events=None, new_session=False, blocked_signals=()):
         self.spec, self.on_event = spec, on_event
         self.env = dict(os.environ, **(env or {}))
         self.command, self.name, self.fd_flag = list(command), name, fd_flag
@@ -201,6 +201,9 @@ class RunWorker:
         self.labelled_events = dict(labelled_events or {})
         # In a session of its own, the worker and what it launches can be killed as one group (``kill``).
         self.new_session = new_session
+        # Signals the worker starts with blocked (the calling thread's mask, which the child keeps across exec): the
+        # worker unblocks them once it can take them (``guided_run.WORKER_TERMINAL_SIGNALS``).
+        self.blocked_signals = tuple(blocked_signals)
         self.token = secrets.token_hex(16) if token is None else token
         self.process = self.thread = None
         self.unexpected_lines = 0
@@ -209,6 +212,7 @@ class RunWorker:
 
     def start(self):
         read_fd, write_fd = os.pipe()
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, self.blocked_signals) if self.blocked_signals else None
         try:
             self.process = subprocess.Popen([*self.command, self.fd_flag, str(read_fd)], stdin=subprocess.PIPE,
                                             stdout=subprocess.PIPE, text=True, bufsize=1, env=self.env,
@@ -218,6 +222,8 @@ class RunWorker:
             raise
         finally:
             os.close(read_fd)
+            if mask is not None:  # This thread's own mask again: the window takes these signals as before.
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
         os.write(write_fd, json.dumps({"token": self.token, "window_pid": os.getpid()}).encode() + b"\n")
         os.close(write_fd)
         self._send(self.spec)

@@ -833,7 +833,15 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                                       late_events=self.late_events, paired=self.paired)
 
         def finish_unstarted(self, reason, ended_by):
-            self.final = config.finish(config.unstarted(reason), self.block(ended_by), None)
+            report = config.unstarted(reason)
+            if ended_by == flows.ENDED_SIGNAL and self.signal_number is not None and isinstance(report, dict):
+                # As the terminal path reports a signal at its confirmation: cancelled, 128 + the signal, the record
+                # not spent. Nothing was launched from the window; before it opened, a camera window whose record would
+                # be granted had the pinned helper's --describe run once, offline, and its record read and checked.
+                report = dict(report, status="cancelled")
+                if isinstance(report.get("command"), dict):
+                    report["command"] = dict(report["command"], exit_code=128 + int(self.signal_number))
+            self.final = config.finish(report, self.block(ended_by), None)
             self.show_phase(PHASE_RESULT)
 
         def finish_run(self, ended_by=None, reason=None):
@@ -870,7 +878,10 @@ def run_window(config, *, size=None):
     def note(number, _frame):  # Taken up on the window's next tick: the run is stopped, the report kept.
         window.signal_number = number
         window.signal_count += 1
-    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"):  # SIGQUIT as the terminal path takes it since #128.
+    # SIGQUIT as the terminal path takes it since #128, and SIGTSTP (Ctrl-Z) as it does since #137: suspended, the
+    # window could not be stopped while the display worker, in a session of its own, kept the panel up. A Ctrl-Z
+    # ends the run as SIGTERM does (the panel comes down, the report is written, exit 148).
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGTSTP"):
         if hasattr(signal, name):
             previous[getattr(signal, name)] = signal.signal(getattr(signal, name), note)
     try:

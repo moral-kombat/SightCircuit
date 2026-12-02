@@ -86,7 +86,7 @@ from ..detection import POC_THRESHOLD
 from ..frame import Detection
 from ..gates import LIVE_CAMERA_INPUT
 from ..observed_frames import BRIDGE_COUNTS, MAX_ACKNOWLEDGEMENTS, ObservedFrameClient
-from ..overlay import BRIDGE_INPUT_POLL_NS, CLOSE_REPORT_FIELDS, rgba_from_bgr
+from ..overlay import BRIDGE_INPUT_POLL_NS, CLOSE_REPORT_FIELDS, bridge_ended_cleanly, rgba_from_bgr
 from ..pipeline import PERCENTILE_METHOD, TIMINGS, Pipeline, TimingSample
 from ..runtime.manifest import CAMERA_HELPER as PINNED_HELPER
 from ..runtime.manifest import PRESENCE_WATCHER as PINNED_WATCHER
@@ -553,6 +553,26 @@ def bridge_retired_itself(report, client):
         return False
     return client.validation_only or all(native.get(name) is True for name in (
         "hide_returned_ok", "clear_texture_returned_ok", "destroy_returned_ok"))
+
+
+def bridge_cleanup_ok(report, client):
+    """What a report's ``cleanup.bridge_ok`` states: the bridge's teardown is confirmed. Either the client confirmed it
+    (``cleanup_confirmed``: this side's stop, a clean reap and the native report's cleanup), or the bridge left by
+    itself, before this side ever asked it to stop (the close report's ``stop_requested`` false), with no failure of
+    the client's own (its error, if any, only the pipe closing under a write as the bridge went:
+    ``writer_lost_bridge``), and its own final report shows a clean, paced retirement (``bridge_retired_itself``): for
+    example a bridge ended by a signal from outside. After a failure of the client's own (its writer, its listener)
+    the bridge is not confirmed by this: that error leaves this side's teardown unconfirmed. Nothing here says why
+    the run ended: a bridge that left first still fails or cancels the run by its own rules (``_excused``)."""
+    # Beside ``bridge_retired_itself``, what ``cleanup_confirmed`` also asks, from the same checks: the overlay's own
+    # clean end apart from this side's stop (``overlay.bridge_ended_cleanly``: reaped, both transport threads stopped,
+    # nothing forced, the native cleanup), and the client's own layout comparison (``layout_confirmed``, set by its
+    # ``close`` from the comparison that feeds ``cleanup_confirmed``).
+    report = report or {}
+    own_failure = bool(getattr(client, "error", None)) and getattr(client, "writer_lost_bridge", False) is not True
+    return report.get("cleanup_confirmed") is True or (
+        report.get("stop_requested") is False and not own_failure and bridge_ended_cleanly(report)
+        and getattr(client, "layout_confirmed", None) is True and bridge_retired_itself(report, client))
 
 
 # The view of a stage that states none (the strip from the whole frame, unturned, no alignment, no watch), as a
@@ -1547,7 +1567,7 @@ class CameraHudStage:
                                                   if hasattr(client, "visibility_latency") else None)
         source_ok = source_report.get("cleanup_ok") is True or self._nothing_launched
         # Confirmed by the client, or the bridge retired itself cleanly on the signal that ended the run.
-        bridge_ok = bridge is not None and (bridge.get("cleanup_confirmed") is True or self._excused())
+        bridge_ok = bridge is not None and (bridge_cleanup_ok(bridge, client) or self._excused())
         expiry = self._expiry(client.validation_only)
         expiry["events"] = report_value(expiry["events"], withheld)
         report = {

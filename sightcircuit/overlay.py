@@ -234,10 +234,24 @@ def bridge_closed_cleanly(report):
     exit 0 and cleanup. A missing field is a failure. It is software cleanup,
     never physical display recovery.
     """
+    return bridge_ended_cleanly(report) and report.get("error") is None
+
+
+def bridge_ended_cleanly(report):
+    """The parts of ``bridge_closed_cleanly`` that do not depend on this side having asked for the stop.
+
+    The helper reaped with exit 0, both transport threads stopped, nothing
+    forced, and the native final report claiming exit 0 and cleanup. What it
+    leaves out is the client's own error, which a bridge that left first
+    (ended by a signal from outside, before this side's stop) gives this side's
+    next write. ``bridge_closed_cleanly`` is this and no error; a caller that
+    judges a bridge that left by itself (``camera_stage.bridge_cleanup_ok``)
+    uses this, so the two cannot drift. A missing field is a failure.
+    """
     native = report.get("native_report") or {}
     return (report.get("worker_reaped") is True and _zero(report.get("worker_exit_code")) and
             report.get("transport_threads_stopped") is True and report.get("forced_termination") is False and
-            report.get("error") is None and native.get("cleanup_ok") is True and _zero(native.get("exit_code")))
+            native.get("cleanup_ok") is True and _zero(native.get("exit_code")))
 
 
 @dataclass(frozen=True)

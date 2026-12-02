@@ -652,6 +652,101 @@ class RefusalTests(ScopeCase):
         self.assertEqual(self.ledger(), [])
 
 
+class CheckWithoutConsumingTests(RefusalTests):
+    """Review of #150, F1 and G1: ``RunScope.check`` runs every check ``_verify`` runs before ``_consume`` (the same code)
+    and then looks at the ledger as ``_consume`` would find it, and gives the same refusal, writing and consuming
+    nothing. Every case of ``RefusalTests`` runs again here, the check first: its answer is the refusal the permit then
+    gives, by name (a spent run id and a ledger that is a file included), and the record and the ledger are byte for
+    byte as they were, with nothing created."""
+
+    def snapshot(self, run):
+        ledger = Path(scope.ROOT) / scope.LEDGER
+        entries = ({entry.name: entry.read_bytes() for entry in ledger.iterdir()} if ledger.is_dir()
+                   else ledger.read_bytes() if ledger.exists() else None)
+        try:
+            record = Path(run.record_path).read_bytes()
+        except (OSError, TypeError, ValueError):
+            record = None
+        return entries, record
+
+    def assert_refused(self, run, reason, *, consumed=False):
+        before = self.snapshot(run)
+        self.assertEqual(run.check(), reason)
+        self.assertEqual(run.check(), reason)  # Asked twice, the same.
+        self.assertEqual((run.status, run.refusal, run.consumed), ("not_consulted", None, False))
+        self.assertEqual(self.snapshot(run), before)
+        super().assert_refused(run, reason, consumed=consumed)
+
+    def test_a_check_on_a_fresh_checkout_creates_no_ledger_and_the_first_run_is_then_permitted(self):
+        ledger = Path(scope.ROOT) / scope.LEDGER
+        self.assertFalse(os.path.lexists(ledger))
+        path, record = self.staged()
+        run = self.run_scope(path)
+        self.assertIsNone(run.check())
+        self.assertFalse(os.path.lexists(ledger))  # Looked at, not made.
+        self.assertIs(run.permit(scope.HUD_OUTPUT), True)
+        self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
+
+    def test_the_ledgers_answers_by_looking(self):
+        # The spent run id (an entry, or a dangling link where the entry would be) and a ledger the process may not
+        # write to; what only a write can show is left to the permit.
+        path, record = self.staged()
+        ledger = Path(scope.ROOT) / scope.LEDGER
+        ledger.mkdir(parents=True)
+        (ledger / f"{record['run_id']}.json").symlink_to(ledger / "nowhere")
+        self.assertEqual(self.run_scope(path).check(), "scope_run_id_used")
+        (ledger / f"{record['run_id']}.json").unlink()
+        self.assertIsNone(self.run_scope(path).check())
+        with mock.patch.object(scope.os, "access", return_value=False):
+            self.assertEqual(self.run_scope(path).check(), "scope_ledger_unavailable")
+        ledger.rmdir()
+        with mock.patch.object(scope.os, "access", return_value=False):  # The ancestor it would be made under.
+            self.assertEqual(self.run_scope(path).check(), "scope_ledger_unavailable")
+        self.assertFalse(os.path.lexists(ledger))
+
+    def test_a_check_then_the_permit_consumes_exactly_once(self):
+        path, record = self.staged()
+        run = self.run_scope(path)
+        self.assertIsNone(run.check())
+        self.assertEqual((self.ledger(), run.status), ([], "not_consulted"))
+        self.assertIs(run.permit(scope.HUD_OUTPUT, run), True)
+        self.assertEqual((self.ledger(), run.consumed), ([f"{record['run_id']}.json"], True))
+
+    def test_a_check_alone_leaves_the_record_to_the_run_that_asks(self):
+        path, record = self.staged()
+        for _ in range(3):
+            self.assertIsNone(self.run_scope(path).check())
+        self.assertEqual(self.ledger(), [])
+        self.assertIs(self.run_scope(path).permit(scope.HUD_OUTPUT), True)
+        self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
+
+    def test_a_check_never_grants_and_the_permit_verifies_in_full_after_it(self):
+        # A passing check, then the checkout moves: the permit on the same scope verifies again and refuses.
+        path, _ = self.staged()
+        run = self.run_scope(path)
+        self.assertIsNone(run.check())
+        (self.root / "untracked.txt").write_text("left behind\n")
+        self.assertIs(run.permit(scope.HUD_OUTPUT), False)
+        self.assertEqual((run.refusal, run.consumed, self.ledger()), ("scope_manifest_not_verified", False, []))
+        (self.root / "untracked.txt").unlink()
+        # A refusing check, then the cause goes: the permit on the same scope verifies again and grants.
+        path, record = self.staged()
+        run = self.run_scope(path)
+        (self.root / "untracked.txt").write_text("left behind\n")
+        self.assertEqual(run.check(), "scope_manifest_not_verified")
+        (self.root / "untracked.txt").unlink()
+        self.assertIs(run.permit(scope.HUD_OUTPUT), True)
+        self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
+
+    def test_check_and_verify_share_one_implementation(self):
+        import inspect
+        source = inspect.getsource(scope.RunScope)
+        self.assertEqual(source.count("def _checks("), 1)
+        self.assertIn("refusal = self._checks()", inspect.getsource(scope.RunScope._verify))
+        self.assertIn("._checks()", inspect.getsource(scope.RunScope.check))
+        self.assertNotIn("_consume(", inspect.getsource(scope.RunScope._checks))
+        self.assertNotIn("_consume(", inspect.getsource(scope.RunScope.check))
+
 class OutputSiteTests(ScopeCase):
     """The output site: only the literal True of a verifying record's scope permits, and before any launch."""
 
