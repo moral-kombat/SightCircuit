@@ -934,7 +934,9 @@ opens, from bytes that must hash to the scope record's `manifest_sha256`;
 not covered: a record and a manifest swapped together before the window and
 both put back for Start, since the window trusts the record file it reads
 then and the display worker tells it nothing of the record it consumed), handed through the worker to `camera_recognize.recognize`, which
-refuses a file that differs at the launch. The pinned helper's `--describe` runs after the
+refuses a file that differs at the launch. Before the window opens, with a record that would be granted, the
+pinned helper is checked once as below ("The camera windows' helper check before the window"). At the launch,
+the pinned helper's `--describe` runs after the
 watcher's digest check and before the watcher's launch, and a helper of another contract digest is refused
 (`contract_digest_mismatch`) before anything else is launched; the helper is rebuilt on the Frame first. Its report
 is the recognition report (its frame, `new_report` and `write_report`, now
@@ -1004,16 +1006,28 @@ naming why (`window_worker_failed`, with the scope the run had built;
 `window_worker_not_launched`). The window always saves its report. A signal
 to the window (SIGQUIT and SIGTSTP included) writes the report as soon as the run's is in
 and leaves without Close; a closed window or a signal is reported by its own
-reason (`window_closed`, `signal`), with exit 128 plus the signal. Ctrl-Z on the
+reason (`window_closed`, `signal`), with exit 128 plus the signal. That exit
+holds for one signal: a second signal during the take-down (Ctrl-Z twice,
+Ctrl-Z then Ctrl-C, Ctrl-Z then a hang-up) makes the window end the worker
+with SIGTERM, and the report is then the worker's own `cancelled` with exit
+143. Ctrl-Z on the
 terminal that runs `--window` therefore ends the run as SIGTERM does (the panel
 comes down, the report is written, exit 148) instead of suspending the window
 while the display worker, in a session of its own, keeps the panel up; the
 camera half's worker (`camera_guide --worker`), which stays in the terminal's
 process group so that a Ctrl-C or a hang-up to the group reaches it, takes
-SIGHUP and SIGTSTP like SIGTERM and ends its run with its report. A signal
-before Start is `cancelled` with reason `signal` and exit 128 plus the signal,
-as at the terminal's question, with nothing launched and the record not
-consulted. When the run's cleanup is not confirmed,
+SIGHUP and SIGTSTP like SIGTERM and ends its run with its report. The window
+launches that worker with SIGHUP and SIGTSTP blocked (the mask survives exec),
+so one that arrives before its handlers are in is held and delivered to them,
+never acted on by default; the worker unblocks them when its run begins and
+puts its launch mask back after it, and what it launches (the helper, the
+watcher, a describe) starts with neither blocked nor ignored. A signal before
+Start is `cancelled` with reason `signal` and exit 128 plus the signal, as at
+the terminal's question, and the record is not spent. In the synthetic boxes'
+window nothing has been launched by then. In a camera window (the canary, the
+targets, L-D4 and L-D5) whose record would be granted, the pinned helper's
+`--describe` has already run once and ended before the window opened, and
+the record has been read and checked, not spent (see below). When the run's cleanup is not confirmed,
 the window asks whether the panel is gone and keeps the watch. The parser
 takes no abbreviations (`allow_abbrev=False`), so the worker's command line
 is the window's less its exact options.
@@ -1118,6 +1132,28 @@ presence watcher (`presence_watcher_not_found` and the like), the helper's lock 
 label. The helper's supervision waits `ATTACH_SECONDS` (the bridge's ready
 wait plus 5 s) for the pipeline to attach, because the pipeline starts the
 bridge first; a bridge that takes six seconds no longer ends the run.
+
+**The camera windows' helper check before the window.** In a window with a
+camera half (the canary, the targets) or a camera run (L-D4 and L-D5 by
+window), after every usage refusal and the detector check, the command asks
+the scope the run will ask (the same step, source, seconds with the
+allowance, layout, region, rotation, alignment and watch) whether its record
+would be granted now (`RunScope.check`: every check `permit` makes before
+the record is spent, the same code, which writes and consumes nothing and is
+never a grant; `permit` verifies in full again at Start). Only if it would
+be is the pinned helper checked, the last thing before the window opens: its
+file digest against the manifest's pin first, so that no other binary is
+executed, then its `--describe` once, offline (no camera, no SteamVR call;
+the same call the preparation makes by hand), against this checkout's
+contract digest. Another digest is a usage error (`helper_digest_mismatch`,
+`contract_digest_mismatch`), nothing shown and the record unspent. A signal
+while the describe runs (SIGINT, SIGTERM, SIGQUIT, SIGHUP, SIGTSTP) ends the
+describe's group and the command, `cancelled` with exit 128 plus the
+signal, before the window. With a record that would not be granted, or
+none, nothing is launched before the window and Start refuses by name, as
+before this check existed. The terminal's `--camera` does not make this
+check: its record is checked and spent first (#145), and a stale helper
+there still spends it.
 
 **The target label's intervals.** With `--target-label` the stage keeps that
 label's display intervals in a budget of their own (128) and every other

@@ -66,6 +66,7 @@ answer is read here, and none creates a record: ``write_record`` is called
 only by ``scripts/stage_scope_record.py``, which is not an operator command.
 """
 from datetime import datetime, timedelta, timezone
+import copy
 import hashlib
 import json
 import math
@@ -548,7 +549,32 @@ class RunScope:
         self.pins = {}  # Checkout-relative path -> the digest the manifest recorded, for ``PINNED_BINARIES``.
         self._holders = {}  # use -> the id of the object it was granted to.
 
+    def check(self):
+        """The refusal ``permit`` would give now, or None, without consuming or granting anything.
+
+        Every check of ``_verify`` before the record is spent (``_checks``, the
+        same code), run on a copy of this scope: no ledger entry is written,
+        nothing on this scope changes, and it is never a grant. ``permit`` still
+        runs the whole ``_verify``, the checks again and then ``_consume``. Any
+        exception is ``scope_verification_failed``, as in ``permit``.
+        """
+        try:
+            return copy.copy(self)._checks()
+        except Exception:
+            return "scope_verification_failed"
+
     def _verify(self):
+        refusal = self._checks()
+        if refusal is not None:
+            return refusal
+        refusal = _consume(ROOT, self.record)
+        # Spent when the ledger took the entry, even if writing its text then failed.
+        self.consumed = refusal is None or (
+            refusal == "scope_ledger_unavailable" and (Path(ROOT) / LEDGER / f"{self.record['run_id']}.json").exists())
+        return refusal
+
+    def _checks(self):
+        """Every check of the record before it is spent, in ``_verify``'s order; the refusal or None."""
         if type(self.runner) is not str or self.runner != RUNNER:
             return "scope_runner_not_permitted"
         if type(self.source) is not str or self.source not in USES:
@@ -605,11 +631,7 @@ class RunScope:
         if verification["status"] != "verified" or verification["commit"] != record["revision"]:
             return "scope_manifest_not_verified"
         self.pins = facts["pins"]
-        refusal = _consume(ROOT, record)
-        # Spent when the ledger took the entry, even if writing its text then failed.
-        self.consumed = refusal is None or (
-            refusal == "scope_ledger_unavailable" and (Path(ROOT) / LEDGER / f"{record['run_id']}.json").exists())
-        return refusal
+        return None
 
     def remaining_seconds(self):
         """The run's seconds not yet used, counted from the grant; None before it."""

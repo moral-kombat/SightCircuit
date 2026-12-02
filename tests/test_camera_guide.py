@@ -890,6 +890,37 @@ class WorkerMainTests(unittest.TestCase):
                                        GatedLines(spec, lines, gate), out)
         return code, [json.loads(line) for line in out.getvalue().splitlines()]
 
+    def test_what_the_run_launches_takes_sighup_and_sigtstp_by_default_and_the_launch_mask_comes_back(self):
+        # Review of #150, F2: the window launches the worker with SIGHUP and SIGTSTP blocked; the worker takes them by
+        # its own handlers during the run, and a process the run launches (a helper, a watcher, a describe) starts
+        # with neither blocked nor ignored, so the default actions apply to it (it is ended by group in any case).
+        # After the run the worker's mask is the launch mask again. Here this process stands in for the launched
+        # worker: its own mask is set as the window sets the worker's.
+        import signal
+        import subprocess
+        from sightcircuit.runtime import guard
+        seen = {}
+        handlers = {number: signal.getsignal(number) for number in command.WORKER_TERMINAL_SIGNALS}
+
+        def recognize(helper, limits, cameras, **options):
+            status = subprocess.run(["cat", "/proc/self/status"], capture_output=True, text=True).stdout
+            fields = dict(line.split(":\t", 1) for line in status.splitlines() if ":\t" in line)
+            seen.update({name: int(fields[name], 16) for name in ("SigBlk", "SigIgn")})
+            seen["handlers"] = {number: signal.getsignal(number) for number in command.WORKER_TERMINAL_SIGNALS}
+            return camera_recognize.new_report("recognize")
+        bits = sum(1 << (int(number) - 1) for number in command.WORKER_TERMINAL_SIGNALS)
+        before = signal.pthread_sigmask(signal.SIG_BLOCK, command.WORKER_TERMINAL_SIGNALS)
+        try:
+            code, records = self.run_worker(recognize)
+            after = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, before)
+        self.assertEqual(code, 0)
+        self.assertEqual((seen["SigBlk"] & bits, seen["SigIgn"] & bits), (0, 0))  # The child: neither.
+        self.assertTrue(all(handler is guard.stop_on_signal for handler in seen["handlers"].values()))
+        self.assertLessEqual(set(command.WORKER_TERMINAL_SIGNALS), set(after))  # The launch mask, back.
+        self.assertEqual({number: signal.getsignal(number) for number in command.WORKER_TERMINAL_SIGNALS}, handlers)
+
     def test_the_device_run_uses_the_named_detector_never_the_scripted_one(self):
         seen = {}
 

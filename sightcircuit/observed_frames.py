@@ -337,6 +337,9 @@ class ObservedFrameClient(OverlayClient):
         # Whether the writer's failure was only the bridge having gone (the pipe closed under a write), not a failure
         # of this side's own (a listener, a packet): ``camera_stage.bridge_cleanup_ok`` reads it.
         self.writer_lost_bridge = False
+        # After ``close``: whether the bridge's own record of its layout is the one this client named (True when the
+        # client named none); ``camera_stage.bridge_cleanup_ok`` holds a bridge that left by itself to it as well.
+        self.layout_confirmed = None
         self.take_downs = self.shows = self.keepalives = 0
         self.first_frame = None  # The bridge's first-frame line, with ``read_ns``.
         # When the bridge was launched (the output bound's origin, set just after the deadline) and when its ready line
@@ -729,14 +732,16 @@ class ObservedFrameClient(OverlayClient):
                 else:
                     mode_ok = (native.get("mode") == FIXED_HUD_MODE and native.get("hide_returned_ok") is True and
                                native.get("clear_texture_returned_ok") is True and native.get("destroy_returned_ok") is True)
+                self.layout_confirmed = True
                 if self._layout is not None:
                     # The bridge's own record of the layout it was pinned to must be the one this client named.
                     layout_id, layout_digest = self._layout.layout_id, config_digest(self._layout)
                     block = native.get("validation_layout" if self.validation_only else "fixed_hud")
                     block = block if type(block) is dict else {}
-                    mode_ok = mode_ok and (
+                    self.layout_confirmed = (
                         (block.get("config_id"), block.get("config_digest"), block.get("width"), block.get("height"))
                         == (layout_id, layout_digest, self._layout.width_px, self._layout.height_px))
+                    mode_ok = mode_ok and self.layout_confirmed
                     report.update(layout_id=layout_id, layout_digest=layout_digest)
                 report.update(
                     started=started, mode=self.bridge_mode(), frames_submitted=self.frames_submitted,

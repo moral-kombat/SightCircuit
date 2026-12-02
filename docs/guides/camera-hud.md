@@ -101,9 +101,11 @@ All of this is preparation. None of it opens the camera or shows anything.
    launched; a helper built before work-order item L25 is version 2 or 1 and
    is refused as `unsupported_version`). A headset window with a camera half
    or a camera run (the canary, the alignment targets, L-D4 and L-D5 by
-   window) asks the pinned helper's `--describe` first and refuses such a
-   helper by name before it opens (`contract_digest_mismatch`, nothing shown,
-   the record unspent); the synthetic boxes' window launches no helper. The
+   window) whose record would be granted asks the pinned helper's
+   `--describe` once before it opens and refuses such a helper by name there
+   (`contract_digest_mismatch`, nothing shown, the record unspent); with a
+   record that would not be granted it opens as before and Start refuses by
+   name. The synthetic boxes' window launches no helper. The
    terminal's `--camera` keeps its order: the record is checked first, then
    only `--describe` is launched and nothing is shown, so there a stale helper
    still spends the record. The helper's `--describe` record

@@ -2305,13 +2305,23 @@ class SignalTests(DeviceModeCase):
         self.assert_a_terminal_run_ended_cleanly(report, calls, pid, signal.SIGTSTP)
         self.assertEqual(report["bridge"]["final_report"]["exit_code"], 0)
 
-    def assert_nothing_left(self, pid, marker):
-        """No process of the run is left, running or stopped: the command, and anything whose command line names the
-        run's own files (its workers, the bridge, the helper and the watcher are given them or are under the fixture)."""
+    def assert_nothing_left(self, pid):
+        """No process of the run is left, running or stopped (review of #150, F4): the command itself; any process in
+        its process group (the job the shell made of it, which holds the camera half's worker); and any process
+        whose command line names the fixture's base directory (the display worker in its own session, the bridge,
+        the helper and the watcher, all run from the fixture's checkout or its out directory)."""
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
-        left = subprocess.run(["pgrep", "-f", marker], capture_output=True, text=True).stdout.split()
-        self.assertEqual([process for process in left if int(process) != os.getpid()], [])
+        base = str(self.out.parent)
+        listed = subprocess.run(["ps", "-eo", "pid=,pgid=,stat=,args="], capture_output=True, text=True).stdout
+        left = []
+        for line in listed.splitlines():
+            fields = line.split(None, 3)
+            if len(fields) < 4 or int(fields[0]) == os.getpid():
+                continue
+            if int(fields[1]) == pid or base in fields[3]:
+                left.append(line.strip())
+        self.assertEqual(left, [])
 
     def test_ctrl_z_on_the_terminal_of_a_window_ends_the_run_with_the_panel_down(self):
         # Review of L12's third review, item 1: the window takes SIGTSTP as SIGTERM. Before, Ctrl-Z suspended the
@@ -2330,7 +2340,7 @@ class SignalTests(DeviceModeCase):
         self.assertEqual(calls[-3:], ["HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])  # The paced take-down.
         self.assertEqual(report["cleanup"]["ok"], True)
         self.assertNotEqual(report["status"], "completed")
-        self.assert_nothing_left(pid, str(self.out))
+        self.assert_nothing_left(pid)
 
     @unittest.skipUnless(SEED_IMAGES, "Needs the seed picture (scripts/evaluate_detectors.py --fetch)")
     def test_ctrl_z_on_the_terminal_of_a_paired_window_ends_both_halves_with_both_reports(self):
@@ -2354,7 +2364,7 @@ class SignalTests(DeviceModeCase):
         self.assertTrue(paired["camera_report"]["saved"])
         saved = json.loads(camera_report.read_text())
         self.assertEqual((saved["status"], saved["cleanup_ok"]), ("cancelled", True), saved.get("reason"))
-        self.assert_nothing_left(pid, str(self.out))
+        self.assert_nothing_left(pid)
 
     def test_a_bridge_failure_without_a_signal_is_still_an_error(self):
         path, _ = self.staged("L-D4")
@@ -2412,6 +2422,96 @@ class SignalTests(DeviceModeCase):
                 self.assertEqual(report["status"], "error")  # Nothing signalled the run: the bridge's leaving fails it.
                 self.assertIs(report["end"]["bridge_left_on_signal"], False)
                 self.assertIs(report["end"]["bridge_ended_first"], True)
+
+    def bridge_killed_from_outside(self, run, number=signal.SIGTERM, after=2.0):
+        """``run()`` with every bridge it launches sent ``number`` from outside after ``after`` seconds."""
+        import threading
+        real, bridges = subprocess.Popen, []
+
+        def launch(arguments, *more, **options):
+            process = real(arguments, *more, **options)
+            if "--fixed-hud" in list(map(str, arguments)):
+                bridges.append(process)
+            return process
+        timer = threading.Timer(after, lambda: [process.send_signal(number) for process in bridges])
+        with mock.patch.object(subprocess, "Popen", side_effect=launch):
+            timer.start()
+            try:
+                return run()
+            finally:
+                timer.cancel()
+                timer.join()
+
+    def test_each_cleanup_block_counts_a_bridge_ended_from_outside_that_retired_paced(self):
+        # Review of #150, F6: every site that states ``cleanup.bridge_ok`` reads ``camera_stage.bridge_cleanup_ok``:
+        # the synthetic driver's own report (the teardown check's path) and the command's two fallback blocks (a run
+        # whose report does not fit its schema keeps the cleanup the command worked out).
+        from sightcircuit.hud import synthetic_rows as rows
+        path, _ = self.staged("L-D3")
+        report = self.bridge_killed_from_outside(lambda: camera_hud.run_synthetic_rows(
+            8, stops=1, stop_seconds=2.0, run_scope=self.rows_scope(path), confirmed=True))
+        self.assertEqual((report["status"], report["bridge"]["final_report"]["exit_code"],
+                          report["bridge"]["final_report"]["cleanup_ok"]), ("error", 0, True))
+        self.assertEqual((report["cleanup"]["bridge_ok"], report["cleanup"]["ok"]), (True, True))  # synthetic_rows
+        invalid = ValueError(f"{camera_hud.REPORT_INVALID}: stand-in")
+        path, _ = self.staged("L-D3")
+        with mock.patch.object(rows.SyntheticRows, "report", side_effect=invalid):
+            report = self.bridge_killed_from_outside(lambda: camera_hud.run_synthetic_rows(
+                8, stops=1, stop_seconds=2.0, run_scope=self.rows_scope(path), confirmed=True))
+        self.assertEqual((report["reason"], report["cleanup"]), (camera_hud.REPORT_INVALID, {"bridge_ok": True, "ok": True}))
+        path, _ = self.staged("L-D4")
+        with mock.patch.object(camera_hud.CameraHudStage, "report", side_effect=invalid):
+            report = self.bridge_killed_from_outside(lambda: self.camera(self.camera_scope(path, seconds=20,
+                                                                                            step="L-D4")))
+        self.assertEqual((report["reason"], report["cleanup"]["bridge_ok"], report["cleanup"]["ok"]),
+                         (camera_hud.REPORT_INVALID, True, True))  # run_camera's own block
+
+
+class BridgeCleanupTableTests(unittest.TestCase):
+    """Review of #150, F7: ``bridge_cleanup_ok`` is true for a bridge's own clean retirement only when everything
+    ``cleanup_confirmed`` asks holds except this side's stop; every other way a bridge can end first is false."""
+
+    def client(self, **changes):
+        import types
+        fields = dict(error="[Errno 32] Broken pipe", writer_lost_bridge=True, layout_confirmed=True,
+                      validation_only=False, bridge_mode=lambda: "fixed_hud")
+        fields.update(changes)
+        return types.SimpleNamespace(**fields)
+
+    def report(self, native=None, **changes):
+        final = {"exit_code": 0, "cleanup_ok": True, "mode": "fixed_hud", "hide_returned_ok": True,
+                 "clear_texture_returned_ok": True, "destroy_returned_ok": True}
+        final.update(native or {})
+        report = {"cleanup_confirmed": False, "stop_requested": False, "worker_reaped": True, "worker_exit_code": 0,
+                  "forced_termination": False, "transport_threads_stopped": True, "native_report": final}
+        report.update(changes)
+        return report
+
+    @unittest.skipUnless(NUMPY_CV2, "Needs NumPy and OpenCV")
+    def test_every_way_a_bridge_can_end_first(self):
+        from sightcircuit.hud.camera_stage import bridge_cleanup_ok
+        self.assertIs(bridge_cleanup_ok(self.report(), self.client()), True)  # Ended from outside, retired paced.
+        self.assertIs(bridge_cleanup_ok(self.report(cleanup_confirmed=True), self.client(error=None)), True)
+        cases = {
+            "transport thread still running": (self.report(transport_threads_stopped=False), self.client()),
+            "another layout": (self.report(), self.client(layout_confirmed=False)),
+            "layout never compared": (self.report(), self.client(layout_confirmed=None)),
+            "killed (SIGKILL)": (self.report(worker_exit_code=-9, native_report=None), self.client()),
+            "aborted": (self.report(worker_exit_code=-6), self.client()),
+            "non-zero exit": (self.report(worker_exit_code=1, native={"exit_code": 1}), self.client()),
+            "exit 0 without a final report": (self.report(native_report=None), self.client()),
+            "its cleanup false": (self.report(native={"cleanup_ok": False}), self.client()),
+            "destroy not confirmed": (self.report(native={"destroy_returned_ok": False}), self.client()),
+            "forced termination": (self.report(forced_termination=True), self.client()),
+            "not reaped": (self.report(worker_reaped=False), self.client()),
+            "mode mismatch": (self.report(native={"mode": "validation"}), self.client()),
+            "stop requested": (self.report(stop_requested=True), self.client()),
+            "a client error that is not the pipe": (self.report(), self.client(error="injected",
+                                                                                writer_lost_bridge=False)),
+        }
+        for name, (report, client) in cases.items():
+            with self.subTest(case=name):
+                self.assertIs(bridge_cleanup_ok(report, client), False)
 
 
 @unittest.skipUnless(RUNNABLE and fake_vrclient.available(), NEEDS + ", the OpenVR SDK checkout and g++")

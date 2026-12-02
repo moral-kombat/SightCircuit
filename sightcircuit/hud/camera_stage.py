@@ -564,10 +564,13 @@ def bridge_cleanup_ok(report, client):
     example a bridge ended by a signal from outside. After a failure of the client's own (its writer, its listener)
     the bridge is not confirmed by this: that error leaves this side's teardown unconfirmed. Nothing here says why
     the run ended: a bridge that left first still fails or cancels the run by its own rules (``_excused``)."""
+    # Beside ``bridge_retired_itself``, what ``cleanup_confirmed`` also asks: both transport threads stopped, and the
+    # bridge's own record of its layout the one the client named (``layout_confirmed``, set by its ``close``).
     report = report or {}
     own_failure = bool(getattr(client, "error", None)) and getattr(client, "writer_lost_bridge", False) is not True
-    return report.get("cleanup_confirmed") is True or (report.get("stop_requested") is False and not own_failure
-                                                       and bridge_retired_itself(report, client))
+    return report.get("cleanup_confirmed") is True or (
+        report.get("stop_requested") is False and not own_failure and report.get("transport_threads_stopped") is True
+        and getattr(client, "layout_confirmed", None) is True and bridge_retired_itself(report, client))
 
 
 # The view of a stage that states none (the strip from the whole frame, unturned, no alignment, no watch), as a
