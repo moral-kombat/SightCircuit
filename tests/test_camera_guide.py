@@ -936,7 +936,7 @@ class WorkerMainTests(unittest.TestCase):
                     report = camera_recognize.new_report("recognize")
                     report.update(status="stopped", reason="stop_button", cleanup_ok=True, helper_launched=True)
                     return report
-                code, records = self.run_worker(recognize)
+                code, records = self.run_worker(recognize, gate=threading.Event())  # The window's stdin stays open.
                 report = records[-1]["report"]
                 self.assertEqual((code, report["status"], report["reason"], report["signal"], report["cleanup_ok"],
                                   report["exit_code"]), (0, "cancelled", "signal", int(number), True, 128 + int(number)))
@@ -962,7 +962,7 @@ class WorkerMainTests(unittest.TestCase):
                     report = camera_recognize.new_report("recognize")
                     report.update(outcome, helper_launched=True)
                     return report
-                code, records = self.run_worker(recognize)
+                code, records = self.run_worker(recognize, gate=threading.Event())  # The window's stdin stays open.
                 report = records[-1]["report"]
                 if becomes_cancelled:
                     self.assertEqual((report["status"], report["reason"], report["signal"], report["exit_code"]),
@@ -971,6 +971,41 @@ class WorkerMainTests(unittest.TestCase):
                 else:
                     self.assertEqual({name: report.get(name) for name in outcome}, outcome)  # Kept as it was.
                     self.assertEqual(report["signal_recorded"], int(number))
+
+    def test_a_signal_after_the_windows_stop_is_recorded_and_the_stop_stays_the_windows(self):
+        # Review of #150, H2: the run is relabelled only when the noted signal is what asked for the stop. The window's
+        # Stop first (a stop line), then a hang-up: the run's own ``stopped`` stays, the signal recorded beside it. The
+        # signal first, then the Stop: ``cancelled`` for the signal.
+        import os
+        import time
+        number = command.WORKER_TERMINAL_SIGNALS[0]
+        for first in ("stop", "signal"):
+            with self.subTest(first=first):
+                gate = threading.Event()
+
+                def recognize(helper, limits, cameras, first=first, gate=gate, **options):
+                    if first == "stop":
+                        gate.set()  # The stop line reaches the worker.
+                        self.assertTrue(options["abort"].wait(5))
+                        time.sleep(0.1)
+                        os.kill(os.getpid(), number)
+                        time.sleep(0.3)  # The note is taken up.
+                    else:
+                        os.kill(os.getpid(), number)
+                        self.assertTrue(options["abort"].wait(5))
+                        gate.set()
+                        time.sleep(0.1)
+                    report = camera_recognize.new_report("recognize")
+                    report.update(status="stopped", reason="stop_requested", cleanup_ok=True, exit_code=1)
+                    return report
+                code, records = self.run_worker(recognize, lines=(json.dumps({"stop": True}),), gate=gate)
+                report = records[-1]["report"]
+                if first == "stop":
+                    self.assertEqual((report["status"], report["reason"], report["exit_code"], report["signal_recorded"]),
+                                     ("stopped", "stop_requested", 1, int(number)))
+                else:
+                    self.assertEqual((report["status"], report["reason"], report["signal"], report["exit_code"]),
+                                     ("cancelled", "signal", int(number), 128 + int(number)))
 
     def test_the_device_run_uses_the_named_detector_never_the_scripted_one(self):
         seen = {}

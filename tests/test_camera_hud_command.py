@@ -2600,9 +2600,11 @@ class SignalTests(DeviceModeCase):
                 self.assertEqual(calls[-3:], ["HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])  # Paced down.
                 saved = json.loads(camera_report.read_text())
                 supervision = saved["capture"]["supervision"]
-                self.assertEqual((saved["cleanup_ok"], supervision["worker_armed"], supervision["worker_tree_reaped"],
-                                  saved["capture"]["stream"]["refusal"]["reason"]),
-                                 (False, False, True, "stream_ended_without_ready"), json.dumps(supervision)[:600])
+                # (``worker_armed`` is always false for the camera helper, whose trampoline closes the arm
+                # descriptor: it tells nothing here. The forced termination does.)
+                self.assertEqual((saved["cleanup_ok"], supervision["worker_forced_termination"],
+                                  supervision["worker_tree_reaped"], saved["capture"]["stream"]["refusal"]["reason"]),
+                                 (False, True, True, "stream_ended_without_ready"), json.dumps(supervision)[:600])
                 self.assertTrue(report["window"]["paired"]["camera_report"]["saved"])
                 self.assert_nothing_left(pid)
 

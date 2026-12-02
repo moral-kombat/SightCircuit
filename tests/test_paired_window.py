@@ -1062,6 +1062,56 @@ class MainPairedTests(hud_tests.DeviceModeCase):
         self.assertEqual((code, printed), (2, None))
         self.assertIn("scope_manifest_digest_mismatch", shown)
 
+    def test_a_signal_as_the_workers_report_arrives_neither_suspends_nor_ends_it(self):
+        # Review of #150, H1: after its run, between the run's end and its report, and after the report, the worker's
+        # own process keeps a handler that does nothing for SIGHUP and SIGTSTP (``camera_guide.main``), in every
+        # thread. The real worker, launched as the window launches it, runs the stand-in for 2 s to its end; each
+        # signal is sent as its report arrives: the worker is never stopped (state T) and exits by itself. Before,
+        # the handlers went back to the defaults and a thread of the run took the signal: stopped, or ended.
+        import os
+        import queue
+        import signal
+        import time
+        spec = dict(self.captured(flows.FLOW_CANARY).companion.config.spec(),
+                    limits={"fps": 5, "max_seconds": 2, "max_frames": 10})
+        for number in (signal.SIGTSTP, signal.SIGHUP):
+            with self.subTest(signal=number):
+                events, sent = queue.Queue(), []
+
+                def on_event(event, sent=sent, number=number):
+                    if event[0] == "report" and not sent:
+                        os.kill(worker.process.pid, number)  # At once, from the reader thread, as the report lands.
+                        sent.append(time.monotonic())
+                    events.put(event)
+                worker = guided_run.Worker(spec, on_event)
+                worker.start()
+                try:
+                    report, deadline = None, time.monotonic() + 60
+                    while report is None and time.monotonic() < deadline:
+                        try:
+                            kind, value = events.get(timeout=0.1)
+                        except queue.Empty:
+                            continue
+                        if kind == "report":
+                            report = value
+                    self.assertIsNotNone(report)
+                    self.assertEqual(report["status"], "recognized", report.get("reason"))
+                    states = []
+                    while worker.process.poll() is None and time.monotonic() < sent[0] + 10:
+                        try:
+                            status = Path(f"/proc/{worker.process.pid}/status").read_text()
+                        except OSError:
+                            break
+                        states.append(next(line.split()[1] for line in status.splitlines() if line.startswith("State:")))
+                        time.sleep(0.01)
+                    self.assertNotIn("T", states)  # Never stopped.
+                    self.assertEqual(worker.process.wait(timeout=10), 0)  # Ended by itself, not by the signal.
+                finally:
+                    if worker.process.poll() is None:
+                        worker.process.send_signal(signal.SIGCONT)
+                        worker.process.kill()
+                        worker.process.wait()
+
     def test_a_signal_while_the_worker_is_still_starting_is_held_and_ends_the_run_with_its_report(self):
         # Review of #150, G3: the worker is launched as the window launches it (``guided_run.Worker``, which blocks
         # SIGHUP and SIGTSTP around the launch) and sent each signal 10 ms after ``start``, while it is still importing,

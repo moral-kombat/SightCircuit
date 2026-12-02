@@ -1015,7 +1015,10 @@ as one. A hang-up from a closed terminal can count as two (the shell sends
 its jobs SIGHUP again), so it gives 129 or 143. Ctrl-Z on the
 terminal that runs `--window` therefore ends the run as SIGTERM does (the panel
 comes down, the report is written, exit 148) instead of suspending the window
-while the display worker, in a session of its own, keeps the panel up; the
+while the display worker, in a session of its own, keeps the panel up (a
+further Ctrl-Z after the report is written, while the command is leaving, can
+still suspend the leaving process, since the window gives its handlers back
+before it exits; nothing is shown or running by then, and `fg` lets it exit); the
 camera half's worker (`camera_guide --worker`), which stays in the terminal's
 process group so that a Ctrl-C or a hang-up to the group reaches it, takes
 SIGHUP and SIGTSTP as the window's Stop: its handler only notes the signal, a
@@ -1025,7 +1028,9 @@ its own path with its own report and cleanup. Only a stop the signal caused
 marked `cancelled` with reason `signal` and 128 plus the signal; a failure or a
 timeout keeps its status, reason, error and exit code, and a run that
 completed stays completed, with the signal recorded beside it
-(`signal_recorded`), as a failure wins over a signal everywhere else (during
+(`signal_recorded`), as a failure wins over a signal everywhere else; a stop
+the window asked for before the signal came stays `stopped`, with the signal
+recorded beside it (during
 the export the helper's supervision records both itself, as before). The window
 launches that worker with SIGHUP and SIGTSTP blocked (the mask survives exec),
 so one that arrives before its handlers are in is held and delivered to them,
@@ -1040,8 +1045,8 @@ targets, L-D4 and L-D5) whose record would be granted, the pinned helper's
 the record has been read and checked, not spent (see below). An ending
 between the camera helper's launch and its ready packet (Ctrl-Z, Ctrl-C, a
 hang-up, SIGTERM or Stop) gives the camera report `cleanup_ok` false, with
-`capture.supervision.worker_armed` false, `worker_forced_termination` true,
-`worker_tree_reaped` true and the stream refused `stream_ended_without_ready`:
+`capture.supervision.worker_forced_termination` true, `worker_tree_reaped`
+true and the stream refused `stream_ended_without_ready`:
 the helper was ended by its supervision before it was ready, so its own clean
 end was never stated, and its process tree was reaped. The display half comes
 down paced as on any ending, and nothing is left running. When the run's cleanup is not confirmed,

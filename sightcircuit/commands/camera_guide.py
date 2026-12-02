@@ -214,6 +214,10 @@ class _StoppedBeforeLaunch(Exception):
     """The stop came before the helper was launched: nothing is launched."""
 
 
+def _ignore_signal(_number, _frame):
+    """The worker process's handler for SIGHUP and SIGTSTP outside its run: nothing (see ``main``)."""
+
+
 def worker_main(descriptor, stdin=None, stdout=None):
     """``--worker``: one ``recognize()`` run for the window that launched this process.
 
@@ -331,7 +335,7 @@ def worker_main(descriptor, stdin=None, stdout=None):
     # (``guided_run.WORKER_TERMINAL_SIGNALS``): the handlers go in while they are still blocked, and the unblock inside
     # the ``try`` delivers one held since the launch, so neither ever has its default action. Everything the run
     # launches starts after the unblock.
-    noted = []
+    noted, caused = [], []
 
     def note(number, _frame):
         noted.append(number)
@@ -340,6 +344,8 @@ def worker_main(descriptor, stdin=None, stdout=None):
         while not noted and not run_over.is_set():
             run_over.wait(0.02)
         if noted:
+            if not stop_requested.is_set():  # The note is what asks for the stop (not the window's Stop before it).
+                caused.append(True)
             stop_requested.set()
     run_over = threading.Event()
     threading.Thread(target=stop_on_note, name="camera-guide-worker-signal", daemon=True).start()
@@ -369,19 +375,20 @@ def worker_main(descriptor, stdin=None, stdout=None):
                           error=f"{type(error).__name__}: {error}"[:1024])
             presence.apply_failure(report, error, watcher is not None)
         finally:
-            # The mask it was launched with, before the handlers go back: from a window, both blocked again, so after
-            # the run neither can suspend or end the worker before its report is written (one that arrives now stays
-            # pending until the process exits).
+            # The mask it was launched with, on this thread, then the handlers it had: in the worker's own process
+            # those are ``main``'s do-nothing handlers, so from here to the exit neither signal suspends or ends it in
+            # any thread (the mask is per thread; the handlers are the process's). An in-process caller gets its own
+            # handlers and mask back.
             signal.pthread_sigmask(signal.SIG_SETMASK, entry_mask)
             for number, handler in terminal_stops.items():
                 signal.signal(number, handler)
             run_over.set()
     if noted:
         # One precedence, the project's: only the stop the signal caused (the run's own ``stopped`` ending, before its
-        # launch included) becomes ``cancelled`` for it; a failure or a timeout keeps its status, reason and exit code
+        # launch included, where the note set the stop request rather than a Stop before it) becomes ``cancelled``; a failure or a timeout keeps its status, reason and exit code
         # and a run that completed stays completed, the signal still reported beside it (``signal_recorded``, as the
         # stage's report records one).
-        if report.get("status") == "stopped":
+        if report.get("status") == "stopped" and caused:
             report.update(status="cancelled", reason="signal", signal=noted[0], exit_code=128 + noted[0])
         elif report.get("status") != "cancelled":
             report["signal_recorded"] = noted[0]
@@ -1556,7 +1563,21 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.worker:
-        return worker_main(args.worker_fd)
+        # The worker's own process, from here to its exit: SIGHUP and SIGTSTP never have their default action in any
+        # thread. A handler that does nothing is installed first (a catching handler keeps a signal held by the launch
+        # mask pending, where SIG_IGN would discard it, and is reset to the default in what this process launches);
+        # ``worker_main`` replaces it with its noting handler for the run and gives this one back after it, so a signal
+        # after the run, between its end and the report, or after the report, ends nothing and suspends nothing.
+        for number in WORKER_TERMINAL_SIGNALS:
+            signal.signal(number, _ignore_signal)
+        try:
+            return worker_main(args.worker_fd)
+        finally:
+            # On the way out, ignored outright: the interpreter's finalization puts every signal it caught back to
+            # the default while the run's daemon threads still exist, and SIG_IGN is the one disposition it leaves.
+            # Nothing is launched after this, so no child inherits it.
+            for number in WORKER_TERMINAL_SIGNALS:
+                signal.signal(number, signal.SIG_IGN)
     run_arguments = (args.allow_camera_input or args.script or args.report or args.seconds or args.max_frames
                      or args.helper_arg or args.windowed or args.region or args.rotation or args.scan_detectors
                      or args.presence_watcher or args.hold_start)
