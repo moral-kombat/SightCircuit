@@ -653,11 +653,11 @@ class RefusalTests(ScopeCase):
 
 
 class CheckWithoutConsumingTests(RefusalTests):
-    """Review of #150, F1: ``RunScope.check`` runs every check ``_verify`` runs before ``_consume`` (the same code) and
-    gives the same refusal, writing and consuming nothing. Every case of ``RefusalTests`` runs again here, the check
-    first: its answer is the refusal the permit then gives (None where only the ledger can refuse: a spent run id or
-    a ledger that cannot be written), and the record and the ledger are byte for byte as they were."""
-    CONSUME_REFUSALS = ("scope_run_id_used", "scope_ledger_unavailable")
+    """Review of #150, F1 and G1: ``RunScope.check`` runs every check ``_verify`` runs before ``_consume`` (the same code)
+    and then looks at the ledger as ``_consume`` would find it, and gives the same refusal, writing and consuming
+    nothing. Every case of ``RefusalTests`` runs again here, the check first: its answer is the refusal the permit then
+    gives, by name (a spent run id and a ledger that is a file included), and the record and the ledger are byte for
+    byte as they were, with nothing created."""
 
     def snapshot(self, run):
         ledger = Path(scope.ROOT) / scope.LEDGER
@@ -671,11 +671,38 @@ class CheckWithoutConsumingTests(RefusalTests):
 
     def assert_refused(self, run, reason, *, consumed=False):
         before = self.snapshot(run)
-        self.assertEqual(run.check(), None if reason in self.CONSUME_REFUSALS else reason)
-        self.assertEqual(run.check(), None if reason in self.CONSUME_REFUSALS else reason)  # Asked twice, the same.
+        self.assertEqual(run.check(), reason)
+        self.assertEqual(run.check(), reason)  # Asked twice, the same.
         self.assertEqual((run.status, run.refusal, run.consumed), ("not_consulted", None, False))
         self.assertEqual(self.snapshot(run), before)
         super().assert_refused(run, reason, consumed=consumed)
+
+    def test_a_check_on_a_fresh_checkout_creates_no_ledger_and_the_first_run_is_then_permitted(self):
+        ledger = Path(scope.ROOT) / scope.LEDGER
+        self.assertFalse(os.path.lexists(ledger))
+        path, record = self.staged()
+        run = self.run_scope(path)
+        self.assertIsNone(run.check())
+        self.assertFalse(os.path.lexists(ledger))  # Looked at, not made.
+        self.assertIs(run.permit(scope.HUD_OUTPUT), True)
+        self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
+
+    def test_the_ledgers_answers_by_looking(self):
+        # The spent run id (an entry, or a dangling link where the entry would be) and a ledger the process may not
+        # write to; what only a write can show is left to the permit.
+        path, record = self.staged()
+        ledger = Path(scope.ROOT) / scope.LEDGER
+        ledger.mkdir(parents=True)
+        (ledger / f"{record['run_id']}.json").symlink_to(ledger / "nowhere")
+        self.assertEqual(self.run_scope(path).check(), "scope_run_id_used")
+        (ledger / f"{record['run_id']}.json").unlink()
+        self.assertIsNone(self.run_scope(path).check())
+        with mock.patch.object(scope.os, "access", return_value=False):
+            self.assertEqual(self.run_scope(path).check(), "scope_ledger_unavailable")
+        ledger.rmdir()
+        with mock.patch.object(scope.os, "access", return_value=False):  # The ancestor it would be made under.
+            self.assertEqual(self.run_scope(path).check(), "scope_ledger_unavailable")
+        self.assertFalse(os.path.lexists(ledger))
 
     def test_a_check_then_the_permit_consumes_exactly_once(self):
         path, record = self.staged()

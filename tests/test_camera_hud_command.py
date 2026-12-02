@@ -2366,6 +2366,11 @@ class SignalTests(DeviceModeCase):
                 "             display_window.TEXT_START]\n"
                 "    def tick():\n"
                 "        if not steps:\n"
+                "            marker = os.environ.get('TEST_CLICK_STOP_AFTER')\n"
+                "            stop = window.buttons[display_window.TEXT_STOP]\n"
+                "            if marker and Path(marker).exists() and stop.isVisible() and stop.isEnabled():\n"
+                "                stop.click()\n"
+                "                os.environ.pop('TEST_CLICK_STOP_AFTER')\n"
                 "            return\n"
                 "        bar = window.notice_area.verticalScrollBar()\n"
                 "        bar.setValue(bar.maximum())\n"
@@ -2480,14 +2485,21 @@ class SignalTests(DeviceModeCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
         base = str(self.out.parent)
-        listed = subprocess.run(["ps", "-eo", "pid=,pgid=,stat=,args="], capture_output=True, text=True).stdout
-        left = []
-        for line in listed.splitlines():
-            fields = line.split(None, 3)
-            if len(fields) < 4 or int(fields[0]) == os.getpid():
-                continue
-            if int(fields[1]) == pid or base in fields[3]:
-                left.append(line.strip())
+        # A bounded wait for the list to empty (a process that has just ended may still be listed for a moment, a
+        # zombie of the job's group among them); one that stays, zombie or not, is a failure.
+        deadline = time.monotonic() + 5
+        while True:
+            listed = subprocess.run(["ps", "-eo", "pid=,pgid=,stat=,args="], capture_output=True, text=True).stdout
+            left = []
+            for line in listed.splitlines():
+                fields = line.split(None, 3)
+                if len(fields) < 4 or int(fields[0]) == os.getpid():
+                    continue
+                if int(fields[1]) == pid or base in fields[3]:
+                    left.append(line.strip())
+            if not left or time.monotonic() > deadline:
+                break
+            time.sleep(0.1)
         self.assertEqual(left, [])
 
     def test_ctrl_z_on_the_terminal_of_a_window_ends_the_run_with_the_panel_down(self):
@@ -2544,6 +2556,55 @@ class SignalTests(DeviceModeCase):
             {name: saved.get(name) for name in ("reason", "signal", "phase", "error", "exit_code", "capture")},
             default=str)[:4000])
         self.assert_nothing_left(pid)
+
+    @unittest.skipUnless(SEED_IMAGES, "Needs the seed picture (scripts/evaluate_detectors.py --fetch)")
+    def test_an_ending_while_the_camera_helper_is_launched_but_not_ready(self):
+        # Review of #150, G7: between the camera helper's launch and its ready packet (held there by its stand-in), a
+        # Ctrl-Z, a Ctrl-C or the window's Stop: the display half comes down paced and nothing is left, and the camera
+        # report says truthfully that the helper's cleanup is unconfirmed (it was ended before it was ready, by its
+        # supervision, and its process tree was reaped). The behaviour is main's; this pins it.
+        endings = {"ctrl-z": b"\x1a", "ctrl-c": b"\x03", "stop": None}
+        for name, key in endings.items():
+            with self.subTest(ending=name):
+                launched = self.out / f"launched-{name}.marker"
+                path, _ = self.staged("L-D2", hud_config=camera_stage.box_layout())
+                self.log.unlink(missing_ok=True)
+                camera_report = self.out / f"launch-{name}-camera.json"
+                line = ["--synthetic-picture", "--allow-hud-output", "--scope-record", path, "--manifest", self.path,
+                        "--seconds", "130", "--window", "--allow-camera-input", "--camera-report", camera_report,
+                        "--camera-region", "0.19,0.33,0.83,0.97", "--camera-rotation", "90"]
+
+                def act(master, shell, key=key, launched=launched):
+                    deadline = time.monotonic() + 30
+                    while not launched.exists() and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertTrue(launched.exists(), "the camera helper was never launched")
+                    if key is not None:
+                        time.sleep(0.2)
+                        os.write(master, key)
+                        return
+                    # Stop (clicked by the driver at the marker): the run ends and the window moves on to the pages
+                    # after it, which wait for the wearer; once the panel is down, a Ctrl-C leaves them with the report.
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline and not (
+                            self.log.exists() and "DestroyOverlay" in self.log.read_text()):
+                        time.sleep(0.05)
+                    time.sleep(1.0)
+                    os.write(master, b"\x03")
+                environment = {"FAKE_CAMERA_LAUNCH_FILE": str(launched), "FAKE_CAMERA_LAUNCH_HOLD_SECONDS": "8"}
+                if key is None:
+                    environment["TEST_CLICK_STOP_AFTER"] = str(launched)
+                with mock.patch.dict(os.environ, environment):
+                    report, calls, pid = self.run_on_a_terminal(line, self.out / f"launch-{name}-window.json", act,
+                                                                window=True)
+                self.assertEqual(calls[-3:], ["HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])  # Paced down.
+                saved = json.loads(camera_report.read_text())
+                supervision = saved["capture"]["supervision"]
+                self.assertEqual((saved["cleanup_ok"], supervision["worker_armed"], supervision["worker_tree_reaped"],
+                                  saved["capture"]["stream"]["refusal"]["reason"]),
+                                 (False, False, True, "stream_ended_without_ready"), json.dumps(supervision)[:600])
+                self.assertTrue(report["window"]["paired"]["camera_report"]["saved"])
+                self.assert_nothing_left(pid)
 
     def test_a_bridge_failure_without_a_signal_is_still_an_error(self):
         path, _ = self.staged("L-D4")

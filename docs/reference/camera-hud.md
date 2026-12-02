@@ -1007,10 +1007,12 @@ naming why (`window_worker_failed`, with the scope the run had built;
 to the window (SIGQUIT and SIGTSTP included) writes the report as soon as the run's is in
 and leaves without Close; a closed window or a signal is reported by its own
 reason (`window_closed`, `signal`), with exit 128 plus the signal. That exit
-holds for one signal: a second signal during the take-down (Ctrl-Z twice,
-Ctrl-Z then Ctrl-C, Ctrl-Z then a hang-up) makes the window end the worker
-with SIGTERM, and the report is then the worker's own `cancelled` with exit
-143. Ctrl-Z on the
+holds for one signal. A second signal gives 143 only when it lands during the
+take-down (Ctrl-Z twice, Ctrl-Z then Ctrl-C, Ctrl-Z then a hang-up): the window
+then ends the worker with SIGTERM, and the report is the worker's own
+`cancelled` with exit 143; two that land before the take-down begins count
+as one. A hang-up from a closed terminal can count as two (the shell sends
+its jobs SIGHUP again), so it gives 129 or 143. Ctrl-Z on the
 terminal that runs `--window` therefore ends the run as SIGTERM does (the panel
 comes down, the report is written, exit 148) instead of suspending the window
 while the display worker, in a session of its own, keeps the panel up; the
@@ -1018,9 +1020,13 @@ camera half's worker (`camera_guide --worker`), which stays in the terminal's
 process group so that a Ctrl-C or a hang-up to the group reaches it, takes
 SIGHUP and SIGTSTP as the window's Stop: its handler only notes the signal, a
 thread turns the note into the run's own stop request, and the run ends by
-its own path with its own report and cleanup, marked `cancelled` with reason
-`signal` and 128 plus the signal (during the export the helper's supervision
-records both itself, as before). The window
+its own path with its own report and cleanup. Only a stop the signal caused
+(the run's own `stopped` ending, before the helper's launch included) is then
+marked `cancelled` with reason `signal` and 128 plus the signal; a failure or a
+timeout keeps its status, reason, error and exit code, and a run that
+completed stays completed, with the signal recorded beside it
+(`signal_recorded`), as a failure wins over a signal everywhere else (during
+the export the helper's supervision records both itself, as before). The window
 launches that worker with SIGHUP and SIGTSTP blocked (the mask survives exec),
 so one that arrives before its handlers are in is held and delivered to them,
 never acted on by default; the worker unblocks them when its run begins and
@@ -1031,7 +1037,14 @@ the terminal's question, and the record is not spent. In the synthetic boxes'
 window nothing has been launched by then. In a camera window (the canary, the
 targets, L-D4 and L-D5) whose record would be granted, the pinned helper's
 `--describe` has already run once and ended before the window opened, and
-the record has been read and checked, not spent (see below). When the run's cleanup is not confirmed,
+the record has been read and checked, not spent (see below). An ending
+between the camera helper's launch and its ready packet (Ctrl-Z, Ctrl-C, a
+hang-up, SIGTERM or Stop) gives the camera report `cleanup_ok` false, with
+`capture.supervision.worker_armed` false, `worker_forced_termination` true,
+`worker_tree_reaped` true and the stream refused `stream_ended_without_ready`:
+the helper was ended by its supervision before it was ready, so its own clean
+end was never stated, and its process tree was reaped. The display half comes
+down paced as on any ending, and nothing is left running. When the run's cleanup is not confirmed,
 the window asks whether the panel is gone and keeps the watch. The parser
 takes no abbreviations (`allow_abbrev=False`), so the worker's command line
 is the window's less its exact options.
@@ -1143,8 +1156,12 @@ window), after every usage refusal and the detector check, the command asks
 the scope the run will ask (the same step, source, seconds with the
 allowance, layout, region, rotation, alignment and watch) whether its record
 would be granted now (`RunScope.check`: every check `permit` makes before
-the record is spent, the same code, which writes and consumes nothing and is
-never a grant; `permit` verifies in full again at Start). Only if it would
+the record is spent, the same code, then what the ledger would answer, found
+by looking only: a spent run id is `scope_run_id_used`, and a ledger path
+that is not a directory, or a ledger (or the directory it would be made in)
+this process may not write to, is `scope_ledger_unavailable`. It writes,
+creates and consumes nothing and is never a grant; `permit` verifies in full
+again at Start, the ledger's write included). Only if it would
 be is the pinned helper checked, the last thing before the window opens: its
 file digest against the manifest's pin first, so that no other binary is
 executed, then its `--describe` once, offline (no camera, no SteamVR call;
@@ -1155,7 +1172,9 @@ while the describe runs (SIGINT, SIGTERM, SIGQUIT, SIGHUP, SIGTSTP) ends the
 describe's group and the command, `cancelled` with exit 128 plus the
 signal, before the window. With a record that would not be granted, or
 none, nothing is launched before the window and Start refuses by name, as
-before this check existed. The terminal's `--camera` does not make this
+before this check existed. What only the write itself can show (a ledger
+that refuses the entry: a full disk, a failing filesystem) is found at Start,
+after the one offline `--describe` of the pinned helper. The terminal's `--camera` does not make this
 check: its record is checked and spent first (#145), and a stale helper
 there still spends it.
 

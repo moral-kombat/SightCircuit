@@ -942,6 +942,36 @@ class WorkerMainTests(unittest.TestCase):
                                   report["exit_code"]), (0, "cancelled", "signal", int(number), True, 128 + int(number)))
                 self.assertIs(report["helper_launched"], True)  # The run's own report, not the worker's fallback.
 
+    def test_a_terminal_signal_never_hides_a_failure_or_a_completed_run(self):
+        # Review of #150, G5: the signal becomes the outcome only where it caused the stop; a failure or a timeout keeps
+        # its status, reason, error and exit code, a completed run stays completed, and the signal is still reported
+        # (``signal_recorded``).
+        import os
+        number = command.WORKER_TERMINAL_SIGNALS[0]
+        rows = (({"status": "error", "reason": "contract_digest_mismatch", "cleanup_ok": False, "exit_code": 1}, False),
+                ({"status": "error", "reason": "helper_not_reaped", "error": "stand-in", "cleanup_ok": False,
+                  "exit_code": 1}, False),
+                ({"status": "timed_out", "reason": "helper_deadline", "cleanup_ok": True, "exit_code": 1}, False),
+                ({"status": "recognized", "cleanup_ok": True, "exit_code": 0}, False),
+                ({"status": "stopped", "reason": "stop_button", "cleanup_ok": True, "exit_code": 1}, True))
+        for outcome, becomes_cancelled in rows:
+            with self.subTest(status=outcome["status"], reason=outcome.get("reason")):
+                def recognize(helper, limits, cameras, outcome=outcome, **options):
+                    os.kill(os.getpid(), number)
+                    self.assertTrue(options["abort"].wait(5))
+                    report = camera_recognize.new_report("recognize")
+                    report.update(outcome, helper_launched=True)
+                    return report
+                code, records = self.run_worker(recognize)
+                report = records[-1]["report"]
+                if becomes_cancelled:
+                    self.assertEqual((report["status"], report["reason"], report["signal"], report["exit_code"]),
+                                     ("cancelled", "signal", int(number), 128 + int(number)))
+                    self.assertNotIn("signal_recorded", report)
+                else:
+                    self.assertEqual({name: report.get(name) for name in outcome}, outcome)  # Kept as it was.
+                    self.assertEqual(report["signal_recorded"], int(number))
+
     def test_the_device_run_uses_the_named_detector_never_the_scripted_one(self):
         seen = {}
 
@@ -2233,7 +2263,8 @@ class RunWindowTests(unittest.TestCase):
             self.addCleanup(signal.signal, number, signal.getsignal(number))
 
     def test_a_signal_before_start_closes_the_window_launches_nothing_and_leaves_the_report(self):
-        self.assertEqual(command.SIGNALS, (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT))
+        # Since the review of #150 (G9), SIGTSTP too: Ctrl-Z ends the window as SIGTERM does instead of suspending it.
+        self.assertEqual(command.SIGNALS, (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT, signal.SIGTSTP))
         # SIGHUP is what a dropped SSH session or a closed terminal sends; SIGQUIT is Ctrl-\\, whose default dumps core.
         for number in command.SIGNALS:
             with self.subTest(signal=number):
@@ -2250,6 +2281,107 @@ class RunWindowTests(unittest.TestCase):
                 self.assertEqual((report["guide"]["ended_by"], report["guide"]["started_by_start_button"]), ("signal", False))
                 self.assertEqual(json.loads(config.report_path.read_text()), report)
 
+
+GUIDE_DRIVER = """import os, sys
+sys.path.insert(0, {root!r})
+from pathlib import Path
+from sightcircuit.commands import camera_guide as command
+Path({pid_file!r}).write_text(str(os.getpid()))
+config = command.Config(script="removal", helper={helper!r}, report_path=Path({report!r}),
+                        limits=command.run_limits("removal", 30, command.MAX_FRAMES, 10), validation=True, scale=0.05,
+                        watch_seconds=0.4, guard_seconds=0.2, start_dwell_seconds=0.3, close_dwell_seconds=0.3)
+real = command.create_window
+def create(config, **options):
+    window = real(config, **options)
+    from PySide6 import QtCore, QtWidgets
+    steps = [command.TEXT_COLOUR_STABLE, command.TEXT_NEXT, command.TEXT_START]
+    def tick():
+        for button in window.findChildren(QtWidgets.QPushButton) if steps else ():
+            if button.text() == steps[0] and button.isVisible() and button.isEnabled():
+                button.click()
+                steps.pop(0)
+                break
+    window.test_clicks = QtCore.QTimer(window)
+    window.test_clicks.timeout.connect(tick)
+    window.test_clicks.start(50)
+    return window
+command.create_window = create
+report = command.run_window(config, windowed=True)
+sys.exit(report["exit_code"] if report else 1)
+"""
+
+
+@unittest.skipUnless(PYSIDE and NUMPY_CV2 and sys.platform.startswith("linux"), "Needs Linux, PySide6, NumPy and OpenCV")
+class GuideWindowCtrlZTests(StandInHelper):
+    """Review of #150, G9: Ctrl-Z on the terminal that runs camera_guide's own window, as an operator types it (an
+    interactive shell on a pseudo-terminal, the real ``run_window`` with its handlers, the real worker in the terminal's
+    process group, the stand-in helper). Before, the window was suspended with its report unsaved while its worker ended
+    the run; now the window takes SIGTSTP as SIGTERM: the helper is ended cleanly and the report is saved."""
+
+    def test_ctrl_z_during_the_run_saves_the_report_and_leaves_nothing(self):
+        import pty
+        import select
+        base = Path(self.reports.name)
+        report, pid_file, ready = base / "ctrl-z.json", base / "driver.pid", base / "camera-ready.marker"
+        driver = base / "driver.py"
+        driver.write_text(GUIDE_DRIVER.format(root=str(ROOT), pid_file=str(pid_file), helper=str(self.binary),
+                                              report=str(report)))
+        environment = dict(os.environ, PS1="$ ", TERM="dumb", QT_QPA_PLATFORM="offscreen",
+                           FAKE_CAMERA_READY_FILE=str(ready))
+        shell, master = pty.fork()
+        if shell == 0:
+            os.execvpe("bash", ["bash", "--norc", "--noprofile", "-i"], environment)
+
+        def drain(seconds):
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                try:
+                    if select.select([master], [], [], 0.05)[0]:
+                        os.read(master, 65536)
+                except OSError:
+                    time.sleep(0.05)
+        try:
+            os.write(master, f"{sys.executable} {driver}\n".encode())
+            deadline = time.monotonic() + 60
+            while not ready.exists() and time.monotonic() < deadline:
+                drain(0.05)
+            self.assertTrue(ready.exists(), "the run's export never started")
+            drain(0.3)
+            os.write(master, b"\x1a")
+            deadline = time.monotonic() + 30
+            while not report.exists() and time.monotonic() < deadline:
+                drain(0.1)
+            self.assertTrue(report.exists(), "no report: the window was suspended")
+            pid = int(pid_file.read_text())
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                drain(0.1)
+            saved = json.loads(report.read_text())
+            self.assertEqual((saved["status"], saved["reason"], saved["signal"], saved["exit_code"], saved["cleanup_ok"],
+                              saved["guide"]["ended_by"]),
+                             ("cancelled", "signal", int(signal.SIGTSTP), 128 + int(signal.SIGTSTP), True, "signal"))
+            with self.assertRaises(ProcessLookupError):  # The window's process is gone, not stopped.
+                os.kill(pid, 0)
+            deadline, left = time.monotonic() + 5, None
+            while time.monotonic() < deadline:  # Nothing of the run is left, running or stopped.
+                listed = subprocess.run(["ps", "-eo", "pid=,pgid=,args="], capture_output=True, text=True).stdout
+                left = [line.strip() for line in listed.splitlines()
+                        if line.split(None, 2)[1:2] == [str(pid)] or str(base) in line or str(self.binary) in line]
+                if not left:
+                    break
+                time.sleep(0.1)
+            self.assertEqual(left, [])
+        finally:
+            with contextlib.suppress(OSError):
+                os.close(master)
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(shell, signal.SIGKILL)
+            with contextlib.suppress(ChildProcessError):
+                os.waitpid(shell, 0)
 
 @unittest.skipUnless(PYSIDE and NUMPY_CV2 and sys.platform.startswith("linux"), "Needs Linux, PySide6, NumPy and OpenCV")
 class FlowTests(StandInHelper):

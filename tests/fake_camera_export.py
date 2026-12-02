@@ -193,6 +193,9 @@ def main(argv=None):
         note("final", reason="invalid_arguments", exit_code=EXIT_INVALID_ARGUMENTS)
         return EXIT_INVALID_ARGUMENTS
     scenario = args.fake_scenario
+    if os.environ.get("FAKE_CAMERA_LAUNCH_FILE"):  # A test's hold: launched, not yet ready (nor armed), for a while.
+        Path(os.environ["FAKE_CAMERA_LAUNCH_FILE"]).write_text(str(os.getpid()))
+        time.sleep(float(os.environ.get("FAKE_CAMERA_LAUNCH_HOLD_SECONDS", "8")))
     # As the helper: no core file, said on stderr before any record or packet (``silent_exit`` writes nothing at all).
     if scenario != "silent_exit":
         note("protection", **(dict.fromkeys(coredump.FIELDS, False) if scenario == "unprotected"

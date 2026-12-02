@@ -459,6 +459,37 @@ def _consume(root, record):
     return None
 
 
+def _consume_would_refuse(root, record):
+    """What ``_consume`` would answer for ``record`` now, found by looking only: nothing is created or written.
+
+    ``scope_ledger_unavailable`` where the ledger path exists and is not a
+    directory, or the ledger (or, while it does not exist yet, its nearest
+    existing ancestor, which ``_consume`` would create it under) is not a
+    directory this process may write to and search; ``scope_run_id_used``
+    where the run id's entry already exists (even as a dangling link, which
+    ``_consume``'s exclusive create refuses too); else None. Where it cannot
+    tell without writing it answers a refusal. A ledger that refuses only the
+    write itself (a full disk, a failing filesystem) is not found here: only
+    ``_consume`` at the permit finds it.
+    """
+    ledger = Path(root) / LEDGER
+    try:
+        if os.path.lexists(ledger):
+            if not ledger.is_dir():
+                return "scope_ledger_unavailable"
+            if os.path.lexists(ledger / f"{record['run_id']}.json"):
+                return "scope_run_id_used"
+            return None if os.access(ledger, os.W_OK | os.X_OK) else "scope_ledger_unavailable"
+        ancestor = ledger.parent
+        while not os.path.lexists(ancestor) and ancestor != ancestor.parent:
+            ancestor = ancestor.parent
+        if not ancestor.is_dir() or not os.access(ancestor, os.W_OK | os.X_OK):
+            return "scope_ledger_unavailable"
+        return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return "scope_ledger_unavailable"
+
+
 def pinned_binary(path, pinned):
     """Whether ``path`` is the checkout's file at checkout-relative ``pinned``, the one the manifest hashes.
 
@@ -550,16 +581,21 @@ class RunScope:
         self._holders = {}  # use -> the id of the object it was granted to.
 
     def check(self):
-        """The refusal ``permit`` would give now, or None, without consuming or granting anything.
+        """The refusal ``permit`` would give now, or None, without consuming, granting or writing anything.
 
         Every check of ``_verify`` before the record is spent (``_checks``, the
-        same code), run on a copy of this scope: no ledger entry is written,
-        nothing on this scope changes, and it is never a grant. ``permit`` still
-        runs the whole ``_verify``, the checks again and then ``_consume``. Any
-        exception is ``scope_verification_failed``, as in ``permit``.
+        same code), run on a copy of this scope, then what the ledger would
+        answer, found by looking only (``_consume_would_refuse``: a spent run
+        id, a ledger that is not a writable directory); nothing on this scope
+        changes, and it is never a grant. What can only be known by writing (a
+        ledger that refuses the write itself) is not found here; ``permit`` still
+        runs the whole ``_verify``, the checks again and then ``_consume``, and
+        finds it. Any exception is ``scope_verification_failed``, as in
+        ``permit``.
         """
         try:
-            return copy.copy(self)._checks()
+            scope = copy.copy(self)
+            return scope._checks() or _consume_would_refuse(ROOT, scope.record)
         except Exception:
             return "scope_verification_failed"
 

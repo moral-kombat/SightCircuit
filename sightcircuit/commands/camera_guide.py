@@ -155,7 +155,10 @@ from sightcircuit.camera.guided_run import (  # noqa: F401  The run side, shared
 
 TICK_MS = 50  # The window's clock: how often the run screen and the countdowns are brought up to date.
 EARLY_STOP_GRACE_SECONDS = 3.0  # A stop during the launch waits this long for the helper's ready, so it ends cleanly.
-SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, name))
+# The window's: SIGTSTP too (Ctrl-Z), which would otherwise suspend the window, report unsaved, while its worker, in
+# the terminal's process group, ends the run (the review of #150, G9). Each ends the window as SIGTERM does.
+SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGTSTP")
+                if hasattr(signal, name))
 
 FAKE_HELPER = "artifacts/camera-helper-fake/sightcircuit-camera-helper-fake"  # scripts/build_camera_helper.sh --fake
 DESCRIBE_TIMEOUT_SECONDS = 10
@@ -373,8 +376,15 @@ def worker_main(descriptor, stdin=None, stdout=None):
             for number, handler in terminal_stops.items():
                 signal.signal(number, handler)
             run_over.set()
-    if noted and report.get("status") != "cancelled":  # The run's own end, with its own cleanup, for the signal.
-        report.update(status="cancelled", reason="signal", signal=noted[0], exit_code=128 + noted[0])
+    if noted:
+        # One precedence, the project's: only the stop the signal caused (the run's own ``stopped`` ending, before its
+        # launch included) becomes ``cancelled`` for it; a failure or a timeout keeps its status, reason and exit code
+        # and a run that completed stays completed, the signal still reported beside it (``signal_recorded``, as the
+        # stage's report records one).
+        if report.get("status") == "stopped":
+            report.update(status="cancelled", reason="signal", signal=noted[0], exit_code=128 + noted[0])
+        elif report.get("status") != "cancelled":
+            report["signal_recorded"] = noted[0]
     report["window_marks_refused"] = state["marks_refused"]
     emit({"event": "report", "report": report})
     return 0

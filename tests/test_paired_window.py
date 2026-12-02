@@ -1062,6 +1062,41 @@ class MainPairedTests(hud_tests.DeviceModeCase):
         self.assertEqual((code, printed), (2, None))
         self.assertIn("scope_manifest_digest_mismatch", shown)
 
+    def test_a_signal_while_the_worker_is_still_starting_is_held_and_ends_the_run_with_its_report(self):
+        # Review of #150, G3: the worker is launched as the window launches it (``guided_run.Worker``, which blocks
+        # SIGHUP and SIGTSTP around the launch) and sent each signal 10 ms after ``start``, while it is still importing,
+        # before its handlers exist. The blocked signal is held and delivered once its run begins: the run ends with
+        # its report. Without the block it is suspended (SIGTSTP) or ended without a report (SIGHUP).
+        import os
+        import queue
+        import signal
+        import time
+        spec = self.captured(flows.FLOW_CANARY).companion.config.spec()
+        for number in (signal.SIGTSTP, signal.SIGHUP):
+            with self.subTest(signal=number):
+                events = queue.Queue()
+                worker = guided_run.Worker(spec, lambda event: events.put(event))
+                worker.start()
+                try:
+                    time.sleep(0.01)
+                    os.kill(worker.process.pid, number)
+                    report, deadline = None, time.monotonic() + 30
+                    while report is None and time.monotonic() < deadline:
+                        try:
+                            kind, value = events.get(timeout=0.1)
+                        except queue.Empty:
+                            continue
+                        if kind == "report":
+                            report = value
+                    self.assertIsNotNone(report, "no report: the worker was suspended or ended without one")
+                    self.assertEqual((report["status"], report["reason"], report["signal"], report["cleanup_ok"]),
+                                     ("cancelled", "signal", int(number), True))
+                    self.assertEqual(worker.process.wait(timeout=10), 0)
+                finally:
+                    if worker.process.poll() is None:
+                        worker.process.kill()
+                        worker.process.wait()
+
     def test_the_camera_worker_ends_with_its_report_on_ctrl_z_or_a_hang_up_while_its_watch_arms(self):
         # Review of #150, F3: outside the export (while the presence watch arms, before any helper) nothing else takes
         # SIGTSTP or SIGHUP for the worker. Held there deterministically (a watcher that never says ready, for
@@ -1192,6 +1227,7 @@ class StaleHelperBeforeTheWindowTests(hud_tests.DeviceModeCase):
         self.assertEqual(len(opened), 1)
         self.assertFalse(log.exists())  # Not executed in any mode.
 
+
 LOGGING_HELPER = ("#!{python}\nimport sys\nwith open({log!r}, 'a') as log:\n    log.write(' '.join(sys.argv[1:]) + '\\n')\n"
                   "sys.path.insert(0, {root!r})\nfrom tests.fake_camera_export import main\nsys.exit(main())\n")
 L_D_REGION, L_D_ALIGNMENT = "0.07,0.33,0.93,0.97", "1.093121,0.874402,0.01231,-0.031077,0"
@@ -1249,13 +1285,19 @@ class PreWindowCheckOnlyForAGoodRecordTests(CameraWindowArguments, hud_tests.Dev
         def window(config, **_options):
             opened.append(config)
             return {"command": {"exit_code": 1}}
-        ledger = Path(scope.ROOT) / scope.LEDGER
-        before = sorted(ledger.iterdir()) if ledger.exists() else []
+        before = self.ledger_state()
         clock = mock.patch.object(scope.time, "time", return_value=now) if now is not None else mock.patch.dict({})
         with clock, mock.patch.object(display_window, "run_window", side_effect=window):
             code, printed, shown = hud_tests.run_main(arguments)
-        self.assertEqual(sorted(ledger.iterdir()) if ledger.exists() else [], before)  # Nothing spent here.
+        self.assertEqual(self.ledger_state(), before)  # Nothing spent or created here.
         return code, shown, opened
+
+    def ledger_state(self):
+        from sightcircuit.runtime import scope
+        ledger = Path(scope.ROOT) / scope.LEDGER
+        if ledger.is_dir():
+            return {entry.name: entry.read_bytes() for entry in ledger.iterdir()}
+        return ledger.read_bytes() if ledger.exists() else None
 
     def test_a_record_that_would_be_granted_has_the_helper_described_once_before_the_window(self):
         for flow in self.FLOWS:
@@ -1265,26 +1307,100 @@ class PreWindowCheckOnlyForAGoodRecordTests(CameraWindowArguments, hud_tests.Dev
                 self.assertEqual((len(opened), self.invocations()), (1, ["--describe"]), shown)
 
     def test_a_record_that_would_not_be_granted_or_none_launches_nothing_before_the_window(self):
+        # Review of #150, F1 and G4: each case with its own report path, so that every case reaches the record. Where
+        # main opens the window (Start then refuses by name) it opens once here too; where main refuses before the
+        # window (the paired flows read the record and the manifest's pins first) the same exit 2 names the cause.
+        # In every case the pinned helper never runs, and the record and the ledger are as they were.
+        import shutil
         import time
         from sightcircuit.hud.contract import HUD_CONFIG
+        from sightcircuit.runtime import scope
+        ledger = Path(scope.ROOT) / scope.LEDGER
+        other_manifest = self.out / "another-manifest.json"
+        other_manifest.write_bytes(self.path.read_bytes() + b"\n")
+        paired = (flows.FLOW_CANARY, flows.FLOW_TARGETS)
+
+        def spent(flow):
+            record = self.good_record(flow)
+            ledger.mkdir(parents=True, exist_ok=True)
+            (ledger / f"{json.loads(record.read_text())['run_id']}.json").write_text("{}")
+            return record, None, lambda: shutil.rmtree(ledger)
+
+        def ledger_file(flow):
+            ledger.parent.mkdir(parents=True, exist_ok=True)
+            ledger.write_text("not a directory\n")
+            return self.good_record(flow), None, ledger.unlink
+
+        def garbled(flow):
+            record = self.out / f"garbled-{flow}.json"
+            record.write_text("{")
+            return record, None, lambda: None
+        number = 0
         for flow in self.FLOWS:
             other_step = "L-D3" if flow != flows.FLOW_L_D4 else "L-D5"
+            layout_step = {flows.FLOW_L_D4: "L-D4", flows.FLOW_L_D5: "L-D5"}.get(flow, "L-D4")
             cases = {
-                "missing": (self.out / "no-such-record.json", None),
-                "expired": (self.good_record(flow), time.time() + 3 * 3600),
-                "another step": (self.staged(other_step, hud_config=PANEL, **(
-                    L_D_VIEW if other_step == "L-D5" else {}))[0], None),
+                "expired": lambda flow=flow: (self.good_record(flow), time.time() + 3 * 3600, lambda: None),
+                "another step": lambda flow=flow, step=other_step: (self.staged(step, hud_config=PANEL, **(
+                    L_D_VIEW if step == "L-D5" else {}))[0], None, lambda: None),
+                "another layout": lambda step=layout_step: (self.staged(step, hud_config=HUD_CONFIG)[0], None,
+                                                            lambda: None),
+                "spent": lambda flow=flow: spent(flow),
+                "ledger path a file": lambda flow=flow: ledger_file(flow),
+                "missing": lambda: (self.out / "no-such-record.json", None, lambda: None),
+                "garbled": lambda flow=flow: garbled(flow),
+                "manifest not the record's": lambda flow=flow: (self.good_record(flow), None, lambda: None),
             }
-            if flow in (flows.FLOW_L_D4, flows.FLOW_L_D5):  # The strip: a camera step's record of another layout.
-                step = "L-D4" if flow == flows.FLOW_L_D4 else "L-D5"
-                cases["another layout"] = (self.staged(step, hud_config=HUD_CONFIG)[0], None)
-            else:  # The targets' record for the canary and the canary's for the targets: another step and mode.
-                cases["another layout"] = (self.staged("L-D4", hud_config=HUD_CONFIG)[0], None)
-            for name, (record, now) in cases.items():
+            for name, make in cases.items():
                 with self.subTest(flow=flow, record=name):
+                    number += 1
                     self.helper_log.unlink(missing_ok=True)
-                    self.run_window_main(self.window_arguments(flow, record), now=now)
+                    record, now, undo = make()
+                    record_bytes = record.read_bytes() if record.exists() else None
+                    arguments = self.window_arguments(flow, record, report=self.out / f"case-{number}.json")
+                    if name == "manifest not the record's":
+                        arguments[arguments.index("--manifest") + 1] = str(other_manifest)
+                    try:
+                        code, shown, opened = self.run_window_main(arguments, now=now)
+                    finally:
+                        undo()
+                    refused_first = {"missing": "scope_record_missing", "garbled": "scope_record_invalid",
+                                     "manifest not the record's": "scope_manifest_digest_mismatch"}
+                    if flow in paired and name in refused_first:  # As on main: the pins are read before the window.
+                        self.assertEqual((code, len(opened)), (2, 0), shown[-300:])
+                        self.assertIn(f"the camera half: {refused_first[name]}", shown)
+                    else:
+                        self.assertEqual((code, len(opened)), (1, 1), shown[-300:])  # The window opened, once.
                     self.assertEqual(self.invocations(), [])  # The pinned helper never ran.
+                    self.assertEqual(record.read_bytes() if record.exists() else None, record_bytes)
+        # A checkout that moved after staging (the revision differs), for every window, staged before the move.
+        records = {flow: self.good_record(flow) for flow in self.FLOWS}
+        (self.root / "README.md").write_text("Another commit\n")
+        self.git("commit", "-q", "-am", "the checkout moved after staging")
+        for flow, record in records.items():
+            with self.subTest(flow=flow, record="a moved checkout"):
+                number += 1
+                self.helper_log.unlink(missing_ok=True)
+                code, shown, opened = self.run_window_main(self.window_arguments(flow, record,
+                                                                                 report=self.out / f"case-{number}.json"))
+                self.assertEqual((code, len(opened), self.invocations()), (1, 1, []), shown[-300:])
+
+    def test_a_helper_whose_digest_is_not_the_pin_is_refused_and_never_run(self):
+        # Review of #150, G8: the pre-window check compares the file's digest with the pin before it executes
+        # anything, so a helper that is not the pinned one is never run, whatever the record says.
+        import contextlib
+        import hashlib
+        import io
+        parser = camera_hud.build_parser()
+        good = hashlib.sha256(self.helper.read_bytes()).hexdigest()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as raised:
+            camera_hud.pinned_helper_preflight(parser, self.helper, "f" * 64, "the camera run")
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("the camera run: helper_digest_mismatch", err.getvalue())
+        self.assertEqual(self.invocations(), [])  # Not executed.
+        self.assertIsNone(camera_hud.pinned_helper_preflight(parser, self.helper, good, "the camera run"))
+        self.assertEqual(self.invocations(), ["--describe"])  # The pinned one: described, once.
 
     def test_usage_errors_launch_nothing(self):
         existing = self.out / "existing.json"
@@ -1357,6 +1473,7 @@ class PreWindowCheckSignalTests(CameraWindowArguments, hud_tests.DeviceModeCase)
                     left = subprocess.run(["pgrep", "-f", str(self.helper)], capture_output=True, text=True)
                     self.assertEqual(left.stdout.split(), [])
                     self.assertEqual(sorted(ledger.iterdir()) if ledger.exists() else [], before)
+
 
 class DigestTests(unittest.TestCase):
     """Item 8: the digests reach ``recognize`` through ``camera_guide``'s worker, which refuses a malformed one."""
