@@ -45,18 +45,23 @@ BOTTLE = (("bottle", LEFT),)
 class ScriptedDetector:
     """Returns the scripted detections call by call (the last entry repeats), never looking at a pixel.
 
-    ``delays`` maps a 1-based call number to seconds the call takes; ``fail_on`` is a call that raises.
+    ``delays`` maps a 1-based call number to seconds the call takes; ``fail_on`` is a call that raises; ``on_call``
+    maps a call number to a function called as that call starts (a test ties an event to the call being under way,
+    not to a guess about how soon the host gets there).
     """
     name, runtime, classes = "scripted", "none", ("bottle", "cup")
 
-    def __init__(self, script=(BOTTLE,), delays=None, fail_on=None):
+    def __init__(self, script=(BOTTLE,), delays=None, fail_on=None, on_call=None):
         self.script, self.delays, self.fail_on = list(script), dict(delays or {}), fail_on
+        self.on_call = dict(on_call or {})
         self.called_ns, self.returned_ns, self.shapes = [], [], []
 
     def detect(self, image, threshold):
         self.called_ns.append(time.monotonic_ns())
         self.shapes.append(getattr(image, "shape", None))  # What the detector was given: the region, turned.
         call = len(self.called_ns)
+        if call in self.on_call:
+            self.on_call[call]()
         if call in self.delays:
             time.sleep(self.delays[call])
         if call == self.fail_on:
@@ -580,8 +585,11 @@ class CameraHudStageTests(StageCase):
         # The watch a displayed run holds (work-order item B5): the watcher's standby signal sets the run's stop,
         # the tile comes down at once without waiting for the detector, and the report says how long the hide
         # took from the signal's own clock reading. The watcher here is the stand-in, never SteamVR.
-        detector = ScriptedDetector(delays={5: 1.5})  # In its call when the signal arrives, about 1.2 s in.
-        watch = self.watch("1200:enter_standby_event")
+        # The signal 0.4 s into the detector's fifth call, which takes 1.5 s (formerly a guess: the signal 1.2 s after
+        # the watch armed, when the fifth call "is" under way; a slow host had not started it yet).
+        marker = Path(self.directory.name) / f"fifth-call-{time.monotonic_ns()}"
+        detector = ScriptedDetector(delays={5: 1.5}, on_call={5: marker.touch})
+        watch = self.watch(f"from={marker},400:enter_standby_event")
         stage = self.stage(detector, limits={"fps": 5, "max_seconds": 20, "max_frames": 100}, watch=watch)
         self.assertEqual((stage.presence_watch, stage.view()["presence_watch"], stage.watcher_binary),
                          (True, True, self.watcher))
@@ -761,13 +769,15 @@ class CameraHudStageTests(StageCase):
     def test_a_watch_lost_during_the_run_ends_it_by_name_and_takes_the_tile_down(self):
         # A watcher that dies, or goes silent past the heartbeat bound, is no watch: the run ends
         # ``presence_watch_lost`` with the tile hidden at once, never left up on a watch that is not there.
-        for scenario, options in (("1200:die", {}), ("700:silent", {"heartbeat_timeout": 0.5})):
+        for scenario, options in (("800:die", {}), ("300:silent", {"heartbeat_timeout": 0.5})):
             with self.subTest(scenario=scenario):
-                watch = self.watch(scenario, **options)
-                # The slow detector, as for the signal: in its third call, for 2.5 s, when the loss comes about
-                # 1.2 s after the watch armed. Only the end's own hide can then take the tile down before the
-                # detector returns; a hide left to the close would come after it.
-                detector = ScriptedDetector(delays={3: 2.5})
+                # The slow detector, as for the signal: in its third call, for 2.5 s, when the loss comes (the
+                # watcher's steps count from the third call's start, the loss about 0.8 s into it). Only the end's
+                # own hide can then take the tile down before the detector returns; a hide left to the close would
+                # come after it.
+                marker = Path(self.directory.name) / f"third-call-{time.monotonic_ns()}"
+                watch = self.watch(f"from={marker},{scenario}", **options)
+                detector = ScriptedDetector(delays={3: 2.5}, on_call={3: marker.touch})
                 stage = self.stage(detector, limits={"fps": 5, "max_seconds": 20, "max_frames": 100}, watch=watch)
                 started = time.monotonic()
                 report = stage.run()
@@ -827,17 +837,19 @@ class CameraHudStageTests(StageCase):
             stage.presence_watch = False  # What the sites compare cannot be assigned.
 
     def test_a_stop_takes_the_tile_down_without_waiting_for_the_detector_and_closes_both_children(self):
-        detector = ScriptedDetector(delays={3: 1.2})
         stop = threading.Event()
-        stage = self.stage(detector, limits={"fps": 5, "max_seconds": 20, "max_frames": 100})
-        set_ns = []
+        set_ns, timers = [], []
 
         def request():
             set_ns.append(time.monotonic_ns())
             stop.set()
-        timer = threading.Timer(0.7, request)  # The third detector call started at about 0.4 s and is still running.
-        timer.start()
-        self.addCleanup(timer.cancel)
+
+        def third_call():  # The stop 0.3 s into the third detector call, which takes 1.2 s.
+            timers.append(threading.Timer(0.3, request))
+            timers[-1].start()
+        detector = ScriptedDetector(delays={3: 1.2}, on_call={3: third_call})
+        stage = self.stage(detector, limits={"fps": 5, "max_seconds": 20, "max_frames": 100})
+        self.addCleanup(lambda: [timer.cancel() for timer in timers])
         report = stage.run(stop)
         self.assertEqual((report["status"], report["reason"]), ("stopped", "stop_requested"))
         self.assertEqual(report["source"]["status"], "stopped")
@@ -1424,16 +1436,18 @@ class CameraHudStageTests(StageCase):
         self.assert_both_children_closed(report)
 
     def test_a_bridge_that_dies_stops_the_helper_at_once_even_while_the_detector_is_busy(self):
-        detector = ScriptedDetector(delays={3: 3.0})  # In its third call from about 0.4 s to 3.4 s.
-        stage = self.stage(detector, limits={"fps": 5, "max_seconds": 20, "max_frames": 100})
-        killed = []
+        killed, timers = [], []
 
         def kill():
             killed.append(time.monotonic_ns())
             stage.client.process.kill()
-        killer = threading.Timer(0.7, kill)
-        killer.start()
-        self.addCleanup(killer.cancel)
+
+        def third_call():  # The bridge killed 0.3 s into the third detector call, which takes 3 s.
+            timers.append(threading.Timer(0.3, kill))
+            timers[-1].start()
+        detector = ScriptedDetector(delays={3: 3.0}, on_call={3: third_call})
+        stage = self.stage(detector, limits={"fps": 5, "max_seconds": 20, "max_frames": 100})
+        self.addCleanup(lambda: [timer.cancel() for timer in timers])
         report = stage.run()
         self.assertEqual((report["status"], report["reason"], report["end"]["bridge_ended_first"]),
                          ("error", "overlay_bridge_failed", True))
