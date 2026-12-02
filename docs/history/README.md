@@ -11,6 +11,7 @@ For today's work, use [current work and acceptance](../live-capture.md),
 
 | Topic | Readable entry | Preserved detail |
 | --- | --- | --- |
+| Architecture, test methodology and developer workflow | [Engineering assessment, 2 December 2026](2026-12-02-engineering-assessment.md) | Camera-to-display evidence, measured CI times and seven improvements with verification criteria |
 | Architecture and implementation review | [Design-review summary](../design-review.md) | [Full dated review and progress notes](2026-11-07-design-review.md) |
 | Failed marker run and cleanup analysis | [Lifecycle-review summary](../lifecycle-review.md) | [Full recovered analysis](2026-11-07-lifecycle-review.md) |
 | Experimental capture source review | [Capture-review summary](../capture-reference-review.md) | [Full pinned source analysis](2026-11-07-capture-reference-review.md) |
