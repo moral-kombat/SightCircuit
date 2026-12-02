@@ -155,6 +155,8 @@ from sightcircuit.camera.guided_run import (  # noqa: F401  The run side, shared
 TICK_MS = 50  # The window's clock: how often the run screen and the countdowns are brought up to date.
 EARLY_STOP_GRACE_SECONDS = 3.0  # A stop during the launch waits this long for the helper's ready, so it ends cleanly.
 SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, name))
+# The worker's own: what a terminal sends its process group beyond SIGINT, SIGTERM and SIGQUIT (``guard``'s).
+WORKER_TERMINAL_SIGNALS = tuple(getattr(signal, name) for name in ("SIGHUP", "SIGTSTP") if hasattr(signal, name))
 FAKE_HELPER = "artifacts/camera-helper-fake/sightcircuit-camera-helper-fake"  # scripts/build_camera_helper.sh --fake
 DESCRIBE_TIMEOUT_SECONDS = 10
 VALIDATION_KIND = "camera_guide_validation"
@@ -317,6 +319,10 @@ def worker_main(descriptor, stdin=None, stdout=None):
 
         def scan_factory(_name):
             return factory()
+    # The worker stays in its window's process group (a Ctrl-C or a hang-up to the group reaches it, as #142's endings
+    # need), so a terminal's SIGHUP and SIGTSTP (Ctrl-Z) reach it too: each ends the run as SIGTERM does, with its
+    # report, where by default the first would end it without one and the second suspend it under a live display.
+    terminal_stops = {number: signal.signal(number, guard.stop_on_signal) for number in WORKER_TERMINAL_SIGNALS}
     with guard.sigterm_cancels():
         try:
             report = camera_recognize.recognize(
@@ -339,6 +345,9 @@ def worker_main(descriptor, stdin=None, stdout=None):
             report.update(confirmation=OPERATOR_WINDOW, status="error", reason="guide_worker_failed",
                           error=f"{type(error).__name__}: {error}"[:1024])
             presence.apply_failure(report, error, watcher is not None)
+        finally:
+            for number, handler in terminal_stops.items():
+                signal.signal(number, handler)
     report["window_marks_refused"] = state["marks_refused"]
     emit({"event": "report", "report": report})
     return 0

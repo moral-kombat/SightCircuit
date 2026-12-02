@@ -1002,9 +1002,18 @@ naming why (`window_worker_failed`, with the scope the run had built;
 `window_worker_ended_without_report`; `window_worker_report_invalid`;
 `window_worker_unresponsive` after Stop, SIGTERM and a second grace;
 `window_worker_not_launched`). The window always saves its report. A signal
-to the window (SIGQUIT included) writes the report as soon as the run's is in
+to the window (SIGQUIT and SIGTSTP included) writes the report as soon as the run's is in
 and leaves without Close; a closed window or a signal is reported by its own
-reason (`window_closed`, `signal`). When the run's cleanup is not confirmed,
+reason (`window_closed`, `signal`), with exit 128 plus the signal. Ctrl-Z on the
+terminal that runs `--window` therefore ends the run as SIGTERM does (the panel
+comes down, the report is written, exit 148) instead of suspending the window
+while the display worker, in a session of its own, keeps the panel up; the
+camera half's worker (`camera_guide --worker`), which stays in the terminal's
+process group so that a Ctrl-C or a hang-up to the group reaches it, takes
+SIGHUP and SIGTSTP like SIGTERM and ends its run with its report. A signal
+before Start is `cancelled` with reason `signal` and exit 128 plus the signal,
+as at the terminal's question, with nothing launched and the record not
+consulted. When the run's cleanup is not confirmed,
 the window asks whether the panel is gone and keeps the watch. The parser
 takes no abbreviations (`allow_abbrev=False`), so the worker's command line
 is the window's less its exact options.
@@ -1092,7 +1101,12 @@ tile) always wins: the status is `error` with that failure's reason, and
 the signal is still reported (`end.signal_recorded` in the stage's report,
 `end.stop_requested` in the synthetic rows' report). Without a signal the same
 bridge exit is still an error. That judgement is the stage's and the driver's; the client's
-own `cleanup_confirmed` is unchanged.
+own `cleanup_confirmed` is unchanged. `cleanup.bridge_ok` says only that the
+bridge's teardown is confirmed, never why the run ended: the client's
+`cleanup_confirmed`, or a clean retirement of the bridge's own
+(`camera_stage.bridge_cleanup_ok`), so a bridge ended by SIGTERM from outside
+that retired paced and reported its own cleanup is `bridge_ok` true in a run
+that is still an error.
 
 **Preconditions before the record.** The `--report` path (before the
 question), the pinned helper and bridge, for a camera run the pinned

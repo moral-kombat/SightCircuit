@@ -2150,13 +2150,18 @@ class SignalTests(DeviceModeCase):
         self.assert_a_real_cancelled_run(code, report, record, signal.SIGQUIT)
         self.assertEqual((code, report["cleanup"]["ok"]), (131, True))
 
-    def run_on_a_terminal(self, line, report_path, act):
+    def run_on_a_terminal(self, line, report_path, act, window=False):
         """The command as the foreground job of an interactive shell on a pseudo-terminal, as an operator runs it.
 
         The command runs in its own interpreter against this fixture (``scope.ROOT``, the package versions, a
         stand-in detector). Once the fake runtime shows the tile, ``act(master, shell)`` does what the operator
         did (closes the terminal, types Ctrl-Z). Returns ``(report, calls, pid)`` once the report is written;
         ``pid`` is the command's process, which must be gone by then.
+
+        With ``window`` the command runs ``--window`` offscreen: the real ``run_window`` with its signal handlers,
+        the window's pages clicked through to Start as a wearer would (short dwell times), and its workers run
+        against this fixture too (a display worker in its own session; a paired run's camera worker in the
+        terminal's process group, as on the Frame).
         """
         import pty
         import select
@@ -2174,7 +2179,41 @@ class SignalTests(DeviceModeCase):
             "mock.patch.object(manifest, 'pacman_query', lambda name, timeout=None: (None, 'pacman_unavailable')), "
             "mock.patch.object(camera_hud, 'create_detector', return_value=camera_hud.ValidationDetector()):\n"
             "    sys.exit(camera_hud.main(sys.argv[1:]))\n")
-        environment = dict(os.environ, PS1="$ ", TERM="dumb")
+        if window:
+            source = driver.read_text()
+            if "--camera-report" in map(str, line):  # A paired run: its camera half checks the real detector's classes.
+                source = source.replace(", mock.patch.object(camera_hud, 'create_detector', return_value="
+                                        "camera_hud.ValidationDetector())", "")
+            # The display worker: the same fixture, then the command's own worker entry.
+            worker = self.out / f"{report_path.stem}-worker.py"
+            worker.write_text(source.replace(f"Path({str(pid_file)!r}).write_text(str(os.getpid()))\n", ""))
+            clicks = (
+                "from sightcircuit.hud import display_window\n"
+                "real_create = display_window.create_window\n"
+                "def create(config, **options):\n"
+                "    config.guard_seconds, config.start_dwell_seconds = 0.05, 0.1\n"
+                f"    config.worker_command = [sys.executable, {str(worker)!r}, camera_hud.WINDOW_WORKER_FLAG]\n"
+                "    window = real_create(config, **options)\n"
+                "    from PySide6 import QtCore\n"
+                "    steps = [display_window.TEXT_COLOUR_STABLE, *[display_window.TEXT_NEXT] * (len(config.notices) - 1),\n"
+                "             display_window.TEXT_START]\n"
+                "    def tick():\n"
+                "        if not steps:\n"
+                "            return\n"
+                "        bar = window.notice_area.verticalScrollBar()\n"
+                "        bar.setValue(bar.maximum())\n"
+                "        button = window.buttons[steps[0]]\n"
+                "        if button.isVisible() and button.isEnabled():\n"
+                "            button.click()\n"
+                "            steps.pop(0)\n"
+                "    window.test_clicks = QtCore.QTimer(window)\n"
+                "    window.test_clicks.timeout.connect(tick)\n"
+                "    window.test_clicks.start(50)\n"
+                "    return window\n"
+                "display_window.create_window = create\n")
+            driver.write_text(source.replace("from test_checkpoint_manifest import fake_version\n",
+                                             "from test_checkpoint_manifest import fake_version\n" + clicks))
+        environment = dict(os.environ, PS1="$ ", TERM="dumb", QT_QPA_PLATFORM="offscreen")
         shell, master = pty.fork()
         if shell == 0:  # The child: a login-free interactive shell that owns the terminal (job control on).
             os.execvpe("bash", ["bash", "--norc", "--noprofile", "-i"], environment)
@@ -2193,8 +2232,9 @@ class SignalTests(DeviceModeCase):
         try:
             command = " ".join([sys.executable, str(driver), *map(str, line), "--report", str(report_path)])
             os.write(master, command.encode() + b"\n")
-            self.assertTrue(read_until(b"Typing yes", 60), seen[-2000:])
-            os.write(master, b"yes\n")
+            if not window:  # The window's Start is clicked by the driver; the terminal asks nothing.
+                self.assertTrue(read_until(b"Typing yes", 60), seen[-2000:])
+                os.write(master, b"yes\n")
             deadline = time.monotonic() + 60
             while time.monotonic() < deadline and not (self.log.exists() and "ShowOverlay" in self.log.read_text()):
                 read_until(b"\x00", 0.1)
@@ -2265,6 +2305,57 @@ class SignalTests(DeviceModeCase):
         self.assert_a_terminal_run_ended_cleanly(report, calls, pid, signal.SIGTSTP)
         self.assertEqual(report["bridge"]["final_report"]["exit_code"], 0)
 
+    def assert_nothing_left(self, pid, marker):
+        """No process of the run is left, running or stopped: the command, and anything whose command line names the
+        run's own files (its workers, the bridge, the helper and the watcher are given them or are under the fixture)."""
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+        left = subprocess.run(["pgrep", "-f", marker], capture_output=True, text=True).stdout.split()
+        self.assertEqual([process for process in left if int(process) != os.getpid()], [])
+
+    def test_ctrl_z_on_the_terminal_of_a_window_ends_the_run_with_the_panel_down(self):
+        # Review of L12's third review, item 1: the window takes SIGTSTP as SIGTERM. Before, Ctrl-Z suspended the
+        # window process while the display worker, in a session of its own, kept the panel up to its bound.
+        def ctrl_z(master, shell):
+            os.write(master, b"\x1a")
+        path, _ = self.staged("L-D3", hud_config=camera_stage.box_layout())
+        self.log.unlink(missing_ok=True)
+        line = ["--synthetic-boxes", "--allow-hud-output", "--scope-record", path, "--manifest", self.path,
+                "--seconds", "20", "--stops", "1", "--stop-seconds", "2", "--window"]
+        report_path = self.out / "suspend-boxes-window.json"
+        report, calls, pid = self.run_on_a_terminal(line, report_path, ctrl_z, window=True)
+        self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"],
+                          report["window"]["ended_by"]),
+                         ("cancelled", "signal", 128 + signal.SIGTSTP, "signal"), report.get("command"))
+        self.assertEqual(calls[-3:], ["HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])  # The paced take-down.
+        self.assertEqual(report["cleanup"]["ok"], True)
+        self.assertNotEqual(report["status"], "completed")
+        self.assert_nothing_left(pid, str(self.out))
+
+    @unittest.skipUnless(SEED_IMAGES, "Needs the seed picture (scripts/evaluate_detectors.py --fetch)")
+    def test_ctrl_z_on_the_terminal_of_a_paired_window_ends_both_halves_with_both_reports(self):
+        # The canary: the display worker in its own session, the camera half's worker in the terminal's group. Both
+        # end: the window on its SIGTSTP, the camera worker on its own (it takes SIGTSTP and SIGHUP like SIGTERM),
+        # and both reports are saved.
+        def ctrl_z(master, shell):
+            os.write(master, b"\x1a")
+        path, _ = self.staged("L-D2", hud_config=camera_stage.box_layout())
+        self.log.unlink(missing_ok=True)
+        camera_report = self.out / "suspend-canary-camera.json"
+        line = ["--synthetic-picture", "--allow-hud-output", "--scope-record", path, "--manifest", self.path,
+                "--seconds", "130", "--window", "--allow-camera-input", "--camera-report", camera_report,
+                "--camera-region", "0.19,0.33,0.83,0.97", "--camera-rotation", "90"]
+        report_path = self.out / "suspend-canary-window.json"
+        report, calls, pid = self.run_on_a_terminal(line, report_path, ctrl_z, window=True)
+        self.assertEqual((report["status"], report["command"]["exit_code"], report["window"]["ended_by"]),
+                         ("cancelled", 128 + signal.SIGTSTP, "signal"), report.get("command"))
+        self.assertEqual(calls[-3:], ["HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
+        paired = report["window"]["paired"]
+        self.assertTrue(paired["camera_report"]["saved"])
+        saved = json.loads(camera_report.read_text())
+        self.assertEqual((saved["status"], saved["cleanup_ok"]), ("cancelled", True), saved.get("reason"))
+        self.assert_nothing_left(pid, str(self.out))
+
     def test_a_bridge_failure_without_a_signal_is_still_an_error(self):
         path, _ = self.staged("L-D4")
         real = subprocess.Popen
@@ -2287,6 +2378,39 @@ class SignalTests(DeviceModeCase):
         # The bridge left cleanly, but nothing signalled this run: it is not excused as a cancellation.
         self.assertNotEqual(report["status"], "cancelled")
         self.assertIs(report["end"]["bridge_left_on_signal"], False)
+
+    def test_a_bridge_ended_from_outside_that_retired_paced_is_cleaned_up_in_a_run_that_is_still_an_error(self):
+        # Review of L12's third review, item 6: ``cleanup.bridge_ok`` says the bridge's teardown is confirmed, which a
+        # paced retirement of its own confirms; it says nothing of why the run ended. Before, a bridge ended by SIGTERM
+        # from outside gave ``cleanup.ok`` false although its own final report said cleanup_ok and exit 0.
+        import threading
+        real = subprocess.Popen
+        for number in (signal.SIGTERM, signal.SIGINT):
+            path, _ = self.staged("L-D4")
+            self.log.unlink(missing_ok=True)
+            bridges = []
+
+            def launch(arguments, *more, **options):
+                process = real(arguments, *more, **options)
+                if "--fixed-hud" in list(map(str, arguments)):
+                    bridges.append(process)
+                return process
+            timer = threading.Timer(2.0, lambda: [process.send_signal(number) for process in bridges])
+            with self.subTest(signal=number), mock.patch.object(subprocess, "Popen", side_effect=launch):
+                timer.start()
+                try:
+                    report = self.camera(self.camera_scope(path, seconds=20, step="L-D4"))
+                finally:
+                    timer.cancel()
+                    timer.join()
+                final = report["bridge"]["final_report"]
+                self.assertEqual((final["exit_code"], final["cleanup_ok"]), (0, True))
+                self.assertEqual([call["call"] for call in fake_vrclient.calls(self.log)][-3:],
+                                 ["HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
+                self.assertEqual((report["cleanup"]["source_ok"], report["cleanup"]["bridge_ok"],
+                                  report["cleanup"]["ok"]), (True, True, True))
+                self.assertEqual(report["status"], "error")  # Nothing signalled the run: the bridge's leaving fails it.
+                self.assertIs(report["end"]["bridge_left_on_signal"], False)
 
 
 @unittest.skipUnless(RUNNABLE and fake_vrclient.available(), NEEDS + ", the OpenVR SDK checkout and g++")

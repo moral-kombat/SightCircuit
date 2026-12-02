@@ -645,7 +645,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
         finally:
             session.stop()
     cleanup = {"source_ok": source.cleanup_ok is True or stage._nothing_launched,
-               "bridge_ok": (stage._bridge_report or {}).get("cleanup_confirmed") is True}
+               "bridge_ok": camera_stage.bridge_cleanup_ok(stage._bridge_report, stage.client)}
     cleanup["ok"] = cleanup["source_ok"] and cleanup["bridge_ok"] and (watch is None or watch.cleanup_ok)
     try:
         report = stage.report() if invalid is None else None
@@ -733,7 +733,7 @@ def run_synthetic_rows(seconds, *, stops=3, stop_seconds=3.0, run_scope=None, br
                 status = ("refused", str(error))  # The gate refused: the bridge was not launched.
                 client.withdraw()  # A refused run gives its scope back: nothing can start under it later.
                 command["refusal"] = scope_refusal(run_scope)
-    bridge_ok = (driver._bridge_report or {}).get("cleanup_confirmed") is True or driver.bridge_left_on_stop
+    bridge_ok = camera_stage.bridge_cleanup_ok(driver._bridge_report, client) or driver.bridge_left_on_stop
     cleanup = {"bridge_ok": bridge_ok, "ok": bridge_ok}
     try:
         report = driver.report()
@@ -1209,7 +1209,8 @@ def validate_window(flow, helper, bridge, standin):
     except ImportError:
         keys = PAIRED_PART if flow in display_guide.PAIRED_FLOWS else WINDOW_PART
         return {**dict.fromkeys(keys), "status": "error", "flow": flow, "ok": False, "reason": "window_needs_pyside6"}
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    # Forced, as camera_guide's validation forces it: whatever the environment names, nothing is put on a display.
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
     prepared = validation_prepared(flow)
     paired = flow in display_guide.PAIRED_FLOWS
     with tempfile.TemporaryDirectory(prefix="sightcircuit-camera-hud-paired-") as directory:
@@ -2050,6 +2051,7 @@ def paired_camera(parser, args):
     # digest the display's verification at Start compares too), and the pins are taken from those same bytes: a
     # manifest swapped before the window and put back for Start cannot set the camera half's pins.
     digests = paired_pins(parser, args.manifest, args.scope_record)
+    pinned_helper_preflight(parser, helper, digests[0], "the camera half")
     config = camera_half_config(flow, {"region": region, "rotation": rotation, "seconds": args.camera_seconds},
                                 report_path, helper=helper, watcher=watcher, helper_sha256=digests[0],
                                 watcher_sha256=digests[1])
@@ -2064,26 +2066,45 @@ def paired_camera(parser, args):
     return config
 
 
-def paired_pins(parser, manifest_path, record_path):
+def pinned_helper_preflight(parser, helper, pinned_sha256, what):
+    """Before any window and before the record is spent: the helper must be the one the record's manifest pins (its
+    file digest, compared first, so that no other binary is ever executed), and that helper's ``--describe`` must
+    state this checkout's contract digest. ``parser.error`` otherwise: a usage error, nothing shown, the record
+    unspent. The launch-time checks (the source's digest, the stage's or the run's contract prefetch) stay."""
+    try:
+        path = camera_helper.helper_path(helper)
+    except SightCircuitError as error:
+        parser.error(f"{what}: {error}")
+    if camera_helper.helper_digest(path) != pinned_sha256:
+        parser.error(f"{what}: helper_digest_mismatch (the helper is not the one the manifest pins; nothing was run)")
+    stated, detail = camera_helper.described_contract_digest(path)  # The pinned helper's --describe, and only it.
+    from sightcircuit.camera import native
+    if stated != native.contract_digest():
+        parser.error(f"{what}: {camera_helper.CONTRACT_DIGEST_MISMATCH} ({detail}); rebuild the helper from this "
+                     "checkout before its next use")
+
+
+def paired_pins(parser, manifest_path, record_path, what="the camera half"):
     """``(helper_sha256, watcher_sha256)`` from the checkpoint manifest at ``manifest_path``, whose bytes must hash
-    to the ``manifest_sha256`` of the scope record at ``record_path``; ``parser.error`` otherwise."""
+    to the ``manifest_sha256`` of the scope record at ``record_path``; ``parser.error`` otherwise (named ``what``).
+    Nothing is consumed: the record is read, not verified, and the scope verifies it again at the run."""
     record, refusal = scope.read_record(record_path)
     if record is None:
-        parser.error(f"the camera half: {refusal}")
+        parser.error(f"{what}: {refusal}")
     try:
         with Path(manifest_path).open("rb") as source:
             data = source.read(manifest.MAX_MANIFEST_BYTES + 1)
     except OSError:
-        parser.error("the camera half: the checkpoint manifest cannot be read")
+        parser.error(f"{what}: the checkpoint manifest cannot be read")
     if hashlib.sha256(data).hexdigest() != record.get("manifest_sha256"):
-        parser.error("the camera half: scope_manifest_digest_mismatch (the manifest is not the one the record binds)")
+        parser.error(f"{what}: scope_manifest_digest_mismatch (the manifest is not the one the record binds)")
     try:
         camera = json.loads(data).get(manifest.CAMERA_GROUP)
         digests = (camera.get(manifest.CAMERA_HELPER), camera.get(manifest.PRESENCE_WATCHER))
     except (ValueError, AttributeError, RecursionError):
         digests = (None, None)
     if not all(type(value) is str and len(value) == 64 for value in digests):
-        parser.error("the camera half: the manifest records no digest for the camera helper and the presence watcher")
+        parser.error(f"{what}: the manifest records no digest for the camera helper and the presence watcher")
     return digests
 
 
@@ -2164,6 +2185,14 @@ def main(argv=None):
                 args.cue = display_guide.cue_arguments(display_guide.FLOW_L_D4 if args.step == "L-D4"
                                                        else display_guide.FLOW_L_D5)
         prepared = prepare(parser, args)
+        if args.camera:
+            # Every camera device run, at the terminal or by window: the pinned helper (the manifest the record binds,
+            # its file digest first, so no other binary is executed) is asked for its contract digest before the
+            # confirmation or the window, so that a stale helper never costs the record. The scope's checks after
+            # the record (#145) and the stage's launch-time prefetch stay as the second line.
+            pinned_helper_preflight(parser, pinned(manifest.CAMERA_HELPER),
+                                    paired_pins(parser, args.manifest, args.scope_record, "the camera run")[0],
+                                    "the camera run")
         if args.window:
             try:
                 flow = display_guide.flow_for(prepared)

@@ -555,6 +555,16 @@ def bridge_retired_itself(report, client):
         "hide_returned_ok", "clear_texture_returned_ok", "destroy_returned_ok"))
 
 
+def bridge_cleanup_ok(report, client):
+    """What a report's ``cleanup.bridge_ok`` states: the bridge's teardown is confirmed. Either the client confirmed it
+    (``cleanup_confirmed``: this side's stop, a clean reap and the native report's cleanup), or the bridge left by
+    itself and its own final report shows a clean, paced retirement (``bridge_retired_itself``), for example when it
+    was ended by a signal from outside before this side sent its stop. That says nothing of why the run ended: a
+    bridge that left first still fails or cancels the run by its own rules (``_excused``)."""
+    report = report or {}
+    return report.get("cleanup_confirmed") is True or bridge_retired_itself(report, client)
+
+
 # The view of a stage that states none (the strip from the whole frame, unturned, no alignment, no watch), as a
 # scope record states it (``runtime.scope.view_value``).
 STAGE_VIEW = {"region": list(WHOLE_FRAME), "rotation": 0, "alignment": None, "presence_watch": False}
@@ -1547,7 +1557,7 @@ class CameraHudStage:
                                                   if hasattr(client, "visibility_latency") else None)
         source_ok = source_report.get("cleanup_ok") is True or self._nothing_launched
         # Confirmed by the client, or the bridge retired itself cleanly on the signal that ended the run.
-        bridge_ok = bridge is not None and (bridge.get("cleanup_confirmed") is True or self._excused())
+        bridge_ok = bridge is not None and (bridge_cleanup_ok(bridge, client) or self._excused())
         expiry = self._expiry(client.validation_only)
         expiry["events"] = report_value(expiry["events"], withheld)
         report = {
