@@ -17,9 +17,11 @@ and accepted decisions; [architecture](architecture.md) explains the design.
 (E106); the displayed steps run in the order canary (L-D2, row G8),
 synthetic boxes (L-D3, row G9), alignment targets (B4), first boxes (L-D4)
 and acceptance (L-D5, row G10), each a new approval through the headset
-window. Under the passthrough rule, camera runs and every displayed camera
-step are stopped since 2026-11-28 20:22 EST until the owner reopens them
-(E109); preparation that opens no camera and shows nothing is not stopped.
+window. Under the passthrough rule, camera runs and every displayed step,
+with or without the camera, are stopped since 2026-11-28 20:22 EST until the
+owner reopens them (E109); the owner has reopened one run only, the teardown
+check (30 s of synthetic boxes, no camera; row L23). Preparation that opens
+no camera and shows nothing is not stopped.
 
 ### The mirror route (history)
 

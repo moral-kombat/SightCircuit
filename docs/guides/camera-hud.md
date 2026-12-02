@@ -139,9 +139,8 @@ All of this is preparation. None of it opens the camera or shows anything.
    A `build_commit` that is not `git rev-parse HEAD`, or a
    `contract_digest` that differs from `kContractDigest` (or is missing),
    means the helper is not this checkout's build: rebuild it, and write no
-   manifest until it matches. A headset window refuses such a helper by
-   name before it opens (`contract_digest_mismatch`, the record unspent),
-   and every run refuses it again before its export.
+   manifest until it matches. Every camera run refuses such a helper by
+   name before its export (`contract_digest_mismatch`).
 
 3. If SteamOS, SteamVR, Mesa or the camera software (Arcturus) changed since
    the last step, the Frame manager first re-runs the helper's `--describe`,
@@ -1230,10 +1229,15 @@ headset window on the box panel counts for G10 (the owner, 2026-12-02,
 [scope row of 2026-12-02](../poc-scope.md#architecture-decisions-2026-11-07)); the terminal mode stays in the code for other uses, but on the
 terminal nothing records the five positions and a terminal run does not
 count. Row G10's input age is the maximum over the 60 s window (the owner,
-2026-12-02): no box shown may come from a camera frame older than one
-second, which the one-second expiry already enforces. The report gives it
-as `timings.input_age_ms.max`, taken over the whole run, so a value of at
-most 1,000 there holds for any window inside it.
+2026-12-02). The report gives it as `timings.input_age_ms.max`, taken over
+the whole run, so a value of at most 1,000 there holds for any window inside
+it. It measures, on the host's monotonic clock, from the camera frame's
+observation to the start of its processing; a frame 1,000 ms old or older at
+that point is skipped unprocessed (`pipeline.stale_inputs_skipped`) and is
+not in the timing, so every processed frame's input age is under 1,000 ms.
+That a shown box is taken down one second after the frame it came from is
+the row's expiry clause, decided by `frame_expired` and "nothing displayed
+past its deadline", not by this number.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
@@ -1441,8 +1445,7 @@ no gate changes), and what decides each:
 
 1. The targets' run was complete (every scheduled update presented, every
    pause blank within its bound, a clean bridge end): the display report's
-   `complete` true (its `synthetic` block's `stops_within_bound` and
-   `bridge_cleanup_ok` with it).
+   `complete` true (with its `stops.within_bound` and `cleanup.bridge_ok`).
 2. The camera run beside it ended recognized with a clean helper end and the
    headset-off watch never lost: the camera report's `status` `recognized`
    and `cleanup_ok` true, and its `presence_watch` block armed, with no
@@ -1491,11 +1494,12 @@ terminal:
   SteamVR's cores and minidumps unopened.
 
 **The present state.** Under the passthrough rule, camera runs and every
-displayed camera step are stopped since 2026-11-28 20:22 EST (the compositor
-crash at the end of [E109](../evidence/e109.md)) until the owner reopens
-them; one synthetic run is approved. Preparation that opens no camera and
-shows nothing (a pull, a rebuild, offline tests, a manifest, `--validate`)
-is not stopped. Each run is still its own approval with its own record.
+displayed step, with or without the camera, are stopped since 2026-11-28
+20:22 EST (the compositor crash at the end of [E109](../evidence/e109.md))
+until the owner reopens them; the owner has reopened one run only, the
+teardown check (30 s of synthetic boxes, no camera; item L23). Preparation
+that opens no camera and shows nothing (a pull, a rebuild, offline tests, a
+manifest, `--validate`) is not stopped. Each run is still its own approval with its own record.
 
 ## The report
 
