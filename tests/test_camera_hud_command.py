@@ -1093,6 +1093,7 @@ class ValidateTests(unittest.TestCase):
                 camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
 
 
+@unittest.skipUnless(RUNNABLE, NEEDS)  # It parses with camera_hud's parser, as its neighbours do.
 class DocumentedPairsInTheFixtureTests(scope_tests.ScopeCase):
     """Each documented staging command, written by the staging tool in a fixture checkout, grants its documented
     run commands the output (and a camera run the camera) through ``RunScope.permit``, asked as ``main`` asks;
