@@ -2608,6 +2608,40 @@ class SignalTests(DeviceModeCase):
                 self.assertTrue(report["window"]["paired"]["camera_report"]["saved"])
                 self.assert_nothing_left(pid)
 
+    @unittest.skipUnless(SEED_IMAGES, "Needs the seed picture (scripts/evaluate_detectors.py --fetch)")
+    def test_an_early_hang_up_to_a_paired_window_is_the_camera_runs_cancellation(self):
+        # J2: a closed terminal sends the hang-up to the whole group, so the camera worker takes it and the window's
+        # Stop follows at once. The camera worker is held while its watch arms (a watcher that never says ready; its
+        # pid file the marker) when the terminal is closed: the camera report is ``cancelled``/``signal``/1 every time,
+        # never ``stopped`` with the signal beside it.
+        for attempt in range(3):
+            with self.subTest(attempt=attempt):
+                watcher_pid = self.out / f"hang-up-watcher-{attempt}.pid"
+                path, _ = self.staged("L-D2", hud_config=camera_stage.box_layout())
+                self.log.unlink(missing_ok=True)
+                camera_report = self.out / f"hang-up-{attempt}-camera.json"
+                line = ["--synthetic-picture", "--allow-hud-output", "--scope-record", path, "--manifest", self.path,
+                        "--seconds", "130", "--window", "--allow-camera-input", "--camera-report", camera_report,
+                        "--camera-region", "0.19,0.33,0.83,0.97", "--camera-rotation", "90"]
+
+                def close_terminal(master, shell, watcher_pid=watcher_pid):
+                    deadline = time.monotonic() + 30
+                    while not watcher_pid.exists() and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertTrue(watcher_pid.exists(), "the camera half's watch never began to arm")
+                    time.sleep(0.2)
+                    os.close(master)
+                with mock.patch.dict(os.environ, {"FAKE_PRESENCE_SCENARIO": "noready",
+                                                  "FAKE_PRESENCE_PID_FILE": str(watcher_pid)}):
+                    report, calls, pid = self.run_on_a_terminal(line, self.out / f"hang-up-{attempt}-window.json",
+                                                                close_terminal, window=True)
+                saved = json.loads(camera_report.read_text())
+                self.assertEqual((saved["status"], saved["reason"], saved["signal"], saved["exit_code"]),
+                                 ("cancelled", "signal", int(signal.SIGHUP), 128 + int(signal.SIGHUP)),
+                                 json.dumps({name: saved.get(name) for name in ("reason", "signal_recorded")}))
+                self.assertNotIn("signal_recorded", saved)
+                self.assert_nothing_left(pid)
+
     def test_a_bridge_failure_without_a_signal_is_still_an_error(self):
         path, _ = self.staged("L-D4")
         real = subprocess.Popen

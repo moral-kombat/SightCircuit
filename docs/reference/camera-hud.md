@@ -1009,8 +1009,9 @@ and leaves without Close; a closed window or a signal is reported by its own
 reason (`window_closed`, `signal`), with exit 128 plus the signal. That exit
 holds for one signal. A second signal gives 143 only when it lands during the
 take-down (Ctrl-Z twice, Ctrl-Z then Ctrl-C, Ctrl-Z then a hang-up): the window
-then ends the worker with SIGTERM, and the report is the worker's own
-`cancelled` with exit 143; two that land before the take-down begins count
+then sends the display worker SIGTERM, which the worker takes as a stop and
+ends by its own `cancelled` path, with the paced take-down, and the report is
+the worker's own `cancelled` with exit 143; two that land before the take-down begins count
 as one. A hang-up from a closed terminal can count as two (the shell sends
 its jobs SIGHUP again), so it gives 129 or 143. Ctrl-Z on the
 terminal that runs `--window` therefore ends the run as SIGTERM does (the panel
@@ -1030,7 +1031,9 @@ timeout keeps its status, reason, error and exit code, and a run that
 completed stays completed, with the signal recorded beside it
 (`signal_recorded`), as a failure wins over a signal everywhere else; a stop
 the window asked for before the signal came stays `stopped`, with the signal
-recorded beside it (during
+recorded beside it, and a signal taken before any stop was asked for is the
+run's cancellation however soon the window's Stop follows it (the worker
+decides it as the signal is taken) (during
 the export the helper's supervision records both itself, as before). The window
 launches that worker with SIGHUP and SIGTSTP blocked (the mask survives exec),
 so one that arrives before its handlers are in is held and delivered to them,
