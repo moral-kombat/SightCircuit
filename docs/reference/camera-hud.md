@@ -1033,8 +1033,23 @@ completed stays completed, with the signal recorded beside it
 the window asked for before the signal came stays `stopped`, with the signal
 recorded beside it, and a signal taken before any stop was asked for is the
 run's cancellation however soon the window's Stop follows it (the worker
-decides it as the signal is taken) (during
-the export the helper's supervision records both itself, as before). The window
+decides it as the signal is taken). A signal that arrives while the worker is
+still starting is held by the launch mask and taken only when its run
+begins; if the window's Stop is in by then (the ordinary case for a Ctrl-Z
+or a hang-up at the very start, since the window takes the same signal and
+sends its Stop), the camera report is the window's stop with
+`signal_recorded`. When that Stop is already in as the run begins, the run
+launches nothing (no watcher, no `--describe`, no export: the worker checks
+for a stop before the first launch) and ends `stopped_before_launch`; in
+`camera_guide`'s own window, whose helper is not pinned by digest, the
+helper's offline `--describe` runs first. The window's own report says
+`signal` in each of these cases. The camera report carries the signal as its
+reason (and `signal` field) when the run is the signal's cancellation, as
+`signal_recorded` when the worker took it after a stop was already in, and not
+at all when the camera worker had not yet been launched as the signal came,
+since it never receives it: its report is then the window's stop (`stopped`,
+`stopped_before_launch`). During the export the helper's supervision records
+both itself, as before. The window
 launches that worker with SIGHUP and SIGTSTP blocked (the mask survives exec),
 so one that arrives before its handlers are in is held and delivered to them,
 never acted on by default; the worker unblocks them when its run begins and

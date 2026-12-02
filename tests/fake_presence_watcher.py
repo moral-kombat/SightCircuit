@@ -9,7 +9,10 @@ in the environment scripts it, as comma-separated items. Flags:
 1), ``activity=<level>`` (the headset's level in ``ready``), ``table`` (a
 ``ready`` whose signal table makes the proximity sensor end runs), ``camera``
 (a ``ready`` that claims to read camera data), ``deaf`` (ignore stop
-signals), ``exit=<code>`` (the exit code at the end). Timed steps,
+signals), ``exit=<code>`` (the exit code at the end), ``from=<path>`` (the
+timed steps count from the moment ``<path>`` exists instead of from ``ready``,
+heartbeats going on meanwhile: a test ties a step to a point in the run, not
+to a guess about the host's speed). Timed steps,
 ``<ms>:<action>`` from ``ready``: a signal name of
 ``sightcircuit.camera.presence.SIGNALS`` (one presence line), ``die`` (exit 3
 with no end line), ``silent`` (stop writing, stay alive), ``trickle`` (stop writing lines and write one byte that ends no
@@ -98,15 +101,18 @@ def main(argv=None):
     next_heartbeat = origin + HEARTBEAT_NS
     silent, trickle_at = False, None
     exit_code = int(flags.get("exit", 0))
+    marker = Path(flags["from"]) if flags.get("from") else None
     while True:
         now = time.monotonic_ns()
+        if marker is not None and marker.exists():
+            origin, marker = now, None  # The steps' clock starts here.
         if stopping:
             writer.line("end", reason="stop_signal")
             return exit_code
         if now >= deadline:
             writer.line("end", reason="max_seconds")
             return exit_code
-        while steps and now - origin >= steps[0][0]:
+        while steps and marker is None and now - origin >= steps[0][0]:
             action = steps.pop(0)[1]
             if action in presence.SIGNALS:
                 reason = presence.SIGNALS[action]
