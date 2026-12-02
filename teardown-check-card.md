@@ -77,6 +77,8 @@ Before the run: have the recovery procedure of 2026-11-28 at hand (what you did 
   --report artifacts/camera-hud/teardown-check.json
 ```
 
+If the command is refused after the typed `yes` (for example `scope_manifest_not_verified` because the tree is not clean), nothing was launched and the record is unspent, but the report file is already written: repeat with another `--report` name, since the command refuses an existing file.
+
 The wearer sits. They should see about 14 s of boxes, the panel blank for about 2 s, then about 13 s more; at the end the panel goes away.
 
 Ask the wearer afterwards: did the panel go blank in the pause and come back; did the centre box's counter advance after the pause; did the panel go away at the end; did anything go black or restart; passthrough during the run and for 30 s after. Record the journal from the bridge's start to 30 s after its end: any vrcompositor or vrserver line, any crash dump or coredump line.
@@ -84,10 +86,10 @@ Ask the wearer afterwards: did the panel go blank in the pause and come back; di
 ## What to send me
 
 From the report, no pixels:
-- status, reason, exit code, `complete`, updates submitted and presented;
+- status, reason, exit code, `complete`, updates submitted and presented (`updates.acknowledged_presented`);
 - the stop's event: `withdrawal_settled`, `settled_by`, `api_hidden_after_hide_ms`, `hidden_event_after_hide_ms`, `settled_after_deadline_ms`, `within_bound`;
 - `bridge.visibility_latency` in full;
-- the bridge's final report: `retirement_times` in full, `cleanup_ok`, `cleanup_failure_reason`;
+- the bridge's final report: `retirement_times` in full, `cleanup_ok`, and `cleanup_failure_reason` if it is there (it is written only when cleanup failed);
 - `cleanup` block; the report's size and SHA-256;
 - the wearer's answers word for word; the journal lines; the baselines after.
 
