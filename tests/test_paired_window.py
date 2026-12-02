@@ -1175,16 +1175,22 @@ class StaleHelperBeforeTheWindowTests(hud_tests.DeviceModeCase):
                               "--report", str(self.out / "l-d4.json")], record)
         self.assertIn("the camera run: contract_digest_mismatch", shown)
 
-    def test_a_helper_that_is_not_the_pinned_one_is_refused_before_the_window_and_never_run(self):
+    def test_a_helper_that_is_not_the_pinned_one_is_never_run_before_the_window(self):
+        # Review of #150, F1: a helper changed after the manifest leaves the checkout unverified, so the record would
+        # not be granted: nothing is launched before the window (it opens, as on main, and Start refuses by name),
+        # and the changed file is executed in no mode.
+        from unittest import mock
         record, _ = self.staged("L-D2", hud_config=PANEL)
         log = self.out / "ran.log"
         self.helper.write_text(f"#!/bin/sh\necho \"$*\" >> {log}\nexit 3\n")  # Changed after the manifest.
-        shown = self.refused(["--synthetic-picture", "--allow-hud-output", "--scope-record", str(record), "--manifest",
-                              str(self.path), "--seconds", "130", "--window", "--report", str(self.out / "l-d2.json"),
-                              "--allow-camera-input", "--camera-report", str(self.out / "l-d2-camera.json")], record)
-        self.assertIn("helper_digest_mismatch", shown)
+        opened = []
+        with mock.patch.object(display_window, "run_window",
+                               side_effect=lambda config, **_: opened.append(config) or {"command": {"exit_code": 1}}):
+            hud_tests.run_main(["--synthetic-picture", "--allow-hud-output", "--scope-record", str(record), "--manifest",
+                                str(self.path), "--seconds", "130", "--window", "--report", str(self.out / "l-d2.json"),
+                                "--allow-camera-input", "--camera-report", str(self.out / "l-d2-camera.json")])
+        self.assertEqual(len(opened), 1)
         self.assertFalse(log.exists())  # Not executed in any mode.
-
 
 LOGGING_HELPER = ("#!{python}\nimport sys\nwith open({log!r}, 'a') as log:\n    log.write(' '.join(sys.argv[1:]) + '\\n')\n"
                   "sys.path.insert(0, {root!r})\nfrom tests.fake_camera_export import main\nsys.exit(main())\n")
