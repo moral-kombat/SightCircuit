@@ -468,11 +468,11 @@ class GuideAndTemplateTests(unittest.TestCase):
         # Validate; the strip's L-D3, L-D4 and L-D5; the panel's synthetic step and its camera step; the panel's
         # alignment targets (B4) and the solver, which reads two reports and launches nothing
         # (``tests/test_synthetic_targets.py`` checks both further); the canary's picture (L-D2,
-        # ``tests/test_synthetic_picture.py`` checks it further); and the headset window's two flows given (item L20:
-        # the boxes and L-D4 on the panel; L-D5 by window waits for item L25; ``tests/test_display_window.py``).
-        # Since part 2 of item L20 also the window's canary and targets, each with its camera run, and the solver on
-        # the window's two reports (``tests/test_paired_window.py``).
-        self.assertEqual(len(commands), 14)
+        # ``tests/test_synthetic_picture.py`` checks it further); and the headset window's flows (item L20: the boxes,
+        # L-D4 and, since L12's third review, L-D5 on the panel; ``tests/test_display_window.py``). Since part 2 of item
+        # L20 also the window's canary and targets, each with its camera run, and the solver on the window's two
+        # reports (``tests/test_paired_window.py``).
+        self.assertEqual(len(commands), 15)
         modes = []
         for arguments in commands:
             with self.subTest(arguments=arguments[:1]), contextlib.redirect_stderr(io.StringIO()):
@@ -503,17 +503,18 @@ class GuideAndTemplateTests(unittest.TestCase):
                     if args.layout is None:  # The strip: names only, with the orientation stated.
                         self.assertTrue(args.orientation and args.directions is False)
                         self.assertEqual((args.region, args.rotation, args.alignment), (None, None, None))
-                    else:  # The panel: none of the strip's three, and its own view in full.
+                    else:  # The panel: none of the strip's three, and the view of B4's solve (the worked example's).
                         self.assertEqual((args.orientation, args.directions, args.layout, args.region, args.rotation,
                                           args.alignment),
-                                         (None, None, "head-fixed-box-panel-v1", "0.25,0.25,0.75,0.75", 90, "1,1,0,0,0"))
+                                         (None, None, "head-fixed-box-panel-v1", "0.07,0.33,0.93,0.97", 90,
+                                          "1.093121,0.874402,0.012310,-0.031077,0"))
                 if synthetic:
                     self.assertEqual((args.layout, args.region, args.rotation, args.alignment), (None,) * 4)
                 if synthetic and not (args.synthetic_targets or args.synthetic_picture):
                     plan = synthetic_rows.schedule(args.seconds, args.stops, args.stop_seconds)
                     self.assertGreaterEqual(sum(value for kind, value in plan if kind == "rows"), 375)  # Row G9.
         self.assertEqual(modes, ["validate", "rows", "camera", "camera", "boxes", "panel", "targets", "solve",
-                                 "picture", "boxes", "panel", "picture", "targets", "solve"])
+                                 "picture", "boxes", "panel", "panel", "picture", "targets", "solve"])
         # No documented command names a watcher or turns the watch off: there is no such option.
         # (``--watch-seconds`` is the headset window's passthrough watch after the run, 10 or 30 s, not the presence
         # watch; nothing else may say "watch".)
@@ -560,7 +561,8 @@ class GuideAndTemplateTests(unittest.TestCase):
         self.assertEqual((preflight[preflight.index("--helper") + 1], preflight[preflight.index("--presence-watcher") + 1]),
                          (manifest.CAMERA_HELPER, manifest.PRESENCE_WATCHER))  # The pinned files, at their paths.
         text = " ".join(self.GUIDE.read_text().split())
-        for sentence in ("This guide is a procedure, not an approval.", "Nothing here has run on the Frame.",
+        for sentence in ("This guide is a procedure, not an approval.",
+                         "Only the first-light shortcut of 2026-11-28, outside the acceptance order",
                          "not a cryptographic one", "No screen showing the Frame's desktop, the replay window or the "
                          "SteamVR mirror may be in the cameras' view", "no software path in this checkout touches it",
                          "white service LED", "its seconds count from then", "G2 recovery ready",
@@ -570,13 +572,13 @@ class GuideAndTemplateTests(unittest.TestCase):
                          "A run whose watch cannot be armed has therefore spent its record",
                          "It holds no presence watch, because nothing it shows came from a camera",
                          "The run ends by itself at its bound and on Ctrl-C exactly as `--synthetic-rows` does",
-                         "The rotation is a parameter in both commands, not a finding",
+                         "the Frame manager replaces them with the solve's, in the staging command and the run command alike",
                          "A helper built before 2026-11-25 must be rebuilt before its next use",
                          # The watch sentence of 2026-11-30 moved the digest and not the version: since 2026-12-01
                          # a version 3 helper of another digest is refused by name, as the version 2 ones are.
                          "a version 3 helper built from a checkout without that change must be rebuilt before its "
                          "next use** as well, and is refused by name until it is (`contract_digest_mismatch`",
-                         "Nothing on the panel has run on the Frame either."):
+                         "Apart from the first light above, nothing on the panel has run on the Frame."):
             self.assertIn(sentence, text)
         self.assertIn("(guides/camera-hud.md)", (ROOT / "docs/on-device.md").read_text())
         helper_reference = " ".join((ROOT / "docs/reference/camera-helper.md").read_text().split())
@@ -591,120 +593,211 @@ class GuideAndTemplateTests(unittest.TestCase):
         self.assertIn(native.contract_digest(), helper_reference)  # The digest the page names is this checkout's.
 
     def test_each_documented_staging_command_writes_the_record_its_run_command_asks_for(self):
-        # Each staging command in the guide, through the staging tool's parser and the scope's own rules, and the
-        # run command documented with it, through the command's parser and the conversions ``main`` applies:
-        # the view the record would state is the view the run would ask for, on the same layout and step. The
-        # rotation is a parameter of the panel's examples, so each quarter turn is tried.
+        # Each staging command in the guide, through the staging tool's parser and the scope's own rules, paired with
+        # every run command documented for the record it writes (the one that names its file), through the command's
+        # parser and the conversions ``main`` applies: the same layout and step, the view the record would state is
+        # the view the run asks for (region, rotation, alignment, the watch), and the run's seconds are within the
+        # step's bound. Since L12's third review the panel's camera commands take B4's view (REGION, ALIGNMENT), and
+        # L-D5 on the panel has its window command. ``DocumentedPairsInTheFixtureTests`` grants each pair for real.
         from scripts import stage_scope_record
-        from sightcircuit.camera import region as regions
         from sightcircuit.hud.contract import fixed_layout
-        expected = (("L-D3", "fixed-edge-hud-v1", "rows"), ("L-D4", "fixed-edge-hud-v1", "camera"),
-                    ("L-D3", "head-fixed-box-panel-v1", "boxes"), ("L-D4", "head-fixed-box-panel-v1", "camera"),
-                    ("B4", "head-fixed-box-panel-v1", "targets"), ("L-D2", "head-fixed-box-panel-v1", "picture"))
-        for rotation in (90, 270, 0, 180):
-            staged = self.commands("scripts/stage_scope_record.py", ROTATION=rotation)
-            # Each run command by what it draws for: the boxes' and the targets' layout is the panel by the mode
-            # itself. The solver runs nothing and is not one of them.
-            runs = {(mode, "head-fixed-box-panel-v1" if mode in ("boxes", "targets", "picture") else
-                     args.layout or "fixed-edge-hud-v1",
-                     args.step): args for args, mode in (
-                (args, "rows" if args.synthetic_rows else "boxes" if args.synthetic_boxes else
-                 "targets" if args.synthetic_targets else "picture" if args.synthetic_picture else "camera")
-                for args in (camera_hud.build_parser().parse_args(arguments)
-                             for arguments in self.commands("scripts/camera_hud.py", ROTATION=rotation)[1:])
-                if not args.solve_alignment)}
-            self.assertEqual(len(runs), 7)  # The window's boxes and L-D4 runs ask what the terminal's ask.
-            self.assertEqual(len(staged), 6)  # L-D5's panel record waits with its window command (item L25).
-            for arguments, (step, layout_id, mode) in zip(staged, expected):
-                with self.subTest(step=step, layout=layout_id, rotation=rotation):
-                    args = stage_scope_record.build_parser().parse_args(arguments)
-                    self.assertEqual((args.step, args.layout, args.valid_minutes), (step, layout_id, 60))
-                    source, layout = scope.STEPS[step][0], fixed_layout(layout_id)
-                    watch = stage_scope_record.PRESENCE_WATCH.get(args.presence_watch)
-                    if mode != "camera":  # The synthetic step's record names no view: the camera is never opened.
-                        self.assertEqual((args.region, args.rotation, args.alignment, args.presence_watch), (None,) * 4)
-                        watch = False  # What the writer states for it.
-                    else:
-                        self.assertEqual(args.presence_watch, "required")
-                    recorded, refusal = scope.view_value(source, layout, args.region, args.rotation, args.alignment, watch)
-                    self.assertIsNone(refusal)
-                    # The run command documented for that record, converted as ``main`` converts it.
-                    run = runs[(mode, layout_id, None if mode != "camera" else step)]
-                    self.assertEqual(run.scope_record.name, args.out.name)  # It names the file the staging wrote.
-                    if mode != "camera":
-                        asked, refusal = scope.view_value(source, layout, None, None, None, False)
-                    else:
-                        region = regions.Region(*(regions.WHOLE if run.region is None else regions.parse_region(run.region)),
-                                                rotation=0 if run.rotation is None else run.rotation)
-                        alignment = None if run.alignment is None else camera_hud.parse_alignment(run.alignment).report()
-                        asked, refusal = scope.view_value(source, layout, list(region.fractions), region.rotation,
-                                                          alignment, True)  # ``main`` always asks with the watch.
+        staged = [stage_scope_record.build_parser().parse_args(arguments)
+                  for arguments in self.commands("scripts/stage_scope_record.py")]
+        runs = [args for args in (camera_hud.build_parser().parse_args(arguments)
+                                  for arguments in self.commands("scripts/camera_hud.py"))
+                if not (args.validate or args.solve_alignment)]
+        self.assertEqual([(args.step, args.layout) for args in staged],
+                         [("L-D3", "fixed-edge-hud-v1"), ("L-D4", "fixed-edge-hud-v1"),
+                          ("L-D3", "head-fixed-box-panel-v1"), ("L-D4", "head-fixed-box-panel-v1"),
+                          ("B4", "head-fixed-box-panel-v1"), ("L-D2", "head-fixed-box-panel-v1"),
+                          ("L-D5", "head-fixed-box-panel-v1")])
+        paired_runs = 0
+        for args in staged:
+            mine = [run for run in runs if run.scope_record.name == args.out.name]
+            with self.subTest(step=args.step, layout=args.layout):
+                self.assertTrue(mine, "a staging command with no run command for its record")
+                self.assertEqual(args.valid_minutes, 60)
+                source, layout = scope.STEPS[args.step][0], fixed_layout(args.layout)
+                camera = source == scope.CAMERA_LEFT
+                watch = stage_scope_record.PRESENCE_WATCH.get(args.presence_watch) if camera else False
+                if not camera:
+                    self.assertEqual((args.region, args.rotation, args.alignment, args.presence_watch), (None,) * 4)
+                else:
+                    self.assertEqual(args.presence_watch, "required")
+                recorded, refusal = scope.view_value(source, layout, args.region, args.rotation, args.alignment, watch)
+                self.assertIsNone(refusal)
+                for run in mine:
+                    paired_runs += 1
+                    asked, refusal = documented_run_view(run, layout)
                     self.assertEqual((asked, refusal), (recorded, None))
-                    if layout_id != "fixed-edge-hud-v1" and mode == "camera":
-                        self.assertEqual((recorded["region"], recorded["rotation"], recorded["alignment"],
-                                          recorded["presence_watch"]),
-                                         ([0.25, 0.25, 0.75, 0.75], rotation,
-                                          {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0}, True))
+                    synthetic = run.synthetic_rows or run.synthetic_boxes or run.synthetic_targets or run.synthetic_picture
+                    allowance = camera_hud.SYNTHETIC_ALLOWANCE_SECONDS if synthetic else 0
+                    self.assertLessEqual(run.seconds + allowance, scope.STEPS[args.step][1])
+                    self.assertEqual(run.step, None if synthetic else args.step)
+                    if args.layout != "fixed-edge-hud-v1" and camera:  # B4's solve, as the guide's worked example.
+                        self.assertEqual((recorded["region"], recorded["rotation"], recorded["alignment"]),
+                                         ([0.07, 0.33, 0.93, 0.97], 90,
+                                          {"scale_x": 1.093121, "scale_y": 0.874402, "offset_x": 0.01231,
+                                           "offset_y": -0.031077, "turn": 0}))
+                    # A run that asks for another view than its record is what the scope refuses.
+                    if camera and args.layout != "fixed-edge-hud-v1":
+                        other, _ = scope.view_value(source, layout, [0.25, 0.25, 0.75, 0.75], 90, recorded["alignment"],
+                                                    True)
+                        self.assertNotEqual(other, recorded)
+        # Every run command but the validation and the solves has its record, except the strip's L-D5 terminal run,
+        # whose record is staged as the strip's L-D4 one with its step (the strip is not the acceptance procedure).
+        self.assertEqual(paired_runs, 11)
+        self.assertEqual({run.scope_record.name for run in runs} - {args.out.name for args in staged},
+                         {"scope-L-D5.json"})
         # The same staging commands with the watch not required are what the tool refuses, for both layouts.
-        for arguments in (staged[1], staged[3]):
-            args = stage_scope_record.build_parser().parse_args(
-                ["none" if previous == "--presence-watch" else argument
-                 for previous, argument in zip([None, *arguments], arguments)])
+        for args in (staged[1], staged[3]):
             view, refusal = scope.view_value(scope.CAMERA_LEFT, fixed_layout(args.layout), args.region, args.rotation,
-                                             args.alignment, stage_scope_record.PRESENCE_WATCH[args.presence_watch])
+                                             args.alignment, stage_scope_record.PRESENCE_WATCH["none"])
             self.assertEqual((view, refusal), (None, "scope_presence_watch_required"))
 
     def test_the_device_report_template_follows_the_reports_and_claims_nothing(self):
-        template = json.loads(self.TEMPLATE.read_text())
-        self.assertEqual((template["report_kind"], template["template_only"], template["status"]),
-                         ("camera_hud_device_report_worksheet", True, "not_run"))
-        self.assertEqual({name: template[name] for name in gates.claims()}, ALL_CLOSED)
-        blocks = camera_hud.CAMERA_BLOCKS
-        for name in ("config", "frames", "deadlines", "frame_expired", "end", "cleanup", "scope_record", "command", "target",
-                     "view", "boxes", "steps_ms", "presence_watch"):
-            with self.subTest(block=name):
-                self.assertLessEqual(set(template[name]), set(blocks[name]))
-        # The presence watch a displayed camera run holds: whether it was armed, what ended, and the hide's
-        # times from the signal. The signal's own clock readings stay in the original report.
-        self.assertEqual(set(blocks["presence_watch"]) - set(template["presence_watch"]),
-                         {"protocol", "signal_ns", "signal_received_ns", "event_count", "heartbeats"})
-        self.assertTrue(all(value is None for value in template["presence_watch"].values()))
-        # The record's bound fields and the box layout's blocks are on the worksheet (work-order item B5): the
-        # layout, the region and rotation, the alignment's five numbers and the watch, and the boxes' counts.
-        self.assertLessEqual({"requested_layout", "hud_config_id", "hud_config_sha256", "region", "rotation", "alignment",
-                              "presence_watch"}, set(template["scope_record"]))
-        self.assertEqual(set(template["scope_record"]), set(camera_hud.SCOPE_KEYS) - {"requested_runner", "requested_step",
-                                                                                     "requested_source"})
+        # Since L12's third review (item 5): one block per kind of run, each holding only keys its own report has at
+        # this commit, walked down to every nested block whose keys a report states; a key that exists in no report
+        # fails here. The wearer's fields are the window's own questions, step by step.
+        import re
+        from sightcircuit.camera import guide as guidance
+        from sightcircuit.commands import camera_recognize
         from sightcircuit.hud import boxes as box_selection
-        self.assertEqual((set(template["boxes"]["dropped"]), set(template["config"]["alignment"]),
-                          set(template["scope_record"]["alignment"])),
+        from sightcircuit.hud import display_guide as flows
+        template = json.loads(self.TEMPLATE.read_text())
+        self.assertEqual((template["schema_version"], template["report_kind"], template["template_only"],
+                          template["status"]), (2, "camera_hud_device_report_worksheet", True, "not_run"))
+        self.assertEqual({name: template[name] for name in gates.claims()}, ALL_CLOSED)
+        self.assertEqual(set(template["runs"]), {"camera_display_l_d4_l_d5", "synthetic_rows_or_boxes_l_d3",
+                                                 "alignment_targets_b4", "canary_picture_l_d2", "paired_camera_run"})
+        # Every key the bridge's own final report can carry, from its source (native and Python).
+        bridge_source = " ".join((ROOT / path).read_text() for path in (
+            "tools/overlay_bridge_reporting.cpp", "tools/overlay_bridge_lifecycle.cpp", "sightcircuit/overlay.py"))
+        final_keys = set(re.findall(r'\["([a-z_]+)"\]', bridge_source)) | {"exit_code"}
+        window_nested = {"watch": flows.WATCH_KEYS, "start_up": flows.START_UP_KEYS, "paired": flows.PAIRED_KEYS}
+        paired_nested = {"camera_report": flows.CAMERA_REPORT_KEYS, "canary": flows.CANARY_KEYS,
+                         "alignment": flows.ALIGNMENT_KEYS}
+
+        def check(name, run, blocks):
+            self.assertLessEqual(set(run), set(blocks) | {"window"}, name)
+            for key, value in run.items():
+                if isinstance(value, dict) and isinstance(blocks.get(key), tuple):
+                    with self.subTest(run=name, block=key):
+                        self.assertLessEqual(set(value), set(blocks[key]))
+            self.assertLessEqual(set(run["command"]), set(camera_hud.COMMAND_KEYS))
+            self.assertEqual(set(run["scope_record"]), set(camera_hud.SCOPE_KEYS) - {
+                "requested_runner", "requested_step", "requested_source"})
+            self.assertLessEqual(set(run["bridge"]["final_report"]), final_keys, name)
+            window = run["window"]
+            self.assertEqual(set(window), set(flows.WINDOW_KEYS), name)
+            for key, keys in window_nested.items():
+                if isinstance(window[key], dict):
+                    self.assertLessEqual(set(window[key]), set(keys), (name, key))
+            if isinstance(window["paired"], dict):
+                for key, keys in paired_nested.items():
+                    if isinstance(window["paired"][key], dict):
+                        self.assertLessEqual(set(window["paired"][key]), set(keys), (name, key))
+        runs = template["runs"]
+        check("camera_display_l_d4_l_d5", runs["camera_display_l_d4_l_d5"], camera_hud.CAMERA_BLOCKS)
+        check("synthetic_rows_or_boxes_l_d3", runs["synthetic_rows_or_boxes_l_d3"], camera_hud.SYNTHETIC_BLOCKS)
+        check("alignment_targets_b4", runs["alignment_targets_b4"], camera_hud.TARGETS_BLOCKS)
+        check("canary_picture_l_d2", runs["canary_picture_l_d2"], camera_hud.PICTURE_BLOCKS)
+        # The paired camera run's report: the recognition report's keys and camera_guide's block.
+        paired = runs["paired_camera_run"]
+        recognition = set(camera_recognize.new_report("recognize")) | {"reason", "guide", "helper_launched"}
+        self.assertLessEqual(set(paired), recognition)
+        guide = guidance.guide_block(None, script="canary", started=False, ended_by="not_started", observations={},
+                                     limits_ms={}, watch="run_not_started")
+        self.assertLessEqual(set(paired["guide"]), set(guide) | {"paired_with", "worker_lines_dropped"})
+        self.assertLessEqual(set(paired["camera_data"]), set(camera_recognize.new_report("recognize")["camera_data"]))
+        # What the review found missing is there.
+        camera = runs["camera_display_l_d4_l_d5"]
+        self.assertLessEqual({"remedy", "core_limit_zero", "not_dumpable"}, set(camera["command"]))
+        for run in (camera, *(runs[name] for name in ("synthetic_rows_or_boxes_l_d3", "alignment_targets_b4",
+                                                       "canary_picture_l_d2"))):
+            self.assertIn("visibility_latency", run["bridge"])
+            self.assertLessEqual({"retirement_times", "retirement_hide_confirmed", "cleanup_failure_reason"},
+                                 set(run["bridge"]["final_report"]))
+        for name in ("synthetic_rows_or_boxes_l_d3", "alignment_targets_b4", "canary_picture_l_d2"):
+            self.assertLessEqual({"updates", "stops", "complete", "window"}, set(runs[name]))
+        self.assertIn("segments", runs["alignment_targets_b4"])
+        self.assertIn("picture", runs["canary_picture_l_d2"])
+        self.assertEqual(set(runs["canary_picture_l_d2"]["window"]["paired"]["canary"]), set(flows.CANARY_KEYS))
+        self.assertEqual(set(runs["alignment_targets_b4"]["window"]["paired"]["alignment"]), set(flows.ALIGNMENT_KEYS))
+        # The camera block keeps what the worksheet pinned before (work-order items B5 and L16).
+        self.assertEqual(set(camera_hud.CAMERA_BLOCKS["presence_watch"]) - set(camera["presence_watch"]),
+                         {"protocol", "signal_ns", "signal_received_ns", "event_count", "heartbeats"})
+        self.assertEqual((set(camera["boxes"]["dropped"]), set(camera["config"]["alignment"]),
+                          set(camera["scope_record"]["alignment"])),
                          (set(box_selection.DROP_REASONS), set(box_selection.ALIGNMENT_FIELDS),
                           set(box_selection.ALIGNMENT_FIELDS)))
-        self.assertEqual(set(template["steps_ms"]) - {"unit", "clock"}, set(camera_stage.STEPS))
-        self.assertLessEqual(set(template["timings"]) - {"timebase"}, set(blocks["timings"]))
-        self.assertLessEqual(set(template["bridge"]) - {"final_report"}, set(blocks["bridge"]))
-        self.assertLessEqual(set(template["helper"]["ready"]), set(camera_helper.READY_FIELDS))
-        self.assertLessEqual(set(template["helper"]["end"]), set(camera_helper.END_FIELDS))
-        self.assertLessEqual(set(template["labels"]), set(blocks["labels"]))
-        self.assertLessEqual(set(template["marks"]), set(blocks["marks"]))
-        self.assertEqual((template["mask_regions"], template["mapping"]), ("none_on_the_camera_route",) * 2)
-        self.assertEqual(template["code_properties"], {"red_led_touched_by_software": False, "camera_controls_written": False,
-                                                       "images_saved": False, "pixels_in_report": False,
-                                                       "calibration_values_recorded": False})
-        observations = {**template["wearer_observations"], **template["operator_observations"]}
-        self.assertTrue(all(value is None for value in observations.values()))  # People fill these in.
-        for field in ("tile_blank_at_each_stop", "tile_cleared_on_headset_removal", "passthrough_unchanged_for_30_s_after",
-                      "green_input", "white_service_led_seen", "no_screen_showing_the_frames_output_in_the_cameras_view",
-                      "g2_recovery_procedure_ready", "name_gone_within_about_two_seconds_of_each_turn_away"):
-            self.assertIn(field, observations)
+        self.assertEqual(set(camera["steps_ms"]) - {"unit", "clock"}, set(camera_stage.STEPS))
+        self.assertEqual((template["code_properties"]), {"red_led_touched_by_software": False,
+                                                         "camera_controls_written": False, "images_saved": False,
+                                                         "pixels_in_report": False,
+                                                         "calibration_values_recorded": False})
+        # The wearer's fields: each step's own questions from the window, G9's checks for L-D3, on/touching/off at
+        # L-D5's five places; no strip field and no fixed 30 s watch.
+        wearer = template["wearer_observations"]
+        for step, flow in (("l_d2_canary", flows.FLOW_CANARY), ("l_d3_synthetic_boxes", flows.FLOW_BOXES),
+                           ("b4_alignment_targets", flows.FLOW_TARGETS), ("l_d4_first_boxes", flows.FLOW_L_D4),
+                           ("l_d5_acceptance", flows.FLOW_L_D5)):
+            with self.subTest(step=step):
+                self.assertLessEqual({name for name, *_ in flows.FLOW_QUESTIONS[flow]}, set(wearer[step]))
+        self.assertEqual(set(wearer["l_d5_acceptance"]["box_on_bottle"]), {"centre", "left", "right", "up", "down"})
+        self.assertIn("watch_seconds", wearer["every_step"])
         text = self.TEMPLATE.read_text()
-        for word in ("pixels\":", "intrinsic", "calibration_digest", "still", "preview"):
+        for word in ("pixels\":", "intrinsic", "calibration_digest", "still", "preview", "tile_seen", "30_s",
+                     "names_read"):
             self.assertNotIn(word, text)
+        flat = []
+
+        def values(node):
+            if isinstance(node, dict):
+                for value in node.values():
+                    values(value)
+            else:
+                flat.append(node)
+        values({**wearer, **template["operator_observations"]})
+        self.assertTrue(all(value is None for value in flat))  # People fill these in.
+        # The owner's answers of 2026-12-02: B4's six pass conditions and G10's input age as the maximum, each naming
+        # the template field (a report's own key) that decides it, and each result left for people to fill in.
+        conditions = template["pass_conditions"]
+        self.assertEqual(list(conditions["b4_alignment_targets"])[1:], [
+            "targets_run_complete", "camera_run_recognized_clean_and_watch_never_lost", "wearer_held_in_each_box",
+            "passthrough_unchanged_through_the_watch", "solver_solved_for_scope_record", "caution_reported_to_owner",
+            "repeat_under_new_approval"])
+        g10 = conditions["g10_input_age"]
+        self.assertEqual((g10["statistic"], g10["bound_ms"], g10["decided_by"], g10["max_ms"], g10["met"]),
+                         ("maximum_over_the_60_s_window", 1000, "runs.camera_display_l_d4_l_d5.timings.input_age_ms.max",
+                          None, None))
+        paths = [g10["decided_by"]]
+        for name, condition in list(conditions["b4_alignment_targets"].items())[1:]:
+            paths += condition["decided_by"]
+            self.assertTrue(all(value is None for key, value in condition.items() if key != "decided_by"), name)
+        for path in paths:
+            with self.subTest(path=path):
+                node = template
+                for part in path.split("."):
+                    self.assertIn(part, node)
+                    node = node[part]
 
 
 # The validation's picture part (item L21) shows the public seed picture, which must be fetched first; CI fetches it
 # before the suite run that may not skip.
 SEED_IMAGES = (ROOT / ".cache/sightcircuit/evaluation/darknet-horses.jpg").is_file()
+
+
+def documented_run_view(run, layout):
+    """The view a documented run command asks its scope for, as ``main`` converts it: ``scope.view_value``'s answer."""
+    from sightcircuit.camera import region as regions
+    source = scope.CAMERA_LEFT if run.camera else scope.SYNTHETIC
+    if not run.camera:
+        return scope.view_value(source, layout, None, None, None, False)
+    region = regions.Region(*(regions.WHOLE if run.region is None else regions.parse_region(run.region)),
+                            rotation=0 if run.rotation is None else run.rotation)
+    alignment = None if run.alignment is None else camera_hud.parse_alignment(run.alignment).report()
+    return scope.view_value(source, layout, list(region.fractions), region.rotation, alignment, True)
 
 
 def window_parts(failing=()):
@@ -998,6 +1091,80 @@ class ValidateTests(unittest.TestCase):
                                  (True, False, True, True, True, True, True))
                 self.assertEqual(report["camera_panel"]["status"], "completed")  # The pass ran; its count failed it.
                 camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
+
+
+@unittest.skipUnless(RUNNABLE, NEEDS)  # It parses with camera_hud's parser, as its neighbours do.
+class DocumentedPairsInTheFixtureTests(scope_tests.ScopeCase):
+    """Each documented staging command, written by the staging tool in a fixture checkout, grants its documented
+    run commands the output (and a camera run the camera) through ``RunScope.permit``, asked as ``main`` asks;
+    the same run asking for another region, rotation or alignment is refused by name and spends nothing."""
+
+    def staged_from_the_guide(self, arguments, number):
+        from scripts import stage_scope_record
+        out = self.out / f"documented-{number}.json"
+        arguments = list(arguments)
+        arguments[arguments.index("--checkpoint-manifest") + 1] = str(self.path)
+        arguments[arguments.index("--out") + 1] = str(out)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(stage_scope_record.main(arguments), 0)
+        return out
+
+    def asked(self, run, record, **view):
+        """The scope a documented run command asks for, as ``main`` builds it; ``view`` replaces its camera view."""
+        from sightcircuit.camera import region as regions
+        from sightcircuit.hud.contract import fixed_layout
+        from sightcircuit.hud import camera_stage
+        if not run.camera:
+            panel = run.synthetic_boxes or run.synthetic_targets or run.synthetic_picture
+            step = (camera_hud.TARGETS_STEP if run.synthetic_targets else camera_hud.PICTURE_STEP
+                    if run.synthetic_picture else camera_hud.SYNTHETIC_STEP)
+            return scope.RunScope(record, self.path, runner=camera_hud.RUNNER, step=step, source=scope.SYNTHETIC,
+                                  seconds=run.seconds + camera_hud.SYNTHETIC_ALLOWANCE_SECONDS,
+                                  **({"hud_config": camera_stage.box_layout()} if panel else {}))
+        region = regions.Region(*(regions.WHOLE if run.region is None else regions.parse_region(run.region)),
+                                rotation=0 if run.rotation is None else run.rotation)
+        alignment = None if run.alignment is None else camera_hud.parse_alignment(run.alignment).report()
+        options = {"region": list(region.fractions), "rotation": region.rotation, "alignment": alignment, **view}
+        return scope.RunScope(record, self.path, runner=camera_hud.RUNNER, step=run.step, source=scope.CAMERA_LEFT,
+                              seconds=run.seconds, hud_config=fixed_layout(run.layout) if run.layout else scope.HUD_CONFIG,
+                              presence_watch=True,
+                              **options)
+
+    def test_each_documented_record_grants_its_documented_runs_and_refuses_another_view(self):
+        guide = GuideAndTemplateTests()
+        staging = guide.commands("scripts/stage_scope_record.py")
+        runs = [camera_hud.build_parser().parse_args(arguments)
+                for arguments in guide.commands("scripts/camera_hud.py")]
+        number, granted, refused = 0, 0, 0
+        for arguments in staging:
+            name = Path(arguments[arguments.index("--out") + 1]).name
+            for run in (run for run in runs if run.scope_record is not None and run.scope_record.name == name):
+                with self.subTest(record=name, seconds=run.seconds):
+                    number += 1
+                    record = self.staged_from_the_guide(arguments, number)
+                    run_scope, holder = self.asked(run, record), object()
+                    self.assertIs(run_scope.permit(scope.HUD_OUTPUT, holder), True, run_scope.report()["refusal"])
+                    if run.camera:
+                        self.assertIs(run_scope.permit(scope.CAMERA_INPUT, holder), True)
+                    self.assertEqual(run_scope.report()["status"], "granted")
+                    granted += 1
+                    if not run.camera:
+                        continue
+                    record_again = self.staged_from_the_guide(arguments, number := number + 1)
+                    spent, staged_alignment = self.ledger(), json.loads(record_again.read_text())["alignment"]
+                    other_alignment = (camera_hud.parse_alignment("1.1,1,0,0,0").report() if staged_alignment is None
+                                       else {**staged_alignment, "offset_x": 0.0})
+                    for view, reason in (({"region": [0.25, 0.25, 0.75, 0.75]}, "scope_region_mismatch"),
+                                         ({"rotation": 270}, "scope_rotation_mismatch"),
+                                         # The strip takes no alignment at all, and says so by its own name.
+                                         ({"alignment": other_alignment}, "scope_alignment_not_for_layout"
+                                          if staged_alignment is None else "scope_alignment_mismatch")):
+                        other = self.asked(run, record_again, **view)
+                        self.assertIs(other.permit(scope.HUD_OUTPUT, object()), False)
+                        self.assertEqual((other.report()["refusal"], other.report()["consumed"]), (reason, False))
+                        refused += 1
+                    self.assertEqual(self.ledger(), spent)  # A refused view spends nothing.
+        self.assertEqual((granted, refused), (11, 12))  # Four camera runs on documented records, three views each.
 
 
 @unittest.skipUnless(RUNNABLE, NEEDS)

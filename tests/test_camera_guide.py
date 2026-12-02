@@ -2786,5 +2786,32 @@ class HoldCommandLineTests(unittest.TestCase):
         self.assertFalse(self.report.exists())
 
 
+class DocumentedCommandTests(unittest.TestCase):
+    """The guide's Python commands, through the command's own parser."""
+
+    def test_every_documented_guide_command_parses_and_names_its_script_report_and_release(self):
+        import re
+        from sightcircuit.runtime import manifest
+        from tests.test_camera_recognize import documented_commands
+        guide = "docs/guides/camera-guide.md"
+        parsed = [command.build_parser().parse_args(arguments)
+                  for arguments in documented_commands(guide, "scripts/camera_guide.py")]
+        self.assertEqual([args.script for args in parsed], ["scan", "removal", "scan", None])
+        self.assertTrue(parsed[-1].validate)
+        released = re.findall(r"^\s*touch (\S+)$", (ROOT / guide).read_text(), re.M)
+        for args in parsed[:-1]:
+            with self.subTest(report=str(args.report)):
+                self.assertTrue(args.allow_camera_input and args.helper)
+                self.assertIn(args.script, guidance.SCRIPTS)
+                self.assertEqual(args.report.suffix, ".json")
+                if args.hold_start is not None:
+                    self.assertEqual(args.hold_start, args.report.with_suffix(".go"))
+                    self.assertIn(str(args.hold_start), released)
+                if args.presence_watcher is not None:
+                    self.assertEqual(str(args.presence_watcher), manifest.PRESENCE_WATCHER)
+        self.assertEqual([args.hold_start is not None for args in parsed[:-1]], [False, False, True])
+        self.assertEqual(len({str(args.report) for args in parsed[:-1]}), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

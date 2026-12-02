@@ -1032,16 +1032,16 @@ class DocumentedCommandTests(unittest.TestCase):
 
 
     def test_the_worked_staging_example_from_a_solution_parses_and_is_a_given_solution(self):
-        # The guide's one ``sh`` block: the L-D4 record staged from a solution's ``given`` part, through the
-        # staging tool's own parser and the alignment's own check. (A ``sh`` block, so the camera HUD's guide test,
-        # which counts the ``bash`` blocks' staging commands, is not changed by it.)
+        # The panel's L-D4 staging command, which since L12's third review is the worked example staged from a
+        # solution's ``given`` part (REGION and ALIGNMENT), through the staging tool's own parser and the
+        # alignment's own check. The guide has no ``sh`` block any more: the example is the procedure's command.
         import re
-        import shlex
         from scripts import stage_scope_record
-        blocks = re.findall(r"```sh\n(.*?)```", hud_tests.GuideAndTemplateTests.GUIDE.read_text(), re.S)
-        (block,) = blocks
-        tokens = shlex.split(block.replace("\\\n", " "))
-        args = stage_scope_record.build_parser().parse_args(tokens[tokens.index("scripts/stage_scope_record.py") + 1:])
+        self.assertEqual(re.findall(r"```sh\n", hud_tests.GuideAndTemplateTests.GUIDE.read_text()), [])
+        reader = type("Reader", (), {"GUIDE": hud_tests.GuideAndTemplateTests.GUIDE})()
+        (args,) = [args for args in (stage_scope_record.build_parser().parse_args(arguments) for arguments in
+                                     hud_tests.GuideAndTemplateTests.commands(reader, "scripts/stage_scope_record.py"))
+                   if args.step == "L-D4" and args.layout == PANEL.layout_id]
         self.assertEqual((args.step, args.layout, args.presence_watch, args.region, args.rotation),
                          ("L-D4", PANEL.layout_id, "required", [0.07, 0.33, 0.93, 0.97], 90))
         alignment = ",".join(str(value) for value in args.alignment.values())

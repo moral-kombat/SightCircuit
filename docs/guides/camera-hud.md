@@ -2,24 +2,34 @@
 
 `camera_hud` is the fifteenth command (work-order item L9 of the
 [camera display work order](../live-capture.md#camera-display-work-order-adopted-2026-11-16)).
-It drives the four displayed device steps: L-D3 (a synthetic picture, no
-camera), L-D4 (first displayed camera labels) and L-D5 (the 60-second
-acceptance, row G10), each on one of the bridge's two fixed layouts: the
-strip of names at the edge of the view, or the
-[box panel](#the-same-steps-on-the-box-panel) in the middle of it; and B4,
-the box panel's [alignment targets](#the-alignment-targets-step-b4-nothing-camera-derived-displayed),
-with the offline solver that turns a targets run into the alignment.
+It drives the displayed device steps: L-D2 (the canary's public picture,
+row G8), L-D3 (a synthetic picture, no camera, row G9), L-D4 (the first
+displayed camera boxes) and L-D5 (the 60-second acceptance, row G10), and
+B4, the box panel's
+[alignment targets](#the-alignment-targets-step-b4-nothing-camera-derived-displayed),
+with the offline solver that turns a targets run into the alignment. Since
+work-order item B6 (2026-11-26) rows G8 to G10 are stated for the
+[box panel](#the-same-steps-on-the-box-panel) in the middle of the view,
+and its sections, run through the [headset window](#the-headset-window-item-l20-part-1),
+are the steps' procedure. The bridge's other fixed layout, the strip of
+names at the edge of the view, keeps its sections below for the record;
+they are **not the acceptance procedure since B6**.
 
 **This guide is a procedure, not an approval.** Nothing in it authorises a
 device run. Each step needs the owner's explicit approval, staged by the Frame
 manager, which confirms in its own session. A re-run after any failure is a
 new approval with a new record.
 
-**Nothing here has run on the Frame.** The command, the stage, the bridge's
-`--fixed-hud` mode and the scope record have been checked in the cloud only:
-against the camera stand-in, the helper's fake backend, the validation bridge
-and a fake OpenVR runtime. No step below has a device result, and no time on
-this page is a Frame measurement.
+**What has run on the Frame.** Only the first-light shortcut of
+2026-11-28, outside the acceptance order and counting toward no row
+([E107](../evidence/e107.md) to [E109](../evidence/e109.md)): the camera
+checks, 30 s of the synthetic boxes from the terminal under an L-D3 record,
+and 30 s of camera boxes on the panel under an L-D4 record. Everything
+else here (the headset window, the canary, the alignment targets, L-D5 and
+the strip) has been checked in the cloud only, against the camera
+stand-in, the helper's fake backend, the validation bridge and a fake
+OpenVR runtime, and no time on this page is a Frame measurement unless it
+names its evidence entry.
 
 ## Gate statement
 
@@ -109,13 +119,36 @@ All of this is preparation. None of it opens the camera or shows anything.
 
    ```bash
    bash scripts/build_camera_helper.sh --sdk DIR
+   bash scripts/build_camera_helper.sh --fake   # the fake build, which --validate needs (step 5)
    bash scripts/build_overlay_bridge.sh
+   bash scripts/build_shm_reader.sh
    bash scripts/build_presence_watcher.sh
    ```
 
-3. If SteamOS, SteamVR or Mesa changed since the last step, the Frame manager
-   first re-runs the helper's `--describe`, the offline tests and
-   `--query-gpu`, as it did for E99.
+   Then confirm the helper just built before the manifest is written. Its
+   `--describe` record must name the approved revision as `build_commit`
+   and state this checkout's contract digest as `contract_digest`; the
+   checkout's digest is `kContractDigest` in the generated protocol header:
+
+   ```bash
+   artifacts/camera-helper/sightcircuit-camera-helper --describe
+   git rev-parse HEAD
+   grep kContractDigest tools/camera_export_protocol.hpp
+   ```
+
+   A `build_commit` that is not `git rev-parse HEAD`, or a
+   `contract_digest` that differs from `kContractDigest` (or is missing),
+   means the helper is not this checkout's build: rebuild it, and write no
+   manifest until it matches. Every camera run refuses such a helper by
+   name before its export (`contract_digest_mismatch`).
+
+3. If SteamOS, SteamVR, Mesa or the camera software (Arcturus) changed since
+   the last step, the Frame manager first re-runs the helper's `--describe`,
+   the offline tests and `--query-gpu`, as it did for E99; after an Arcturus
+   update the camera checks are repeated before any camera run (the
+   coordinator's rule after Arcturus went from 26826366 to 27049788 on
+   2026-12-01; the checks are the probe and the
+   [10 s recognition check](camera-recognize.md#the-10-second-camera-check)).
 4. Write the checkpoint manifest after the builds. It pins the commit, the
    bridge, the helper, the presence watcher, the models, every module and
    this command's scripts, and records the digest of each fixed layout:
@@ -137,7 +170,10 @@ All of this is preparation. None of it opens the camera or shows anything.
 
 After the owner has approved one step, and only then, the Frame manager
 verifies the manifest and writes the record for that step. The record names
-the approval by an identifier; it is not the approval.
+the approval by an identifier; it is not the approval. The two staging
+commands in this section are the strip's (kept for the record; the panel's
+are in [the same steps on the box panel](#the-same-steps-on-the-box-panel),
+and each run command there is given with the staging command it needs).
 
 ```bash
 .venv-replay/bin/python scripts/checkpoint_manifest.py \
@@ -254,7 +290,12 @@ Owner decision 7 applies to every step here. The wearer watches passthrough
 during the run and for 10 seconds after it, and for 30 seconds after the
 first run of each displayed step (the scope row of 2026-11-28; in the
 [headset window](#the-headset-window-item-l20-part-1) the Frame manager passes
-`--watch-seconds 30` for a first run). Only a change in the passthrough
+`--watch-seconds 30` for a first run). The next run of each displayed step,
+the synthetic boxes (L-D3) and the first boxes (L-D4) included, keeps the
+30 seconds once more, because the 2026-11-28 runs ended in an error (E108)
+and a SteamVR crash (E109) and the bridge's end has been rebuilt since;
+after a clean run of a step, later runs of it take 10 seconds
+(`--watch-seconds 10`; the owner, 2026-12-02, [scope row of 2026-12-02](../poc-scope.md#architecture-decisions-2026-11-07)). Only a change in the passthrough
 image itself counts: a freeze, black, grey, green, a colour change, judder,
 or the loss of "Colour, stable". The tile appearing, updating or expiring is
 not a passthrough change. During a planned headset removal the watch resumes
@@ -282,6 +323,10 @@ a failure. Then follow the recovery procedure if it is needed. A cancelled
 run is recorded as it happened; it is not a pass.
 
 ## Step L-D3: synthetic rows (row G9)
+
+**The strip: not the acceptance procedure since B6.** Rows G9 and G10 are stated for the box panel since 2026-11-26, and a run on the strip does not count for G9 or G10 (the owner, 2026-12-02); L-D3 is [the synthetic boxes on the panel](#the-synthetic-step-l-d3-no-camera),
+by window [below](#the-headset-window-item-l20-part-1). The strip's rows
+stay a mode of the command:
 
 ```bash
 .venv-replay/bin/python scripts/camera_hud.py --synthetic-rows --allow-hud-output \
@@ -323,6 +368,11 @@ stop. The bridge has nothing presented by then and answers `no_image`; it
 brings nothing back.
 
 ## Steps L-D4 and L-D5: the left camera
+
+**The strip: not the acceptance procedure since B6.** Rows G9 and G10 are stated for the box panel since 2026-11-26, and a run on the strip does not count for G9 or G10 (the owner, 2026-12-02); L-D4 and L-D5 are [the camera steps on the panel](#a-camera-step-l-d4),
+through the view B4 measures, by window. What this section says about the
+options, the layout, the view and the presence watch still applies to the
+panel; its two strip commands are kept for the record:
 
 L-D4, the first displayed labels: at most 40 s on the bottle, the wearer
 turning away at least three times, the headset removed once at the end.
@@ -506,7 +556,8 @@ run draws a box with a name around each detected object. Its steps are the
 strip's steps with another layout in the record and on the command line.
 Everything above applies unchanged: the preparation, one record per run,
 the informed start, the passthrough watch, Ctrl-C, the removal sub-step and
-the report. Nothing on the panel has run on the Frame either.
+the report. Apart from the first light above, nothing on the panel has run
+on the Frame.
 
 ### The synthetic step (L-D3, no camera)
 
@@ -538,10 +589,11 @@ turned panel is visible without reading: **the largest box, wider than
 tall, is the picture's top left.** Until the first stop the picture does
 not change; after it the centre box's name is the update's counter
 (`count NNNN`), so a picture that has stopped updating can be told from one
-that has not. The wearer says where the largest box is and how it lies,
-whether the names read left to right, whether the room is visible between
-and inside the boxes, whether the panel goes blank in each stop and returns,
-and whether the counter advances.
+that has not. The wearer answers row G9's checks, the same ones the
+headset window asks: whether the largest box, wider than tall, is at the
+top left; whether the room is visible between and inside the boxes; whether
+the centre box's counter went up after the first pause; and whether the
+panel went blank in each pause.
 
 The schedule, the stops and their bounds are the synthetic rows'
 ([step L-D3](#step-l-d3-synthetic-rows-row-g9)): 405 updates in four
@@ -559,33 +611,39 @@ nor does the panel's record run `--synthetic-rows`
 
 The record names the panel, the region of the frame, the rotation, the
 alignment and the presence watch, and the run is given the same four
-values. The rotation is a parameter in both commands, not a finding: E103
-left open which quarter turn is upright for the left camera, so it may be
-90 or 270 (or another), and the staged record and the run must agree on
-it. The region below is the centre half of the frame; the alignment is the
-neutral one.
+values. They come from B4's solve: the region the coordinator names for the
+camera steps, the rotation (90, the left camera's upright turn since
+[E105](../evidence/e105.md)) and the alignment copied from the solution's
+`given.alignment` ([which solution stages L-D4](#which-solution-stages-l-d4)).
+The values below are the worked example's (`ALIGNMENT` is made up); the
+Frame manager replaces them with the solve's, in the staging command and
+the run command alike. The terminal run below is kept for reference: the
+step's procedure is [the window's](#the-headset-window-item-l20-part-1),
+whose staging command is this one.
 
 ```bash
-ROTATION=90
+REGION=0.07,0.33,0.93,0.97
+ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
 .venv-replay/bin/python scripts/checkpoint_manifest.py \
   --verify artifacts/camera-hud/checkpoint-manifest.json &&
 .venv-replay/bin/python scripts/stage_scope_record.py --step L-D4 \
   --layout head-fixed-box-panel-v1 --presence-watch required \
-  --region 0.25,0.25,0.75,0.75 --rotation "$ROTATION" --alignment 1,1,0,0,0 \
+  --region "$REGION" --rotation 90 --alignment "$ALIGNMENT" \
   --approval OWNER-APPROVAL-IDENTIFIER --valid-minutes 60 \
   --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \
   --out artifacts/camera-hud/scope-L-D4-panel.json
 ```
 
 ```bash
-ROTATION=90
+REGION=0.07,0.33,0.93,0.97
+ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
 .venv-replay/bin/python scripts/camera_hud.py --camera \
   --allow-camera-input --allow-hud-output \
   --scope-record artifacts/camera-hud/scope-L-D4-panel.json \
   --manifest artifacts/camera-hud/checkpoint-manifest.json \
   --step L-D4 --seconds 40 --fps 5 \
   --layout head-fixed-box-panel-v1 \
-  --region 0.25,0.25,0.75,0.75 --rotation "$ROTATION" --alignment 1,1,0,0,0 \
+  --region "$REGION" --rotation 90 --alignment "$ALIGNMENT" \
   --target-label bottle \
   --mark-labels out_of_view,in_view,out_of_view,in_view,out_of_view,in_view,remove \
   --report artifacts/camera-hud/l-d4-panel.json
@@ -599,10 +657,16 @@ before anything is launched, with the record unspent
 is held as on the strip. The informed start shows the panel's display
 notice: a box sits on its object only while the head is still and trails
 when the head turns, and it is taken down about one second after the camera
-frame it came from unless a newer frame shows it again. L-D5 on the panel is
-the same pair of commands with `--step L-D5`, its own file names and
-`--seconds 100`; the numbers its acceptance asks for on the panel are not
-settled here (work-order item B6).
+frame it came from unless a newer frame shows it again. L-D5 on the panel
+([row G10](../live-capture.md#edge-hud-acceptance-gates), restated for the
+panel by B6) is written as a window procedure
+([below](#the-acceptance-run-on-the-panel-l-d5-by-window)): the window cues
+the five positions and records the wearer's answer at each. The terminal
+mode stays (the L-D4 terminal command with `--step L-D5`, `--seconds 100`
+and its own record and file names), but on the terminal nothing records
+the five positions or the wearer's answers, so a terminal run of L-D5 does
+not count for G10: the window on the box panel is the only accepted way to
+run it (the owner, 2026-12-02, [scope row of 2026-12-02](../poc-scope.md#architecture-decisions-2026-11-07)).
 
 Expect `report_kind: camera_hud_stage` with `config.hud_config_id:
 head-fixed-box-panel-v1`, the `view` block (the region, the rotation and
@@ -651,8 +715,15 @@ either way:
   --out artifacts/camera-hud/scope-B4-panel.json
 ```
 
-The run is for a wearer alone in the headset and an operator at the terminal
-who cannot hear them. Nothing in it depends on a spoken cue:
+**B4's procedure is [the alignment targets by window](#the-alignment-targets-by-window-b4)**:
+one Start for the display and its camera run, whose presence watch is
+armed. The two-terminal form that follows is the **earlier form**, kept for
+the record and for its margins and solver, which the window shares: its
+camera run (`camera_guide`) names no `--presence-watcher` and counts its own
+passthrough watch, separately from the display's.
+
+The earlier form is for a wearer alone in the headset and an operator at the
+terminal who cannot hear them. Nothing in it depends on a spoken cue:
 
 1. The operator opens the guided window ([camera guide](camera-guide.md))
    with the start hold. The camera run turns its region by 90 degrees, the
@@ -832,30 +903,24 @@ files by SHA-256 and size, so the numbers that go into a scope record name
 the reports they came from. It writes nothing but the report it prints (and
 `--report`).
 
-Which solution stages L-D4. The L-D4 record and run take the `given`
+#### Which solution stages L-D4
+
+The L-D4 record and run take the `given`
 solution: the alignment for the region named with `--region` (the region
 the camera step looks at, a parameter the coordinator names), with the
 rotation given with `--rotation`, and only from a solve whose
 `for_scope_record` is true; the first boxes run then checks it. The
 `clipped` solution (the footprint's region
 clipped to the frame, whose alignment is about neutral) is for reading where
-the panel lies in the camera's picture. A worked example, the region
-`0.07,0.33,0.93,0.97` and the alignment string copied from the solution's
-`given.alignment` (`1.093121,0.874402,0.012310,-0.031077,0` here, made up
-for the example):
-
-```sh
-.venv-replay/bin/python scripts/stage_scope_record.py --step L-D4 \
-  --layout head-fixed-box-panel-v1 --presence-watch required \
-  --region 0.07,0.33,0.93,0.97 --rotation 90 \
-  --alignment 1.093121,0.874402,0.012310,-0.031077,0 \
-  --approval OWNER-APPROVAL-IDENTIFIER --valid-minutes 60 \
-  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \
-  --out artifacts/camera-hud/scope-L-D4-panel.json
-```
-
-The camera run then names the same `--region`, `--rotation` and
-`--alignment`, as in [a camera step](#a-camera-step-l-d4).
+the panel lies in the camera's picture. The staging command is the one in
+[a camera step (L-D4)](#a-camera-step-l-d4): `REGION` is the region named
+with `--region` here, the rotation is the one given with `--rotation` (90),
+and `ALIGNMENT` is the solution's `given.alignment` copied as it is
+(`1.093121,0.874402,0.012310,-0.031077,0` in the worked example, made up).
+Every camera run of L-D4 and L-D5 then names the same `--region`,
+`--rotation` and `--alignment`; a run that names other values is refused
+`scope_region_mismatch`, `scope_rotation_mismatch` or
+`scope_alignment_mismatch`, the record unspent.
 Whether a wearer can fit a bottle to a drawn target within 0.03 of the
 panel, and how far the numbers hold at other distances (parallax), is not
 known from the cloud.
@@ -1028,10 +1093,10 @@ hold, and every second of the helper's start-up comes off each margin:
 | L-D5, 100 s | 100 − 8 − 84 − 8 = 0 s: 2 s short of the allowance | 100 − 0.05 − 84 − 8 = 7.95 s |
 
 L-D4's bound is 40 s since the owner's decision of 2026-11-29 ("Yes, add
-10 s to each (Recommended)"). The same decision raises L-D5 to 100 s, which
-waits for the camera helper's export contract (item L25: contract version 3
-with `max_seconds` 100, and a helper rebuild), whose runs end at 90 s. L-D5's
-timeline is kept as laid and no part of its row is cut (the coordinator,
+10 s to each (Recommended)"). The same decision raised L-D5 to 100 s, which
+camera export v3 allows since item L25 (contract version 3 with
+`max_seconds` 100; the helper is rebuilt on the Frame from this checkout
+before its next use). L-D5's timeline is kept as laid and no part of its row is cut (the coordinator,
 2026-11-29, for the owner to override): the 0 s worst case assumes the
 bridge's whole 8 s, while on the Frame the bridge connected in about 50 ms
 and the first bottle box came 478 ms after the run's start (E109), so the
@@ -1040,10 +1105,10 @@ run whose start is that slow ends on its bound, which takes the panel down
 and is recorded as such. The report of a camera window run carries its own
 start-up in `window.start_up`: `bridge_ready_ms` and `first_frame_ms`, both
 counted from the bridge's launch (the bound's origin), so the first device
-runs measure it. **L-D5 by window needs the step's 100 s**, which camera export v3 allows
-(item L25); a record or build with a shorter L-D5 bound refuses
-`--window --step L-D5` by name (`window_l_d5_waits_for_contract_100_s`),
-because at 90 s the removal's cue and signal can fall past the run's end. L-D4 asks where the box is only
+runs measure it. **L-D5 by window takes the step's whole 100 s**; a
+record or build with a shorter L-D5 bound refuses `--window --step L-D5` by
+name (`window_l_d5_waits_for_contract_100_s`), because at 90 s the removal's
+cue and signal can fall past the run's end. L-D4 asks where the box is only
 while the bottle is held, because three answer windows of 3 s between the
 turns would push the removal past the bound; its turns are checked by the
 questions after the run. The 60-second window is held at the centre, before
@@ -1098,25 +1163,81 @@ The first boxes on the panel (L-D4), with the panel's L-D4 record staged as
 above:
 
 ```bash
-ROTATION=90
+REGION=0.07,0.33,0.93,0.97
+ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
 .venv-replay/bin/python scripts/camera_hud.py --camera \
   --allow-camera-input --allow-hud-output \
   --scope-record artifacts/camera-hud/scope-L-D4-panel.json \
   --manifest artifacts/camera-hud/checkpoint-manifest.json \
   --step L-D4 --seconds 40 --fps 5 \
   --layout head-fixed-box-panel-v1 \
-  --region 0.25,0.25,0.75,0.75 --rotation "$ROTATION" --alignment 1,1,0,0,0 \
+  --region "$REGION" --rotation 90 --alignment "$ALIGNMENT" \
   --target-label bottle \
   --window --watch-seconds 30 --hold-start artifacts/camera-hud/l-d4-window-panel.go \
   --report artifacts/camera-hud/l-d4-window-panel.json
 ```
 
-The acceptance run on the panel (L-D5) by window is the L-D4 window command
-above with `--step L-D5` and `--seconds 100`, under a record staged with
-`--step L-D5` and the same view, and its own file names; its first run
-passes `--watch-seconds 30`. It needs camera export v3 (item L25): the
-helper must be rebuilt on the Frame from this checkout first, and a record
-or build with a shorter L-D5 bound refuses it by name.
+`REGION`, the rotation and `ALIGNMENT` are the L-D4 record's
+([which solution stages L-D4](#which-solution-stages-l-d4)); the values are
+the worked example's. The commands pass `--watch-seconds 30`: the next run
+of L-D3 and of L-D4 keeps the 30 s watch once more (the owner, 2026-12-02;
+[the passthrough watch](#the-passthrough-watch)); after a clean run of a
+step, later runs of it pass `--watch-seconds 10`.
+
+#### The acceptance run on the panel (L-D5) by window
+
+Staged by the Frame manager after the owner's approval, with the same view
+as L-D4 (B4's solve) and L-D5's own step and file:
+
+```bash
+REGION=0.07,0.33,0.93,0.97
+ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
+.venv-replay/bin/python scripts/checkpoint_manifest.py \
+  --verify artifacts/camera-hud/checkpoint-manifest.json &&
+.venv-replay/bin/python scripts/stage_scope_record.py --step L-D5 \
+  --layout head-fixed-box-panel-v1 --presence-watch required \
+  --region "$REGION" --rotation 90 --alignment "$ALIGNMENT" \
+  --approval OWNER-APPROVAL-IDENTIFIER --valid-minutes 60 \
+  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --out artifacts/camera-hud/scope-L-D5-panel.json
+```
+
+The run takes L-D5's whole bound, 100 s (the record's 100 s, which camera
+export v3 allows), with the window's L-D5 timeline (the minute at the
+centre, the four other places, out of view and back, the removal) as cues
+and the wearer's answer at each place:
+
+```bash
+REGION=0.07,0.33,0.93,0.97
+ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
+.venv-replay/bin/python scripts/camera_hud.py --camera \
+  --allow-camera-input --allow-hud-output \
+  --scope-record artifacts/camera-hud/scope-L-D5-panel.json \
+  --manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --step L-D5 --seconds 100 --fps 5 \
+  --layout head-fixed-box-panel-v1 \
+  --region "$REGION" --rotation 90 --alignment "$ALIGNMENT" \
+  --target-label bottle \
+  --window --watch-seconds 30 --hold-start artifacts/camera-hud/l-d5-window-panel.go \
+  --report artifacts/camera-hud/l-d5-window-panel.json
+```
+
+The helper must have been rebuilt on the Frame from this checkout first
+(camera export v3); a record or build with a shorter L-D5 bound refuses the
+window by name. This is L-D5's accepted procedure: only a run from the
+headset window on the box panel counts for G10 (the owner, 2026-12-02,
+[scope row of 2026-12-02](../poc-scope.md#architecture-decisions-2026-11-07)); the terminal mode stays in the code for other uses, but on the
+terminal nothing records the five positions and a terminal run does not
+count. Row G10's input age is the maximum over the 60 s window (the owner,
+2026-12-02). The report gives it as `timings.input_age_ms.max`, taken over
+the whole run, so a value of at most 1,000 there holds for any window inside
+it. It measures, on the host's monotonic clock, from the camera frame's
+observation to the start of its processing; a frame 1,000 ms old or older at
+that point is skipped unprocessed (`pipeline.stale_inputs_skipped`) and is
+not in the timing, so every processed frame's input age is under 1,000 ms.
+That a shown box is taken down one second after the frame it came from is
+the row's expiry clause, decided by `frame_expired` and "nothing displayed
+past its deadline", not by this number.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
@@ -1124,10 +1245,11 @@ command names:
 ```bash
 touch artifacts/camera-hud/l-d3-window-panel.go
 touch artifacts/camera-hud/l-d4-window-panel.go
+touch artifacts/camera-hud/l-d5-window-panel.go
 ```
 
 Each `touch` is run only for the window that is open, once the companion
-work is ready; the two are listed together here for reference. The
+work is ready; the three are listed together here for reference. The
 export notice the camera flows show says to watch passthrough "for at least
 10 seconds afterwards, 30 seconds on the first run of a displayed step" (the
 owner's sentence of 2026-11-30 in the helper's contract text, which said "for
@@ -1224,9 +1346,10 @@ the examples' values are parameters, not findings.
 ### The canary by window (L-D2, row G8)
 
 Staged as in [the canary's picture](#the-canarys-picture-step-l-d2-nothing-camera-derived-displayed),
-with the seed images fetched. Preparation: print `darknet-horses` from the
-fetched seed images and put the print beside the wearer, face down, before
-Start. The wearer is seated. The canary by window takes no `--stops`: frames
+with the seed images fetched. Preparation: print the picture the panel
+shows, `.cache/sightcircuit/evaluation/darknet-horses.jpg` (where the fetch
+puts it, checksum-pinned), and put the print beside the wearer, face down,
+before Start. The wearer is seated. The canary by window takes no `--stops`: frames
 taken in a blank pause would count as frames of the picture alone. The display runs 130 s;
 the camera run beside it 30 s from the picture's first update: about 14 s
 with the panel alone (hands down, looking at the picture), then about 10 s
@@ -1239,6 +1362,12 @@ which is cut short by the run's end, and a later one leaves the print out
 the display's bound; the wearer waits, and presses Stop only for a reason
 to stop, because a display cut short does not reach the row's 600
 acknowledged updates.
+
+The camera run's region and rotation are the ones the displayed runs use
+(row L-D2). Until B4 has set the camera steps' region, that is the
+first-light region, `0.19,0.33,0.83,0.97`, turned 90 ([E107](../evidence/e107.md)
+to [E109](../evidence/e109.md)); once B4's solve names a region, the canary
+takes that one:
 
 ```bash
 REGION=0.19,0.33,0.83,0.97
@@ -1310,11 +1439,67 @@ REGION=0.07,0.33,0.93,0.97
   --region "$REGION" --rotation 90
 ```
 
+**B4's pass conditions** (accepted by the owner on 2026-12-02, "Yes, accept
+them (Recommended)", [scope row](../poc-scope.md#architecture-decisions-2026-11-07);
+no gate changes), and what decides each:
+
+1. The targets' run was complete (every scheduled update presented, every
+   pause blank within its bound, a clean bridge end): the display report's
+   `complete` true (with its `stops.within_bound` and `cleanup.bridge_ok`).
+2. The camera run beside it ended recognized with a clean helper end and the
+   headset-off watch never lost: the camera report's `status` `recognized`
+   and `cleanup_ok` true, and its `presence_watch` block armed, with no
+   `refusal`, `cleanup_ok` true and `state_known` true.
+3. The wearer answered Yes to "Did you hold the bottle inside each box,
+   filling it from top to bottom?": the window's answer `held_in_each_box`.
+4. Passthrough unchanged through the watch: the window's `watch` block,
+   `state` `held` and `answer` `unchanged` ("Passthrough unchanged";
+   "Something changed" never pressed).
+5. The solver's result is solved, usable for staging first boxes: its
+   `status` `solved` and `for_scope_record` true. A `caution` (worst-case
+   landing error larger than the bottle on an axis) is reported to the owner
+   and does not fail the step.
+6. Otherwise B4 is repeated under a new approval, with a new record.
+
 Whether the camera sees the panel at all, how the two runs' start-ups line
 up on the Frame (the camera half starts after the bridge's first presented
 update, and its reader's start-up is recorded in its report), and whether the
 wearer can read the window beside the opaque picture are not known from the
 cloud.
+
+## When something goes wrong
+
+For every displayed step (L-D2, L-D3, B4, L-D4, L-D5), by window or at the
+terminal:
+
+- **A refusal by name.** The report's `status` is `refused` (or `error`) and
+  its `reason` names why; nothing was shown and, unless the report says the
+  bridge or the helper was launched, nothing ran. The record's state is in
+  `scope_record`: `consumed: false` means the record is unspent and may be
+  used once the cause is fixed (it is still bound to its revision, manifest,
+  deadline and view); `consumed: true` means it is spent, and a re-run is a
+  new approval with a new record. Where the report has `command.remedy`
+  (for example `rebuild_camera_helper`), do that first. A headset window that
+  refuses before it opens (a usage error, exit 2) has spent nothing.
+- **A passthrough change.** Stop at once (Stop in the window, Ctrl-C at the
+  terminal), let the run end and keep the report. Under the passthrough rule
+  any change to the passthrough image during a displayed step or the watch
+  after it stops the camera track and every displayed step until the owner
+  reopens them in the coordinator's session.
+- **SteamVR or its compositor crashing** (the view goes black, the session
+  restarts). Stop; restart nothing yourself and run nothing more. Send the
+  journal's timeline of the crash, from the run's last frame to the session
+  being up again, with the processes' own lines and the times, as in
+  [E109](../evidence/e109.md), together with the run's report; leave
+  SteamVR's cores and minidumps unopened.
+
+**The present state.** Under the passthrough rule, camera runs and every
+displayed step, with or without the camera, are stopped since 2026-11-28
+20:22 EST (the compositor crash at the end of [E109](../evidence/e109.md))
+until the owner reopens them; the owner has reopened one run only, the
+teardown check (30 s of synthetic boxes, no camera; item L23). Preparation
+that opens no camera and shows nothing (a pull, a rebuild, offline tests, a
+manifest, `--validate`) is not stopped. Each run is still its own approval with its own record.
 
 ## The report
 

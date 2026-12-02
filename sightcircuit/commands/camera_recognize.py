@@ -635,8 +635,8 @@ def parse_cameras(text):
         raise argparse.ArgumentTypeError("--cameras takes 0, 1 or 0,1") from None
 
 
-def main(argv=None):
-    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
+def build_parser():
+    """The command's arguments; ``main`` applies the checks that span several of them."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--allow-camera-input", action="store_true",
                         help="Opt in to launching the camera helper and running the detectors on its frames (Camera Data)")
@@ -676,6 +676,12 @@ def main(argv=None):
                         help="The sightcircuit-presence-watcher binary (scripts/build_presence_watcher.sh), given "
                              "explicitly: end the run when SteamVR reports standby. The run refuses to read the camera "
                              "if the watcher cannot be armed. Presence signals only; no camera data")
+    return parser
+
+
+def main(argv=None):
+    coredump.forbid_core_files()  # First: this process can hold frames from a live source.
+    parser = build_parser()
     args = parser.parse_args(argv)
     if not math.isfinite(args.threshold) or not 0 <= args.threshold <= 1:
         parser.error("--threshold must be between zero and one")
