@@ -1093,7 +1093,6 @@ class ValidateTests(unittest.TestCase):
                 camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
 
 
-@unittest.skipUnless(RUNNABLE, NEEDS)
 class DocumentedPairsInTheFixtureTests(scope_tests.ScopeCase):
     """Each documented staging command, written by the staging tool in a fixture checkout, grants its documented
     run commands the output (and a camera run the camera) through ``RunScope.permit``, asked as ``main`` asks;
@@ -1167,6 +1166,7 @@ class DocumentedPairsInTheFixtureTests(scope_tests.ScopeCase):
         self.assertEqual((granted, refused), (11, 12))  # Four camera runs on documented records, three views each.
 
 
+@unittest.skipUnless(RUNNABLE, NEEDS)
 class DeviceModeCase(scope_tests.ScopeCase):
     """A fixture checkout whose pinned bridge is a copy of the bridge built here and whose pinned helper is the
     camera stand-in; ``scope.ROOT`` points at it, so the command's pinned paths are the fixture's."""
