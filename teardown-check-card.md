@@ -49,13 +49,15 @@ This run opens no camera. The notice it shows is the synthetic boxes notice. It 
    ```
 
 6. Fetch the public seed images (checksum-pinned, from the project's evaluation set; the canary's validation part needs them): `.venv-replay/bin/python scripts/evaluate_detectors.py --fetch`.
-7. `.venv-replay/bin/python scripts/camera_hud.py --validate`: expect `validated`, exit 0. It has two more parts since #142 (the paired window flows, on the validation bridge and the fake helper) and took about 107 s in a cloud container; allow several minutes on the Frame's two cores.
+7. `QT_QPA_PLATFORM=offscreen .venv-replay/bin/python scripts/camera_hud.py --validate`: expect `validated`, exit 0. Set `QT_QPA_PLATFORM=offscreen` on the command as written: at this pin the validation's window flows only default to offscreen, so with another value in your environment they would open five windows on the Frame's display (validation data only, no camera, but nothing should appear there in Part 0). A fix is in work. It has two more parts since #142 (the paired window flows, on the validation bridge and the fake helper) and took about 107 s in a cloud container; allow several minutes on the Frame's two cores.
 
 Report Part 0 to me in one message, with the helper's `build_commit` and `contract_digest` (from `--describe`), the bridge binary's SHA-256 and the new manifest's digest.
 
 ## Part 1: one synthetic boxes run, 30 s, no camera (owner's approval needed)
 
 Run it in the tmux session that lives outside your own service unit, as on 2026-11-28. Never close that pane or send Ctrl-Z during the run; stop only with Ctrl-C.
+
+Before the run: have the recovery procedure of 2026-11-28 at hand (what you did after the compositor crash). When the command shows its notice and bounds, the owner reads them or you read them out; type `yes` only on the owner's word for this run.
 
 ```bash
 .venv-replay/bin/python scripts/checkpoint_manifest.py \
