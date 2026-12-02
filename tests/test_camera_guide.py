@@ -1007,6 +1007,31 @@ class WorkerMainTests(unittest.TestCase):
                     self.assertEqual((report["status"], report["reason"], report["signal"], report["exit_code"]),
                                      ("cancelled", "signal", int(number), 128 + int(number)))
 
+    def test_a_stop_that_follows_the_signal_at_once_leaves_the_signals_label(self):
+        # J2: whether the stop was the signal's is decided as the signal is taken, not when the note's thread wakes
+        # (it polls every 20 ms), so the window's Stop line 0, 5 or 10 ms after the signal, the ordinary case on a
+        # terminal, gives ``cancelled`` every time, as a later one does.
+        import os
+        import time
+        number = command.WORKER_TERMINAL_SIGNALS[0]
+        for delay in (0.0, 0.005, 0.01, 0.03):
+            for attempt in range(5):
+                with self.subTest(delay=delay, attempt=attempt):
+                    gate = threading.Event()
+
+                    def recognize(helper, limits, cameras, gate=gate, delay=delay, **options):
+                        os.kill(os.getpid(), number)
+                        time.sleep(delay)
+                        gate.set()  # The window's Stop line.
+                        self.assertTrue(options["abort"].wait(5))
+                        report = camera_recognize.new_report("recognize")
+                        report.update(status="stopped", reason="stop_requested", cleanup_ok=True, exit_code=1)
+                        return report
+                    code, records = self.run_worker(recognize, lines=(json.dumps({"stop": True}),), gate=gate)
+                    report = records[-1]["report"]
+                    self.assertEqual((report["status"], report["reason"], report["signal"], report["exit_code"]),
+                                     ("cancelled", "signal", int(number), 128 + int(number)))
+
     def test_the_device_run_uses_the_named_detector_never_the_scripted_one(self):
         seen = {}
 

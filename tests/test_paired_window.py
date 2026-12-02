@@ -1062,6 +1062,51 @@ class MainPairedTests(hud_tests.DeviceModeCase):
         self.assertEqual((code, printed), (2, None))
         self.assertIn("scope_manifest_digest_mismatch", shown)
 
+    def test_a_signal_between_the_runs_end_and_its_report_line_neither_suspends_nor_ends_the_worker(self):
+        # J1: the do-nothing handler that ``camera_guide.main`` installs for the worker's own process, pinned
+        # deterministically. The real worker is launched as the window launches it, but through a test wrapper that
+        # calls ``camera_guide.main`` with stdout wrapped so that, just before the report line is written (after the run
+        # and its ``finally``), the worker sends itself the signal and waits for it to be taken. With the handler the
+        # report arrives, the run's own ``recognized``, and the worker exits by itself, never stopped; without it
+        # Ctrl-Z stops it and a hang-up ends it before the report.
+        import queue
+        import signal
+        import time
+        wrapper = self.out / "gap-worker.py"
+        wrapper.write_text(GAP_WORKER.format(root=str(Path(__file__).resolve().parents[1])))
+        spec = dict(self.captured(flows.FLOW_CANARY).companion.config.spec(),
+                    limits={"fps": 5, "max_seconds": 2, "max_frames": 10})
+        for number in (signal.SIGTSTP, signal.SIGHUP):
+            with self.subTest(signal=number):
+                events = queue.Queue()
+                worker = guided_run.Worker(spec, events.put, env={"TEST_GAP_SIGNAL": str(int(number))},
+                                           command=[sys.executable, str(wrapper), guided_run.WORKER_FLAG])
+                worker.start()
+                try:
+                    report, states, deadline = None, [], time.monotonic() + 60
+                    while report is None and time.monotonic() < deadline and worker.process.poll() is None:
+                        try:
+                            status = Path(f"/proc/{worker.process.pid}/status").read_text()
+                            states.append(next(line.split()[1] for line in status.splitlines()
+                                               if line.startswith("State:")))
+                        except (OSError, StopIteration):
+                            pass
+                        try:
+                            kind, value = events.get(timeout=0.02)
+                        except queue.Empty:
+                            continue
+                        if kind == "report":
+                            report = value
+                    self.assertIsNotNone(report, "no report: the worker was stopped or ended by the signal")
+                    self.assertEqual(report["status"], "recognized", report.get("reason"))
+                    self.assertNotIn("T", states)
+                    self.assertEqual(worker.process.wait(timeout=10), 0)
+                finally:
+                    if worker.process.poll() is None:
+                        worker.process.send_signal(signal.SIGCONT)
+                        worker.process.kill()
+                        worker.process.wait()
+
     def test_a_signal_as_the_workers_report_arrives_neither_suspends_nor_ends_it(self):
         # Review of #150, H1: after its run, between the run's end and its report, and after the report, the worker's
         # own process keeps a handler that does nothing for SIGHUP and SIGTSTP (``camera_guide.main``), in every
@@ -1277,6 +1322,33 @@ class StaleHelperBeforeTheWindowTests(hud_tests.DeviceModeCase):
         self.assertEqual(len(opened), 1)
         self.assertFalse(log.exists())  # Not executed in any mode.
 
+
+# J1: the real worker, entered through ``camera_guide.main``, with its stdout wrapped so that the signal named in
+# TEST_GAP_SIGNAL is sent to itself, and taken, just before its report line is written.
+GAP_WORKER = """import os, sys, time
+sys.path.insert(0, {root!r})
+from sightcircuit.commands import camera_guide
+NUMBER = int(os.environ["TEST_GAP_SIGNAL"])
+
+
+class Output:
+    def __init__(self, inner):
+        self.inner, self.sent = inner, False
+
+    def write(self, text):
+        if not self.sent and '"event": "report"' in text:
+            self.sent = True
+            os.kill(os.getpid(), NUMBER)
+            time.sleep(0.2)  # Taken by its handler, or acted on by default, before the line is written.
+        return self.inner.write(text)
+
+    def flush(self):
+        return self.inner.flush()
+
+
+sys.stdout = Output(sys.stdout)
+sys.exit(camera_guide.main(sys.argv[1:]))
+"""
 
 LOGGING_HELPER = ("#!{python}\nimport sys\nwith open({log!r}, 'a') as log:\n    log.write(' '.join(sys.argv[1:]) + '\\n')\n"
                   "sys.path.insert(0, {root!r})\nfrom tests.fake_camera_export import main\nsys.exit(main())\n")

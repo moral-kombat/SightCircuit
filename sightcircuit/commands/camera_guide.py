@@ -338,14 +338,17 @@ def worker_main(descriptor, stdin=None, stdout=None):
     noted, caused = [], []
 
     def note(number, _frame):
+        # Whether a stop had already been asked for is decided here, as the signal is taken (reading the event takes
+        # no lock), not when the thread below wakes: a window's Stop that follows the signal within the thread's poll
+        # does not make the signal's stop the window's. The handler never sets the event; the thread does.
+        if not noted and not stop_requested.is_set():
+            caused.append(True)
         noted.append(number)
 
     def stop_on_note():
         while not noted and not run_over.is_set():
             run_over.wait(0.02)
         if noted:
-            if not stop_requested.is_set():  # The note is what asks for the stop (not the window's Stop before it).
-                caused.append(True)
             stop_requested.set()
     run_over = threading.Event()
     threading.Thread(target=stop_on_note, name="camera-guide-worker-signal", daemon=True).start()
