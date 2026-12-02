@@ -760,6 +760,27 @@ class GuideAndTemplateTests(unittest.TestCase):
                 flat.append(node)
         values({**wearer, **template["operator_observations"]})
         self.assertTrue(all(value is None for value in flat))  # People fill these in.
+        # The owner's answers of 2026-12-02: B4's six pass conditions and G10's input age as the maximum, each naming
+        # the template field (a report's own key) that decides it, and each result left for people to fill in.
+        conditions = template["pass_conditions"]
+        self.assertEqual(list(conditions["b4_alignment_targets"])[1:], [
+            "targets_run_complete", "camera_run_recognized_clean_and_watch_never_lost", "wearer_held_in_each_box",
+            "passthrough_unchanged_through_the_watch", "solver_solved_for_scope_record", "caution_reported_to_owner",
+            "repeat_under_new_approval"])
+        g10 = conditions["g10_input_age"]
+        self.assertEqual((g10["statistic"], g10["bound_ms"], g10["decided_by"], g10["max_ms"], g10["met"]),
+                         ("maximum_over_the_60_s_window", 1000, "runs.camera_display_l_d4_l_d5.timings.input_age_ms.max",
+                          None, None))
+        paths = [g10["decided_by"]]
+        for name, condition in list(conditions["b4_alignment_targets"].items())[1:]:
+            paths += condition["decided_by"]
+            self.assertTrue(all(value is None for key, value in condition.items() if key != "decided_by"), name)
+        for path in paths:
+            with self.subTest(path=path):
+                node = template
+                for part in path.split("."):
+                    self.assertIn(part, node)
+                    node = node[part]
 
 
 # The validation's picture part (item L21) shows the public seed picture, which must be fetched first; CI fetches it

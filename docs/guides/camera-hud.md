@@ -291,7 +291,12 @@ Owner decision 7 applies to every step here. The wearer watches passthrough
 during the run and for 10 seconds after it, and for 30 seconds after the
 first run of each displayed step (the scope row of 2026-11-28; in the
 [headset window](#the-headset-window-item-l20-part-1) the Frame manager passes
-`--watch-seconds 30` for a first run). Only a change in the passthrough
+`--watch-seconds 30` for a first run). The next run of each displayed step,
+the synthetic boxes (L-D3) and the first boxes (L-D4) included, keeps the
+30 seconds once more, because the 2026-11-28 runs ended in an error (E108)
+and a SteamVR crash (E109) and the bridge's end has been rebuilt since;
+after a clean run of a step, later runs of it take 10 seconds
+(`--watch-seconds 10`; the owner, 2026-12-02, [scope row of 2026-12-02](../poc-scope.md#architecture-decisions-2026-11-07)). Only a change in the passthrough
 image itself counts: a freeze, black, grey, green, a colour change, judder,
 or the loss of "Colour, stable". The tile appearing, updating or expiring is
 not a passthrough change. During a planned headset removal the watch resumes
@@ -320,7 +325,7 @@ run is recorded as it happened; it is not a pass.
 
 ## Step L-D3: synthetic rows (row G9)
 
-**The strip: not the acceptance procedure since B6.** Rows G9 and G10 are stated for the box panel since 2026-11-26; L-D3 is [the synthetic boxes on the panel](#the-synthetic-step-l-d3-no-camera),
+**The strip: not the acceptance procedure since B6.** Rows G9 and G10 are stated for the box panel since 2026-11-26, and a run on the strip does not count for G9 or G10 (the owner, 2026-12-02); L-D3 is [the synthetic boxes on the panel](#the-synthetic-step-l-d3-no-camera),
 by window [below](#the-headset-window-item-l20-part-1). The strip's rows
 stay a mode of the command:
 
@@ -365,7 +370,7 @@ brings nothing back.
 
 ## Steps L-D4 and L-D5: the left camera
 
-**The strip: not the acceptance procedure since B6.** Rows G9 and G10 are stated for the box panel since 2026-11-26; L-D4 and L-D5 are [the camera steps on the panel](#a-camera-step-l-d4),
+**The strip: not the acceptance procedure since B6.** Rows G9 and G10 are stated for the box panel since 2026-11-26, and a run on the strip does not count for G9 or G10 (the owner, 2026-12-02); L-D4 and L-D5 are [the camera steps on the panel](#a-camera-step-l-d4),
 through the view B4 measures, by window. What this section says about the
 options, the layout, the view and the presence watch still applies to the
 panel; its two strip commands are kept for the record:
@@ -660,8 +665,9 @@ panel by B6) is written as a window procedure
 the five positions and records the wearer's answer at each. The terminal
 mode stays (the L-D4 terminal command with `--step L-D5`, `--seconds 100`
 and its own record and file names), but on the terminal nothing records
-the five positions or the wearer's answers. Whether L-D5 must run by window
-is the owner's to decide.
+the five positions or the wearer's answers, so a terminal run of L-D5 does
+not count for G10: the window on the box panel is the only accepted way to
+run it (the owner, 2026-12-02, [scope row of 2026-12-02](../poc-scope.md#architecture-decisions-2026-11-07)).
 
 Expect `report_kind: camera_hud_stage` with `config.hud_config_id:
 head-fixed-box-panel-v1`, the `view` block (the region, the rotation and
@@ -1174,9 +1180,10 @@ ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
 
 `REGION`, the rotation and `ALIGNMENT` are the L-D4 record's
 ([which solution stages L-D4](#which-solution-stages-l-d4)); the values are
-the worked example's. Whether the next runs of L-D3 and L-D4 keep the 30 s
-first-run watch (`--watch-seconds 30`) is the owner's to decide; the
-commands show the first-run value.
+the worked example's. The commands pass `--watch-seconds 30`: the next run
+of L-D3 and of L-D4 keeps the 30 s watch once more (the owner, 2026-12-02;
+[the passthrough watch](#the-passthrough-watch)); after a clean run of a
+step, later runs of it pass `--watch-seconds 10`.
 
 #### The acceptance run on the panel (L-D5) by window
 
@@ -1218,9 +1225,15 @@ ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
 
 The helper must have been rebuilt on the Frame from this checkout first
 (camera export v3); a record or build with a shorter L-D5 bound refuses the
-window by name. Whether L-D5 must run by window is the owner's to decide;
-the terminal mode stays, but on the terminal nothing records the five
-positions.
+window by name. This is L-D5's accepted procedure: only a run from the
+headset window on the box panel counts for G10 (the owner, 2026-12-02,
+[scope row of 2026-12-02](../poc-scope.md#architecture-decisions-2026-11-07)); the terminal mode stays in the code for other uses, but on the
+terminal nothing records the five positions and a terminal run does not
+count. Row G10's input age is the maximum over the 60 s window (the owner,
+2026-12-02): no box shown may come from a camera frame older than one
+second, which the one-second expiry already enforces. The report gives it
+as `timings.input_age_ms.max`, taken over the whole run, so a value of at
+most 1,000 there holds for any window inside it.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
@@ -1421,6 +1434,29 @@ REGION=0.07,0.33,0.93,0.97
   artifacts/camera-hud/b4-window-panel.json artifacts/camera-hud/b4-window-camera.json \
   --region "$REGION" --rotation 90
 ```
+
+**B4's pass conditions** (accepted by the owner on 2026-12-02, "Yes, accept
+them (Recommended)", [scope row](../poc-scope.md#architecture-decisions-2026-11-07);
+no gate changes), and what decides each:
+
+1. The targets' run was complete (every scheduled update presented, every
+   pause blank within its bound, a clean bridge end): the display report's
+   `complete` true (its `synthetic` block's `stops_within_bound` and
+   `bridge_cleanup_ok` with it).
+2. The camera run beside it ended recognized with a clean helper end and the
+   headset-off watch never lost: the camera report's `status` `recognized`
+   and `cleanup_ok` true, and its `presence_watch` block armed, with no
+   `refusal`, `cleanup_ok` true and `state_known` true.
+3. The wearer answered Yes to "Did you hold the bottle inside each box,
+   filling it from top to bottom?": the window's answer `held_in_each_box`.
+4. Passthrough unchanged through the watch: the window's `watch` block,
+   `state` `held` and `answer` `unchanged` ("Passthrough unchanged";
+   "Something changed" never pressed).
+5. The solver's result is solved, usable for staging first boxes: its
+   `status` `solved` and `for_scope_record` true. A `caution` (worst-case
+   landing error larger than the bottle on an axis) is reported to the owner
+   and does not fail the step.
+6. Otherwise B4 is repeated under a new approval, with a new record.
 
 Whether the camera sees the panel at all, how the two runs' start-ups line
 up on the Frame (the camera half starts after the bridge's first presented

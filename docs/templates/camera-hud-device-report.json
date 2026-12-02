@@ -1121,6 +1121,67 @@
     "run_stopped_by_operator": null,
     "stop_reason": null
   },
+  "pass_conditions": {
+    "b4_alignment_targets": {
+      "accepted": "owner 2026-12-02, docs/poc-scope.md, 'The alignment step's pass conditions'; no gate changes",
+      "targets_run_complete": {
+        "decided_by": [
+          "runs.alignment_targets_b4.complete",
+          "runs.alignment_targets_b4.stops.within_bound",
+          "runs.alignment_targets_b4.cleanup.bridge_ok"
+        ],
+        "met": null
+      },
+      "camera_run_recognized_clean_and_watch_never_lost": {
+        "decided_by": [
+          "runs.paired_camera_run.status",
+          "runs.paired_camera_run.cleanup_ok",
+          "runs.paired_camera_run.presence_watch"
+        ],
+        "met": null
+      },
+      "wearer_held_in_each_box": {
+        "decided_by": [
+          "runs.alignment_targets_b4.window.final_answers",
+          "wearer_observations.b4_alignment_targets.held_in_each_box"
+        ],
+        "met": null
+      },
+      "passthrough_unchanged_through_the_watch": {
+        "decided_by": [
+          "runs.alignment_targets_b4.window.watch.state",
+          "runs.alignment_targets_b4.window.watch.answer"
+        ],
+        "met": null
+      },
+      "solver_solved_for_scope_record": {
+        "decided_by": [
+          "runs.alignment_targets_b4.window.paired.alignment.status",
+          "runs.alignment_targets_b4.window.paired.alignment.for_scope_record"
+        ],
+        "met": null
+      },
+      "caution_reported_to_owner": {
+        "decided_by": [
+          "runs.alignment_targets_b4.window.paired.alignment.caution"
+        ],
+        "caution": null,
+        "reported": null
+      },
+      "repeat_under_new_approval": {
+        "decided_by": [],
+        "repeated": null
+      }
+    },
+    "g10_input_age": {
+      "statistic": "maximum_over_the_60_s_window",
+      "accepted": "owner 2026-12-02, docs/poc-scope.md, 'G10's input age'",
+      "bound_ms": 1000,
+      "decided_by": "runs.camera_display_l_d4_l_d5.timings.input_age_ms.max",
+      "max_ms": null,
+      "met": null
+    }
+  },
   "code_properties": {
     "red_led_touched_by_software": false,
     "camera_controls_written": false,
