@@ -99,7 +99,14 @@ All of this is preparation. None of it opens the camera or shows anything.
    change must be rebuilt before its next use** as well, and is refused by
    name until it is (`contract_digest_mismatch`, before its export is
    launched; a helper built before work-order item L25 is version 2 or 1 and
-   is refused as `unsupported_version`). The helper's `--describe` record
+   is refused as `unsupported_version`). A headset window with a camera half
+   or a camera run (the canary, the alignment targets, L-D4 and L-D5 by
+   window) asks the pinned helper's `--describe` first and refuses such a
+   helper by name before it opens (`contract_digest_mismatch`, nothing shown,
+   the record unspent); the synthetic boxes' window launches no helper. The
+   terminal's `--camera` keeps its order: the record is checked first, then
+   only `--describe` is launched and nothing is shown, so there a stale helper
+   still spends the record. The helper's `--describe` record
    names the revision it was built from (`build_commit`) and its contract
    digest (`contract_digest`), as the `build` of its `ready` packet does
    ([refusal by contract digest](../reference/camera-helper.md#refusal-by-contract-digest)).
