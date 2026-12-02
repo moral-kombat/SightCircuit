@@ -1033,7 +1033,14 @@ completed stays completed, with the signal recorded beside it
 the window asked for before the signal came stays `stopped`, with the signal
 recorded beside it, and a signal taken before any stop was asked for is the
 run's cancellation however soon the window's Stop follows it (the worker
-decides it as the signal is taken) (during
+decides it as the signal is taken). A signal that arrives while the worker is
+still starting is held by the launch mask and taken only when its run
+begins; if the window's Stop is in by then (the ordinary case for a Ctrl-Z
+or a hang-up at the very start, since the window takes the same signal and
+sends its Stop), the camera report is the window's stop (`stopped`,
+`stopped_before_launch` when nothing was launched) with `signal_recorded`,
+and the window's own report says `signal`; nothing is launched or hidden
+either way (during
 the export the helper's supervision records both itself, as before). The window
 launches that worker with SIGHUP and SIGTSTP blocked (the mask survives exec),
 so one that arrives before its handlers are in is held and delivered to them,
