@@ -1230,5 +1230,59 @@ class StandInProgramTests(unittest.TestCase):
             self.assertTrue(low <= fake_export.LIMITS[name] <= high)
 
 
+def documented_commands(guide, script):
+    """The arguments of every ``script`` command line in ``guide``'s ``bash`` blocks, in the guide's order (line
+    continuations joined; a line that runs another program is not one of them)."""
+    import re
+    import shlex
+    found = []
+    for block in re.findall(r"^ *```bash\n(.*?)^ *```", (ROOT / guide).read_text(), re.S | re.M):
+        for line in block.replace("\\\n", " ").splitlines():
+            tokens = shlex.split(line)
+            if script in tokens:
+                found.append(tokens[tokens.index(script) + 1:])
+    return found
+
+
+class DocumentedCommandTests(unittest.TestCase):
+    """The recognition and probe guides' Python commands, through the real parser and ``main``'s own checks."""
+
+    def test_every_documented_recognition_command_parses_within_its_bounds(self):
+        from sightcircuit.runtime import manifest
+        commands = documented_commands("docs/guides/camera-recognize.md", "scripts/camera_recognize.py")
+        parsed = [command.build_parser().parse_args(arguments) for arguments in commands]
+        self.assertEqual([args.validate for args in parsed], [False] * 5 + [True])
+        for args in parsed[:5]:
+            with self.subTest(report=str(args.report)):
+                self.assertTrue(args.allow_camera_input and args.helper and args.report)
+                self.assertEqual(args.report.suffix, ".json")
+                self.assertLessEqual(args.seconds, command.MAX_SECONDS)
+                self.assertLessEqual(args.max_frames, command.MAX_FRAMES)
+                self.assertEqual(args.seconds * args.fps, args.max_frames)  # The frame bound is the time bound's.
+                marks.check_cues(marks.parse_cue(text, args.seconds) for text in args.cue)
+                marks.check_mark_labels(item for item in args.mark_labels.split(",") if args.mark_labels)
+                if args.target_label is not None:
+                    self.assertIn(args.target_label, command.class_names(args.detector))
+                    self.assertEqual(len(args.cameras), 1)
+                if args.region is not None:
+                    region.parse_region(args.region)
+                if args.presence_watcher is not None:
+                    self.assertEqual(str(args.presence_watcher), manifest.PRESENCE_WATCHER)
+        self.assertEqual(sum(1 for args in parsed if args.presence_watcher is not None), 1)
+        # The 10-second camera check, as the coordinator gave it: the left camera alone, the first-light region
+        # turned 90, the bottle summarized, through the pinned helper's path.
+        check = parsed[1]
+        self.assertEqual((check.seconds, check.max_frames, check.fps, check.cameras, check.region, check.rotation,
+                          check.target_label, str(check.helper), str(check.report)),
+                         (10, 50, 5, (0,), "0.19,0.33,0.83,0.97", 90, "bottle", manifest.CAMERA_HELPER,
+                          "artifacts/camera/first-light-check.json"))
+        self.assertIn("### The 10-second camera check", (ROOT / "docs/guides/camera-recognize.md").read_text())
+
+    def test_the_probe_guides_python_command_names_test_modules_that_exist(self):
+        (modules,) = documented_commands("docs/guides/camera-probe.md", "unittest")  # python3 -m unittest ...
+        self.assertEqual(modules, ["tests.test_camera_helper", "tests.test_camera_helper_boundaries"])
+        for name in modules:
+            self.assertTrue((ROOT / (name.replace(".", "/") + ".py")).is_file(), name)
+
 if __name__ == "__main__":
     unittest.main()

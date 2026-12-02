@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "report_kind": "camera_hud_device_report_worksheet",
   "template_only": true,
   "status": "not_run",
@@ -9,236 +9,1178 @@
   "execution_utc": null,
   "approval_reference": null,
   "source_revision": null,
-  "artifact_manifest": {"path": null, "sha256": null, "verification_status": null},
-  "platform": {"architecture": null, "steamos_version": null, "steamvr_version": null, "python_version": null},
-  "scope_record": {
-    "status": null,
-    "refusal": null,
-    "consumed": null,
-    "requested_layout": null,
-    "step": null,
-    "source": null,
-    "run_id": null,
-    "revision": null,
-    "manifest_sha256": null,
-    "deadline_utc": null,
-    "max_seconds": null,
-    "approval": null,
-    "hud_config_id": null,
-    "hud_config_sha256": null,
-    "region": {"x0": null, "y0": null, "x1": null, "y1": null},
-    "rotation": null,
-    "alignment": {"scale_x": null, "scale_y": null, "offset_x": null, "offset_y": null, "turn": null},
-    "presence_watch": null
+  "artifact_manifest": {
+    "path": null,
+    "sha256": null,
+    "verification_status": null
   },
-  "command": {
-    "name": "camera_hud",
-    "mode": null,
-    "exit_code": null,
-    "confirmation": null,
-    "refusal": null,
-    "seconds_requested": null,
-    "fps_requested": null,
-    "max_frames_requested": null,
-    "stops_requested": null,
-    "detector": null,
-    "report_saved_by_operator": null
+  "platform": {
+    "architecture": null,
+    "steamos_version": null,
+    "steamvr_version": null,
+    "python_version": null,
+    "arcturus_version": null
   },
-  "original_report": {"path": null, "sha256": null, "report_kind": null, "status": null, "reason": null},
-  "config": {
-    "hud_config_id": null,
-    "hud_config_sha256": null,
-    "tile_px": null,
-    "update_bytes": null,
-    "rows": null,
-    "max_boxes": null,
-    "threshold": null,
-    "directions": null,
-    "orientation": null,
-    "alignment": {"scale_x": null, "scale_y": null, "offset_x": null, "offset_y": null, "turn": null},
-    "max_fps": null,
-    "seconds": null,
-    "max_display_age_ms": null
-  },
-  "view": {
-    "region": {"x0": null, "y0": null, "x1": null, "y1": null},
-    "rotation": null,
-    "whole_frame": null,
-    "prepared": null,
-    "box_coordinate_space": null,
-    "source_space_px": null,
-    "crop_native_xyxy": null,
-    "resized_px": null,
-    "geometry_constant": null,
-    "invalid_detections": null
-  },
-  "boxes": {
-    "layout_id": null,
-    "panel_px": null,
-    "max_boxes": null,
-    "alignment_neutral": null,
-    "threshold": null,
-    "results_counted": null,
-    "results_sent": null,
-    "detections": null,
-    "boxes_selected": null,
-    "boxes_sent": null,
-    "boxes_dropped": null,
-    "dropped": {"invalid": null, "below_threshold": null, "unnamed": null, "outside_region": null, "off_panel": null,
-                "duplicate": null, "over_cap": null}
-  },
-  "steps_ms": {
-    "unit": "ms",
-    "clock": null,
-    "map": {"count": null, "p50": null, "p95": null, "max": null},
-    "select": {"count": null, "p50": null, "p95": null, "max": null},
-    "draw": {"count": null, "p50": null, "p95": null, "max": null},
-    "pack": {"count": null, "p50": null, "p95": null, "max": null},
-    "queue": {"count": null, "p50": null, "p95": null, "max": null}
-  },
-  "mask_regions": "none_on_the_camera_route",
-  "mapping": "none_on_the_camera_route",
-  "helper": {
-    "ready": {
-      "protocol": null,
-      "backend": null,
-      "pixel_path": null,
-      "delivered_format": null,
-      "cameras": null,
-      "limits": null,
-      "confirmation": null
+  "how_to_use": "One block of runs per kind of run, each holding the keys its own report has at this commit (tests/test_camera_hud_command.py checks them): copy the values of the run that was made into its block and leave the others null. The wearer's and the operator's fields are filled in by people; the window's own answers are in the run's window block.",
+  "runs": {
+    "camera_display_l_d4_l_d5": {
+      "report_kind": null,
+      "status": null,
+      "reason": null,
+      "command": {
+        "name": "camera_hud",
+        "mode": null,
+        "exit_code": null,
+        "confirmation": null,
+        "refusal": null,
+        "remedy": null,
+        "seconds_requested": null,
+        "fps_requested": null,
+        "max_frames_requested": null,
+        "stops_requested": null,
+        "detector": null,
+        "report_saved_by_operator": null,
+        "camera_data": null,
+        "core_limit_zero": null,
+        "not_dumpable": null
+      },
+      "scope_record": {
+        "status": null,
+        "refusal": null,
+        "consumed": null,
+        "requested_layout": null,
+        "step": null,
+        "source": null,
+        "run_id": null,
+        "revision": null,
+        "manifest_sha256": null,
+        "deadline_utc": null,
+        "max_seconds": null,
+        "approval": null,
+        "hud_config_id": null,
+        "hud_config_sha256": null,
+        "region": {
+          "x0": null,
+          "y0": null,
+          "x1": null,
+          "y1": null
+        },
+        "rotation": null,
+        "alignment": {
+          "scale_x": null,
+          "scale_y": null,
+          "offset_x": null,
+          "offset_y": null,
+          "turn": null
+        },
+        "presence_watch": null
+      },
+      "config": {
+        "hud_config_id": null,
+        "hud_config_sha256": null,
+        "tile_px": null,
+        "update_bytes": null,
+        "rows": null,
+        "max_boxes": null,
+        "threshold": null,
+        "directions": null,
+        "orientation": null,
+        "alignment": {
+          "scale_x": null,
+          "scale_y": null,
+          "offset_x": null,
+          "offset_y": null,
+          "turn": null
+        },
+        "max_fps": null,
+        "seconds": null,
+        "max_display_age_ms": null
+      },
+      "view": {
+        "region": {
+          "x0": null,
+          "y0": null,
+          "x1": null,
+          "y1": null
+        },
+        "rotation": null,
+        "whole_frame": null,
+        "prepared": null,
+        "box_coordinate_space": null,
+        "source_space_px": null,
+        "crop_native_xyxy": null,
+        "resized_px": null,
+        "geometry_constant": null,
+        "invalid_detections": null
+      },
+      "boxes": {
+        "layout_id": null,
+        "panel_px": null,
+        "max_boxes": null,
+        "alignment_neutral": null,
+        "threshold": null,
+        "results_counted": null,
+        "results_sent": null,
+        "detections": null,
+        "boxes_selected": null,
+        "boxes_sent": null,
+        "boxes_dropped": null,
+        "dropped": {
+          "invalid": null,
+          "below_threshold": null,
+          "unnamed": null,
+          "outside_region": null,
+          "off_panel": null,
+          "duplicate": null,
+          "over_cap": null
+        }
+      },
+      "steps_ms": {
+        "unit": "ms",
+        "clock": null,
+        "map": {
+          "count": null,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "select": {
+          "count": null,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "draw": {
+          "count": null,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "pack": {
+          "count": null,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "queue": {
+          "count": null,
+          "p50": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "frames": {
+        "submitted": null,
+        "sent": null,
+        "not_sent": null,
+        "written_past_deadline": null,
+        "acknowledged_presented": null,
+        "acknowledged_refused": null,
+        "unacknowledged": null,
+        "expired": null,
+        "expired_in_upload": null
+      },
+      "deadlines": {
+        "cap_ms": null,
+        "max_deadline_after_observation_ms": null,
+        "within_cap": null
+      },
+      "timings": {
+        "percentile_method": null,
+        "input_age_ms": {
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "inference_ms": {
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "processing_ms": {
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "output_age_ms": {
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "capture_to_display_age_ms": {
+          "p50": null,
+          "p95": null,
+          "max": null,
+          "ends_at_headset_display": false
+        }
+      },
+      "frame_expired": {
+        "count": null,
+        "recorded": null,
+        "dropped": null,
+        "bridge_poll_ms": null,
+        "max_noticed_after_deadline_ms": null,
+        "max_hide_returned_after_deadline_ms": null,
+        "hide_times_reported": null,
+        "events": []
+      },
+      "labels": {
+        "basis": null,
+        "spells_dropped": null,
+        "target_label": null,
+        "target_spells_dropped": null,
+        "rows": []
+      },
+      "target": {
+        "label": null,
+        "rule": "g10_named_in_window",
+        "window_seconds": 60.0,
+        "fraction": 0.9,
+        "max_gap_seconds": 2.0,
+        "found": null,
+        "window_start_seconds": null,
+        "named_fraction": null,
+        "longest_gap_seconds": null,
+        "void": null
+      },
+      "marks": {
+        "cues_requested": [],
+        "cues_not_reached": [],
+        "recorded": []
+      },
+      "end": {
+        "tile_already_down": null,
+        "hide_written_after_end_ms": null,
+        "bridge_hide_after_end_ms": null,
+        "bridge_ended_first": null
+      },
+      "presence_watch": {
+        "requested": null,
+        "armed": null,
+        "refusal": null,
+        "watcher_sha256": null,
+        "ended_run": null,
+        "run_end_reason": null,
+        "ending_signal": null,
+        "hide_written_after_signal_ms": null,
+        "bridge_hide_after_signal_ms": null,
+        "frames_received_after_signal": null,
+        "lost": null,
+        "lost_ended_run": null,
+        "exit_code": null,
+        "forced_kill": null,
+        "cleanup_ok": null,
+        "camera_data_read": null
+      },
+      "cleanup": {
+        "source_ok": null,
+        "bridge_ok": null,
+        "sinks_ok": null,
+        "ok": null
+      },
+      "bridge": {
+        "requested": null,
+        "validation_only": null,
+        "physical_display_recovery_verified": null,
+        "frames_sent": null,
+        "forced_termination": null,
+        "stop_requested": null,
+        "escalated": null,
+        "worker_reaped": null,
+        "worker_exit_code": null,
+        "transport_threads_stopped": null,
+        "cleanup_confirmed": null,
+        "started": null,
+        "mode": null,
+        "frames_submitted": null,
+        "frames_replaced": null,
+        "frames_withdrawn": null,
+        "frames_expired_before_send": null,
+        "frames_retransmitted": null,
+        "take_downs": null,
+        "shows": null,
+        "keepalives": null,
+        "visibility_requests": null,
+        "settings_sent": null,
+        "frames_presented": null,
+        "frames_refused": null,
+        "error": null,
+        "first_frame": null,
+        "launched_ns": null,
+        "ready_ns": null,
+        "final_report": {
+          "exit_code": null,
+          "status": null,
+          "cleanup_ok": null,
+          "hide_returned_ok": null,
+          "clear_texture_returned_ok": null,
+          "destroy_returned_ok": null,
+          "retirement_times": null,
+          "retirement_hide_confirmed": null,
+          "cleanup_failure_reason": null,
+          "physical_display_recovery_verified": null
+        },
+        "visibility_latency": null
+      },
+      "window": {
+        "schema_version": null,
+        "flow": null,
+        "step": null,
+        "confirmation": null,
+        "starting_state": null,
+        "notices_shown": [],
+        "started_ns": null,
+        "ended_by": null,
+        "start_hold": null,
+        "first_presented_ns": null,
+        "cues_shown": [],
+        "places": [],
+        "answers": [],
+        "answers_recorded": null,
+        "answers_dropped": null,
+        "final_answers": null,
+        "panel_gone": null,
+        "late_events": null,
+        "start_up": {
+          "basis": null,
+          "bridge_ready_ms": null,
+          "first_frame_ms": null
+        },
+        "paired": null,
+        "watch": {
+          "seconds": null,
+          "state": null,
+          "answer": null,
+          "confirmed": null,
+          "started_after": null,
+          "paused_ms": null,
+          "pauses": null,
+          "seconds_counted": null
+        }
+      },
+      "source": {
+        "report_kind": null,
+        "schema_version": null,
+        "kind": null,
+        "source_id": null,
+        "camera_index": null,
+        "protocol": null,
+        "status": null,
+        "reason": null,
+        "end_reason": null,
+        "presence_ended": null,
+        "retried": null,
+        "limits": null,
+        "frames_emitted": null,
+        "frames_refused": null,
+        "frames_after_stop": null,
+        "cleanup_ok": null,
+        "helper_exit_code": null,
+        "helper_exit_ok": null,
+        "images_saved": null,
+        "pixels_in_report": null,
+        "timings": null,
+        "export": null
+      }
     },
-    "end": {"reason": null, "counts": null, "elapsed_ns": null, "confirmation": null},
-    "end_reason": null,
-    "presence_ended": null,
-    "helper_exit_code": null,
-    "cleanup_ok": null,
-    "exposure_minus_acquire_ms": {"count": null, "p50": null, "min": null, "max": null}
-  },
-  "frames": {
-    "submitted": null,
-    "sent": null,
-    "not_sent": null,
-    "written_past_deadline": null,
-    "acknowledged_presented": null,
-    "acknowledged_refused": null,
-    "unacknowledged": null,
-    "expired": null,
-    "expired_in_upload": null
-  },
-  "deadlines": {"cap_ms": null, "max_deadline_after_observation_ms": null, "within_cap": null},
-  "timings": {
-    "percentile_method": null,
-    "timebase": "host_clock_monotonic",
-    "input_age_ms": {"p50": null, "p95": null, "max": null},
-    "inference_ms": {"p50": null, "p95": null, "max": null},
-    "processing_ms": {"p50": null, "p95": null, "max": null},
-    "output_age_ms": {"p50": null, "p95": null, "max": null},
-    "capture_to_display_age_ms": {"p50": null, "p95": null, "max": null, "ends_at_headset_display": false}
-  },
-  "frame_expired": {
-    "count": null,
-    "recorded": null,
-    "dropped": null,
-    "bridge_poll_ms": null,
-    "max_noticed_after_deadline_ms": null,
-    "max_hide_returned_after_deadline_ms": null,
-    "hide_times_reported": null,
-    "events": []
-  },
-  "synthetic_rows": {
-    "updates_requested": null,
-    "updates_acknowledged_presented": null,
-    "stops_requested": null,
-    "stops_reached": null,
-    "stops_expired": null,
-    "stops_within_bound": null,
-    "bound_source": "acceptance_row_G9",
-    "hide_called_within_ms": null,
-    "hide_returned_allowance_ms": null,
-    "as_written_bound_ms": null,
-    "stops": []
-  },
-  "labels": {"basis": null, "spells_dropped": null, "target_label": null, "target_spells_dropped": null, "rows": []},
-  "target": {
-    "label": null,
-    "rule": "g10_named_in_window",
-    "window_seconds": 60.0,
-    "fraction": 0.9,
-    "max_gap_seconds": 2.0,
-    "found": null,
-    "window_start_seconds": null,
-    "named_fraction": null,
-    "longest_gap_seconds": null,
-    "void": null
-  },
-  "marks": {"cues_requested": [], "cues_not_reached": [], "recorded": []},
-  "end": {
-    "tile_already_down": null,
-    "hide_written_after_end_ms": null,
-    "bridge_hide_after_end_ms": null,
-    "bridge_ended_first": null
-  },
-  "presence_watch": {
-    "requested": null,
-    "armed": null,
-    "refusal": null,
-    "watcher_sha256": null,
-    "ended_run": null,
-    "run_end_reason": null,
-    "ending_signal": null,
-    "hide_written_after_signal_ms": null,
-    "bridge_hide_after_signal_ms": null,
-    "frames_received_after_signal": null,
-    "lost": null,
-    "lost_ended_run": null,
-    "exit_code": null,
-    "forced_kill": null,
-    "cleanup_ok": null,
-    "camera_data_read": null
-  },
-  "bridge": {
-    "mode": null,
-    "cleanup_confirmed": null,
-    "forced_termination": null,
-    "worker_exit_code": null,
-    "final_report": {
-      "exit_code": null,
+    "synthetic_rows_or_boxes_l_d3": {
+      "report_kind": null,
+      "status": null,
+      "reason": null,
+      "complete": null,
+      "camera_opened": null,
+      "camera_derived": null,
+      "physical_display_observed": null,
+      "command": {
+        "name": "camera_hud",
+        "mode": null,
+        "exit_code": null,
+        "confirmation": null,
+        "refusal": null,
+        "remedy": null,
+        "seconds_requested": null,
+        "fps_requested": null,
+        "max_frames_requested": null,
+        "stops_requested": null,
+        "detector": null,
+        "report_saved_by_operator": null,
+        "camera_data": null,
+        "core_limit_zero": null,
+        "not_dumpable": null
+      },
+      "scope_record": {
+        "status": null,
+        "refusal": null,
+        "consumed": null,
+        "requested_layout": null,
+        "step": null,
+        "source": null,
+        "run_id": null,
+        "revision": null,
+        "manifest_sha256": null,
+        "deadline_utc": null,
+        "max_seconds": null,
+        "approval": null,
+        "hud_config_id": null,
+        "hud_config_sha256": null,
+        "region": {
+          "x0": null,
+          "y0": null,
+          "x1": null,
+          "y1": null
+        },
+        "rotation": null,
+        "alignment": {
+          "scale_x": null,
+          "scale_y": null,
+          "offset_x": null,
+          "offset_y": null,
+          "turn": null
+        },
+        "presence_watch": null
+      },
+      "config": {
+        "hud_config_id": null,
+        "hud_config_sha256": null,
+        "tile_px": null,
+        "update_hz": null,
+        "seconds": null,
+        "stops": null,
+        "stop_seconds": null,
+        "max_display_age_ms": null,
+        "keepalive_seconds": null,
+        "row": null
+      },
+      "updates": {
+        "requested": null,
+        "submitted": null,
+        "sent": null,
+        "replaced": null,
+        "expired_before_send": null,
+        "acknowledged_presented": null,
+        "acknowledged_refused": null,
+        "refused_reasons": null,
+        "unacknowledged": null,
+        "bridge_received": null,
+        "bridge_accepted": null,
+        "first_frame_id": null,
+        "last_frame_id": null
+      },
+      "stops": {
+        "requested": null,
+        "reached": null,
+        "expired": null,
+        "within_bound": null,
+        "bound_source": null,
+        "hide_called_within_ms": null,
+        "hide_returned_allowance_ms": null,
+        "as_written_bound_ms": null,
+        "bridge_poll_ms": null,
+        "basis": null,
+        "hide_times_reported": null,
+        "keepalives_sent": null,
+        "events": []
+      },
+      "frame_expired": {
+        "count": null,
+        "recorded": null,
+        "dropped": null,
+        "events": []
+      },
+      "end": {
+        "run_start_ns": null,
+        "ended_ns": null,
+        "timebase": null,
+        "elapsed_ms": null,
+        "bridge_left_on_stop": null,
+        "stop_requested": null
+      },
+      "bridge": {
+        "requested": null,
+        "validation_only": null,
+        "physical_display_recovery_verified": null,
+        "frames_sent": null,
+        "forced_termination": null,
+        "stop_requested": null,
+        "escalated": null,
+        "worker_reaped": null,
+        "worker_exit_code": null,
+        "transport_threads_stopped": null,
+        "cleanup_confirmed": null,
+        "started": null,
+        "mode": null,
+        "frames_submitted": null,
+        "frames_replaced": null,
+        "frames_withdrawn": null,
+        "frames_expired_before_send": null,
+        "frames_retransmitted": null,
+        "take_downs": null,
+        "shows": null,
+        "keepalives": null,
+        "visibility_requests": null,
+        "settings_sent": null,
+        "frames_presented": null,
+        "frames_refused": null,
+        "error": null,
+        "final_report": {
+          "exit_code": null,
+          "status": null,
+          "cleanup_ok": null,
+          "hide_returned_ok": null,
+          "clear_texture_returned_ok": null,
+          "destroy_returned_ok": null,
+          "retirement_times": null,
+          "retirement_hide_confirmed": null,
+          "cleanup_failure_reason": null,
+          "physical_display_recovery_verified": null
+        },
+        "visibility_latency": null
+      },
+      "cleanup": {
+        "bridge_ok": null,
+        "ok": null
+      },
+      "window": {
+        "schema_version": null,
+        "flow": "synthetic_boxes",
+        "step": "L-D3",
+        "confirmation": null,
+        "starting_state": null,
+        "notices_shown": [],
+        "started_ns": null,
+        "ended_by": null,
+        "start_hold": null,
+        "first_presented_ns": null,
+        "cues_shown": [],
+        "places": [],
+        "answers": [],
+        "answers_recorded": null,
+        "answers_dropped": null,
+        "final_answers": null,
+        "panel_gone": null,
+        "late_events": null,
+        "start_up": null,
+        "paired": null,
+        "watch": {
+          "seconds": null,
+          "state": null,
+          "answer": null,
+          "confirmed": null,
+          "started_after": null,
+          "paused_ms": null,
+          "pauses": null,
+          "seconds_counted": null
+        }
+      }
+    },
+    "alignment_targets_b4": {
+      "report_kind": null,
+      "status": null,
+      "reason": null,
+      "complete": null,
+      "camera_opened": null,
+      "camera_derived": null,
+      "physical_display_observed": null,
+      "command": {
+        "name": "camera_hud",
+        "mode": null,
+        "exit_code": null,
+        "confirmation": null,
+        "refusal": null,
+        "remedy": null,
+        "seconds_requested": null,
+        "fps_requested": null,
+        "max_frames_requested": null,
+        "stops_requested": null,
+        "detector": null,
+        "report_saved_by_operator": null,
+        "camera_data": null,
+        "core_limit_zero": null,
+        "not_dumpable": null
+      },
+      "scope_record": {
+        "status": null,
+        "refusal": null,
+        "consumed": null,
+        "requested_layout": null,
+        "step": null,
+        "source": null,
+        "run_id": null,
+        "revision": null,
+        "manifest_sha256": null,
+        "deadline_utc": null,
+        "max_seconds": null,
+        "approval": null,
+        "hud_config_id": null,
+        "hud_config_sha256": null,
+        "region": {
+          "x0": null,
+          "y0": null,
+          "x1": null,
+          "y1": null
+        },
+        "rotation": null,
+        "alignment": {
+          "scale_x": null,
+          "scale_y": null,
+          "offset_x": null,
+          "offset_y": null,
+          "turn": null
+        },
+        "presence_watch": null
+      },
+      "config": {
+        "hud_config_id": null,
+        "hud_config_sha256": null,
+        "tile_px": null,
+        "update_hz": null,
+        "seconds": null,
+        "stops": null,
+        "stop_seconds": null,
+        "max_display_age_ms": null,
+        "keepalive_seconds": null,
+        "row": null
+      },
+      "updates": {
+        "requested": null,
+        "submitted": null,
+        "sent": null,
+        "replaced": null,
+        "expired_before_send": null,
+        "acknowledged_presented": null,
+        "acknowledged_refused": null,
+        "refused_reasons": null,
+        "unacknowledged": null,
+        "bridge_received": null,
+        "bridge_accepted": null,
+        "first_frame_id": null,
+        "last_frame_id": null
+      },
+      "stops": {
+        "requested": null,
+        "reached": null,
+        "expired": null,
+        "within_bound": null,
+        "bound_source": null,
+        "hide_called_within_ms": null,
+        "hide_returned_allowance_ms": null,
+        "as_written_bound_ms": null,
+        "bridge_poll_ms": null,
+        "basis": null,
+        "hide_times_reported": null,
+        "keepalives_sent": null,
+        "events": []
+      },
+      "frame_expired": {
+        "count": null,
+        "recorded": null,
+        "dropped": null,
+        "events": []
+      },
+      "end": {
+        "run_start_ns": null,
+        "ended_ns": null,
+        "timebase": null,
+        "elapsed_ms": null,
+        "bridge_left_on_stop": null,
+        "stop_requested": null
+      },
+      "bridge": {
+        "requested": null,
+        "validation_only": null,
+        "physical_display_recovery_verified": null,
+        "frames_sent": null,
+        "forced_termination": null,
+        "stop_requested": null,
+        "escalated": null,
+        "worker_reaped": null,
+        "worker_exit_code": null,
+        "transport_threads_stopped": null,
+        "cleanup_confirmed": null,
+        "started": null,
+        "mode": null,
+        "frames_submitted": null,
+        "frames_replaced": null,
+        "frames_withdrawn": null,
+        "frames_expired_before_send": null,
+        "frames_retransmitted": null,
+        "take_downs": null,
+        "shows": null,
+        "keepalives": null,
+        "visibility_requests": null,
+        "settings_sent": null,
+        "frames_presented": null,
+        "frames_refused": null,
+        "error": null,
+        "final_report": {
+          "exit_code": null,
+          "status": null,
+          "cleanup_ok": null,
+          "hide_returned_ok": null,
+          "clear_texture_returned_ok": null,
+          "destroy_returned_ok": null,
+          "retirement_times": null,
+          "retirement_hide_confirmed": null,
+          "cleanup_failure_reason": null,
+          "physical_display_recovery_verified": null
+        },
+        "visibility_latency": null
+      },
+      "cleanup": {
+        "bridge_ok": null,
+        "ok": null
+      },
+      "segments": {
+        "count": null,
+        "planned": null,
+        "dwell_seconds": null,
+        "timebase": null,
+        "basis": null,
+        "anchor": null,
+        "events": []
+      },
+      "window": {
+        "schema_version": null,
+        "flow": "alignment_targets",
+        "step": "B4",
+        "confirmation": null,
+        "starting_state": null,
+        "notices_shown": [],
+        "started_ns": null,
+        "ended_by": null,
+        "start_hold": null,
+        "first_presented_ns": null,
+        "cues_shown": [],
+        "places": [],
+        "answers": [],
+        "answers_recorded": null,
+        "answers_dropped": null,
+        "final_answers": null,
+        "panel_gone": null,
+        "late_events": null,
+        "start_up": null,
+        "paired": {
+          "camera_script": null,
+          "camera_target": null,
+          "camera_report": {
+            "saved": null,
+            "sha256": null,
+            "bytes": null,
+            "status": null,
+            "reason": null,
+            "cleanup_ok": null,
+            "helper_launched": null
+          },
+          "camera_started_ns": null,
+          "camera_ready_ns": null,
+          "ended_pair": null,
+          "canary": null,
+          "alignment": {
+            "status": null,
+            "for_scope_record": null,
+            "refusals": null,
+            "staging": null,
+            "caution": null,
+            "given_alignment": null,
+            "region": null,
+            "rotation": null
+          },
+          "camera_derived": null,
+          "camera_data": null
+        },
+        "watch": {
+          "seconds": null,
+          "state": null,
+          "answer": null,
+          "confirmed": null,
+          "started_after": null,
+          "paused_ms": null,
+          "pauses": null,
+          "seconds_counted": null
+        }
+      }
+    },
+    "canary_picture_l_d2": {
+      "report_kind": null,
+      "status": null,
+      "reason": null,
+      "complete": null,
+      "camera_opened": null,
+      "camera_derived": null,
+      "physical_display_observed": null,
+      "command": {
+        "name": "camera_hud",
+        "mode": null,
+        "exit_code": null,
+        "confirmation": null,
+        "refusal": null,
+        "remedy": null,
+        "seconds_requested": null,
+        "fps_requested": null,
+        "max_frames_requested": null,
+        "stops_requested": null,
+        "detector": null,
+        "report_saved_by_operator": null,
+        "camera_data": null,
+        "core_limit_zero": null,
+        "not_dumpable": null
+      },
+      "scope_record": {
+        "status": null,
+        "refusal": null,
+        "consumed": null,
+        "requested_layout": null,
+        "step": null,
+        "source": null,
+        "run_id": null,
+        "revision": null,
+        "manifest_sha256": null,
+        "deadline_utc": null,
+        "max_seconds": null,
+        "approval": null,
+        "hud_config_id": null,
+        "hud_config_sha256": null,
+        "region": {
+          "x0": null,
+          "y0": null,
+          "x1": null,
+          "y1": null
+        },
+        "rotation": null,
+        "alignment": {
+          "scale_x": null,
+          "scale_y": null,
+          "offset_x": null,
+          "offset_y": null,
+          "turn": null
+        },
+        "presence_watch": null
+      },
+      "config": {
+        "hud_config_id": null,
+        "hud_config_sha256": null,
+        "tile_px": null,
+        "update_hz": null,
+        "seconds": null,
+        "stops": null,
+        "stop_seconds": null,
+        "max_display_age_ms": null,
+        "keepalive_seconds": null,
+        "row": null
+      },
+      "updates": {
+        "requested": null,
+        "submitted": null,
+        "sent": null,
+        "replaced": null,
+        "expired_before_send": null,
+        "acknowledged_presented": null,
+        "acknowledged_refused": null,
+        "refused_reasons": null,
+        "unacknowledged": null,
+        "bridge_received": null,
+        "bridge_accepted": null,
+        "first_frame_id": null,
+        "last_frame_id": null
+      },
+      "stops": {
+        "requested": null,
+        "reached": null,
+        "expired": null,
+        "within_bound": null,
+        "bound_source": null,
+        "hide_called_within_ms": null,
+        "hide_returned_allowance_ms": null,
+        "as_written_bound_ms": null,
+        "bridge_poll_ms": null,
+        "basis": null,
+        "hide_times_reported": null,
+        "keepalives_sent": null,
+        "events": []
+      },
+      "frame_expired": {
+        "count": null,
+        "recorded": null,
+        "dropped": null,
+        "events": []
+      },
+      "end": {
+        "run_start_ns": null,
+        "ended_ns": null,
+        "timebase": null,
+        "elapsed_ms": null,
+        "bridge_left_on_stop": null,
+        "stop_requested": null
+      },
+      "bridge": {
+        "requested": null,
+        "validation_only": null,
+        "physical_display_recovery_verified": null,
+        "frames_sent": null,
+        "forced_termination": null,
+        "stop_requested": null,
+        "escalated": null,
+        "worker_reaped": null,
+        "worker_exit_code": null,
+        "transport_threads_stopped": null,
+        "cleanup_confirmed": null,
+        "started": null,
+        "mode": null,
+        "frames_submitted": null,
+        "frames_replaced": null,
+        "frames_withdrawn": null,
+        "frames_expired_before_send": null,
+        "frames_retransmitted": null,
+        "take_downs": null,
+        "shows": null,
+        "keepalives": null,
+        "visibility_requests": null,
+        "settings_sent": null,
+        "frames_presented": null,
+        "frames_refused": null,
+        "error": null,
+        "final_report": {
+          "exit_code": null,
+          "status": null,
+          "cleanup_ok": null,
+          "hide_returned_ok": null,
+          "clear_texture_returned_ok": null,
+          "destroy_returned_ok": null,
+          "retirement_times": null,
+          "retirement_hide_confirmed": null,
+          "cleanup_failure_reason": null,
+          "physical_display_recovery_verified": null
+        },
+        "visibility_latency": null
+      },
+      "cleanup": {
+        "bridge_ok": null,
+        "ok": null
+      },
+      "picture": {
+        "kind": null,
+        "seed_id": null,
+        "sha256": null,
+        "fit": null,
+        "picture_px": null,
+        "tile_sha256": null,
+        "opaque_picture": null,
+        "layout_id": null,
+        "layout_sha256": null,
+        "presented": null,
+        "first_presented_ns": null,
+        "last_presented_ns": null,
+        "timebase": null,
+        "basis": null,
+        "anchor": null
+      },
+      "window": {
+        "schema_version": null,
+        "flow": "canary_picture",
+        "step": "L-D2",
+        "confirmation": null,
+        "starting_state": null,
+        "notices_shown": [],
+        "started_ns": null,
+        "ended_by": null,
+        "start_hold": null,
+        "first_presented_ns": null,
+        "cues_shown": [],
+        "places": [],
+        "answers": [],
+        "answers_recorded": null,
+        "answers_dropped": null,
+        "final_answers": null,
+        "panel_gone": null,
+        "late_events": null,
+        "start_up": null,
+        "paired": {
+          "camera_script": null,
+          "camera_target": null,
+          "camera_report": {
+            "saved": null,
+            "sha256": null,
+            "bytes": null,
+            "status": null,
+            "reason": null,
+            "cleanup_ok": null,
+            "helper_launched": null
+          },
+          "camera_started_ns": null,
+          "camera_ready_ns": null,
+          "ended_pair": null,
+          "canary": {
+            "label": null,
+            "basis": null,
+            "frames": null,
+            "frames_panel_only": null,
+            "label_frames_panel_only": null,
+            "frames_print": null,
+            "label_frames_print": null,
+            "frames_outside_picture": null,
+            "no_label_while_panel_only": null,
+            "print_detected": null
+          },
+          "alignment": null,
+          "camera_derived": null,
+          "camera_data": null
+        },
+        "watch": {
+          "seconds": null,
+          "state": null,
+          "answer": null,
+          "confirmed": null,
+          "started_after": null,
+          "paused_ms": null,
+          "pauses": null,
+          "seconds_counted": null
+        }
+      }
+    },
+    "paired_camera_run": {
+      "report_kind": "camera_recognition",
+      "status": null,
+      "reason": null,
       "cleanup_ok": null,
-      "hide_returned_ok": null,
-      "clear_texture_returned_ok": null,
-      "destroy_returned_ok": null
+      "frames_received": null,
+      "frames_processed": null,
+      "labels_seen": [],
+      "presence_watch": null,
+      "helper_launched": null,
+      "guide": {
+        "script": null,
+        "ended_by": null,
+        "validation_only": null,
+        "watch": null,
+        "watch_seconds_required": null,
+        "observations": null,
+        "steps_not_reached": [],
+        "paired_with": null
+      },
+      "camera_data": {
+        "report_saved_by_operator": null,
+        "report_path": null
+      }
     }
   },
-  "cleanup": {"source_ok": null, "bridge_ok": null, "sinks_ok": null, "ok": null},
   "wearer_observations": {
-    "tile_seen_at_the_edge_of_the_view": null,
-    "counter_advanced_to_the_end": null,
-    "tile_blank_at_each_stop": null,
-    "names_shown_were_correct": null,
-    "arrow_tolerance_agreed_reference": null,
-    "arrows_within_the_agreed_tolerance": null,
-    "name_gone_within_about_two_seconds_of_each_turn_away": null,
-    "name_gone_when_the_object_left_view": null,
-    "tile_cleared_on_headset_removal": null,
-    "wearer_agrees_with_the_named_window": null,
-    "nothing_seen_after_the_run_ended": null,
-    "passthrough_unchanged_during_the_run": null,
-    "passthrough_unchanged_for_30_s_after": null,
-    "passthrough_watch_resumed_after_reseating": null,
-    "tracking_normal_during_and_after": null,
-    "green_input": null,
-    "white_service_led_seen": null,
-    "notes_reference": null
+    "l_d2_canary": {
+      "picture_solid": null,
+      "print_held": null,
+      "passthrough_unchanged_around_the_picture": null
+    },
+    "l_d3_synthetic_boxes": {
+      "right_way_up": null,
+      "see_through": null,
+      "counter_advances": null,
+      "blank_in_each_pause": null
+    },
+    "b4_alignment_targets": {
+      "held_in_each_box": null
+    },
+    "l_d4_first_boxes": {
+      "boxed_and_named": null,
+      "gone_on_turn_away": null,
+      "panel_gone_after_removal": null,
+      "box_on_bottle_while_held": null,
+      "where_the_box_sat_relative_to_the_bottle": null
+    },
+    "l_d5_acceptance": {
+      "boxed_through_the_minute": null,
+      "gone_out_of_view": null,
+      "back_in_view": null,
+      "panel_gone_after_removal": null,
+      "box_on_bottle": {
+        "centre": null,
+        "left": null,
+        "right": null,
+        "up": null,
+        "down": null
+      },
+      "wearer_agrees_with_the_named_window": null
+    },
+    "every_step": {
+      "starting_state": null,
+      "passthrough_unchanged_during_the_run": null,
+      "watch_seconds": null,
+      "passthrough_unchanged_for_the_watch": null,
+      "tracking_normal_during_and_after": null,
+      "nothing_seen_after_the_run_ended": null,
+      "green_input": null,
+      "white_service_led_seen": null,
+      "notes_reference": null
+    }
   },
   "operator_observations": {
-    "helper_and_bridge_rebuilt_from_the_pinned_revision": null,
+    "helper_bridge_and_watcher_rebuilt_from_the_pinned_revision": null,
+    "helper_describe_build_commit_and_contract_digest_confirmed": null,
     "manifest_verified_before_the_run": null,
     "g2_recovery_procedure_ready": null,
     "no_screen_showing_the_frames_output_in_the_cameras_view": null,
-    "removal_mark_made_once_the_headset_was_off": null,
+    "start_hold_released_on_the_owners_word": null,
     "run_stopped_by_operator": null,
     "stop_reason": null
+  },
+  "pass_conditions": {
+    "b4_alignment_targets": {
+      "accepted": "owner 2026-12-02, docs/poc-scope.md, 'The alignment step's pass conditions'; no gate changes",
+      "targets_run_complete": {
+        "decided_by": [
+          "runs.alignment_targets_b4.complete",
+          "runs.alignment_targets_b4.stops.within_bound",
+          "runs.alignment_targets_b4.cleanup.bridge_ok"
+        ],
+        "met": null
+      },
+      "camera_run_recognized_clean_and_watch_never_lost": {
+        "decided_by": [
+          "runs.paired_camera_run.status",
+          "runs.paired_camera_run.cleanup_ok",
+          "runs.paired_camera_run.presence_watch"
+        ],
+        "met": null
+      },
+      "wearer_held_in_each_box": {
+        "decided_by": [
+          "runs.alignment_targets_b4.window.final_answers",
+          "wearer_observations.b4_alignment_targets.held_in_each_box"
+        ],
+        "met": null
+      },
+      "passthrough_unchanged_through_the_watch": {
+        "decided_by": [
+          "runs.alignment_targets_b4.window.watch.state",
+          "runs.alignment_targets_b4.window.watch.answer"
+        ],
+        "met": null
+      },
+      "solver_solved_for_scope_record": {
+        "decided_by": [
+          "runs.alignment_targets_b4.window.paired.alignment.status",
+          "runs.alignment_targets_b4.window.paired.alignment.for_scope_record"
+        ],
+        "met": null
+      },
+      "caution_reported_to_owner": {
+        "decided_by": [
+          "runs.alignment_targets_b4.window.paired.alignment.caution"
+        ],
+        "caution": null,
+        "reported": null
+      },
+      "repeat_under_new_approval": {
+        "decided_by": [],
+        "repeated": null
+      }
+    },
+    "g10_input_age": {
+      "statistic": "maximum_over_the_60_s_window",
+      "accepted": "owner 2026-12-02, docs/poc-scope.md, 'G10's input age'",
+      "bound_ms": 1000,
+      "decided_by": "runs.camera_display_l_d4_l_d5.timings.input_age_ms.max",
+      "max_ms": null,
+      "met": null
+    }
   },
   "code_properties": {
     "red_led_touched_by_software": false,

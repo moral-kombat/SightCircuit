@@ -120,7 +120,7 @@ class FlowModelTests(unittest.TestCase):
         from sightcircuit.runtime import scope
         self.assertEqual(flows.BRIDGE_READY_MS, BRIDGE_READY_WAIT_SECONDS * 1000)
         self.assertEqual((scope.STEPS["L-D4"][1], flows.STEP_SECONDS[flows.FLOW_L_D4]), (40, 40))
-        self.assertEqual(flows.STEP_SECONDS[flows.FLOW_L_D5], 100)  # The owner's 100 s, waiting for item L25.
+        self.assertEqual(flows.STEP_SECONDS[flows.FLOW_L_D5], 100)  # The owner's 100 s, allowed since item L25.
         boxes = flows.Answers(flows.FLOW_BOXES)
         boxes.press("right_way_up", "yes", 1)
         self.assertEqual(boxes.final(), {"right_way_up": "yes", "see_through": "unanswered",
@@ -1069,8 +1069,17 @@ class CommandLineTests(unittest.TestCase):
         parsed = [camera_hud.build_parser().parse_args(arguments) for arguments in windows]
         windows = [arguments for arguments in windows if "--camera-report" not in arguments]  # Part 2's are its own.
         parsed = [camera_hud.build_parser().parse_args(arguments) for arguments in windows]
+        # Since L12's third review L-D5 on the panel has its own window command: the L-D4 one with its step, its
+        # record and its 100 s, the same view.
         self.assertEqual([("boxes" if args.synthetic_boxes else args.step) for args in parsed],
-                         ["boxes", "L-D4"])  # L-D5 by window is described in prose (the L-D4 command with --step L-D5).
+                         ["boxes", "L-D4", "L-D5"])
+        l_d4, l_d5 = parsed[1], parsed[2]
+        self.assertEqual((l_d4.seconds, l_d5.seconds, l_d4.scope_record.name, l_d5.scope_record.name),
+                         (40, 100, "scope-L-D4-panel.json", "scope-L-D5-panel.json"))
+        self.assertEqual([(args.camera, args.layout, args.region, args.rotation, args.alignment, args.fps,
+                           args.target_label) for args in (l_d4, l_d5)],
+                         [(True, PANEL.layout_id, "0.07,0.33,0.93,0.97", 90,
+                           "1.093121,0.874402,0.012310,-0.031077,0", l_d4.fps, l_d4.target_label)] * 2)
         for arguments, args in zip(windows, parsed):
             with self.subTest(step=args.step or "boxes"):
                 self.assertTrue(args.window and args.report and args.hold_start and args.allow_hud_output)

@@ -11,8 +11,10 @@ defines both phases; the [camera reference](../steam-frame-camera.md#arcturus-ca
 summarises what the SDK provides and what it changes for SightCircuit. The
 tool is `sightcircuit-camera-helper`, the one SightCircuit binary that links
 the SDK's Client Library, written by the owner's session and re-authored onto
-`main` as the lane's pull request (work items S1 and S2). **No device run has
-happened**, and this page is the procedure, not an approval.
+`main` as the lane's pull request (work items S1 and S2). The probes have run
+on the Frame (from [E96](../status.md#e96-second-phase-a-camera-probe-on-frame-the-helper-connected-to-the-camera-service-and-read-its-control-state) on, most recently the camera
+checks of [E107](../evidence/e107.md)), and this page is the procedure, not
+an approval.
 
 Each phase is a separate device step, approved by the owner for that specific
 run and run by the owner or by the Frame manager with the owner present; a
@@ -250,12 +252,20 @@ the phase; nothing in them needs the owner's Camera Switch change.
    ```bash
    cd "$HOME/sightcircuit"
    artifacts/camera-helper/sightcircuit-camera-helper --describe
+   git rev-parse HEAD
+   grep kContractDigest tools/camera_export_protocol.hpp
    ```
 
    Expect one record with `"event": "describe"`, `"backend": "sdk"`,
-   `build_commit` equal to the approved revision, `build_dirty` false, and
-   `sdk_release` naming the pinned source revision and agreement version. A
+   `build_commit` equal to the approved revision (`git rev-parse HEAD`),
+   `build_dirty` false, `contract_digest` equal to this checkout's
+   `kContractDigest` (the generated protocol header's), and `sdk_release`
+   naming the pinned source revision and agreement version. A
    `"backend": "fake"` here is the test build, not the linked helper: stop.
+   A `build_commit` or `contract_digest` that differs means the helper is
+   not this checkout's build: rebuild it before any manifest is written or
+   any run is made (every camera command refuses another contract digest by
+   name, `contract_digest_mismatch`).
 
 4. **Offline tests on the Frame's Python.** The helper's tests build the fake
    backend into a temporary directory and drive every outcome, refusal, the
