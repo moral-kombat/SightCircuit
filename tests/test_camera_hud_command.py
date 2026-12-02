@@ -2644,23 +2644,9 @@ class SignalTests(DeviceModeCase):
 
     def test_a_bridge_failure_without_a_signal_is_still_an_error(self):
         path, _ = self.staged("L-D4")
-        real = subprocess.Popen
-        bridges = []
-
-        def launch(arguments, *more, **options):
-            process = real(arguments, *more, **options)
-            if "--fixed-hud" in list(map(str, arguments)):
-                bridges.append(process)
-            return process
-        import threading
-        timer = threading.Timer(2.0, lambda: [process.send_signal(signal.SIGINT) for process in bridges])
-        with mock.patch.object(subprocess, "Popen", side_effect=launch):
-            timer.start()
-            try:
-                report = self.camera(self.camera_scope(path, seconds=20, step="L-D4"), **{"detector_factory": camera_hud.ValidationDetector})
-            finally:
-                timer.cancel()
-                timer.join()
+        report = self.bridge_killed_from_outside(lambda: self.camera(
+            self.camera_scope(path, seconds=20, step="L-D4"), **{"detector_factory": camera_hud.ValidationDetector}),
+            signal.SIGINT)
         # The bridge left cleanly, but nothing signalled this run: it is not excused as a cancellation.
         self.assertNotEqual(report["status"], "cancelled")
         self.assertIs(report["end"]["bridge_left_on_signal"], False)
@@ -2669,26 +2655,12 @@ class SignalTests(DeviceModeCase):
         # Review of L12's third review, item 6: ``cleanup.bridge_ok`` says the bridge's teardown is confirmed, which a
         # paced retirement of its own confirms; it says nothing of why the run ended. Before, a bridge ended by SIGTERM
         # from outside gave ``cleanup.ok`` false although its own final report said cleanup_ok and exit 0.
-        import threading
-        real = subprocess.Popen
         for number in (signal.SIGTERM, signal.SIGINT):
             path, _ = self.staged("L-D4")
             self.log.unlink(missing_ok=True)
-            bridges = []
-
-            def launch(arguments, *more, **options):
-                process = real(arguments, *more, **options)
-                if "--fixed-hud" in list(map(str, arguments)):
-                    bridges.append(process)
-                return process
-            timer = threading.Timer(2.0, lambda: [process.send_signal(number) for process in bridges])
-            with self.subTest(signal=number), mock.patch.object(subprocess, "Popen", side_effect=launch):
-                timer.start()
-                try:
-                    report = self.camera(self.camera_scope(path, seconds=20, step="L-D4"))
-                finally:
-                    timer.cancel()
-                    timer.join()
+            with self.subTest(signal=number):
+                report = self.bridge_killed_from_outside(
+                    lambda: self.camera(self.camera_scope(path, seconds=20, step="L-D4")), number)
                 final = report["bridge"]["final_report"]
                 self.assertEqual((final["exit_code"], final["cleanup_ok"]), (0, True))
                 self.assertEqual([call["call"] for call in fake_vrclient.calls(self.log)][-3:],
@@ -2699,24 +2671,37 @@ class SignalTests(DeviceModeCase):
                 self.assertIs(report["end"]["bridge_left_on_signal"], False)
                 self.assertIs(report["end"]["bridge_ended_first"], True)
 
-    def bridge_killed_from_outside(self, run, number=signal.SIGTERM, after=2.0):
-        """``run()`` with every bridge it launches sent ``number`` from outside after ``after`` seconds."""
+    def bridge_killed_from_outside(self, run, number=signal.SIGTERM):
+        """``run()`` with every bridge it launches sent ``number`` from outside once that bridge has made its first
+        upload to the fake runtime: it is then up and in its run, however soon or late this host gets it there (a
+        fixed time from the start could find no bridge launched yet, and signal nothing)."""
         import threading
-        real, bridges = subprocess.Popen, []
+        real, bridges, finished, signalled = subprocess.Popen, [], threading.Event(), set()
 
         def launch(arguments, *more, **options):
+            launched_ns = time.monotonic_ns()
             process = real(arguments, *more, **options)
             if "--fixed-hud" in list(map(str, arguments)):
-                bridges.append(process)
+                bridges.append((process, launched_ns))
             return process
-        timer = threading.Timer(after, lambda: [process.send_signal(number) for process in bridges])
+
+        def signal_each_once_it_uploads():
+            while not finished.wait(0.02):
+                uploads = [call["start_ns"] for call in fake_vrclient.calls(self.log) if call["call"] == "SetOverlayRaw"]
+                for process, launched_ns in list(bridges):
+                    if process.pid not in signalled and any(start_ns > launched_ns for start_ns in uploads):
+                        signalled.add(process.pid)
+                        process.send_signal(number)
+        watcher = threading.Thread(target=signal_each_once_it_uploads, daemon=True)
         with mock.patch.object(subprocess, "Popen", side_effect=launch):
-            timer.start()
+            watcher.start()
             try:
-                return run()
+                report = run()
             finally:
-                timer.cancel()
-                timer.join()
+                finished.set()
+                watcher.join()
+        self.assertTrue(signalled, "no bridge the run launched made an upload, so none was signalled")
+        return report
 
     def test_each_cleanup_block_counts_a_bridge_ended_from_outside_that_retired_paced(self):
         # Review of #150, F6: every site that states ``cleanup.bridge_ok`` reads ``camera_stage.bridge_cleanup_ok``:

@@ -616,15 +616,41 @@ class RecognitionPresenceTests(WatchCase):
         for number, handler in self.previous.items():
             self.addCleanup(signal.signal, number, handler)
 
-    def run_once(self, scenario, *, limits=RUN, cues=((100, "remove"),), helper_args=(), watcher=None, **options):
-        self.environment(scenario)
-        self.detector = StandInDetector()
-        started = time.monotonic()
-        report = command.recognize(self.helper, limits, (0,), detector_factory=lambda: self.detector, confirmed=True,
-                                   cues=list(cues), terminal=mock.Mock(), target_label="chair",
-                                   extra_args=("--fake-report-pid", *helper_args),
-                                   presence_watcher=self.watcher if watcher is None else watcher, **options)
-        self.elapsed = time.monotonic() - started
+    @contextlib.contextmanager
+    def steps_from(self, event, scenario, options):
+        """``scenario`` with the fake watcher's timed steps counted from ``event`` of the run instead of from its own
+        arming: the helper's ready (``"ready"``, through ``on_ready``) or the first frame as it sets the cue origin
+        (``"first_frame"``). The cues count from that first frame too, so a signal meant to come before or after a cue,
+        or while frames are flowing, does so however late this host gets the helper started. Yields the scenario."""
+        if event is None or scenario is None:
+            yield scenario
+            return
+        marker = self.pid_file.with_name(f"{self.pid_file.name}.{event}")
+        marker.unlink(missing_ok=True)  # Each run counts from its own event.
+        if event == "ready":
+            options["on_ready"] = marker.touch
+            yield f"from={marker},{scenario}"
+            return
+        original = marks.MarkSession.first_frame
+
+        def first_frame(session, observed_ns):
+            original(session, observed_ns)
+            if not marker.exists():
+                marker.touch()
+        with mock.patch.object(marks.MarkSession, "first_frame", first_frame):
+            yield f"from={marker},{scenario}"
+
+    def run_once(self, scenario, *, limits=RUN, cues=((100, "remove"),), helper_args=(), watcher=None, steps_from=None,
+                 **options):
+        with self.steps_from(steps_from, scenario, options) as scenario:
+            self.environment(scenario)
+            self.detector = StandInDetector()
+            started = time.monotonic()
+            report = command.recognize(self.helper, limits, (0,), detector_factory=lambda: self.detector,
+                                       confirmed=True, cues=list(cues), terminal=mock.Mock(), target_label="chair",
+                                       extra_args=("--fake-report-pid", *helper_args),
+                                       presence_watcher=self.watcher if watcher is None else watcher, **options)
+            self.elapsed = time.monotonic() - started
         json.dumps(report)
         self.assertEqual({key: report[key] for key in gates.claims()}, gates.claims())
         self.assertFalse(report["images_saved"] or report["pixels_in_report"] or report["display_started"])
@@ -635,7 +661,7 @@ class RecognitionPresenceTests(WatchCase):
         return report
 
     def test_steamvrs_signal_ends_the_run_within_a_bound_and_the_removal_entry_reads_it(self):
-        report = self.run_once("600:proximity_off,700:enter_standby_event")
+        report = self.run_once("600:proximity_off,700:enter_standby_event", steps_from="first_frame")
         self.assertEqual((report["status"], report["reason"], report["exit_code"], report["cleanup_ok"]),
                          ("presence_ended", "standby", 1, True))
         self.assertLess(self.elapsed, END_BOUND_SECONDS)
@@ -669,10 +695,11 @@ class RecognitionPresenceTests(WatchCase):
 
     def test_frames_that_arrive_after_the_signal_are_counted(self):
         # The helper takes 0.6 s to honour its stop and keeps nothing back: frames already written still arrive.
-        # The signal comes 600 ms after the watcher's ready, so the default cue (remove, 100 ms after the first
-        # frame) always comes before it: the first frame arrives 150 to 210 ms after the arming in the cloud, and at
-        # 300 ms the cue sometimes came after the signal, was refused, and left the removal summary empty.
-        report = self.run_once("600:enter_standby_event", helper_args=("--fake-term-delay", "0.6"))
+        # The signal comes 600 ms after the first frame, so the default cue (remove, 100 ms after that frame) always
+        # comes before it. Counted from the watcher's ready instead, the first frame took 150 to 210 ms to arrive in
+        # the cloud and longer on a loaded host, and a signal at 300 ms then sometimes came before the cue.
+        report = self.run_once("600:enter_standby_event", helper_args=("--fake-term-delay", "0.6"),
+                               steps_from="first_frame")
         self.assertEqual((report["status"], report["reason"]), ("presence_ended", "standby"))
         watch = report["presence_watch"]
         self.assertGreaterEqual(watch["signal_to_helper_end_ms"], 500)
@@ -682,7 +709,9 @@ class RecognitionPresenceTests(WatchCase):
                          watch["frames_received_after_signal"])
 
     def test_a_signal_before_the_first_frame_ends_the_run_with_no_frame(self):
-        report = self.run_once("300:enter_standby_event", cues=(), helper_args=("--fake-first-frame-delay", "5"))
+        # The signal 300 ms after the helper's ready, which it writes 5 s before its first frame.
+        report = self.run_once("300:enter_standby_event", cues=(), helper_args=("--fake-first-frame-delay", "5"),
+                               steps_from="ready")
         self.assertEqual((report["status"], report["reason"], report["frames_received"], report["frames_processed"]),
                          ("presence_ended", "standby", 0, 0))
         self.assertLess(self.elapsed, END_BOUND_SECONDS)
@@ -710,7 +739,7 @@ class RecognitionPresenceTests(WatchCase):
         self.assertTrue(report["presence_watch"]["ended_run"])
 
     def test_a_watcher_that_dies_mid_run_ends_the_run_as_lost(self):
-        report = self.run_once("500:die")
+        report = self.run_once("500:die", steps_from="first_frame")
         self.assertEqual((report["status"], report["reason"], report["exit_code"]),
                          ("presence_watch_lost", "watcher_exited", 1))
         self.assertLess(self.elapsed, END_BOUND_SECONDS)
@@ -725,7 +754,7 @@ class RecognitionPresenceTests(WatchCase):
 
     def test_a_watcher_that_falls_silent_mid_run_ends_the_run_as_lost(self):
         with mock.patch.object(presence, "HEARTBEAT_TIMEOUT_SECONDS", 0.5):
-            report = self.run_once("300:silent")
+            report = self.run_once("300:silent", steps_from="first_frame")
         self.assertEqual((report["status"], report["reason"]), ("presence_watch_lost", "heartbeat_missed"))
         self.assertLess(self.elapsed, END_BOUND_SECONDS)
         self.assertEqual(report["presence_watch"]["heartbeat_timeout_ms"], 500)
@@ -797,8 +826,10 @@ class RecognitionPresenceTests(WatchCase):
         self.assertIsNone(report["presence_watch"]["lost"])
 
     def test_a_remove_mark_made_after_the_signal_is_refused_and_the_run_is_not_read_as_a_removal(self):
-        # The review's case: the signal at 300 ms, the remove cue at 800 ms, a helper that takes a second to stop.
-        report = self.run_once("300:enter_standby_event", cues=((800, "remove"),), helper_args=("--fake-term-delay", "1.0"))
+        # The review's case: the signal at 300 ms, the remove cue at 800 ms (both from the first frame), a helper
+        # that takes a second to stop.
+        report = self.run_once("300:enter_standby_event", cues=((800, "remove"),), helper_args=("--fake-term-delay", "1.0"),
+                               steps_from="first_frame")
         self.assertEqual((report["status"], report["reason"]), ("presence_ended", "standby"))
         self.assertEqual(report["summary"]["removal"], [])  # No mark was accepted after the end was decided.
         self.assertEqual(report["marks"]["recorded"], [])
@@ -811,7 +842,7 @@ class RecognitionPresenceTests(WatchCase):
         # The same moments with the mark let through: the entry must not read as a presence stop or within the limit.
         with mock.patch.object(marks.MarkSession, "freeze", lambda self, monotonic_ns=None: None):
             report = self.run_once("300:enter_standby_event", cues=((800, "remove"),),
-                                   helper_args=("--fake-term-delay", "1.0"))
+                                   helper_args=("--fake-term-delay", "1.0"), steps_from="first_frame")
         removal = report["summary"]["removal"][0]
         self.assertLess(removal["presence_signal_after_mark_ms"], 0)
         self.assertEqual((removal["mark_after_presence_signal"], removal["helper_end_is_presence_stop"],
@@ -835,7 +866,7 @@ class RecognitionPresenceTests(WatchCase):
         limits = {"fps": 10, "max_seconds": 5, "max_frames": 5}
         with mock.patch.object(presence.PresenceWatch, "run_ended", only_at_the_exports_return):
             report = self.run_once("1500:enter_standby_event", limits=limits, cues=((0, "remove"),),
-                                   helper_args=("--fake-linger", "4"))
+                                   helper_args=("--fake-linger", "4"), steps_from="first_frame")
         self.assertEqual(report["helper_end"]["reason"], "max_frames")
         self.assertEqual(report["presence_watch"]["ending_signal"]["signal"], "enter_standby_event")  # It did arrive.
         self.assertNotEqual(report["status"], "presence_ended")
@@ -964,16 +995,17 @@ class RecognitionPresenceTests(WatchCase):
 
     # -- with the region of view and the scan (item L14) ------------------------------------------------------------
 
-    def scan_with_watch(self, scenario, models, *, limits=RUN, **options):
+    def scan_with_watch(self, scenario, models, *, limits=RUN, steps_from=None, **options):
         from tests.test_camera_recognize import HD
-        self.environment(scenario)
-        started = time.monotonic()
-        report = command.recognize(self.helper, limits, (0,), confirmed=True, target_label="bottle",
-                                   extra_args=(*HD, "--fake-report-pid"), terminal=mock.Mock(),
-                                   scan_detectors=("mobilenet-ssd", "yolox-nano"),
-                                   scan_detector_factory=lambda name: models[name], presence_watcher=self.watcher,
-                                   **options)
-        self.elapsed = time.monotonic() - started
+        with self.steps_from(steps_from, scenario, options) as scenario:
+            self.environment(scenario)
+            started = time.monotonic()
+            report = command.recognize(self.helper, limits, (0,), confirmed=True, target_label="bottle",
+                                       extra_args=(*HD, "--fake-report-pid"), terminal=mock.Mock(),
+                                       scan_detectors=("mobilenet-ssd", "yolox-nano"),
+                                       scan_detector_factory=lambda name: models[name], presence_watcher=self.watcher,
+                                       **options)
+            self.elapsed = time.monotonic() - started
         json.dumps(report)
         self.assert_no_watcher_left()
         return report
@@ -982,7 +1014,7 @@ class RecognitionPresenceTests(WatchCase):
         from sightcircuit.camera import region
         from tests.test_camera_recognize import ScriptedDetector
         models = {"mobilenet-ssd": ScriptedDetector([(0.5, 0.5)] * 200), "yolox-nano": ScriptedDetector([])}
-        report = self.scan_with_watch("1500:enter_standby_event", models, cues=[(0, "near")])
+        report = self.scan_with_watch("1500:enter_standby_event", models, cues=[(0, "near")], steps_from="first_frame")
         self.assertEqual((report["status"], report["reason"], report["cleanup_ok"], report["schema_version"]),
                          ("presence_ended", "standby", True, 4))
         self.assertLess(self.elapsed, END_BOUND_SECONDS)
@@ -1004,12 +1036,13 @@ class RecognitionPresenceTests(WatchCase):
     def test_a_region_run_with_a_removal_reads_the_signal_in_its_entry(self):
         from sightcircuit.camera import region
         from tests.test_camera_recognize import HD, ScriptedDetector
-        self.environment("700:enter_standby_event")
         detector = ScriptedDetector([(0.5, 0.5)] * 200)
-        report = command.recognize(self.helper, RUN, (0,), detector_factory=lambda: detector, confirmed=True,
-                                   target_label="bottle", extra_args=HD, terminal=mock.Mock(),
-                                   cues=[(0, "near"), (100, "remove")], region=region.Region(0.4, 0.4, 1.0, 1.0),
-                                   presence_watcher=self.watcher)
+        with self.steps_from("first_frame", "700:enter_standby_event", {}) as scenario:
+            self.environment(scenario)
+            report = command.recognize(self.helper, RUN, (0,), detector_factory=lambda: detector, confirmed=True,
+                                       target_label="bottle", extra_args=HD, terminal=mock.Mock(),
+                                       cues=[(0, "near"), (100, "remove")], region=region.Region(0.4, 0.4, 1.0, 1.0),
+                                       presence_watcher=self.watcher)
         self.assert_no_watcher_left()
         self.assertEqual((report["status"], report["reason"], report["cleanup_ok"]), ("presence_ended", "standby", True))
         self.assertEqual((report["view"]["mode"], report["view"]["region"]), ("region", [0.4, 0.4, 1.0, 1.0]))
@@ -1051,7 +1084,7 @@ class RecognitionPresenceTests(WatchCase):
                           watch["cleanup_ok"]), (True, False, None, "stop_signal", 0, True))
         # One fails and then the signal comes: the run ends on it, with the failure still named.
         models = {"mobilenet-ssd": ScriptedDetector([(0.5, 0.5)] * 200), "yolox-nano": Raising([(0.5, 0.5)] * 200, 3)}
-        report = self.scan_with_watch("1500:enter_standby_event", models)
+        report = self.scan_with_watch("1500:enter_standby_event", models, steps_from="first_frame")
         self.assertEqual((report["status"], report["reason"], report["cleanup_ok"]), ("presence_ended", "standby", True))
         self.assertEqual(report["scan"]["detectors"]["yolox-nano"]["failed"], {"reason": "detector_raised", "frame_index": 2})
         # Both fail: the run ends as a failing detector ends any run, and the watcher is closed, not left listening.

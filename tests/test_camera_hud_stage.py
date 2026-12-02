@@ -802,8 +802,13 @@ class CameraHudStageTests(StageCase):
                 self.assertLess(time.monotonic() - started, 8)
 
     def test_a_run_that_ends_by_its_own_bound_closes_its_watch_and_a_later_signal_ends_nothing(self):
-        watch = self.watch("5000:enter_standby_event")
-        stage = self.stage(limits={"fps": 5, "max_seconds": 20, "max_frames": 100}, max_frames=3, watch=watch)
+        # The watcher's standby signal is due 5 s after the run's last (third) frame reaches the detector, long after
+        # the run has ended by its own bound and closed the watch; counted from the run's start, a slow host could
+        # still be running when it came.
+        marker = Path(self.directory.name) / f"last-call-{time.monotonic_ns()}"
+        watch = self.watch(f"from={marker},5000:enter_standby_event")
+        stage = self.stage(ScriptedDetector(on_call={3: marker.touch}), limits={"fps": 5, "max_seconds": 20,
+                                                                              "max_frames": 100}, max_frames=3, watch=watch)
         report = stage.run()
         self.assertEqual((report["status"], report["reason"]), ("completed", "max_frames"))
         block = report["presence_watch"]
@@ -980,10 +985,13 @@ class CameraHudStageTests(StageCase):
                 self.assert_both_children_closed(report, source_ok=cleanup_ok)
 
     def test_a_bridge_that_dies_ends_the_run_as_an_error_and_the_helper_is_stopped(self):
-        stage = self.stage(limits={"fps": 5, "max_seconds": 20, "max_frames": 100})
-        killer = threading.Timer(0.5, lambda: stage.client.process.kill())
-        killer.start()
-        self.addCleanup(killer.cancel)
+        timers = []
+
+        def second_call():  # The bridge killed from another thread 0.1 s into the second detector call, so it is up.
+            timers.append(threading.Timer(0.1, lambda: stage.client.process.kill()))
+            timers[-1].start()
+        stage = self.stage(ScriptedDetector(on_call={2: second_call}), limits={"fps": 5, "max_seconds": 20, "max_frames": 100})
+        self.addCleanup(lambda: [timer.cancel() for timer in timers])
         started = time.monotonic()
         report = stage.run()
         self.assertLess(time.monotonic() - started, 8)
@@ -1761,10 +1769,8 @@ class FixedHudStageTests(StageCase):
     def test_a_stop_and_a_consumer_error_each_hide_the_tile_and_retire_the_overlay(self):
         long_run = {"fps": 5, "max_seconds": 20, "max_frames": 100}
         stop = threading.Event()
-        stage = self.stage(limits=long_run)
-        timer = threading.Timer(0.7, stop.set)
-        timer.start()
-        self.addCleanup(timer.cancel)
+        # The stop as the third detector call starts: two frames have been through the detector and the tile is up.
+        stage = self.stage(ScriptedDetector(on_call={3: stop.set}), limits=long_run)
         report = stage.run(stop)
         self.assertEqual((report["status"], report["reason"]), ("stopped", "stop_requested"))
         self.assert_nothing_shown_past_its_deadline(report)
@@ -1840,9 +1846,17 @@ class FixedHudStageTests(StageCase):
         client = self.client(FAKE_VR_SetOverlayRaw_DELAY_MS=",".join(["600"] * 60))
         stop = threading.Event()
         stage = self.stage(limits={"fps": 5, "max_seconds": 20, "max_frames": 100}, client=client)
-        timer = threading.Timer(2.05, stop.set)
-        timer.start()
-        self.addCleanup(timer.cancel)
+        # The stop 0.1 s after the third frame is sent: the bridge has just read that frame and is inside its 600 ms
+        # upload, and the writer, which always has a newer frame waiting at 5 a second, is writing that one.
+        timers, heard = [], client.listener
+
+        def listener(event, **fields):
+            heard(event, **fields)
+            if event == "frame_sent" and len(self.named("frame_sent")) == 3:
+                timers.append(threading.Timer(0.1, stop.set))
+                timers[-1].start()
+        client.listener = listener
+        self.addCleanup(lambda: [timer.cancel() for timer in timers])
         report = stage.run(stop)
         end = report["end"]
         self.assertEqual((report["status"], end["tile_already_down"], end["bridge_ended_first"]), ("stopped", False, False))
@@ -1878,10 +1892,13 @@ class FixedHudStageTests(StageCase):
         self.assert_both_children_closed(report)
 
     def test_keepalives_on_a_live_tile_and_after_its_expiry_neither_extend_nor_revive_it(self):
-        # A detector stalled for 1.8 s with a keepalive every 0.3 s: several keepalives land while the first tile
-        # is up, and several after the bridge has hidden it at its deadline.
+        # A detector stalled for 1.8 s with a keepalive every 0.1 s: several keepalives land while the first tile
+        # is up, and several after the bridge has hidden it at its deadline. The tile lives until 1 s after its
+        # observation (the stage's bound, not this test's), so how much of that second is left once it is up depends
+        # on the machine; at 0.1 s two keepalives still fit when the first frame is sent 0.8 s into it (at 0.3 s they
+        # did only within its first 0.4 s, which a slowed runner missed).
         detector = ScriptedDetector(delays={2: 1.8})
-        report = self.stage(detector, client=self.client(keepalive_seconds=0.3)).run()
+        report = self.stage(detector, client=self.client(keepalive_seconds=0.1)).run()
         self.assertEqual(report["status"], "completed")
         self.assertGreaterEqual(report["bridge"]["keepalives"], 5)
         event = report["frame_expired"]["events"][0]
@@ -1892,12 +1909,17 @@ class FixedHudStageTests(StageCase):
         self.assertLess(event["hide_returned_after_deadline_ms"], (BRIDGE_INPUT_POLL_NS + MARGIN_NS) / 1e6)
         returned = [line for line in self.bridge_lines if line["event"] == "show_returned"
                     and line["returned_ns"] < detector.returned_ns[1]]
-        live = [line for line in returned if line["returned_ns"] < event["hide_called_ns"]]
+        # The tile is up from the fake runtime's first visible call: a keepalive answered before that (the first frame
+        # sent more than a keepalive after the client started) found nothing presented, as one after the expiry does.
+        up_ns = self.visible_spans()[0][0]
+        before = [line for line in returned if line["returned_ns"] < up_ns]
+        live = [line for line in returned if up_ns < line["returned_ns"] < event["hide_called_ns"]]
         after = [line for line in returned if line["returned_ns"] > event["hide_returned_ns"]]
         self.assertGreaterEqual(len(live), 2)
         self.assertGreaterEqual(len(after), 2)
         self.assertEqual({(line["ok"], line["call"]) for line in live}, {(True, "ShowOverlay")})
-        self.assertEqual({(line["ok"], line["call"], line["reason"]) for line in after}, {(False, "HideOverlay", "no_image")})
+        self.assertEqual({(line["ok"], line["call"], line["reason"]) for line in before + after},
+                         {(False, "HideOverlay", "no_image")})
         # Nothing was uploaded or shown between the expiry and the next frame, and the label's spell ends there.
         following = min(fields["sent_ns"] for fields in self.named("frame_sent") if fields["frame_id"] > 1)
         self.assertEqual([call["call"] for call in self.calls("SetOverlayRaw", "ShowOverlay")
