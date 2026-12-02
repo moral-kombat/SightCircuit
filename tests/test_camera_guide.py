@@ -917,9 +917,31 @@ class WorkerMainTests(unittest.TestCase):
             signal.pthread_sigmask(signal.SIG_SETMASK, before)
         self.assertEqual(code, 0)
         self.assertEqual((seen["SigBlk"] & bits, seen["SigIgn"] & bits), (0, 0))  # The child: neither.
-        self.assertTrue(all(handler is guard.stop_on_signal for handler in seen["handlers"].values()))
+        self.assertTrue(all(callable(handler) and handler is not guard.stop_on_signal  # The worker's note, not a raise.
+                            for handler in seen["handlers"].values()))
         self.assertLessEqual(set(command.WORKER_TERMINAL_SIGNALS), set(after))  # The launch mask, back.
         self.assertEqual({number: signal.getsignal(number) for number in command.WORKER_TERMINAL_SIGNALS}, handlers)
+
+    def test_a_terminal_signal_during_the_run_stops_it_by_its_own_path_and_keeps_its_cleanup(self):
+        # Review of #150 (the paired pty test under load): a SIGHUP or SIGTSTP that lands while ``recognize`` is
+        # running, outside the helper's supervision, is not raised there (which would lose the run's own report and
+        # its confirmed cleanup): it is the run's stop request, the run returns its own report, and that report is
+        # marked cancelled for the signal.
+        import os
+        import signal
+        for number in command.WORKER_TERMINAL_SIGNALS:
+            with self.subTest(signal=number):
+                def recognize(helper, limits, cameras, **options):
+                    os.kill(os.getpid(), number)
+                    self.assertTrue(options["abort"].wait(5), "the signal never became the run's stop")
+                    report = camera_recognize.new_report("recognize")
+                    report.update(status="stopped", reason="stop_button", cleanup_ok=True, helper_launched=True)
+                    return report
+                code, records = self.run_worker(recognize)
+                report = records[-1]["report"]
+                self.assertEqual((code, report["status"], report["reason"], report["signal"], report["cleanup_ok"],
+                                  report["exit_code"]), (0, "cancelled", "signal", int(number), True, 128 + int(number)))
+                self.assertIs(report["helper_launched"], True)  # The run's own report, not the worker's fallback.
 
     def test_the_device_run_uses_the_named_detector_never_the_scripted_one(self):
         seen = {}

@@ -1098,8 +1098,8 @@ class MainPairedTests(hud_tests.DeviceModeCase):
                         if kind == "report":
                             report = value
                     self.assertIsNotNone(report, "no report: the worker was suspended or ended without one")
-                    self.assertEqual((report["status"], report["reason"], report["signal"]),
-                                     ("cancelled", "signal", int(number)))
+                    self.assertEqual((report["status"], report["reason"], report["signal"], report["cleanup_ok"]),
+                                     ("cancelled", "signal", int(number), True))
                     self.assertEqual(worker.process.wait(timeout=10), 0)
                     with self.assertRaises(ProcessLookupError):  # The watcher went with the run.
                         os.kill(int(pid_file.read_text()), 0)

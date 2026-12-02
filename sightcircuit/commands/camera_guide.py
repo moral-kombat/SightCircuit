@@ -320,12 +320,27 @@ def worker_main(descriptor, stdin=None, stdout=None):
         def scan_factory(_name):
             return factory()
     # The worker stays in its window's process group (a Ctrl-C or a hang-up to the group reaches it, as #142's endings
-    # need), so a terminal's SIGHUP and SIGTSTP (Ctrl-Z) reach it too: each ends the run as SIGTERM does, with its
-    # report, where by default the first would end it without one and the second suspend it under a live display.
-    # The window launched it with both blocked (``guided_run.WORKER_TERMINAL_SIGNALS``): the handlers go in while they
-    # are still blocked, and the unblock inside the ``try`` delivers one that was held since the launch, so there is
-    # no moment in which either has its default action. Everything the run launches starts after the unblock.
-    terminal_stops = {number: signal.signal(number, guard.stop_on_signal) for number in WORKER_TERMINAL_SIGNALS}
+    # need), so a terminal's SIGHUP and SIGTSTP (Ctrl-Z) reach it too, where by default the first would end it without
+    # a report and the second suspend it under a live display. Each is taken as the window's Stop is: the handler only
+    # notes it, a thread turns the note into the run's own stop request (never set from the handler itself), and the
+    # run ends by its own path with its own report and cleanup, then marked ``cancelled`` for the signal. During the
+    # export the helper's supervision records both itself, as before. The window launched the worker with both blocked
+    # (``guided_run.WORKER_TERMINAL_SIGNALS``): the handlers go in while they are still blocked, and the unblock inside
+    # the ``try`` delivers one held since the launch, so neither ever has its default action. Everything the run
+    # launches starts after the unblock.
+    noted = []
+
+    def note(number, _frame):
+        noted.append(number)
+
+    def stop_on_note():
+        while not noted and not run_over.is_set():
+            run_over.wait(0.02)
+        if noted:
+            stop_requested.set()
+    run_over = threading.Event()
+    threading.Thread(target=stop_on_note, name="camera-guide-worker-signal", daemon=True).start()
+    terminal_stops = {number: signal.signal(number, note) for number in WORKER_TERMINAL_SIGNALS}
     entry_mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])  # As launched: blocked by a window, else as it was.
     with guard.sigterm_cancels():
         try:
@@ -357,6 +372,9 @@ def worker_main(descriptor, stdin=None, stdout=None):
             signal.pthread_sigmask(signal.SIG_SETMASK, entry_mask)
             for number, handler in terminal_stops.items():
                 signal.signal(number, handler)
+            run_over.set()
+    if noted and report.get("status") != "cancelled":  # The run's own end, with its own cleanup, for the signal.
+        report.update(status="cancelled", reason="signal", signal=noted[0], exit_code=128 + noted[0])
     report["window_marks_refused"] = state["marks_refused"]
     emit({"event": "report", "report": report})
     return 0

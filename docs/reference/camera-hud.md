@@ -1016,7 +1016,11 @@ comes down, the report is written, exit 148) instead of suspending the window
 while the display worker, in a session of its own, keeps the panel up; the
 camera half's worker (`camera_guide --worker`), which stays in the terminal's
 process group so that a Ctrl-C or a hang-up to the group reaches it, takes
-SIGHUP and SIGTSTP like SIGTERM and ends its run with its report. The window
+SIGHUP and SIGTSTP as the window's Stop: its handler only notes the signal, a
+thread turns the note into the run's own stop request, and the run ends by
+its own path with its own report and cleanup, marked `cancelled` with reason
+`signal` and 128 plus the signal (during the export the helper's supervision
+records both itself, as before). The window
 launches that worker with SIGHUP and SIGTSTP blocked (the mask survives exec),
 so one that arrives before its handlers are in is held and delivered to them,
 never acted on by default; the worker unblocks them when its run begins and
