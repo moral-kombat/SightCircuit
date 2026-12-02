@@ -2512,9 +2512,18 @@ class SignalTests(DeviceModeCase):
     @unittest.skipUnless(SEED_IMAGES, "Needs the seed picture (scripts/evaluate_detectors.py --fetch)")
     def test_ctrl_z_on_the_terminal_of_a_paired_window_ends_both_halves_with_both_reports(self):
         # The canary: the display worker in its own session, the camera half's worker in the terminal's group. Both
-        # end: the window on its SIGTSTP, the camera worker on its own (it takes SIGTSTP and SIGHUP like SIGTERM),
-        # and both reports are saved.
+        # end: the window on its SIGTSTP, the camera worker by its own path, and both reports are saved. Ctrl-Z is
+        # typed once the camera helper's export is under way (its stand-in's ready marker), so the case is the one it
+        # names: a Ctrl-Z at the helper's own start, before it is armed, is ended by its supervision with a forced
+        # termination, whose cleanup is truthfully unconfirmed, a phase this case does not test.
+        ready = self.out / "camera-ready.marker"
+
         def ctrl_z(master, shell):
+            deadline = time.monotonic() + 30
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(ready.exists(), "the camera half's export never started")
+            time.sleep(0.3)  # A few frames into the export.
             os.write(master, b"\x1a")
         path, _ = self.staged("L-D2", hud_config=camera_stage.box_layout())
         self.log.unlink(missing_ok=True)
@@ -2523,14 +2532,17 @@ class SignalTests(DeviceModeCase):
                 "--seconds", "130", "--window", "--allow-camera-input", "--camera-report", camera_report,
                 "--camera-region", "0.19,0.33,0.83,0.97", "--camera-rotation", "90"]
         report_path = self.out / "suspend-canary-window.json"
-        report, calls, pid = self.run_on_a_terminal(line, report_path, ctrl_z, window=True)
+        with mock.patch.dict(os.environ, {"FAKE_CAMERA_READY_FILE": str(ready)}):
+            report, calls, pid = self.run_on_a_terminal(line, report_path, ctrl_z, window=True)
         self.assertEqual((report["status"], report["command"]["exit_code"], report["window"]["ended_by"]),
                          ("cancelled", 128 + signal.SIGTSTP, "signal"), report.get("command"))
         self.assertEqual(calls[-3:], ["HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
         paired = report["window"]["paired"]
         self.assertTrue(paired["camera_report"]["saved"])
         saved = json.loads(camera_report.read_text())
-        self.assertEqual((saved["status"], saved["cleanup_ok"]), ("cancelled", True), saved.get("reason"))
+        self.assertEqual((saved["status"], saved["cleanup_ok"]), ("cancelled", True), json.dumps(
+            {name: saved.get(name) for name in ("reason", "signal", "phase", "error", "exit_code", "capture")},
+            default=str)[:4000])
         self.assert_nothing_left(pid)
 
     def test_a_bridge_failure_without_a_signal_is_still_an_error(self):

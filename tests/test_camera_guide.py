@@ -928,7 +928,6 @@ class WorkerMainTests(unittest.TestCase):
         # its confirmed cleanup): it is the run's stop request, the run returns its own report, and that report is
         # marked cancelled for the signal.
         import os
-        import signal
         for number in command.WORKER_TERMINAL_SIGNALS:
             with self.subTest(signal=number):
                 def recognize(helper, limits, cameras, **options):
