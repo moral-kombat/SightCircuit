@@ -1156,8 +1156,11 @@ block in a report of its mode's schema even if the worker failed or gave
 none (`window_worker_failed`, `window_worker_ended_without_report`,
 `window_worker_report_invalid`). A signal (SIGINT, SIGTERM, SIGHUP, SIGQUIT
 or the SIGTSTP of Ctrl-Z) stops the run, writes the report as soon as the
-run's own report is in, and leaves without waiting for Close; a second signal
-ends the worker at once. A further Ctrl-Z after the report is written, while
+run's own report is in, and leaves without waiting for Close. A second
+signal during the take-down makes the window send the display worker
+SIGTERM, which the worker takes as a stop: it ends by its own `cancelled`
+path, with the paced take-down, and exits 143
+([reference](../reference/camera-hud.md)). A further Ctrl-Z after the report is written, while
 the command is leaving, can still suspend the leaving process; nothing is
 shown or running by then, and `fg` lets it exit. `--window` needs `--report` and takes no `--cue`,
 `--key-marks` or `--mark-labels`.
