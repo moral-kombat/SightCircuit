@@ -16,7 +16,7 @@ The [current work page](live-capture.md) remains the work-order authority.
 | Navigation and terminology | [Index](README.md), [glossary](glossary.md) | Group by reader task; introduce terms before IDs. |
 | Verified capabilities | [Generated status](status.md) | Edit reviewed `status-data.json`, then regenerate; registering a device report, reopening or stopping a step, or a change of gate state updates `current_account` in `docs/status-data.json` in the same pull request. |
 | Observations and provenance | [Evidence records and catalog](evidence/README.md) | Preserve IDs and history; the coordinator registers new evidence. |
-| Current work, blockers, and gates | [Current work and acceptance](live-capture.md) | Update completion and next actions here, rather than in several handoffs. |
+| Current work, blockers, and gates | [Current work and acceptance](live-capture.md) | Update completion and next actions here, rather than in several handoffs. An implementation pull request writes its own row as it will read once merged, with what is next for the item; what is learned only after the merge goes into the [completion notes](history/work-order-completions.md). |
 | Scope and accepted decisions | [POC scope](poc-scope.md) | Keep durable decisions and completion criteria; link current progress. |
 | Contributor setup and checks | [Development](development.md), [Contributing](../CONTRIBUTING.md) | Put prerequisites before commands; link detailed subsystem references. |
 | Frame access and task selection | [On-device entry point](on-device.md) | Explain execution location, access, and inventory. |
@@ -131,6 +131,16 @@ When moving or changing procedure examples, run the documentation-dependent
 [development guide](development.md) explains dependencies and native builds.
 Use the smoke check to validate the Linux setup path; do not execute headset
 procedures to validate a documentation edit.
+
+The item's row in the work order is written by its implementation pull
+request as it will read once merged, with what is next for the item.
+Bookkeeping learned after a merge (a later CI or ARM64 result, a follow-up's
+outcome that changes no assignment) goes into the
+[work-order completion notes](history/work-order-completions.md), which are on
+the documentation-only route. An accepted decision is recorded in
+[scope](poc-scope.md); what it changes in a row, a procedure, a runnable
+example or a gate is changed in the work order and its guides, under the full
+checks; `tests/test_workflows.py` pins both routes.
 
 For a session handoff, register any reviewed evidence through its coordinator,
 regenerate summaries, and update the current work page. Link those sources from

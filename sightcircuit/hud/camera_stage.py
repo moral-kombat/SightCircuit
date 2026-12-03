@@ -341,6 +341,17 @@ class DisplayLedger:
       waits again, since a show could bring it back before its deadline.
     * ``expired(at_ns)``: a ``frame_expired`` line (the time its hide
       returned, in real output); the tile is gone.
+    * ``replaced(at_ns)``: a ``frame_expired`` line with outcome
+      ``replaced``: the tile's deadline passed inside the next frame's
+      upload, which the bridge cannot interrupt, so it hid nothing; the old
+      pixels were up until the upload returned (``at_ns``), when the next
+      frame's replaced them. If the next line presents that frame, its
+      interval starts at ``at_ns``, so a label on both tiles is one spell, as
+      the overlay never went down; if the frame was refused instead (the
+      bridge then hides it), nothing more is booked.
+    * ``unqueued()``: a ``frame_presented`` line for a frame this side no
+      longer has queued: nothing is booked for it, and a pending replace is
+      dropped, so no later frame is booked from its time.
     * ``finish(at_ns)``: the run is over; a tile still booked as up ends at
       ``at_ns`` or its deadline, whichever is first.
 
@@ -353,6 +364,7 @@ class DisplayLedger:
 
     def __init__(self, target_label=None):
         self.current = None  # (labels, start_ns, deadline_ns): the tile the bridge has up.
+        self.replaced_ns = None  # When an upload replaced the tile in place (``replaced``), until the next line.
         self.waiting = None  # (labels, deadline_ns): presented, hidden, could still be shown.
         self.spells = {}  # label -> [[start_ns, end_ns], ...] in order.
         self.count = self.dropped = 0  # Of every label but the target.
@@ -383,19 +395,22 @@ class DisplayLedger:
 
     def presented(self, labels, at_ns, deadline_ns, visible):
         self._end(at_ns)
-        self.waiting = None
+        start = at_ns if self.replaced_ns is None else self.replaced_ns
+        self.replaced_ns = self.waiting = None
         if not visible:
             self.waiting = (tuple(labels), deadline_ns)
         elif at_ns < deadline_ns:
-            self.current = (tuple(labels), at_ns, deadline_ns)
+            self.current = (tuple(labels), start, deadline_ns)
 
     def shown(self, at_ns):
+        self.replaced_ns = None
         if self.current is None and self.waiting is not None:
             (labels, deadline_ns), self.waiting = self.waiting, None
             if at_ns < deadline_ns:
                 self.current = (labels, at_ns, deadline_ns)
 
     def hidden(self, at_ns):
+        self.replaced_ns = None
         if self.current is not None:
             labels, _, deadline_ns = self.current
             self._end(at_ns)
@@ -403,12 +418,20 @@ class DisplayLedger:
 
     def expired(self, at_ns):
         self._end(at_ns)
+        self.waiting = self.replaced_ns = None
+
+    def replaced(self, at_ns):
+        self._end(at_ns)
         self.waiting = None
+        self.replaced_ns = at_ns
+
+    def unqueued(self):
+        self.replaced_ns = None
 
     def finish(self, at_ns):
         if self.current is not None:
             self._end(min(at_ns, self.current[2]))
-        self.waiting = None
+        self.waiting = self.replaced_ns = None
 
     def rows(self, run_start_ns, run_end_ns):
         """Per label: its intervals in milliseconds from ``run_start_ns``, the time displayed and the longest gap.
@@ -1142,13 +1165,15 @@ class CameraHudStage:
                 labels, observed_ns, expires_ns = queued
                 self.display_age.add((line["presented_ns"] - observed_ns) / 1e6)
                 self.ledger.presented(labels, line["presented_ns"], expires_ns, line["visible"])
+            else:  # Not this side's to book (not possible within MAX_ACKNOWLEDGEMENTS); nothing starts from a replace.
+                self.ledger.unqueued()
         elif event == "frame_refused":
             self.counts["frames_refused"] += 1
             self._queued.pop(line["frame_id"], None)
         elif event == "frame_expired":
             at = line.get("hide_returned_ns", line.get("observed_ns"))
-            if type(at) is int:
-                self.ledger.expired(at)
+            if type(at) is int:  # A tile replaced inside the next upload was never taken down (``replaced``).
+                (self.ledger.replaced if line.get("outcome") == "replaced" else self.ledger.expired)(at)
         elif event in ("hide_returned", "show_returned") and line.get("ok") is True:
             at = line.get("returned_ns")
             if type(at) is int:
