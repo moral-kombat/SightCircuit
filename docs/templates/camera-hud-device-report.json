@@ -1123,11 +1123,15 @@
   },
   "pass_conditions": {
     "l_d2_canary_no_freeze": {
-      "accepted": "owner 2026-12-03, docs/poc-scope.md, 'How the canary's \"no freeze\" is judged'; no gate changes",
-      "every_scheduled_update_presented": {
+      "accepted": "owner 2026-12-03, docs/poc-scope.md, 'How the canary's \"no freeze\" is judged' (asked again, corrected; 'At least 600 of 650'); no gate changes",
+      "at_least_600_updates_presented": {
         "decided_by": [
-          "runs.canary_picture_l_d2.updates.requested",
           "runs.canary_picture_l_d2.updates.acknowledged_presented"
+        ],
+        "minimum": 600,
+        "reported_beside": [
+          "runs.canary_picture_l_d2.updates.requested",
+          "runs.canary_picture_l_d2.updates.replaced"
         ],
         "met": null
       },

@@ -1422,21 +1422,29 @@ are that reading; they decide nothing about the row. The camera run covers
 30 s of the 130 s (the camera commands' bound, which item L25 kept), so the
 panel-only part is about 14 s of the picture's first 30 s.
 
-Row G8's "no freeze" is judged by the counts and the wearer (the owner,
-2026-12-03: asked "The canary step (L-D2) must show "no freeze" of the
-passthrough picture, but no report field defines that. How should it be
-judged?", answered "Counts plus wearer (Recommended)": "Passes when every
-scheduled panel update was presented, none refused or unacknowledged, and
-the wearer answers that the picture stayed solid. No code change."). From
-the picture report: `updates.acknowledged_presented` equals
-`updates.requested` (the scheduled count), and `updates.acknowledged_refused`
-and `updates.unacknowledged` are both 0. The wearer's answer is the one the
-window asks after the run, "Was the picture of horses solid, hiding the room
-behind it?", in the same report's window block as
-`final_answers.picture_solid`; it is copied into the device report as
-`wearer_observations.l_d2_canary.picture_solid` (the template's
-`pass_conditions.l_d2_canary_no_freeze` names these fields). The operator
-asks nothing more for this condition.
+Row G8's "no freeze" is about the panel's own picture, not the passthrough
+(which is its own condition, "passthrough unchanged around the picture"). It
+is judged by the counts and the wearer (the owner, 2026-12-03: asked "Asked
+again, corrected: the canary's "no freeze" is about the panel's own picture
+(horses, 5 updates a second), not the passthrough, which stays a separate
+condition. The 130 s run schedules 650 updates and the row asks for at least
+600. How should "no freeze" be judged?", answered "At least 600 of 650
+(Recommended)": "At least 600 updates presented, none refused or
+unacknowledged by the bridge, and the wearer's Yes to "Was the picture of
+horses solid, hiding the room behind it?". A few late updates the sender
+replaced are allowed; that margin is why the run is 130 s. No code
+change."). From the picture report: `updates.acknowledged_presented` at
+least 600, and `updates.acknowledged_refused` and `updates.unacknowledged`
+both 0. The run is 130 s, not 120, so that its 650 scheduled updates
+(`updates.requested`) leave a margin over the row's 600: a few late updates
+that the sender replaced with a newer one (`updates.replaced`) do not fail
+the step, and are reported with the result beside `updates.requested`, not
+hidden. The wearer's answer is the one the window asks after the run, "Was
+the picture of horses solid, hiding the room behind it?", in the same
+report's window block as `final_answers.picture_solid`; it is copied into
+the device report as `wearer_observations.l_d2_canary.picture_solid` (the
+template's `pass_conditions.l_d2_canary_no_freeze` names these fields). The
+operator asks nothing more for this condition.
 
 ### The alignment targets by window (B4)
 
