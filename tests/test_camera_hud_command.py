@@ -1093,7 +1093,8 @@ class ValidateTests(unittest.TestCase):
         # panel's pass spoiled one way (nothing sent): the validation is not ``validated`` and fails by the panel's
         # own name with exit code 1, the strip's pass and the other parts untouched. The pass's own report, kept from
         # that run before it was spoiled, is then given to ``panel_part``, the decision the command reports, once
-        # as it came (it passes) and once with each of the four spoilings (each fails), without running the path again.
+        # as it came (it passes) and once with each of the four spoilings (each fails, and its part still fits the
+        # report's schema), without running the path again.
         run_camera, kept = camera_hud.run_camera, []
 
         def emptied(report):
@@ -1133,6 +1134,9 @@ class ValidateTests(unittest.TestCase):
             with self.subTest(spoiled=name):
                 part = camera_hud.panel_part(changed, panel)
                 self.assertEqual((part["status"], part["ok"]), ("completed", False))
+                # The part fits the validation report's schema, as the command would write it.
+                camera_stage.check_report(dict(report, camera_panel=part), camera_hud.VALIDATION_BLOCKS,
+                                          camera_hud.MAX_REPORT_BYTES)
 
 @unittest.skipUnless(RUNNABLE, NEEDS)  # It parses with camera_hud's parser, as its neighbours do.
 class DocumentedPairsInTheFixtureTests(scope_tests.ScopeCase):
