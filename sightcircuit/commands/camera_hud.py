@@ -186,7 +186,13 @@ DESCRIBE_TIMEOUT_SECONDS = 10
 MAX_REPORTED_MARKS = 32  # Marks repeated in the report; the count covers them all.
 # The stage's report is at most ``camera_stage.MAX_REPORT_BYTES``; this command's blocks may add half as much.
 MAX_REPORT_BYTES = camera_stage.MAX_REPORT_BYTES + 20_480
-VALIDATION_LIMITS = {"fps": 5, "max_seconds": 3, "max_frames": 6}
+# The validate mode's strip and panel passes end on their own progress: once the stage has processed
+# ``VALIDATION_FRAMES`` frames of the stand-in camera, however long the host took to start the path. The helper's
+# own bound is only the backstop: before 2026-12-03 it was the end (6 frames in 3 s), and a first frame that took
+# about two seconds on a cold host left the pass with nothing sent, the rest of the six emitted meanwhile and then
+# too old to show (``camera_path_failed``).
+VALIDATION_FRAMES = 6
+VALIDATION_LIMITS = {"fps": 5, "max_seconds": 20, "max_frames": 100}
 VALIDATION_ROWS = {"seconds": 6, "stops": 1, "stop_seconds": 2.0}
 # What the fake backend is asked for: its NV12 scenario through the CPU pixel path, which needs no GPU.
 VALIDATION_HELPER_ARGS = ("--fake-scenario", "export_nv12", "--pixel-path", "cpu_linear")
@@ -539,7 +545,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                threshold=POC_THRESHOLD, directions=True, orientation="identity", target_label=None, cues=(),
                mark_labels=(), key_fd=None, terminal=None, confirmed=False, validation_only=False, client_env=None,
                extra_args=(), stop=None, signals=None, mode="camera", layout=HUD_CONFIG, region=None, alignment=None,
-               presence_watcher=None, on_first_frame=None):
+               presence_watcher=None, on_first_frame=None, pipeline_frames=None):
     """One bounded camera HUD run; returns the report (the stage's plus this command's blocks). Main thread only.
 
     ``layout`` is the fixed layout the run draws for (the strip unless the
@@ -547,6 +553,11 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
     ``alignment`` the panel's ``Alignment``; the stage and the client are
     built from them, and a device run's ``run_scope`` must have been asked
     for the same, or the sites refuse.
+
+    ``pipeline_frames`` ends the run once the stage has processed that many frames (``completed``,
+    ``max_frames``), the helper's own limits then being only its backstop: the validation's passes, which must not
+    depend on how long the host takes to start the path. A device run never names it (refused): it ends on the
+    helper's bound, as before.
 
     ``presence_watcher`` is the watcher the run's presence watch launches.
     A device run always holds the watch (owner decision of 2026-11-25) and
@@ -570,6 +581,8 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
     run with it: a recorded signal makes the run ``cancelled`` and the report
     is still the run's own.
     """
+    if pipeline_frames is not None and not validation_only:
+        raise ValueError("camera_hud_pipeline_frames_validation_only")
     cues, mark_labels = marks.check_cues(cues), marks.check_mark_labels(mark_labels)
     helper = pinned(manifest.CAMERA_HELPER) if helper is None else helper
     bridge = (DEFAULT_BRIDGE if validation_only else pinned(manifest.BRIDGE)) if bridge is None else bridge
@@ -626,6 +639,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
         presence_watcher, limits["max_seconds"], stop, on_signal=session.freeze)
     stage = CameraHudStage(source, model, client, threshold=threshold, directions=directions, orientation=orientation,
                            max_fps=limits["fps"], seconds=limits["max_seconds"], config=layout, region=region,
+                           max_frames=0 if pipeline_frames is None else pipeline_frames,
                            alignment=alignment, on_frame=lambda frame: first_frame(frame),
                            target_label=target_label if refusal is None else None, signalled=lambda: bool(signals),
                            watch=watch)
@@ -860,9 +874,10 @@ def validate(helper=None, bridge=None):
         common = dict(helper=helper, bridge=bridge, detector_factory=ValidationDetector, confirmed=True,
                       validation_only=True, extra_args=VALIDATION_HELPER_ARGS, target_label="bottle", mode="validate")
         try:
-            stage = run_camera(VALIDATION_LIMITS, presence_watcher=standin, **common)
+            stage = run_camera(VALIDATION_LIMITS, presence_watcher=standin, pipeline_frames=VALIDATION_FRAMES, **common)
             # The same path for the box panel, through a region turned a quarter turn: a megabyte per update.
             boxed = run_camera(VALIDATION_LIMITS, presence_watcher=standin, layout=panel, region=VALIDATION_REGION,
+                               pipeline_frames=VALIDATION_FRAMES,
                                alignment=Alignment(), **common)
             # And a run the watch ends: the stand-in writes SteamVR's standby signal, the tile comes down.
             trigger = Path(watcher_directory) / "standby-now"

@@ -875,9 +875,10 @@ class ValidateTests(unittest.TestCase):
                                             "sdk_release": None, "contract": "camera-helper/1"})
         camera, rows = report["camera"], report["synthetic_rows"]
         self.assertIs(camera["presence_armed"], True)  # Both camera passes hold a watch, on the watcher's stand-in.
-        self.assertEqual((camera["status"], camera["bridge_mode"], camera["frames_emitted"], camera["ok"],
-                          camera["source_cleanup_ok"], camera["bridge_cleanup_ok"]),
-                         ("completed", "--validate-stdin", 6, True, True, True))
+        self.assertEqual((camera["status"], camera["bridge_mode"], camera["ok"], camera["source_cleanup_ok"],
+                          camera["bridge_cleanup_ok"]), ("completed", "--validate-stdin", True, True, True))
+        # The pass ends once the stage has processed six frames; the stand-in may have emitted one more by then.
+        self.assertGreaterEqual(camera["frames_emitted"], camera_hud.VALIDATION_FRAMES)
         self.assertEqual(camera["acknowledged_presented"], camera["frames_sent"])
         self.assertGreater(camera["frames_sent"], 0)
         self.assertEqual(camera["labels"], [{"label": "bottle", "spells": camera["labels"][0]["spells"]}])
@@ -891,9 +892,9 @@ class ValidateTests(unittest.TestCase):
         # a quarter turn, a megabyte per update on the validation bridge, each one acknowledged.
         panel = report["camera_panel"]
         self.assertEqual((panel["status"], panel["bridge_mode"], panel["layout_id"], panel["update_bytes"],
-                          panel["region_rotation"], panel["frames_emitted"], panel["ok"], panel["source_cleanup_ok"],
-                          panel["bridge_cleanup_ok"]),
-                         ("completed", "--validate-stdin", "head-fixed-box-panel-v1", 1_048_576, 90, 6, True, True, True))
+                          panel["region_rotation"], panel["ok"], panel["source_cleanup_ok"], panel["bridge_cleanup_ok"]),
+                         ("completed", "--validate-stdin", "head-fixed-box-panel-v1", 1_048_576, 90, True, True, True))
+        self.assertGreaterEqual(panel["frames_emitted"], camera_hud.VALIDATION_FRAMES)
         self.assertEqual(panel["acknowledged_presented"], panel["frames_sent"])
         # One box in every result the client accepted. (A result accepted as the run ends can be withdrawn
         # unwritten by the final take-down, so that count is at least, not exactly, the frames written.)
@@ -966,6 +967,44 @@ class ValidateTests(unittest.TestCase):
         # 6 since the window's flows, 7 since part 2's two.
         self.assertEqual(report["schema_version"], 7)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
+
+    def test_both_camera_passes_end_on_their_own_progress_however_slow_the_first_frame(self):
+        # A cold host (2026-12-03): the first frame of a pass took about two seconds to go through the path. When
+        # the helper's six frames in 3 s were the end, they had all been emitted meanwhile and were then too old to
+        # show, so the strip's pass sent nothing (``camera_path_failed``). Here each pass's detector holds its first
+        # frame for two seconds; the passes end once the stage has processed six frames, and each still sends and
+        # has acknowledged frames with the box named. The synthetic runs and the windows are not this test's.
+        class SlowFirstFrame(camera_hud.ValidationDetector):
+            def __init__(self):
+                self.calls = 0
+
+            def detect(self, image, threshold):
+                self.calls += 1
+                if self.calls == 1:
+                    time.sleep(2.0)
+                return super().detect(image, threshold)
+        with mock.patch.object(camera_hud, "ValidationDetector", SlowFirstFrame), \
+                mock.patch.object(camera_hud, "run_synthetic_rows", return_value={"status": "error", "reason": "not_run"}), \
+                window_parts():
+            report = camera_hud.validate(self.helper)
+        for name in ("camera", "camera_panel"):
+            part = report[name]
+            with self.subTest(part=name):
+                self.assertEqual((part["status"], part["ok"], part["source_cleanup_ok"], part["bridge_cleanup_ok"]),
+                                 ("completed", True, True, True))
+                self.assertGreater(part["frames_sent"], 0)
+                self.assertEqual(part["acknowledged_presented"], part["frames_sent"])
+                self.assertEqual([row["label"] for row in part["labels"]], ["bottle"])
+                # The stand-in kept emitting while the first frame was held: the pass did not end on its bound.
+                self.assertGreater(part["frames_emitted"], camera_hud.VALIDATION_FRAMES)
+        self.assertNotIn(report["reason"], ("camera_path_failed", "camera_panel_path_failed"))
+
+    def test_only_the_validation_may_end_a_camera_run_on_the_stages_progress(self):
+        # A device run ends on the helper's bound, as before: naming ``pipeline_frames`` is refused before anything.
+        with mock.patch.object(camera_hud, "CameraHelperSource", side_effect=AssertionError("built")) as built:
+            with self.assertRaisesRegex(ValueError, "camera_hud_pipeline_frames_validation_only"):
+                camera_hud.run_camera(camera_hud.VALIDATION_LIMITS, helper=self.helper, pipeline_frames=6)
+        built.assert_not_called()
 
     def test_validate_refuses_any_helper_that_does_not_describe_itself_as_the_fake(self):
         os.makedirs(self.directory.name + "/stand-in", exist_ok=True)

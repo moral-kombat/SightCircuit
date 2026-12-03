@@ -742,7 +742,12 @@ on a stand-in (`sightcircuit/camera/presence_standin.py`): the watcher's
 protocol spoken by a process that asks nothing of anyone, with one scripted
 standby signal for the third pass. That signal is asked for by the run
 itself, when the detector is given the frame after the first it answered,
-so the part does not depend on how fast the host starts the helper. No device mode can launch it, because a
+so the part does not depend on how fast the host starts the helper. The first two
+passes end on their own progress too: each ends once the stage has processed six of the stand-in's frames
+(`completed`, `max_frames`), the helper's own bound (100 frames, 20 s) being only the backstop. Until
+2026-12-03 the helper's six frames in 3 s were the end, and a first frame that took about two seconds on a
+cold host left the strip's pass with nothing sent (`camera_path_failed`); a device run still ends on the
+helper's bound, and only the validation may name that frame count. No device mode can launch it, because a
 device run launches only the watcher at the manifest's path with the
 manifest's digest. Each camera pass must report its watch armed
 (`presence_armed`); the third must end `presence_ended` with reason
