@@ -112,18 +112,20 @@ class DocumentationOnlyPaths(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(any(fnmatchcase(path, pattern) for pattern in self.reference))
 
-
     def test_completion_notes_take_the_documentation_route_and_the_work_order_keeps_the_full_suite(self):
         # Work-order bookkeeping after a merge is an editorial change on the documentation route; the work order
         # itself holds procedures, runnable examples and gates, so a change to it runs the full suite.
-        routed = lambda path: any(fnmatchcase(path, pattern) for pattern in self.reference)  # noqa: E731
-        self.assertTrue((ROOT / "docs/history/work-order-completions.md").is_file())
-        self.assertTrue(routed("docs/history/work-order-completions.md"))
+        def routed(path):
+            return any(fnmatchcase(path, pattern) for pattern in self.reference)
+
+        self.assertTrue((ROOT / "docs/history/work-order-completions.md").is_file(), "the completion notes are missing")
+        self.assertTrue(routed("docs/history/work-order-completions.md"),
+                        "the completion notes must take the documentation route")
         self.assertFalse(routed("docs/live-capture.md"), "the work order must run the full suite")
         current = (ROOT / "docs/live-capture.md").read_text().split("\n## ", 2)[1]  # The current work order.
         self.assertTrue(current.startswith("Current work order\n"))
-        self.assertTrue("(history/work-order-completions.md)" in current,
-                        "the current work order must link the completion notes")
+        self.assertIn("(history/work-order-completions.md)", current,
+                      "the current work order must link the completion notes")
 
 
 class Triggers(unittest.TestCase):

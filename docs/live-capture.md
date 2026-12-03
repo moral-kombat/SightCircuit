@@ -27,8 +27,9 @@ stopping a step, or a change of gate state also updates `current_account` in
 README and the architecture overview is generated from it).
 
 **After a merge.** An implementation pull request writes its own row as it will
-read once merged. What is learned only afterwards (the merge, a later CI or
-ARM64 result, a follow-up's outcome that changes no assignment) goes into the
+read once merged, with what is next for the item. What is learned only
+afterwards (a later CI or ARM64 result, a follow-up's outcome that changes no
+assignment) goes into the
 [work-order completion notes](history/work-order-completions.md), not into
 this page.
 
