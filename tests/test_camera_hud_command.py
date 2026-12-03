@@ -784,7 +784,8 @@ class GuideAndTemplateTests(unittest.TestCase):
                                                      "wearer_observations.l_d2_canary.picture_solid"]})
         presented = no_freeze["at_least_600_updates_presented"]
         self.assertEqual((presented["minimum"], presented["reported_beside"]),
-                         (600, [canary + "updates.requested", canary + "updates.replaced"]))
+                         (600, [canary + "updates.requested", canary + "updates.replaced", canary + "complete",
+                                canary + "command.exit_code"]))  # Stricter than the row: reported, not deciding.
         paths = [g10["decided_by"], *presented["reported_beside"]]
         fixed = {"decided_by", "minimum", "reported_beside"}  # What the template states; the rest is left to people.
         for name, condition in [*list(conditions["b4_alignment_targets"].items())[1:], *no_freeze.items()]:

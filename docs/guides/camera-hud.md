@@ -1446,6 +1446,22 @@ the device report as `wearer_observations.l_d2_canary.picture_solid` (the
 template's `pass_conditions.l_d2_canary_no_freeze` names these fields). The
 operator asks nothing more for this condition.
 
+The picture report's `complete` and the command's exit code are stricter
+than this reading: they ask for every scheduled update presented and none
+replaced. A canary run with some updates replaced but at least 600
+presented, none refused and none unacknowledged therefore reports
+`complete: false` and exits 1, and that alone does not fail "no freeze";
+both are reported with the result. `complete: false` can also come from an
+unclean bridge end, which fails the row's "both cleanups clean" by itself,
+or from a run that did not end on its bound, which the counts above judge;
+the canary by window takes no stops, so no stop can make it false. The
+headset window's result page does not read `complete`: for a run that
+reached its bound with the bridge's cleanup confirmed it says "The run
+ended on its bound. The display was taken down.", then the camera run's line
+and the canary's counts ("Picture only: … Print held: … Outside the
+picture's time: …"), whatever the update counts were; that is what the
+wearer read.
+
 ### The alignment targets by window (B4)
 
 Staged as in [the alignment targets](#the-alignment-targets-step-b4-nothing-camera-derived-displayed).

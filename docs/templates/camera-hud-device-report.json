@@ -1131,7 +1131,9 @@
         "minimum": 600,
         "reported_beside": [
           "runs.canary_picture_l_d2.updates.requested",
-          "runs.canary_picture_l_d2.updates.replaced"
+          "runs.canary_picture_l_d2.updates.replaced",
+          "runs.canary_picture_l_d2.complete",
+          "runs.canary_picture_l_d2.command.exit_code"
         ],
         "met": null
       },
