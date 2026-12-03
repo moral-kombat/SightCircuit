@@ -151,7 +151,9 @@ The runner is the suite's entry point and does two more things there:
   `test-durations-ubuntu-24.04-arm-replay-<full commit hash>`: the runner
   label names the architecture (`ubuntu-24.04` is x86_64,
   `ubuntu-24.04-arm` ARM64), the job which run it was, and the commit the
-  revision. The upload runs also when the suite failed or went over budget
+  revision GitHub ran (`github.sha`: the pushed commit on a main push; on a
+  pull request, the merge commit GitHub tested, not the branch head, which
+  the run's page names). The upload runs also when the suite failed or went over budget
   (`if: always()`): the runner writes the file after the tests and before
   it decides the exit code, so a failing or over-budget run still has it
   (`tests/test_run_tests_no_skips.py` checks both cases, and
