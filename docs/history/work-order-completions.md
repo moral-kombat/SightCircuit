@@ -9,10 +9,11 @@ the merge; a merge with nothing learned needs none.
 These notes are bookkeeping, not assignments. The item's own row in
 [current work and acceptance](../live-capture.md#current-work-order) is
 written by its implementation pull request as it will read once merged, with
-what is next for the item, and anything that changes what is assigned, a
-procedure, a runnable example, a gate or a decision is changed there, under
-the full checks. This page is on the documentation-only route, so a note here
-runs the documentation checks only.
+what is next for the item. An accepted decision is recorded in
+[scope](../poc-scope.md); what it changes in a row, a procedure, a runnable
+example or a gate is changed in the work order, under the full checks. This
+page is on the documentation-only route, so a note here runs the
+documentation checks only.
 
 | Date | Item | Note |
 | --- | --- | --- |

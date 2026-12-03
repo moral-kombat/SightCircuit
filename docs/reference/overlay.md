@@ -364,11 +364,16 @@ what the bridge would; `ObservedFrameClient` (L8) is its only sender.
   (`HideOverlay:<error>`). An overlay still visible when the bound passes
   ends the run after the line is written (`overlay_visible_after_hide`). In
   both cases cleanup hides, clears and destroys the overlay.
-- **A late upload is never shown.** A frame is judged on arrival but its
+- **A late upload is never presented.** A frame is judged on arrival but its
   deadline is committed only once its pixels are presented. After
   `SetOverlayRaw` returns, both deadlines are read again before any
-  `ShowOverlay`: if the new frame's has passed, it is withdrawn with outcome
-  `expired_before_show` (counted in `frames_expired_in_upload`); if the tile
+  `ShowOverlay`: if the new frame's has passed, it is not presented and is
+  withdrawn with outcome `expired_before_show` (counted in
+  `frames_expired_in_upload`). Its pixels are in the overlay from the
+  upload's return until that withdrawal's hide, in the same loop pass, and
+  can be seen in that time if the tile they replaced was up (about 0.08 ms on
+  the fake runtime, measured in the review of #164; nothing is measured on a
+  headset). If the tile
   it replaced outlived its own deadline during the upload, that expiry is
   recorded under that tile's deadline with outcome `replaced` and the time it
   was noticed.

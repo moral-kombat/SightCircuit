@@ -137,9 +137,10 @@ request as it will read once merged, with what is next for the item.
 Bookkeeping learned after a merge (a later CI or ARM64 result, a follow-up's
 outcome that changes no assignment) goes into the
 [work-order completion notes](history/work-order-completions.md), which are on
-the documentation-only route. Procedures,
-runnable examples, gates, assignments and decisions stay in the work order and
-its guides, under the full checks; `tests/test_workflows.py` pins both routes.
+the documentation-only route. An accepted decision is recorded in
+[scope](poc-scope.md); what it changes in a row, a procedure, a runnable
+example or a gate is changed in the work order and its guides, under the full
+checks; `tests/test_workflows.py` pins both routes.
 
 For a session handoff, register any reviewed evidence through its coordinator,
 regenerate summaries, and update the current work page. Link those sources from
