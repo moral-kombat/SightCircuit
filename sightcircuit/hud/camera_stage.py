@@ -77,6 +77,7 @@ import types
 
 from .. import gates
 from ..camera import contract as camera_contract
+from ..camera import first_use
 from ..camera import presence as presence_defaults
 from ..camera.presence import PROTOCOL as PRESENCE_PROTOCOL
 from ..camera.presence import REASON_NOT_ARMED, STATUS_PRESENCE_ENDED, STATUS_WATCH_LOST, STOPPED_WHILE_ARMING, PresenceWatch
@@ -1077,7 +1078,7 @@ class CameraHudStage:
         sink, client, ledger, count or timing is touched.
         """
         started = time.monotonic()
-        image, mapping = regions.prime([self.region] if self.prepares else None)  # Shared with ``recognize``.
+        image, mapping = first_use.prime([self.region] if self.prepares else None)  # Shared with ``recognize``.
         if self.boxed:
             drawn = draw_boxes(camera_boxes([], mapping, self.config, threshold=self.threshold,
                                             alignment=self.alignment).boxes, self.config)

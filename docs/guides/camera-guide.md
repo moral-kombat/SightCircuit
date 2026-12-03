@@ -583,8 +583,8 @@ track, and "Something changed", confirmed, is how the wearer says so.
 
 `camera_recognize`'s [report](camera-recognize.md#the-report), with
 `confirmation: operator_window` and a `guide` block (its own
-`schema_version` is 3 since the scan script; the recognition report's own is 4
-since the presence stop, 3 since the region of view):
+`schema_version` is 3 since the scan script; the recognition report's own is 5
+since `prime_ms`, 4 since the presence stop, 3 since the region of view):
 
 - `script`, `confirmation`, `started_by_start_button`, and `ended_by`
   (`helper`, `stop_button`, `window_closed`, `cancel_button`, `signal`,

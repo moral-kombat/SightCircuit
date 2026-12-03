@@ -562,7 +562,7 @@ a record.
 
 Before any of that, `CameraHudStage.run` pays the path's first-use costs
 (`prime`, since 2026-12-03): a blank frame of the camera export's format
-(1280 by 960, `region.prime`, shared with `camera_recognize`) goes through the
+(1280 by 960, `sightcircuit/camera/first_use.py`, shared with `camera_recognize`) goes through the
 conversion or the region's preparation, then the selection and the drawing.
 It is not every call a camera frame makes: the strip's packing (`cvtColor`)
 is left out, as it uses nothing those calls have not loaded. Nothing is shown,
@@ -571,6 +571,13 @@ neither the stage's own conversion nor its detector sees that frame; the time
 it took is `timings.prime_ms`, a declared timing of one sample (none when the run ended in it). A prime that fails ends the run `error`,
 `camera_path_prime_failed`, before the record is checked, with nothing
 launched and the record not spent.
+`camera_recognize` pays the same first use at another place: once every
+check that launches nothing has passed (the helper's path, limits, cameras,
+core files and pinned digest, and the watcher's own checks) and the helper's
+describe has stated this checkout's contract digest, and before the watcher
+or the export is launched; a run one of those checks refuses is refused by it
+as before, with the first use not paid
+([the recognition report](../guides/camera-recognize.md#the-report)).
 
 Why: NumPy and OpenCV are imported inside the functions a camera frame
 calls, and the validation's scripted detectors import nothing, so its first

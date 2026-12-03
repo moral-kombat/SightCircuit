@@ -1546,8 +1546,9 @@ class CameraHudStageTests(StageCase):
         converted = []
         stage = CameraHudStage(CameraHelperSource(self.binary, self.LIMITS, confirmed=True), detector, client,
                                convert=lambda frame: converted.append(frame) or to_bgr(frame), **self.STAGE_OPTIONS)
+        from sightcircuit import convert
         from sightcircuit.camera import region as regions
-        with mock.patch.object(regions, "to_bgr", wraps=regions.to_bgr) as converted_whole, \
+        with mock.patch.object(convert, "to_bgr", wraps=convert.to_bgr) as converted_whole, \
                 mock.patch.object(regions, "prepare", wraps=regions.prepare) as prepared:
             seconds = stage.prime()
         self.assertGreater(seconds, 0)

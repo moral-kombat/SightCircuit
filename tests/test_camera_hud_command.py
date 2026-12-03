@@ -1095,7 +1095,7 @@ class ValidateTests(unittest.TestCase):
         # window_targets camera halves) with a scripted detector that imports nothing. The first frame's first use
         # of NumPy holds the interpreter lock for five seconds, as a cold import does: at 357b45b on the processor's
         # thread while the helper's stream and the watch's heartbeats went unread (``presence_watch_lost``), now in
-        # ``region.prime`` before the watch is armed or the helper launched. The whole frame and a region.
+        # ``first_use.prime`` before the watcher or the helper is launched. The whole frame and a region.
         from sightcircuit.camera import region as regions
         from tests.first_use import slow_first_use
         for view in (None, regions.Region(0.25, 0.25, 0.75, 0.75, rotation=90)):
@@ -1114,10 +1114,11 @@ class ValidateTests(unittest.TestCase):
                 self.assertGreaterEqual(report["prime_ms"], 4900)  # The hold was paid there, before the launch.
                 self.assertLess(report["processing_ms"]["max"], 2000)
 
-    def test_recognize_imports_nothing_once_the_watch_has_started(self):
-        # In a fresh process, as a worker runs it: the modules loaded once the watch starts arming, with a scripted
-        # detector, with and without a region. At 357b45b NumPy, OpenCV and their dependencies (146 modules) were
-        # first imported there, on the processor's thread during the run; now none is.
+    def test_recognize_imports_nothing_once_the_watcher_is_running(self):
+        # In a fresh process, as a worker runs it: the modules loaded once the watcher's heartbeat reader starts (the
+        # first thread the run starts that a held interpreter lock would stop), with a scripted detector, with and
+        # without a region. At 357b45b NumPy, OpenCV and their dependencies (146 modules) were first imported later,
+        # on the processor's thread during the run; now none is.
         script = """
 import json, os, sys, tempfile
 from pathlib import Path
@@ -1125,11 +1126,11 @@ sys.path.insert(0, sys.argv[1])
 from sightcircuit.camera import presence, presence_standin, region as regions
 from sightcircuit.commands import camera_hud, camera_recognize
 at_start = {}
-start = presence.PresenceWatch.start
+read = presence.PresenceWatch._read
 def recording(self, *arguments, **options):
-    at_start["modules"] = set(sys.modules)
-    return start(self, *arguments, **options)
-presence.PresenceWatch.start = recording
+    at_start.setdefault("modules", set(sys.modules))
+    return read(self, *arguments, **options)
+presence.PresenceWatch._read = recording
 view = regions.Region(0.25, 0.25, 0.75, 0.75, rotation=90) if sys.argv[3] == "region" else None
 with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as watcher:
     os.environ["XDG_RUNTIME_DIR"] = runtime
@@ -1137,30 +1138,82 @@ with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as 
                                         detector_factory=camera_hud.ValidationDetector, confirmed=True,
                                         extra_args=camera_hud.VALIDATION_HELPER_ARGS, region=view,
                                         presence_watcher=presence_standin.install(watcher))
-print(json.dumps({"status": report["status"], "imported": sorted(set(sys.modules) - at_start["modules"])}))
+print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is not None,
+                  "imported": sorted(set(sys.modules) - at_start["modules"])}))
 """
         for view in ("whole", "region"):
             with self.subTest(view=view):
                 done = subprocess.run([sys.executable, "-c", script, str(ROOT), str(self.helper), view],
                                       capture_output=True, text=True, timeout=120, cwd=ROOT)
                 self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-                self.assertEqual(json.loads(done.stdout.splitlines()[-1]), {"status": "recognized", "imported": []})
+                self.assertEqual(json.loads(done.stdout.splitlines()[-1]),
+                                 {"status": "recognized", "primed": True, "imported": []})
 
     def test_a_first_use_payment_that_fails_in_recognize_ends_by_name_with_nothing_launched(self):
-        from sightcircuit.camera import region as regions
-        with tempfile.TemporaryDirectory() as watcher, \
-                mock.patch.object(regions, "prime", side_effect=RuntimeError("conversion_broken")), \
-                mock.patch.object(camera_helper, "run_export", side_effect=AssertionError("exported")) as exported, \
-                mock.patch.object(camera_recognize.presence.PresenceWatch, "start",
-                                  side_effect=AssertionError("armed")) as armed:
-            report = camera_recognize.recognize(
-                self.helper, {"fps": 5, "max_seconds": 4, "max_frames": 5}, (0,),
-                detector_factory=camera_hud.ValidationDetector, confirmed=True,
-                extra_args=camera_hud.VALIDATION_HELPER_ARGS, presence_watcher=camera_hud.presence_standin.install(watcher))
-        self.assertEqual((report["status"], report["reason"], report["exit_code"], report["prime_ms"]),
-                         ("error", "camera_path_prime_failed", 1, None))
-        exported.assert_not_called()
-        armed.assert_not_called()
+        # With a watch the payment fails inside the arming, after the watcher's own checks and before its launch;
+        # without one, right before the export. Either way: no watcher, no export.
+        from sightcircuit.camera import first_use
+        for watched in (True, False):
+            with self.subTest(watch=watched), tempfile.TemporaryDirectory() as watcher, \
+                    mock.patch.object(first_use, "prime", side_effect=RuntimeError("conversion_broken")) as primed, \
+                    mock.patch.object(camera_helper, "run_export", side_effect=AssertionError("exported")) as exported:
+                report = camera_recognize.recognize(
+                    self.helper, {"fps": 5, "max_seconds": 4, "max_frames": 5}, (0,),
+                    detector_factory=camera_hud.ValidationDetector, confirmed=True,
+                    extra_args=camera_hud.VALIDATION_HELPER_ARGS,
+                    presence_watcher=camera_hud.presence_standin.install(watcher) if watched else None)
+                self.assertEqual((report["status"], report["reason"], report["exit_code"], report["prime_ms"]),
+                                 ("error", "camera_path_prime_failed", 1, None))
+                self.assertEqual(report["error"], "conversion_broken")
+                primed.assert_called_once()
+                exported.assert_not_called()
+                self.assertIs(report["helper_launched"], False)
+                if watched:
+                    self.assertEqual((report["presence_watch"]["launched"], report["presence_watch"]["armed"]),
+                                     (None, False))
+                    self.assertIs(report["cleanup_ok"], True)
+
+    def test_in_recognize_a_failing_first_use_changes_no_refusal(self):
+        # Where the conversion cannot be used, a run that a check refuses before its export is still refused by that
+        # check, by the same name and with the same things launched, as with a working conversion: the payment is
+        # made only once every check that launches nothing (and the helper's describe) has passed.
+        from sightcircuit.camera import first_use, native
+        tracked = ROOT / "scripts/camera_recognize.py"
+        other_contract = mock.patch.object(native, "contract_digest", return_value="0" * 64)
+        cases = (("missing helper", {"binary": "/nonexistent/helper"}, None),
+                 ("tracked file as the helper", {"binary": str(tracked)}, None),
+                 ("helper not the pinned one", {"helper_sha256": "0" * 64}, None),
+                 ("helper of another contract", {}, other_contract),
+                 ("missing watcher", {"presence_watcher": "/nonexistent/watcher"}, None),
+                 ("watcher not the pinned one", {"watcher_sha256": "0" * 64}, None))
+
+        def run(options, context, broken):
+            with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as watcher, \
+                    mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}), \
+                    (context if context is not None else contextlib.nullcontext()), \
+                    mock.patch.object(first_use, "prime", side_effect=RuntimeError("conversion_broken")) if broken else contextlib.nullcontext() as primed:
+                arguments = {"binary": self.helper, "presence_watcher": camera_hud.presence_standin.install(watcher),
+                             **options}
+                report = camera_recognize.recognize(
+                    arguments.pop("binary"), {"fps": 5, "max_seconds": 4, "max_frames": 5}, (0,),
+                    detector_factory=camera_hud.ValidationDetector, confirmed=True,
+                    extra_args=camera_hud.VALIDATION_HELPER_ARGS, **arguments)
+                return report, (primed.call_count if broken else None)
+        for name, options, context in cases:
+            for watched in (True, False):
+                if not watched and "watcher" in name:
+                    continue
+                with self.subTest(case=name, watch=watched):
+                    chosen = dict(options) if watched else {**options, "presence_watcher": None}
+                    working, _ = run(chosen, context, False)
+                    broken, calls = run(chosen, context, True)
+                    shape = [(report["status"], report.get("reason"), report["frames_processed"],
+                              (report.get("presence_watch") or {}).get("launched") is None,
+                              (report.get("presence_watch") or {}).get("armed"))
+                             for report in (working, broken)]
+                    self.assertEqual(shape[1], shape[0])
+                    self.assertNotEqual(working["status"], "recognized")  # Each case is a refusal.
+                    self.assertEqual((calls, working["prime_ms"], broken["prime_ms"]), (0, None, None))
 
     def test_a_camera_run_survives_a_first_use_that_holds_the_interpreter_lock(self):
         # ``run_camera`` as a device run uses it: ended by the helper's own bound (no ``pipeline_frames``) and holding

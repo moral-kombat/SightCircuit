@@ -98,7 +98,7 @@ import types
 if not __package__:  # Run as a file: import the package beside this one.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from sightcircuit.camera import fake_export, marks, presence
+from sightcircuit.camera import fake_export, first_use, marks, presence
 from sightcircuit.camera import region as regions
 # The informed start, shared with ``camera_hud`` (work-order item L9); the names stay this module's.
 from sightcircuit.camera.confirmation import CONFIRMATION_ANSWER, OPERATOR_TERMINAL, confirm_on_terminal  # noqa: F401
@@ -106,6 +106,7 @@ from sightcircuit.camera.export_reader import ExportReader, ExportRefused
 from sightcircuit.convert import to_bgr
 from sightcircuit.detection import (DEFAULT_DETECTOR, DETECTORS, LIVE_INFERENCE_P95_BUDGET_MS, POC_THRESHOLD,
                                     class_names, create_detector, describe, require_result)
+from sightcircuit.errors import SightCircuitError
 from sightcircuit.frame import DETECTOR_PIXELS, DetectionResult
 from sightcircuit.hud.contract import MAX_DISPLAY_AGE_MS
 from sightcircuit.latest import LatestSlot
@@ -261,6 +262,27 @@ class Processor(threading.Thread):
         return {name: sample.report() for name, sample in self.timings.items()}
 
 
+def export_launch_refusal(binary, limits, cameras, expected_sha256=None):
+    """The reason ``camera_helper.run_export`` would end with before it launches anything, else None.
+
+    The source's own checks that launch nothing, in its order: the helper's
+    path, the limits and the cameras, core files, and the pinned file digest.
+    ``recognize`` asks it so that the first use is paid only for a run that
+    would go on to launch its export: a refusal keeps its name and its place.
+    """
+    try:
+        path = camera_helper.helper_path(binary)
+        camera_helper.check_limits(limits)
+        camera_helper.check_cameras(cameras)
+    except (SightCircuitError, ValueError) as error:
+        return getattr(error, "reason", str(error))
+    if coredump.apply_or_refuse():
+        return coredump.REFUSAL
+    if expected_sha256 is not None and camera_helper.helper_digest(path) != expected_sha256:
+        return "helper_digest_mismatch"
+    return None
+
+
 def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFAULT_DETECTOR, detector_factory=None,
               extra_args=(), stop=None, timeout=None, confirmed=False, cues=(), mark_labels=(), key_fd=None,
               target_label=None, terminal=None, confirmation=OPERATOR_TERMINAL, on_session=None, on_ready=None,
@@ -391,26 +413,48 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
             if scan_detector_factory is None:
                 report["view"]["detectors"] = {name: describe(other) for name, other in scan_models.items()
                                                if name != detector or not injected}
-    # The conversion's first use, paid before the helper's digest is asked for, the watch armed or the helper
-    # launched (``region.prime``): on a cold host it held the interpreter lock for seconds, and on the processor's
-    # thread it would hold up the reader of the helper's stream and the watch's heartbeat reader. No detector is
-    # called and nothing is shown, saved, sent or counted; a failure ends the run by name with nothing launched.
-    report["phase"] = "priming"
-    primed = time.monotonic()
-    try:
-        regions.prime(views)
-    except Exception as error:
-        report.update(status="error", reason=PRIME_FAILED, error=str(error)[:1024], phase="closed")
-        return report
-    report["prime_ms"] = round((time.monotonic() - primed) * 1000, 3)
     slot = LatestSlot()
     processor = Processor(slot, model, threshold, clock=clock, target_label=target_label, views=views,
                           scan_detectors=scan_models, detector_name=detector)
     session = marks.MarkSession(clock, cues, mark_labels, key_fd, sys.stderr if terminal is None else terminal)
     stop = threading.Event() if stop is None else stop
+    described = {}  # The helper's prefetched answer, which ``pay_first_use`` reads.
     if helper_sha256 is None:
         # The helper's contract digest is asked for now, before the watch arms; run_export refuses another by name.
-        camera_helper.prefetch_contract_digest(binary)
+        described["answer"] = camera_helper.prefetch_contract_digest(binary)
+
+    def pay_first_use():
+        """The conversion's first use, after every check that launches nothing; ``PRIME_FAILED`` or None.
+
+        Called at the last point before the first launch of the run itself:
+        with a watch, by the watch's ``before_launch``, after its own checks
+        (and the pinned helper's describe) and before the watcher is launched;
+        without one, right before the export. Paid only when the run would go
+        on to launch its export: when the source's checks that launch nothing
+        (``export_launch_refusal``) pass and the helper's describe stated this
+        checkout's contract digest. Otherwise it is not paid and the run goes
+        on as before, refused by the same name in the same place
+        (``prime_ms`` stays null). On a cold host the first use held the
+        interpreter lock for seconds (``first_use.prime``); here no reader is
+        running yet. A failure ends the run by name with nothing launched.
+        """
+        answer = described.get("answer")
+        if export_launch_refusal(binary, limits, cameras, helper_sha256) is not None or answer is None:
+            return None
+        from sightcircuit.camera import native
+        if answer[0] != native.contract_digest():
+            return None
+        phase, report["phase"] = report["phase"], "priming"
+        primed = time.monotonic()
+        try:
+            first_use.prime(views)
+        except Exception as error:
+            report["error"] = str(error)[:1024]
+            return PRIME_FAILED
+        finally:
+            report["phase"] = phase
+        report["prime_ms"] = round((time.monotonic() - primed) * 1000, 3)
+        return None
     watch = None if presence_watcher is None else presence.PresenceWatch(
         presence_watcher, limits["max_seconds"], stop, on_signal=session.freeze)  # No mark after the ending signal.
     if watch is not None and watcher_sha256 is not None:  # The pinned digest: a watcher that differs is refused.
@@ -422,7 +466,8 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
         # and a stop or the window's abort ends the describe and launches nothing after it.
         def prefetch():
             ended = types.SimpleNamespace(is_set=lambda: stop.is_set() or (abort is not None and abort.is_set()))
-            answer = camera_helper.prefetch_contract_digest(binary, expected_sha256=helper_sha256, abort=ended)
+            answer = described["answer"] = camera_helper.prefetch_contract_digest(
+                binary, expected_sha256=helper_sha256, abort=ended)
             if answer is not None:
                 from sightcircuit.camera import native
                 if answer[0] != native.contract_digest():
@@ -430,8 +475,10 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
             return None
         if watch is None:
             prefetch()  # Without a watch the source refuses another digest itself.
-        else:
-            watch.before_launch = prefetch
+        else:  # The first use is paid once the describe has answered, still before the watcher's launch.
+            watch.before_launch = lambda: prefetch() or pay_first_use()
+    elif watch is not None:  # After the watcher's own checks and before its launch.
+        watch.before_launch = pay_first_use
 
     def on_frame(frame):
         if watch is not None:
@@ -452,6 +499,10 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
                 watch.run_ended()
                 watch.close()
                 return finish_unlaunched(report, watch, clock)
+        elif pay_first_use() is not None:  # Without a watch: right before the export, nothing launched.
+            report.update(status="error", reason=PRIME_FAILED, cleanup_ok=True, helper_launched=False,
+                          phase="closed")
+            return report
         processor.start()
         report["phase"] = "exporting"
         started = time.monotonic()
@@ -496,6 +547,8 @@ def finish_unlaunched(report, watch, clock):
         report.update(status="stopped", reason="stopped_before_launch")  # The caller's own stop came first.
     elif watch.refusal == camera_helper.CONTRACT_DIGEST_MISMATCH:  # The pinned helper states another contract.
         report.update(status="refused", reason=camera_helper.CONTRACT_DIGEST_MISMATCH)
+    elif watch.refusal == PRIME_FAILED:  # The first use failed before the watcher's launch: nothing was launched.
+        report.update(status="error", reason=PRIME_FAILED)
     elif watch.refusal is not None:
         report.update(status="error", reason=presence.REASON_NOT_ARMED)
     elif watch.ended_run():

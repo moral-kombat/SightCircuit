@@ -178,7 +178,10 @@ whether every frame was stale), `refused` (the stream violated the contract;
 `cancelled`, `timed_out`, `stopped`, `error` (a helper that exited non-zero,
 a failing detector, an unusable helper path, a presence watch that could not
 be armed, or `camera_path_prime_failed`: the conversion's first use, paid
-before anything is launched, failed, and nothing was launched) and
+once every check that launches nothing has passed and before the watcher or
+the export is launched, failed, and nothing was launched; a run that one of
+those checks refuses is refused by it as before, and its first use is not
+paid) and
 `cleanup_failed`. Every
 status but `recognized` exits 1, a cancellation 128 + signal.
 
@@ -543,7 +546,7 @@ standard library only. Expect `status: validated` and exit 0.
 | `view` | Only with `--region` or `--rotation` (or the guided window's scan): `mode` (`region` or `scan`), `box_coordinate_space` (`whole_frame_processing_pixels`), the `region`, `rotation`, `crop_native_xyxy` and `resized_size`, the `detector` requested and the orientation statement; each frame record then has `box_space_size` and `view.index`. See [a region of view](#a-region-of-view) |
 | `scan` | Only from the guided window's scan: the schedule and each detector's tallies; `summary.coverage` is then `null` (`coverage_omitted`). See [the scan](camera-guide.md#the-scan-where-in-the-image-and-which-way-up) |
 | `last_result` | The last record of `detections` |
-| `prime_ms` | The conversion's first use, paid before the helper's digest is asked for, the watch armed or the helper launched (a blank frame through the run's conversion or each region's preparation; no detector is called): the wait it added, in ms; `null` when the run ended before it |
+| `prime_ms` | The conversion's first use (a blank frame through the run's conversion or each region's preparation; no detector is called), paid once the checks that launch nothing have passed (the helper's path, limits, cameras, core files and pinned digest, the watcher's own checks) and the helper's describe has stated this checkout's contract digest, and before the watcher or the export is launched: the wait it added, in ms; `null` when it was not paid (the run was refused or stopped before it) or failed |
 | `inference_ms`, `processing_ms`, `input_age_ms` | Count, sample size, nearest-rank p50 and p95 and the maximum, as the pipeline statistics report them |
 | `inference_p95_budget_ms`, `inference_p95_within_budget` | `LIVE_INFERENCE_P95_BUDGET_MS` (200) and whether this run's p95 met it; which machine ran it is the report's business, so a cloud figure is never a Frame figure |
 | `capture` | The source report: `helper` (resolved path, SHA-256, arguments), `supervision` (the primitive's block: pid, exit code, forced termination, tree reaped), `stream` (packets and frames read, frames per camera, dropped frames, the `ready` and `end` headers, `end_received_monotonic_ns`, the refusal if any), `diagnostics` (the collected stderr lines and the counts of dropped, non-JSON and oversize lines), `helper_exit_code` |
