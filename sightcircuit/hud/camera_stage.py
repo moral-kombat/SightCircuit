@@ -349,6 +349,9 @@ class DisplayLedger:
       interval starts at ``at_ns``, so a label on both tiles is one spell, as
       the overlay never went down; if the frame was refused instead (the
       bridge then hides it), nothing more is booked.
+    * ``unqueued()``: a ``frame_presented`` line for a frame this side no
+      longer has queued: nothing is booked for it, and a pending replace is
+      dropped, so no later frame is booked from its time.
     * ``finish(at_ns)``: the run is over; a tile still booked as up ends at
       ``at_ns`` or its deadline, whichever is first.
 
@@ -392,8 +395,8 @@ class DisplayLedger:
 
     def presented(self, labels, at_ns, deadline_ns, visible):
         self._end(at_ns)
-        start, self.replaced_ns = (at_ns if self.replaced_ns is None else self.replaced_ns), None
-        self.waiting = None
+        start = at_ns if self.replaced_ns is None else self.replaced_ns
+        self.replaced_ns = self.waiting = None
         if not visible:
             self.waiting = (tuple(labels), deadline_ns)
         elif at_ns < deadline_ns:
@@ -421,6 +424,9 @@ class DisplayLedger:
         self._end(at_ns)
         self.waiting = None
         self.replaced_ns = at_ns
+
+    def unqueued(self):
+        self.replaced_ns = None
 
     def finish(self, at_ns):
         if self.current is not None:
@@ -1159,6 +1165,8 @@ class CameraHudStage:
                 labels, observed_ns, expires_ns = queued
                 self.display_age.add((line["presented_ns"] - observed_ns) / 1e6)
                 self.ledger.presented(labels, line["presented_ns"], expires_ns, line["visible"])
+            else:  # Not this side's to book (not possible within MAX_ACKNOWLEDGEMENTS); nothing starts from a replace.
+                self.ledger.unqueued()
         elif event == "frame_refused":
             self.counts["frames_refused"] += 1
             self._queued.pop(line["frame_id"], None)

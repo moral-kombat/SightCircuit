@@ -654,7 +654,14 @@ The ledger books only what the bridge said. A spell starts at a
 `frame_presented` line with `visible` true, or at the `show_returned` line
 that brings a hidden tile up; it ends at the next `frame_presented`, a
 `hide_returned` line, or a `frame_expired` line (at the time its hide
-returned, in real output, which can be after the deadline). A frame the
+returned, in real output, which can be after the deadline). A `frame_expired`
+line with outcome `replaced` has no hide: the tile's deadline passed inside
+the next frame's upload, which the bridge cannot interrupt, and that frame's
+pixels replaced it when the upload returned, the line's own time. The spell
+ends there, and if the next line presents that frame, its spell starts at
+that same time, so a label on both tiles stays one spell (before 2026-12-03
+the next spell started at the `frame_presented` line, a fraction of a
+millisecond later, splitting one spell in two). A frame the
 bridge refused or never answered for is booked nowhere, however early its
 packet was written. A tile still booked when the run closes ends at its
 deadline. These are times the bridge's calls returned on the host clock, not

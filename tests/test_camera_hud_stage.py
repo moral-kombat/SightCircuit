@@ -1512,14 +1512,27 @@ class CameraHudStageTests(StageCase):
         ledger.replaced(3500 * ms)                                       # again, but this frame was too late:
         ledger.expired(3600 * ms)                                        # refused and hidden at 3.6; never booked
         ledger.presented(("cup",), 4000 * ms, 5000 * ms, True)           # a new tile after the hide: a new spell
-        ledger.replaced(4500 * ms)                                       # a replace followed by a hide, not a frame
-        ledger.hidden(4600 * ms)                                         # (the pending replace is dropped)
-        ledger.shown(4700 * ms)
         ledger.finish(9000 * ms)
         rows = {row["label"]: row["intervals"] for row in ledger.rows(0, 9000 * ms)}
         self.assertEqual(rows["bottle"], [{"start_ms": 1000.0, "end_ms": 3500.0}])
-        self.assertEqual(rows["cup"], [{"start_ms": 2300.0, "end_ms": 3500.0}, {"start_ms": 4000.0, "end_ms": 4500.0}])
-        self.assertIsNone(ledger.replaced_ns)
+        self.assertEqual(rows["cup"], [{"start_ms": 2300.0, "end_ms": 3500.0}, {"start_ms": 4000.0, "end_ms": 5000.0}])
+        # Any other line between the replace and the next presentation ends the replace's claim: that presentation
+        # starts at its own time. (Through the bridge a replace is always followed in the same loop pass by the
+        # presentation or the refusal, so these orders are the ledger's own guarantee, not one the bridge needs.)
+        for between in ("hidden", "shown", "expired", "unqueued", "finish"):
+            with self.subTest(between=between):
+                ledger = DisplayLedger()
+                ledger.presented(("bottle",), 1000 * ms, 2000 * ms, True)
+                ledger.replaced(2300 * ms)
+                if between == "unqueued":
+                    ledger.unqueued()
+                else:
+                    getattr(ledger, between)(2400 * ms)
+                ledger.presented(("bottle",), 2500 * ms, 3400 * ms, True)
+                ledger.finish(9000 * ms)
+                row, = ledger.rows(0, 9000 * ms)
+                self.assertEqual(row["intervals"], [{"start_ms": 1000.0, "end_ms": 2300.0},
+                                                    {"start_ms": 2500.0, "end_ms": 3400.0}])
 
     def test_the_display_ledger_books_only_what_the_bridge_said_was_up(self):
         from sightcircuit.hud.camera_stage import MAX_SPELLS, DisplayLedger
@@ -1865,11 +1878,15 @@ class FixedHudStageTests(StageCase):
 
     def test_a_deadline_passing_inside_the_next_upload_is_one_visible_span_in_the_ledger_too(self):
         # The order the ARM64 run of 2026-12-03 met at random with every upload at 600 ms (2 intervals against 1
-        # span), made certain: the first upload is quick, the second takes 900 ms, so the first tile's deadline
+        # span), made certain: the first upload is quick and the second takes 650 ms, so the first tile's deadline
         # passes inside it and the bridge replaces the tile without hiding it. The fake shows one span; so must the
         # ledger, with the same edges and the same time.
-        client = self.client(FAKE_VR_SetOverlayRaw_DELAY_MS=",".join(["0", "900"] + ["0"] * 60))
-        report = self.stage(limits={"fps": 5, "max_seconds": 4, "max_frames": 20}, client=client).run()
+        # The margins, by construction (frames every 500 ms, deadlines 1 s after observation, the second frame
+        # reaching the bridge d ms after it was observed): the upload starts at 500 + d, before the first deadline
+        # (1000) while d < 500; it returns at 1150 + d, at least 150 ms after that deadline whatever d, and before
+        # the second frame's own deadline (1500) while d < 350. So a host may be 350 ms late, not 100 as at 5 Hz.
+        client = self.client(FAKE_VR_SetOverlayRaw_DELAY_MS=",".join(["0", "650"] + ["0"] * 60))
+        report = self.stage(limits={"fps": 2, "max_seconds": 4, "max_frames": 8}, client=client).run()
         self.assertEqual(report["status"], "completed")
         spans = self.visible_spans()
         self.assertEqual(len(spans), 1)  # The overlay never went down during the run.
