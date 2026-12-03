@@ -13,6 +13,9 @@ leave its gate vacuous.
 from pathlib import Path
 from fnmatch import fnmatchcase
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -164,6 +167,59 @@ class NoSkipLists(unittest.TestCase):
         self.assertNotIn("--all", step)
         suite = next(number for number, step in enumerate(steps) if "run_tests_no_skips.py --all" in step)
         self.assertLess(index, suite, "the abort proof must run before the suite")
+
+
+@unittest.skipUnless(shutil.which("git") and shutil.which("bash") and shutil.which("xargs"), "git, bash and xargs required")
+class ShellSyntaxCheck(unittest.TestCase):
+    """The native job's shell syntax step, run as written in check-jobs.yml.
+
+    ``bash -n a.sh b.sh`` parses only ``a.sh`` and passes ``b.sh`` to it as an argument, so a step that named eight
+    scripts in one call checked one of them. The step now takes every tracked ``*.sh`` from git and runs ``bash -n``
+    on each, stopping at the first that fails and naming it."""
+
+    @classmethod
+    def setUpClass(cls):
+        native = (WORKFLOWS / "check-jobs.yml").read_text().split("\n  replay:\n", 1)[0]
+        step = next((step for step in re.split(r"(?m)^      - ", native) if step.startswith("name: Check shell syntax")), None)
+        if step is None:
+            raise AssertionError("the native job's shell syntax step is gone")
+        block = re.search(r"(?m)^        run: \|\n((?:          .*\n?)+)", step)
+        if block is None:
+            raise AssertionError("the shell syntax step's command is not a run: | block")
+        cls.command = "\n".join(line[10:] for line in block.group(1).splitlines())
+
+    def run_check(self, cwd):
+        return subprocess.run(["bash", "-c", self.command], cwd=cwd, capture_output=True, text=True, timeout=60)
+
+    def repository(self, directory, scripts):
+        subprocess.run(["git", "init", "-q", directory], check=True)
+        for name, text in scripts.items():
+            (Path(directory) / name).write_text(text)
+        subprocess.run(["git", "-C", directory, "add", *scripts], check=True)
+
+    def test_a_malformed_second_script_fails_the_check_by_name(self):
+        good, bad = "#!/usr/bin/env bash\necho fine\n", "#!/usr/bin/env bash\nif then\n"
+        with tempfile.TemporaryDirectory() as directory:
+            self.repository(directory, {"a.sh": good, "b.sh": bad})
+            # The old step's blind spot, on these two files: one bash -n call parses only the first.
+            old = subprocess.run(["bash", "-n", "a.sh", "b.sh"], cwd=directory, capture_output=True, timeout=60)
+            self.assertEqual(old.returncode, 0)
+            result = self.run_check(directory)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("bash -n failed: b.sh", result.stderr)
+            (Path(directory) / "b.sh").write_text(good)
+            self.assertEqual(self.run_check(directory).returncode, 0)
+
+    def test_a_repository_without_a_tracked_script_fails_rather_than_passing_vacuously(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.repository(directory, {"notes.txt": "no script here\n"})
+            self.assertNotEqual(self.run_check(directory).returncode, 0)
+
+    def test_every_tracked_script_of_this_checkout_passes(self):
+        tracked = subprocess.run(["git", "ls-files", "*.sh"], cwd=ROOT, capture_output=True, text=True, check=True)
+        self.assertGreaterEqual(len(tracked.stdout.split()), 16)
+        result = self.run_check(ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

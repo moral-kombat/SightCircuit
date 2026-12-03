@@ -253,6 +253,7 @@ bash scripts/build_camera_helper.sh --fake
 bash scripts/build_presence_watcher.sh
 QT_QPA_PLATFORM=offscreen .venv-replay/bin/python -m unittest discover -s tests
 uvx ruff@0.14.2 check .
+git ls-files -z '*.sh' | xargs -0 -n1 bash -c 'bash -n "$1" || { echo "bash -n failed: $1" >&2; exit 255; }' check-shell-syntax
 .venv-replay/bin/python scripts/evaluate_detectors.py --fetch --expect evaluation/seed-expected.json
 python3 scripts/generate_status.py --check
 python3 scripts/check_docs.py

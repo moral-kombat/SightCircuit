@@ -46,8 +46,9 @@ jobs:
         run: |
           python -m pip install ruff==0.14.2
           ruff check .
-      - name: Check shell syntax
-        run: bash -n scripts/setup.sh scripts/setup_replay.sh scripts/setup_window.sh scripts/compile_locks.sh scripts/build_openvr_tool.sh scripts/build_overlay_bridge.sh scripts/build_camera_helper.sh scripts/build_presence_watcher.sh
+      - name: Check shell syntax (every tracked Bash script, one bash -n each, stopping at the first error)
+        run: |
+          git ls-files -z '*.sh' | xargs -0 -n1 bash -c 'bash -n "$1" || { echo "bash -n failed: $1" >&2; exit 255; }' check-shell-syntax
       - name: Fail if the generated HUD contract header differs from the Python contract
         run: python3 scripts/hud_contract_header.py --check
       - name: Fail if the generated camera export header differs from the Python contract
