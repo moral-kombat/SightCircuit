@@ -1089,13 +1089,13 @@ class ValidateTests(unittest.TestCase):
 
     def test_validate_fails_its_panel_part_by_name_when_the_boxes_block_is_missing_or_says_nothing_was_sent(self):
         # The panel's pass is judged on its boxes block: without the block, or with one that counts nothing
-        # sent, the part does not pass, whatever else the pass reports. One validation runs the whole path with the
-        # panel's pass spoiled one way (nothing sent): the validation is not ``validated`` and fails by the panel's
-        # own name with exit code 1, the strip's pass and the other parts untouched. The pass's own report, kept from
-        # that run before it was spoiled, is then given to ``panel_part``, the decision the command reports, once
-        # as it came (it passes) and once with each of the four spoilings (each fails, and its part still fits the
-        # report's schema), without running the path again.
-        run_camera, kept = camera_hud.run_camera, []
+        # sent, the validation is not ``validated``, whatever else the pass reports. One validation runs the whole
+        # path with the panel's pass spoiled one way (nothing sent), keeping what each of its runs returned, unspoiled.
+        # The spoiling always happens after the run returns, so the shapes' proof is in ``validate()``'s own lines
+        # after the runs: each of the four shapes then goes through ``validate()`` again with the runs handing back
+        # copies of the kept reports in order, the panel pass's spoiled, and nothing on the path run again.
+        run_camera, run_rows = camera_hud.run_camera, camera_hud.run_synthetic_rows
+        cameras, rows = [], []
 
         def emptied(report):
             report["boxes"].update(results_sent=0, boxes_sent=0)
@@ -1103,40 +1103,58 @@ class ValidateTests(unittest.TestCase):
         def unsent(report):
             report["boxes"].update(boxes_sent=report["boxes"]["boxes_sent"] - 1)
 
-        def spoiled(*arguments, **options):
+        def kept_camera(*arguments, **options):
             report = run_camera(*arguments, **options)
+            cameras.append((copy.deepcopy(report), options.get("layout")))
             if options.get("layout") is not None:  # The panel's pass.
-                kept.append((copy.deepcopy(report), options["layout"]))
                 emptied(report)
             return report
-        with mock.patch.object(camera_hud, "run_camera", spoiled), window_parts():
-            report = camera_hud.validate(self.helper)
-        self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
-                         ("validation_failed", "camera_panel_path_failed", 1))
-        self.assertEqual((report["camera"]["ok"], report["camera_panel"]["ok"], report["presence_end"]["ok"],
-                          report["synthetic_rows"]["ok"], report["synthetic_boxes"]["ok"],
-                          report["synthetic_targets"]["ok"], report["synthetic_picture"]["ok"]),
-                         (True, False, True, True, True, True, True))
-        self.assertEqual(report["camera_panel"]["status"], "completed")  # The pass ran; its count failed it.
-        camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
-        self.assertEqual(len(kept), 1)
-        boxed, panel = kept[0]
-        # The command reports exactly the decision's part for the report it was given.
-        as_run = copy.deepcopy(boxed)
-        emptied(as_run)
-        self.assertEqual(report["camera_panel"], camera_hud.panel_part(as_run, panel))
-        self.assertIs(camera_hud.panel_part(copy.deepcopy(boxed), panel)["ok"], True)  # As it came, the pass passes.
+
+        def kept_rows(*arguments, **options):
+            report = run_rows(*arguments, **options)
+            rows.append(copy.deepcopy(report))
+            return report
+
+        def check(report):
+            self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
+                             ("validation_failed", "camera_panel_path_failed", 1))
+            self.assertEqual((report["camera"]["ok"], report["camera_panel"]["ok"], report["presence_end"]["ok"],
+                              report["synthetic_rows"]["ok"], report["synthetic_boxes"]["ok"],
+                              report["synthetic_targets"]["ok"], report["synthetic_picture"]["ok"]),
+                             (True, False, True, True, True, True, True))
+            self.assertEqual(report["camera_panel"]["status"], "completed")  # The pass ran; its count failed it.
+            camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
+        with mock.patch.object(camera_hud, "run_camera", kept_camera), \
+                mock.patch.object(camera_hud, "run_synthetic_rows", kept_rows), window_parts():
+            check(camera_hud.validate(self.helper))
+        # Three camera passes (the strip's, the panel's, the one the watch ends) and four synthetic runs.
+        self.assertEqual((len(cameras), len(rows)), (3, 4))
+        self.assertEqual([layout is not None for _, layout in cameras], [False, True, False])
+        boxed, panel = cameras[1]
+
+        def replay(change):
+            camera_reports = [copy.deepcopy(report) for report, _ in cameras]
+            change(camera_reports[1])
+            row_reports = [copy.deepcopy(report) for report in rows]
+            with mock.patch.object(camera_hud, "run_camera", side_effect=lambda *_a, **_o: camera_reports.pop(0)), \
+                    mock.patch.object(camera_hud, "run_synthetic_rows", side_effect=lambda *_a, **_o: row_reports.pop(0)), \
+                    window_parts():
+                report = camera_hud.validate(self.helper)
+            self.assertEqual((camera_reports, row_reports), ([], []))  # Each replayed call took its own report.
+            return report
+        # Replayed as they came, the kept reports validate: the replay hands back the real run, not something else.
+        self.assertEqual(replay(lambda report: None)["status"], "validated")
         for name, change in (("no block", lambda report: report.update(boxes=None)),
                              ("no block at all", lambda report: report.pop("boxes")),
                              ("nothing sent", emptied), ("a box short", unsent)):
-            changed = copy.deepcopy(boxed)
-            change(changed)
             with self.subTest(spoiled=name):
-                part = camera_hud.panel_part(changed, panel)
-                self.assertEqual((part["status"], part["ok"]), ("completed", False))
-                # The part fits the validation report's schema, as the command would write it.
-                camera_stage.check_report(dict(report, camera_panel=part), camera_hud.VALIDATION_BLOCKS,
-                                          camera_hud.MAX_REPORT_BYTES)
+                report = replay(change)
+                check(report)
+                # The command reports exactly the decision's part for the report it was given.
+                changed = copy.deepcopy(boxed)
+                change(changed)
+                self.assertEqual(report["camera_panel"], camera_hud.panel_part(changed, panel))
+
 
 @unittest.skipUnless(RUNNABLE, NEEDS)  # It parses with camera_hud's parser, as its neighbours do.
 class DocumentedPairsInTheFixtureTests(scope_tests.ScopeCase):
