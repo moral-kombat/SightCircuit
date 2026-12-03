@@ -50,6 +50,7 @@ QT_QPA_PLATFORM=offscreen .venv-replay/bin/python -m unittest discover -s tests
 python3 scripts/check_docs.py
 python3 scripts/generate_status.py --check
 uvx ruff@0.14.2 check .
+git ls-files -z '*.sh' | xargs -0 -n1 bash -c 'bash -n "$1" || { echo "bash -n failed: $1" >&2; exit 255; }' check-shell-syntax
 .venv/bin/python scripts/smoke_check.py
 .venv-replay/bin/python scripts/evaluate_detectors.py --fetch --expect evaluation/seed-expected.json   # seed pin, as CI
 git diff --check
