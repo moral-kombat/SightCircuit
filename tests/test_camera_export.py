@@ -249,6 +249,39 @@ class CameraExportTests(unittest.TestCase):
             cls.build.cleanup()
             raise AssertionError(result.stdout + result.stderr)
         cls.binary = Path(cls.build.name) / "sightcircuit-camera-helper-fake"
+        cls.vulkan_warmup = cls.warm_software_vulkan()
+
+    # The software Vulkan driver's first load on a fresh runner (lavapipe and its LLVM, installed by the job just
+    # before) is paid once, here, before any judged run. Twice (x86_64 on 2026-12-02, ARM64 on 2026-12-03) the
+    # first GPU test of this class ended on the helper's 10 s watchdog around the GPU path's open(): its driver's
+    # text never came back as notes, so open() had not returned. A warm-up run is the same gpu_convert export the
+    # tests run, with a generous timeout of its own; if the helper's watchdog ends it, the libraries it was loading
+    # stay loaded and it runs once more. Its outcome is reported in a failure's summary and judged nowhere: every
+    # test judges its own runs exactly as before, and the helper's watchdog is the same.
+    WARMUP_ATTEMPTS = 2
+
+    @classmethod
+    def warm_software_vulkan(cls):
+        if not software_vulkan_present():
+            return None
+        attempts = []
+        for _ in range(cls.WARMUP_ATTEMPTS):
+            with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as cwd:
+                env = {key: value for key, value in os.environ.items() if key != "XDG_RUNTIME_DIR"}
+                env["XDG_RUNTIME_DIR"] = runtime
+                started = time.monotonic()
+                try:
+                    code = subprocess.run(
+                        [str(cls.binary), "--export-frames", "--fps", "10", "--max-seconds", "8", "--max-frames", "1",
+                         "--cameras", "0", "--parent-confirmed", "--pixel-path", "gpu_convert",
+                         "--fake-scenario", "export_nv12"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE, env=env, cwd=cwd, timeout=120).returncode
+                except subprocess.TimeoutExpired:
+                    code = "timeout"
+                attempts.append({"exit_code": code, "seconds": round(time.monotonic() - started, 3)})
+            if code == 0:
+                break
+        return attempts
 
     @classmethod
     def tearDownClass(cls):
@@ -358,13 +391,19 @@ class CameraExportTests(unittest.TestCase):
             packets = parse_packets(run["stdout"]) if run["stdout"] else []
             kinds = [header.get("kind") for header, _ in packets]
             end = next((header for header, _ in reversed(packets) if header.get("kind") == "end"), None)
+            # The end packet's counts (exported, dropped, acquire and release failures), as of a watchdog message's
+            # last rebuild. With the stderr records above (``hello`` follows the connect, which follows the pixel
+            # path's open) they say how far the run got.
             stdout = (f"{len(run['stdout'])} stdout bytes in {len(packets)} packets {kinds}, end reason "
-                      f"{None if end is None else end.get('reason')}")
+                      f"{None if end is None else end.get('reason')}, end counts "
+                      f"{None if end is None else end.get('counts')}")
         except Exception as error:  # A torn stream is itself what the message must say.
             stdout = f"{len(run['stdout'])} stdout bytes that do not parse as packets ({type(error).__name__}: {error})"
         events = [record.get("event") for record in records]
         tail = [line[:300] for line in run["stderr_lines"][-6:]]
-        return f"{ended}; {len(records)} stderr records {events}; {stdout}; stderr tail: {tail}"
+        warmup = getattr(type(self), "vulkan_warmup", None)
+        return (f"{ended}; {len(records)} stderr records {events}; {stdout}; stderr tail: {tail}; "
+                f"software Vulkan warm-up: {warmup}")
 
     # -- schema ------------------------------------------------------------------------
 
