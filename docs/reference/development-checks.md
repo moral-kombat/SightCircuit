@@ -63,12 +63,13 @@ run on main pushes and on demand, with an optional pacing run. ARM64 is the
 headset's architecture, but a runner has no Frame drivers, SteamVR, or cameras.
 Local checks and GitHub Actions results remain separate evidence.
 
-The [shared workflow](../../.github/workflows/check-jobs.yml) has three jobs:
+The [shared workflow](../../.github/workflows/check-jobs.yml) has four jobs:
 
 | Job | Work and limits |
 | --- | --- |
 | `native` | Lint on x86_64, check generated HUD headers, build native helpers (including the camera helper's fake backend; its SDK unit is compiled to an object by the tests and never linked) and all capture-reference fixtures, then run the system-Python suite once with native modules pinned against skips. Probe checks use explicit missing-runtime paths; no headset is involved. |
-| `replay` | Test the minimal decoder environment, then install window dependencies, build the bridge, fetch seed images, and run the full suite with the relevant modules pinned against skips. Check generated documentation and links; run the smoke environment on x86_64. |
+| `decoder` | Install `requirements-replay.lock` alone (PyAV) and run, under the no-skip runner, the minimal environment's own contract: `test_replay_decode_check` (the fragmented two-track HEVC recording, each track decoded at its own width) and `test_recording_growth_check` (real encoded fragments). These are the only tests that pass with PyAV and not without it, so a missing PyAV fails the job (work-order lane T, T3). It runs beside the other jobs. |
+| `replay` | Install window dependencies (which first sets up the decoder environment), build the bridge, fetch seed images, and run the full suite with the relevant modules pinned against skips. Check generated documentation and links; run the smoke environment on x86_64. |
 | `replay-pacing` | On-demand ARM64 replay of the synthetic stand-in; publishes runner-CPU latency reports, never Frame measurements. |
 
 A newer push cancels superseded pull-request runs. Changes limited to the

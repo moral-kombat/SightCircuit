@@ -140,9 +140,28 @@ class Triggers(unittest.TestCase):
 
 
 class NoSkipLists(unittest.TestCase):
-    def test_shared_jobs_keep_the_three_job_layout(self):
+    def test_shared_jobs_keep_the_four_job_layout(self):
         text = (WORKFLOWS / "check-jobs.yml").read_text().split("\njobs:\n", 1)[1]
-        self.assertEqual(re.findall(r"(?m)^  ([\w-]+):$", text), ["native", "replay", "replay-pacing"])
+        self.assertEqual(re.findall(r"(?m)^  ([\w-]+):$", text), ["native", "decoder", "replay", "replay-pacing"])
+
+    def test_the_decoder_job_runs_the_minimal_environments_contract_with_no_skip(self):
+        # Lane T3: the tests that pass with requirements-replay.lock (PyAV) and not without it run in a job of their
+        # own, set up with that lock alone, under the no-skip runner, so a missing PyAV fails the job; the replay job
+        # no longer runs a second, decoder-only discovery of the whole suite.
+        text = (WORKFLOWS / "check-jobs.yml").read_text().split("\njobs:\n", 1)[1]
+        decoder = text.split("\n  decoder:\n", 1)[1].split("\n  replay:\n", 1)[0]
+        replay = text.split("\n  replay:\n", 1)[1].split("\n  replay-pacing:\n", 1)[0]
+        steps = re.split(r"(?m)^      - ", decoder)
+        setups = [number for number, step in enumerate(steps) if "run: bash scripts/setup_" in step]
+        self.assertEqual([steps[number].split("run: bash ", 1)[1].split()[0] for number in setups],
+                         ["scripts/setup_replay.sh"])
+        (run,) = [number for number, step in enumerate(steps) if "run_tests_no_skips.py" in step]
+        self.assertGreater(run, setups[0])
+        self.assertRegex(steps[run], r"run: \.venv-replay/bin/python scripts/run_tests_no_skips\.py "
+                                     r"tests/test_replay_decode_check\.py tests/test_recording_growth_check\.py\s*$")
+        self.assertNotIn("--all", steps[run])
+        self.assertNotIn("unittest discover", replay)
+        self.assertNotIn("unittest discover", decoder)
 
     def test_every_pinned_module_exists(self):
         text = (WORKFLOWS / "check-jobs.yml").read_text()
@@ -155,8 +174,8 @@ class NoSkipLists(unittest.TestCase):
     def test_both_budgeted_runs_write_their_module_times_and_upload_them_whatever_the_result(self):
         # Lane T1: a reviewer can compare two runs' module times; a failed or over-budget run is the one that matters.
         text = (WORKFLOWS / "check-jobs.yml").read_text().split("\njobs:\n", 1)[1]
-        native, rest = text.split("\n  replay:\n", 1)
-        replay = rest.split("\n  replay-pacing:\n", 1)[0]
+        native = text.split("\n  decoder:\n", 1)[0]
+        replay = text.split("\n  replay:\n", 1)[1].split("\n  replay-pacing:\n", 1)[0]
         for job, section in (("native", native), ("replay", replay)):
             with self.subTest(job=job):
                 steps = re.split(r"(?m)^      - ", section)

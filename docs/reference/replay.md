@@ -34,8 +34,14 @@ This check does not need the full desktop requirements or `uv`.
 
 ```bash
 .venv-replay/bin/python scripts/replay_decode_check.py /path/to/recording.mp4
-.venv-replay/bin/python -m unittest discover -s tests -v
+.venv-replay/bin/python scripts/run_tests_no_skips.py tests/test_replay_decode_check.py tests/test_recording_growth_check.py
 ```
+
+The second line is the minimal environment's own contract, as CI's decoder job
+runs it: the tests that need PyAV and nothing else (a fragmented two-track
+HEVC recording, each track decoded at its own width, and real encoded
+fragments), none of which may skip. The rest of the suite runs in the full
+environment (`setup_window.sh`).
 
 The decoder runs in a child process under `sightcircuit/runtime/guard.py`
 `supervise`: an owned process group, a 45-second deadline, reaping and, on

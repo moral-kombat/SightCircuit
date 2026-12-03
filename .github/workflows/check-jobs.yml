@@ -202,14 +202,34 @@ jobs:
           path: test-durations/native.json
           if-no-files-found: warn
 
+  decoder:
+    # The minimal replay environment's own contract (work-order lane T, T3): with
+    # requirements-replay.lock alone (PyAV), the fragmented two-track HEVC recording
+    # decodes each track at its own width, and the recording checks read real encoded
+    # fragments. These are the only tests that pass with PyAV and not without it; the
+    # no-skip runner fails the job if PyAV is missing, and the replay job runs the
+    # whole suite in the full environment. A job of its own, beside the other two.
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Set up the isolated file decoder (requirements-replay.lock alone)
+        run: bash scripts/setup_replay.sh
+      - name: Verify fragmented HEVC replay and track selection with the decoder alone; none of these may skip
+        run: .venv-replay/bin/python scripts/run_tests_no_skips.py tests/test_replay_decode_check.py tests/test_recording_growth_check.py
+
   replay:
-    # The decoder-only and the full replay-window environments, each exercised
-    # by one run of the suite; the window run pins the modules its setup
-    # satisfies, then the smoke environment on x86_64.
-    # The limit covers both runs of the suite: tests/time_budget.json allows the
+    # The full replay-window environment, exercised by one run of the suite that
+    # pins the modules its setup satisfies, then the smoke environment on x86_64.
+    # The decoder-only environment's contract is the decoder job's.
+    # The limit was set for two runs of the suite (the decoder-only run, about 6.5
+    # minutes, moved to the decoder job in T3): tests/time_budget.json allows the
     # budgeted run alone 1500 s. At 30 minutes the job was cancelled in that run on
     # x86_64 for main at 5346e9d and 1eec70b (2026-11-29), and took 29 min 44 s and
-    # 29 min 55 s on ARM64.
+    # 29 min 55 s on ARM64. It is left at 60 minutes.
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
     steps:
@@ -221,11 +241,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libvulkan-dev
-      - name: Set up the isolated file decoder
-        run: bash scripts/setup_replay.sh
-      - name: Verify fragmented HEVC replay and track selection with the decoder alone
-        run: .venv-replay/bin/python -m unittest discover -s tests -v
-      - name: Set up annotated file replay
+      - name: Set up annotated file replay (it sets up the isolated file decoder first)
         run: bash scripts/setup_window.sh
       - name: Build native overlay transport for validation tests
         run: bash scripts/build_overlay_bridge.sh
