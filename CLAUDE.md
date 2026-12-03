@@ -68,6 +68,10 @@ which document inputs require the full suite.
 [Device access](docs/on-device.md) routes to focused [task guides](docs/README.md#use-steam-frame).
 [Scope](docs/poc-scope.md) owns accepted decisions; only
 [current work](docs/live-capture.md) owns the next work order and gate state.
+A pull request writes its own work-order row as it will read once merged; notes
+learned after a merge go into the
+[completion notes](docs/history/work-order-completions.md) (documentation-only
+route), not into the work order.
 Historical reviews and archived handoffs explain earlier decisions, not current
 assignments. Evidence E79–E84 from the former Framejacker PR #23 is now merged
 through SightCircuit PR #1. Use the current evidence catalog and check pending

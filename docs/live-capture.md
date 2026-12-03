@@ -26,6 +26,12 @@ stopping a step, or a change of gate state also updates `current_account` in
 `docs/status-data.json` in the same pull request (the current account in the
 README and the architecture overview is generated from it).
 
+**After a merge.** An implementation pull request writes its own row as it will
+read once merged. What is learned only afterwards (the merge, a later CI or
+ARM64 result, a follow-up's outcome that changes no assignment) goes into the
+[work-order completion notes](history/work-order-completions.md), not into
+this page.
+
 ### The mirror route (history)
 
 The mirror route's work order, kept as it stood when the camera display
@@ -423,7 +429,7 @@ each checked independently and run on ARM64 on demand before it is merged.
 | T2 | One current account of the system in the README and the architecture overview, as blocks the status generator writes and checks (item 1) | none | Done in the cloud (#159) |
 | T3 | The minimal decoder contract as its own parallel CI job on the no-skip runner, with nothing dropped from the suite (item 3) | T1 merged (same workflow files) | Done in the cloud (#160) |
 | T4 | Table-test the HUD report decisions, keeping one full-path success, one full-path failure and the real-time tests (item 4) | none | Not started |
-| T5 | Fewer work-order updates that trigger the full suite: a proposal first, as a draft pull request, before any content moves (item 6) | T1 merged (same workflow files) | Not started |
+| T5 | Fewer work-order updates that trigger the full suite: a proposal first, as a draft pull request, before any content moves (item 6) | T1 merged (same workflow files) | Done in the cloud (#162) |
 
 ### Implementation and evidence reconciliation
 
