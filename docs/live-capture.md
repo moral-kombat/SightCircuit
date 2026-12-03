@@ -401,6 +401,27 @@ moves in steps.
 7. The acceptance numbers are settled when the work order's rows are restated
    (B6), after L-D1b has shown the region. "Settle them later (Recommended)".
 
+### Engineering assessment work order (lane T, adopted 2026-12-03)
+
+Five improvements from the draft engineering assessment of 2026-12-02 (pull
+request #155, `docs/history/2026-12-02-engineering-assessment.md` on its
+branch). The coordinator listed the assessment's items 1, 3, 4, 5 and 6 and
+gave an order (5 first, then 1, then 3, 4 and 6); the owner answered, in the
+coordinator's session on 2026-12-03: "Do all of them in your prio". The
+assessment's item 7 was done in #156; its item 2 goes into the evidence
+write-up. Cloud items only: none touches a gate, a notice, a contract or a
+device procedure, and none changes the teardown check's pinned commit. One
+reviewed pull request each, in this order, each from the then-current main,
+each checked independently and run on ARM64 on demand before it is merged.
+
+| Item | Work (the assessment's item) | Depends on | Status |
+| --- | --- | --- | --- |
+| T1 | Publish per-module timings from both budgeted CI runs as artifacts, also when a run fails or goes over budget, with a documented way to compare two runs (item 5) | none | In review |
+| T2 | One current account of the system in the README and the architecture overview, as blocks the status generator writes and checks (item 1) | none | Not started |
+| T3 | The minimal decoder contract as its own parallel CI job on the no-skip runner, with nothing dropped from the suite (item 3) | T1 merged (same workflow files) | Not started |
+| T4 | Table-test the HUD report decisions, keeping one full-path success, one full-path failure and the real-time tests (item 4) | none | Not started |
+| T5 | Fewer work-order updates that trigger the full suite: a proposal first, as a draft pull request, before any content moves (item 6) | T1 merged (same workflow files) | Not started |
+
 ### Implementation and evidence reconciliation
 
 The checkout already contains packages A–H, the mirror session tokens and

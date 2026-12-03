@@ -152,6 +152,24 @@ class NoSkipLists(unittest.TestCase):
             with self.subTest(module=module):
                 self.assertTrue((ROOT / module).is_file(), f"{module} is pinned in check-jobs.yml but absent")
 
+    def test_both_budgeted_runs_write_their_module_times_and_upload_them_whatever_the_result(self):
+        # Lane T1: a reviewer can compare two runs' module times; a failed or over-budget run is the one that matters.
+        text = (WORKFLOWS / "check-jobs.yml").read_text().split("\njobs:\n", 1)[1]
+        native, rest = text.split("\n  replay:\n", 1)
+        replay = rest.split("\n  replay-pacing:\n", 1)[0]
+        for job, section in (("native", native), ("replay", replay)):
+            with self.subTest(job=job):
+                steps = re.split(r"(?m)^      - ", section)
+                (run,) = [number for number, step in enumerate(steps) if "--budget tests/time_budget.json" in step]
+                self.assertIn(f"--durations test-durations/{job}.json", steps[run])
+                uploads = [number for number, step in enumerate(steps)
+                           if "actions/upload-artifact@" in step and f"path: test-durations/{job}.json" in step]
+                self.assertEqual(len(uploads), 1, f"the {job} job does not upload its module times once")
+                upload = steps[uploads[0]]
+                self.assertGreater(uploads[0], run)
+                self.assertIn("if: always()", upload)
+                self.assertIn(f"name: test-durations-${{{{ inputs.runner }}}}-{job}-${{{{ github.sha }}}}", upload)
+
     def test_the_core_file_abort_proof_runs_alone_before_the_suite_and_cannot_skip(self):
         # tests/test_coredump_abort.py proves nothing after any test applied the protection in the same interpreter
         # (the hard core limit is then 0): it must run first, alone, with a core pattern it can see and an unlimited
