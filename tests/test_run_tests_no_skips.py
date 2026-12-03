@@ -209,6 +209,25 @@ class NoSkipRunner(unittest.TestCase):
                 self.assertNotIn(f"{self.clean[:-3]} took", output)  # Under its ceiling, listed or default.
                 self.assertIn("\nOK", output)  # The tests themselves passed; the budget failed the run.
 
+    def test_the_durations_are_written_when_a_test_fails_and_when_the_budget_is_exceeded(self):
+        # CI uploads this file with if: always(), so that a failed or over-budget run still leaves its module times.
+        slow = self.slow_module()
+        failing = f"test_nsk_failing_{uuid.uuid4().hex[:8]}.py"
+        (self.tests_dir / failing).write_text(FAILING)
+        self.written.append(failing)
+        for name, budget in (("a failing test", self.budget_file()),
+                             ("over budget", self.budget_file(modules={slow: 0.01}))):
+            with self.subTest(case=name):
+                path = self.tests_dir / f"durations-{uuid.uuid4().hex[:8]}.json"
+                stream = io.StringIO()
+                code = runner.run([f"tests/{self.clean}"], all_tests=True, tests_dir=self.tests_dir, stream=stream,
+                                  durations=str(path), budget=budget)
+                self.assertEqual(code, 1, stream.getvalue())
+                modules = json.loads(path.read_text())["modules"]
+                self.assertEqual(set(modules), {self.clean[:-3], self.skipping[:-3], slow, failing[:-3]})
+        workflow = (ROOT / ".github/workflows/check-jobs.yml").read_text()
+        self.assertEqual(workflow.count("--all --budget tests/time_budget.json --durations test-durations/"), 2)
+
     def test_the_total_is_enforced_too(self):
         slow = self.slow_module()
         stream = io.StringIO()

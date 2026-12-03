@@ -144,6 +144,31 @@ The runner is the suite's entry point and does two more things there:
   the agent runner honours an inherited ignore by design (see its
   `Interruption` class), and a suite started under `nohup` would see its
   SIGHUP subtests fail for that reason.
+- CI keeps both budgeted runs' module times (work-order lane T, T1). Each
+  writes its `--durations` file (`test-durations/native.json` in the native
+  job, `test-durations/replay.json` in the replay job) and uploads it as an
+  artifact named `test-durations-<runner>-<job>-<commit>`, for example
+  `test-durations-ubuntu-24.04-arm-replay-<full commit hash>`: the runner
+  label names the architecture (`ubuntu-24.04` is x86_64,
+  `ubuntu-24.04-arm` ARM64), the job which run it was, and the commit the
+  revision GitHub ran (`github.sha`: the pushed commit on a main push; on a
+  pull request, the merge commit GitHub tested, not the branch head, which
+  the run's page names). The upload runs also when the suite failed or went over budget
+  (`if: always()`): the runner writes the file after the tests and before
+  it decides the exit code, so a failing or over-budget run still has it
+  (`tests/test_run_tests_no_skips.py` checks both cases, and
+  `tests/test_workflows.py` that both runs write and upload it). Only a run
+  killed outright (a crash of the interpreter, the job's timeout) leaves
+  none. The artifacts are on the workflow run's page under "Artifacts", or
+  `gh run download <run id> --name test-durations-<runner>-<job>-<commit>`
+  fetches one. To see which modules grew most from one run (`old.json`) to
+  another (`new.json`), largest growth first, as seconds more, seconds now
+  and the module (a module new in the later run counts all its time as
+  growth):
+
+  ```bash
+  jq -r --slurpfile old old.json '.modules | to_entries | map((.value.seconds - ($old[0].modules[.key].seconds // 0)) as $grew | [$grew, .value.seconds, .key]) | sort_by(-.[0]) | .[:15][] | "\(.[0] * 1000 | round / 1000)\t\(.[1])\t\(.[2])"' new.json
+  ```
 
 ### Cancellation test root cause (2026-11-07)
 

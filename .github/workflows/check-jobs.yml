@@ -182,7 +182,8 @@ jobs:
           python3 scripts/run_tests_no_skips.py tests/test_coredump_abort.py
       - name: Run the dependency-free suite once; the modules built above may not skip
         run: |
-          python3 scripts/run_tests_no_skips.py --all --budget tests/time_budget.json \
+          mkdir -p test-durations
+          python3 scripts/run_tests_no_skips.py --all --budget tests/time_budget.json --durations test-durations/native.json \
             tests/test_overlay_bridge.py tests/test_capture_supervisor.py tests/test_capture_gpu_check.py \
             tests/test_shm_capture_check.py tests/test_mirror_check.py tests/test_capture_publication.py \
             tests/test_capture_import.py tests/test_capture_gpu_resources.py tests/test_capture_provider.py \
@@ -193,6 +194,13 @@ jobs:
             tests/test_camera_contract.py tests/test_camera_export_reader.py tests/test_camera_helper_source.py \
             tests/test_camera_marks.py tests/test_fixed_hud_runtime.py tests/test_observed_frame_client.py \
             tests/test_presence_watcher_native.py
+      - name: Upload the dependency-free suite's module times (also when the suite failed or went over budget)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-durations-${{ inputs.runner }}-native-${{ github.sha }}
+          path: test-durations/native.json
+          if-no-files-found: warn
 
   replay:
     # The decoder-only and the full replay-window environments, each exercised
@@ -229,7 +237,8 @@ jobs:
             --report evaluation-report.json > /dev/null
       - name: Run the suite once; detector, pipeline, replay, mirror-recognition and seed tests may not skip
         run: |
-          .venv-replay/bin/python scripts/run_tests_no_skips.py --all --budget tests/time_budget.json \
+          mkdir -p test-durations
+          .venv-replay/bin/python scripts/run_tests_no_skips.py --all --budget tests/time_budget.json --durations test-durations/replay.json \
             tests/test_detection.py tests/test_evaluation.py \
             tests/test_pipeline.py tests/test_playback_clock.py tests/test_replay_source.py tests/test_mirror_recognize.py \
             tests/test_replay_window.py tests/test_overlay_bridge.py tests/test_visibility_cycle.py tests/test_live_pipeline.py \
@@ -256,6 +265,13 @@ jobs:
             tests/test_hud_box_panel.py tests/test_hud_camera_boxes.py tests/test_box_panel_bridge.py \
             tests/test_camera_hud_stage_panel.py tests/test_synthetic_picture.py tests/test_display_window.py \
             tests/test_paired_window.py tests/test_synthetic_targets.py
+      - name: Upload the replay suite's module times (also when the suite failed or went over budget)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-durations-${{ inputs.runner }}-replay-${{ github.sha }}
+          path: test-durations/replay.json
+          if-no-files-found: warn
       - name: Verify links, compatibility anchors and generated summaries
         run: |
           python scripts/check_docs.py
