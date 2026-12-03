@@ -24,6 +24,7 @@ import shutil
 import signal
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -250,6 +251,8 @@ class CameraExportTests(unittest.TestCase):
             raise AssertionError(result.stdout + result.stderr)
         cls.binary = Path(cls.build.name) / "sightcircuit-camera-helper-fake"
         cls.vulkan_warmup = cls.warm_software_vulkan()
+        if cls.vulkan_warmup is not None:  # One line in every log that ran it: how long the first load took here.
+            print(f"software Vulkan warm-up: {cls.vulkan_warmup}", file=sys.stderr, flush=True)
 
     # The software Vulkan driver's first load on a fresh runner (lavapipe and its LLVM, installed by the job just
     # before) is paid once, here, before any judged run. Twice (x86_64 on 2026-12-02, ARM64 on 2026-12-03) the
@@ -721,6 +724,8 @@ class CameraExportTests(unittest.TestCase):
                     self.final(records)
                 message = str(caught.exception)
                 for part in ("0 final records", "exit code 124", "end reason watchdog", "stderr tail"):
+                    self.assertIn(part, message)
+                for part in ("end counts", "software Vulkan warm-up"):  # What a next sighting needs besides.
                     self.assertIn(part, message)
 
     def test_a_run_ended_by_a_signal_is_named_when_a_final_record_was_expected(self):
