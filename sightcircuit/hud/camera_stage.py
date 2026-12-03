@@ -83,7 +83,7 @@ from ..camera.presence import REASON_NOT_ARMED, STATUS_PRESENCE_ENDED, STATUS_WA
 from ..camera import region as regions
 from ..convert import to_bgr
 from ..detection import POC_THRESHOLD
-from ..frame import Detection
+from ..frame import Detection, Frame
 from ..gates import LIVE_CAMERA_INPUT
 from ..observed_frames import BRIDGE_COUNTS, MAX_ACKNOWLEDGEMENTS, ObservedFrameClient
 from ..overlay import BRIDGE_INPUT_POLL_NS, CLOSE_REPORT_FIELDS, bridge_ended_cleanly, rgba_from_bgr
@@ -868,6 +868,7 @@ class CameraHudStage:
         self._watch_armed = False  # ``_arm`` armed the watch and found it live.
         self._watch_refusal = None  # The stage's own word for a watch it would not run with (``WATCH_NOT_LIVE``, ...).
         self._nothing_launched = False  # The run ended while arming the watch: no bridge and no helper to clean up.
+        self.primed_seconds = None  # How long ``prime`` took, before anything was launched.
         self.on_frame = on_frame
         if type(directions) is not bool:
             raise ValueError("hud_camera_directions_invalid")
@@ -1056,6 +1057,47 @@ class CameraHudStage:
             raise ValueError("camera_hud_tile_size_mismatch")
         return width, height, rgba
 
+    # The blank frame ``prime`` sends down the path: the camera export's pixel format, larger than the processing size
+    # so that the resize is taken too.
+    PRIME_SIZE = (1280, 960)
+    PRIME_FAILED = "camera_path_prime_failed"
+
+    def prime(self):
+        """Pay the path's one-time costs before anything is launched; returns the seconds it took.
+
+        A blank frame goes through the library calls every camera frame makes
+        on this side: the path's conversion (``to_bgr``, or the region's
+        ``prepare``), the selection and the drawing (the packing that follows
+        uses nothing they have not loaded). NumPy and OpenCV are imported
+        inside those functions, so their first use loads
+        the libraries, with the interpreter lock held: on a cold host that was
+        seconds, nothing read the helper's stream or the watcher's heartbeats
+        meanwhile, and the run ended (2026-12-03). Here no helper, bridge or
+        watcher is running yet. The stage's own ``convert`` and detector are
+        not called (they see camera frames only); the detector's first
+        inference releases the lock in both runtimes, so it delays the first
+        result and stops nothing. Nothing is shown, saved, sent or counted: no
+        sink, client, ledger, count or timing is touched.
+        """
+        started = time.monotonic()
+        width, height = self.PRIME_SIZE
+        frame = Frame(bytes(width * height * 3), camera_contract.FOURCC, width, height, width * 3, "prime", 0,
+                      time.monotonic_ns())
+        if self.prepares:
+            image, mapping = regions.prepare(frame, self.region)
+        else:
+            image, mapping = to_bgr(frame), None
+        if self.boxed:
+            drawn = draw_boxes(camera_boxes([], mapping, self.config, threshold=self.threshold,
+                                            alignment=self.alignment).boxes, self.config)
+        else:
+            shape = image.shape if mapping is None else (mapping.space[1], mapping.space[0])
+            drawn = draw_tile(camera_rows([], shape, self.config, threshold=self.threshold,
+                                          directions=self.directions, orientation=self.orientation), self.config)
+        if drawn is None:
+            raise ValueError("camera_hud_prime_draw_failed")
+        return time.monotonic() - started
+
     def open(self):
         self.client.start()
         self.run_start_ns = time.monotonic_ns()
@@ -1218,6 +1260,15 @@ class CameraHudStage:
                 raise ValueError("camera_hud_presence_stop_mismatch")
             stop = watch.stop
         self._ran = True
+        try:  # Before the record is checked and before anything is launched (``prime``).
+            self.primed_seconds = self.prime()
+        except Exception as error:  # Nothing was launched and the record is not spent: an error by name.
+            self.failure = error
+            self.client.withdraw()
+            self.close()
+            self._nothing_launched = True
+            self.status, self.reason = "error", self.PRIME_FAILED
+            return self.report()
         real_output = self.client.validation_only is not True  # Fixed at the client's construction.
         if real_output:
             # The output site asks this before it consumes the record, so a wrong helper or an unbounded

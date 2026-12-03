@@ -1534,6 +1534,40 @@ class CameraHudStageTests(StageCase):
                 self.assertEqual(row["intervals"], [{"start_ms": 1000.0, "end_ms": 2300.0},
                                                     {"start_ms": 2500.0, "end_ms": 3400.0}])
 
+    def test_prime_pays_the_first_use_and_touches_nothing_it_could_show_count_or_send(self):
+        # ``prime`` sends a blank frame through the library calls of this side's path before anything is launched:
+        # the conversion (or the region) and the drawing. It must leave no trace a run reports: no
+        # result, count, timing, ledger entry or acknowledgement; the client is not started; and neither the stage's
+        # own conversion nor its detector sees it (they see camera frames only).
+        from sightcircuit.hud.camera_stage import CameraHudStage
+        from sightcircuit.convert import to_bgr
+        detector = ScriptedDetector()
+        client = self.client(validation_only=True)
+        converted = []
+        stage = CameraHudStage(CameraHelperSource(self.binary, self.LIMITS, confirmed=True), detector, client,
+                               convert=lambda frame: converted.append(frame) or to_bgr(frame), **self.STAGE_OPTIONS)
+        seconds = stage.prime()
+        self.assertGreater(seconds, 0)
+        self.assertEqual(detector.called_ns, [])
+        self.assertEqual(set(stage.counts.values()), {0})
+        self.assertEqual((stage._queued, stage.ledger.spells, stage._rendered, stage.first_frame_id), ({}, {}, None, None))
+        self.assertEqual({name: sample.report()["count"] for name, sample in stage.steps.items()},
+                         dict.fromkeys(stage.steps, 0))
+        self.assertIsNone(client.process)  # The bridge was not started.
+        self.assertEqual((stage.source.status, converted), ("not_started", []))
+
+    def test_a_prime_that_fails_launches_nothing_and_ends_by_name(self):
+        # A path that cannot take a frame fails before anything is launched and before the record is checked: the
+        # run is an error by name, nothing to clean up, and the stage's report says so.
+        from sightcircuit.hud import camera_stage
+        with mock.patch.object(camera_stage, "draw_tile", side_effect=RuntimeError("renderer_broken")), \
+                mock.patch.object(camera_stage, "draw_boxes", side_effect=RuntimeError("renderer_broken")):
+            report = self.stage().run()
+        self.assertEqual((report["status"], report["reason"]), ("error", "camera_path_prime_failed"))
+        self.assertEqual(self.source.status, "not_started")
+        self.assertIsNone(self.the_stage.client.process)  # The bridge was not started.
+        self.assertEqual(report["frames"]["sent"], 0)
+
     def test_the_display_ledger_books_only_what_the_bridge_said_was_up(self):
         from sightcircuit.hud.camera_stage import MAX_SPELLS, DisplayLedger
         second = 1_000_000_000

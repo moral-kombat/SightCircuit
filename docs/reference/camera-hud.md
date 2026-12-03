@@ -559,6 +559,32 @@ run stays the bounded recognition without display. Both sites take only a
 the mirror's HUD mode and `require_synthetic` are unchanged and never consult
 a record.
 
+Before any of that, `CameraHudStage.run` pays the path's one-time costs
+(`prime`, since 2026-12-03): a blank frame of the camera export's format
+(1280 by 960) goes through the library calls every camera frame makes on this
+side, the conversion or the region's preparation, the selection and the
+drawing. Nothing is shown, saved, sent or counted, no helper, bridge
+or watcher is running yet, and neither the stage's own conversion nor its
+detector sees that frame. Until then a first
+use paid inside the first frame: on a freshly restarted host the validation's
+first pass spent 6.9 s on its first frame, and as OpenCV and NumPy are imported
+inside the functions that frame calls, the interpreter lock was held for
+seconds while their libraries loaded. Nothing read the helper's stream or the
+watcher's heartbeats meanwhile, so the run ended on the helper's two-second
+rule (`consumer_stalled`) or, holding the lock three seconds or more, on the
+watch's heartbeat (`presence_watch_lost`). A prime that fails ends the run
+`error`, `camera_path_prime_failed`, before the record is checked and with
+nothing launched. In a device run the detector is built (and NumPy, OpenCV and its runtime
+imported) before the stage as before; `prime` adds the first use of the
+conversion or region and of the drawing, so the wait between the operator's
+confirmation and the camera's start grows by the time they take (tens of
+milliseconds on a warm host, more on a cold one). The detector's first
+inference is not primed: both runtimes release the interpreter lock during it
+(a thread ticking every 5 ms waited at most 5 ms during OpenCV DNN's first
+83 ms and 9 ms during ONNX Runtime's first 181 ms), so it delays the first
+result and stops nothing. The helper's first conversion is native and stays
+in the helper, bounded by its own watchdog.
+
 `RunScope.report()` gives identifiers and format metadata only, for a
 command's report: the requested and the recorded step and source, the run
 id, the revision, the manifest digest, the deadline, the bound, the approval

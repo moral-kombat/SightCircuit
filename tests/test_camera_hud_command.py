@@ -1087,6 +1087,50 @@ class ValidateTests(unittest.TestCase):
         # of the three camera parts is among its failures.
         self.assertEqual([reason for reason in camera_hud.failed_parts(report) if reason.startswith("camera")], [])
 
+    def test_a_camera_run_survives_a_first_use_that_holds_the_interpreter_lock(self):
+        # ``run_camera`` as a device run uses it: ended by the helper's own bound (no ``pipeline_frames``) and holding
+        # its presence watch (on the stand-in). Its first frame's first use of OpenCV holds the interpreter lock for
+        # five seconds, as on a cold host: at 357b45b nothing read the helper's stream or the watcher's heartbeats
+        # meanwhile, and the run ended on the watch's three-second heartbeat (``presence_watch_lost``) with nothing
+        # sent, or, without a watch, on the helper's two-second rule. Now the stage pays it in ``prime``, before the
+        # helper, the bridge or the watcher is launched, and the run is clean.
+        from tests.first_use import slow_first_use
+        with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as watcher, \
+                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}), slow_first_use(5) as cv2_first_use:
+            started = time.monotonic()
+            report = camera_hud.run_camera({"fps": 5, "max_seconds": 20, "max_frames": 30},
+                                           presence_watcher=camera_hud.presence_standin.install(watcher),
+                                           helper=self.helper, detector_factory=camera_hud.ValidationDetector,
+                                           confirmed=True, validation_only=True,
+                                           extra_args=camera_hud.VALIDATION_HELPER_ARGS, target_label="bottle",
+                                           mode="validate")
+        self.assertTrue(cv2_first_use.held)
+        self.assertEqual((report["status"], report["reason"], report["source"]["status"], report["source"]["end_reason"]),
+                         ("completed", "max_frames", "completed", "max_frames"), described({}, [report]))
+        self.assertEqual((report["frames"]["sent"], report["frames"]["acknowledged_presented"]), (30, 30))
+        self.assertIs(report["presence_watch"]["armed"], True)
+        self.assertLess(report["timings"]["processing_ms"]["max"], 2000)  # The first frame no longer paid it.
+        self.assertGreater(time.monotonic() - started, 5)  # It was paid, before the launch.
+
+    def test_the_first_pass_survives_a_first_use_that_holds_the_interpreter_lock(self):
+        # The cold first run of 2026-12-03 at 357b45b: the strip's pass, the validation's first, met OpenCV's first use
+        # in its first frame; it held the interpreter lock for seconds, the helper's stream went unread and the pass
+        # ended ``consumer_stalled`` (``camera_path_failed``). Here that first use holds the lock for five seconds:
+        # the stage pays it in ``prime``, before anything is launched, and every camera part passes. The synthetic
+        # runs are stubbed and the windows stood in; only the camera parts are this test's.
+        from tests.first_use import slow_first_use
+        not_run = {"status": "error", "reason": "not_run"}
+        with slow_first_use(5) as cv2_first_use, \
+                mock.patch.object(camera_hud, "run_synthetic_rows", return_value=not_run), window_parts(), \
+                kept_camera_passes() as passes:
+            report = camera_hud.validate(self.helper)
+        self.assertTrue(cv2_first_use.held)
+        for name in ("camera", "camera_panel", "camera_end"):
+            with self.subTest(part=name):
+                self.assertIs(report[name]["ok"], True, described(report, passes))
+                self.assertLess(report[name]["processing_ms_max"], 2000, described(report, passes))
+        self.assertEqual([reason for reason in camera_hud.failed_parts(report) if reason.startswith("camera")], [])
+
     def test_only_the_validation_may_end_a_camera_run_on_the_stages_progress(self):
         # A device run ends on the helper's bound, as before: naming ``pipeline_frames`` is refused before anything.
         with mock.patch.object(camera_hud, "CameraHelperSource", side_effect=AssertionError("built")) as built:
