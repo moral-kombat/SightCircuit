@@ -267,8 +267,9 @@ VALIDATION_BLOCKS = {
                      "ok"),
     # The strip once more, ended by the helper's own bound as a device run ends: judged on that end.
     "camera_end": ("status", "reason", "bridge_mode", "end_reason", "helper_exit_code", "export_status",
-                   "export_signal", "frames_exported", "frames_emitted", "frames_sent", "presence_armed",
-                   "source_cleanup_ok", "bridge_cleanup_ok", *PASS_COUNTS, "ok"),
+                   "export_signal", "termination_requested", "termination_forced", "frames_exported",
+                   "frames_emitted", "frames_sent", "presence_armed", "source_cleanup_ok", "bridge_cleanup_ok",
+                   *PASS_COUNTS, "ok"),
     # The watch ending a displayed run: the watcher stand-in's standby signal, the end by name and the hide's times.
     "presence_end": ("status", "reason", "bridge_mode", "watcher", "armed", "ended_run", "ending_signal", "frames_sent",
                      "hide_written_after_signal_ms", "bridge_hide_after_signal_ms", "tile_already_down",
@@ -836,17 +837,22 @@ def end_part(bounded):
 
     ``ok`` only when the run ended as a device run ends: ``completed`` with
     ``max_frames``, the source ``completed`` on the helper's own ``max_frames``
-    end, the helper exiting 0 with no signal (a requested stop ends
-    ``stop_signal`` with exit 130 and the export ``stopped``; a forced one
-    with a signal or another exit), the export ``exported`` with exactly
-    ``VALIDATION_END_LIMITS['max_frames']`` frames, the cleanup good and the
-    watch armed. Frames sent are reported, not required.
+    end, the helper exiting 0 with no signal, its supervision saying the
+    termination was neither requested nor forced (``source.export.supervision``),
+    the export ``exported`` with exactly ``VALIDATION_END_LIMITS['max_frames']``
+    frames, the cleanup good and the watch armed. Each condition is its own:
+    the part's table test spoils each alone. Frames sent are reported, not
+    required: on a slow start the pass may send none and still pass, as it is
+    judged on how it ended.
     """
     frames, cleanup, source = bounded.get("frames") or {}, bounded.get("cleanup") or {}, bounded.get("source") or {}
     export = source.get("export") or {}
+    supervision = export.get("supervision") or {}
     part = {"status": bounded["status"], "reason": bounded["reason"], "bridge_mode": bounded.get("bridge_mode"),
             "end_reason": source.get("end_reason"), "helper_exit_code": source.get("helper_exit_code"),
             "export_status": export.get("status"), "export_signal": export.get("signal"),
+            "termination_requested": supervision.get("worker_termination_requested"),
+            "termination_forced": supervision.get("worker_forced_termination"),
             "frames_exported": export.get("frames_read"), "frames_emitted": source.get("frames_emitted"),
             "frames_sent": frames.get("sent"), "presence_armed": (bounded.get("presence_watch") or {}).get("armed"),
             "source_cleanup_ok": cleanup.get("source_ok"), "bridge_cleanup_ok": cleanup.get("bridge_ok"),
@@ -854,6 +860,7 @@ def end_part(bounded):
     part["ok"] = ((bounded["status"], bounded["reason"]) == ("completed", "max_frames")
                   and source.get("status") == "completed" and part["end_reason"] == "max_frames"
                   and part["helper_exit_code"] == 0 and part["export_signal"] is None
+                  and part["termination_requested"] is False and part["termination_forced"] is False
                   and part["export_status"] == "exported"
                   and part["frames_exported"] == VALIDATION_END_LIMITS["max_frames"]
                   and cleanup.get("ok") is True and bounded.get("validation_only") is True
@@ -957,7 +964,7 @@ def validate(helper=None, bridge=None):
             tempfile.TemporaryDirectory(prefix="sightcircuit-camera-hud-watcher-") as watcher_directory:
         os.environ["XDG_RUNTIME_DIR"] = runtime_directory
         # The presence watcher needs a running SteamVR, which a validation has not: its stand-in speaks the
-        # watcher's protocol and nothing else (``presence_standin``). Both camera passes run with the watch armed.
+        # watcher's protocol and nothing else (``presence_standin``). Every camera pass runs with the watch armed.
         standin = presence_standin.install(watcher_directory)
         common = dict(helper=helper, bridge=bridge, detector_factory=ValidationDetector, confirmed=True,
                       validation_only=True, extra_args=VALIDATION_HELPER_ARGS, target_label="bottle", mode="validate")

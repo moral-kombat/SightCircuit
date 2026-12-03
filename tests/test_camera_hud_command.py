@@ -932,11 +932,13 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(ends, [(True, False, 130), (True, False, 130), (False, False, 0)])
         ended = report["camera_end"]
         self.assertEqual({name: ended[name] for name in ("status", "reason", "end_reason", "helper_exit_code",
-                                                         "export_status", "export_signal", "frames_exported",
+                                                         "export_status", "export_signal", "termination_requested",
+                                                         "termination_forced", "frames_exported",
                                                          "presence_armed", "source_cleanup_ok", "bridge_cleanup_ok",
                                                          "ok")},
                          {"status": "completed", "reason": "max_frames", "end_reason": "max_frames",
                           "helper_exit_code": 0, "export_status": "exported", "export_signal": None,
+                          "termination_requested": False, "termination_forced": False,
                           "frames_exported": camera_hud.VALIDATION_END_LIMITS["max_frames"], "presence_armed": True,
                           "source_cleanup_ok": True, "bridge_cleanup_ok": True, "ok": True})
         # Each camera part says what its pass processed, dropped and took at most.
@@ -1091,6 +1093,63 @@ class ValidateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "camera_hud_pipeline_frames_validation_only"):
                 camera_hud.run_camera(camera_hud.VALIDATION_LIMITS, helper=self.helper, pipeline_frames=6)
         built.assert_not_called()
+
+    def test_validate_fails_by_its_own_name_when_the_end_pass_does_not_end_on_the_helpers_bound(self):
+        # The pass the helper's bound ends (``camera_end``) fails the validation by its own name: one validation
+        # with that pass's report spoiled after its run (it ended on a requested stop) is ``validation_failed``,
+        # ``camera_end_failed``, exit code 1, every other part untouched. The pass's own report, kept from that run
+        # before it was spoiled, then goes through ``end_part`` as it came (it passes) and with each of the part's
+        # conditions broken alone (each fails), so no condition stands without a test.
+        run_camera, kept = camera_hud.run_camera, []
+
+        def camera(limits, **options):
+            report = run_camera(limits, **options)
+            if limits is camera_hud.VALIDATION_END_LIMITS:
+                kept.append(copy.deepcopy(report))
+                report["source"].update(status="stopped", end_reason="stop_signal")
+            return report
+        with mock.patch.object(camera_hud, "run_camera", camera), window_parts():
+            report = camera_hud.validate(self.helper)
+        self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
+                         ("validation_failed", "camera_end_failed", 1), described(report))
+        self.assertEqual({name: report[name]["ok"] for name in ("camera", "camera_panel", "camera_end", "presence_end",
+                                                                "synthetic_rows", "synthetic_boxes",
+                                                                "synthetic_targets", "synthetic_picture")},
+                         {"camera": True, "camera_panel": True, "camera_end": False, "presence_end": True,
+                          "synthetic_rows": True, "synthetic_boxes": True, "synthetic_targets": True,
+                          "synthetic_picture": True})
+        self.assertEqual(camera_hud.failed_parts(report), ["camera_end_failed"])
+        camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
+        bounded, = kept
+        self.assertIs(camera_hud.end_part(copy.deepcopy(bounded))["ok"], True)  # As it came, the pass passes.
+
+        def source(**fields):
+            return lambda report: report["source"].update(fields)
+
+        def export(**fields):
+            return lambda report: report["source"]["export"].update(fields)
+
+        def supervision(**fields):
+            return lambda report: report["source"]["export"]["supervision"].update(fields)
+        for name, change in (
+                ("ended on a deadline", lambda report: report.update(reason="seconds")),
+                ("not completed", lambda report: report.update(status="stopped")),
+                ("the source not completed", source(status="stopped")),
+                ("the helper's end packet another reason", source(end_reason="stop_signal")),
+                # A helper that exits non-zero after a full run (the reviewer's probe): only the exit code says so.
+                ("the helper exiting 3", source(helper_exit_code=3)),
+                ("a signal", export(signal="SIGTERM")),
+                ("the export not exported", export(status="stopped")),
+                ("five frames exported", export(frames_read=5)),
+                ("the termination requested", supervision(worker_termination_requested=True)),
+                ("the termination forced", supervision(worker_forced_termination=True)),
+                ("the cleanup not confirmed", lambda report: report["cleanup"].update(ok=False)),
+                ("not validation only", lambda report: report.update(validation_only=False)),
+                ("the watch not armed", lambda report: report["presence_watch"].update(armed=False))):
+            changed = copy.deepcopy(bounded)
+            change(changed)
+            with self.subTest(broken=name):
+                self.assertIs(camera_hud.end_part(changed)["ok"], False)
 
     def test_validate_refuses_any_helper_that_does_not_describe_itself_as_the_fake(self):
         os.makedirs(self.directory.name + "/stand-in", exist_ok=True)

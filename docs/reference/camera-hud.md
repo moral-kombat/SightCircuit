@@ -752,8 +752,9 @@ three cloud sessions; what stalled those first frames is not shown. Because thos
 device run ends, one more strip pass does (`camera_end`): its helper is bounded at six frames (20 s only the
 backstop, so a slow start cannot make it a deadline end), and the part is judged on that end, not on frames
 shown: `completed` with `max_frames`, the helper's end packet `max_frames`, exit 0 with no signal, the export
-`exported` with exactly six frames, the cleanup good and the watch armed, else `camera_end_failed`; the frames
-it sent are reported, not required. Each camera part (`camera`, `camera_panel`, `camera_end`) also carries its
+`exported` with exactly six frames, its supervision saying the termination was neither requested nor forced,
+the cleanup good and the watch armed, else `camera_end_failed`. The frames it sent are reported, not required:
+on a slow start it may send none and still pass, by design, as it is judged on how it ended. Each camera part (`camera`, `camera_panel`, `camera_end`) also carries its
 pass's `frames_processed`, `stale_inputs_skipped`, `stale_results_skipped` and `processing_ms_max`, so a failed
 part says how far its pass got. A pass that hangs now takes longer to be ended: the helper's launch deadline
 follows its 20 s bound (30 s, against 13 s at the old 3 s bound) and the watcher stand-in's bound likewise (40 s
@@ -928,7 +929,7 @@ reason `stop_button`, exit code 1; `command.confirmation` is
 to `--window`, which needs `--report` and takes no `--cue`, `--key-marks` or
 `--mark-labels`. `--validate` runs the five flows offscreen
 (`window_boxes`, `window_l_d4`, `window_l_d5`, `window_canary`,
-`window_targets`; validation schema 7): each
+`window_targets`; validation schema 8): each
 window's worker runs on the validation bridge, the camera flows with the fake
 helper and the presence stand-in, and a part passes when the run completed
 from the window's Start with every answer and cue recorded and the watch
