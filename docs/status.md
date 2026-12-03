@@ -531,7 +531,8 @@ python3 scripts/generate_status.py
 python3 scripts/generate_status.py --check
 ```
 
-The generator updates this file, the evidence catalog and the marked architecture progress block.
+The generator updates this file, the evidence catalog, the marked architecture progress block and the
+current account in the README and the architecture overview.
 [Live capture](live-capture.md) owns next tasks; the
 [documentation plan](documentation-plan.md) owns maintenance conventions.
 <!-- END status-summary -->

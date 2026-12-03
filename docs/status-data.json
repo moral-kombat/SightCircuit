@@ -245,5 +245,21 @@
         "Gaussian splat reconstruction and viewing"
       ]
     }
-  ]
+  ],
+  "current_account": {
+    "reviewed": "2026-12-03",
+    "active_input": "the left passthrough camera, read through the Arcturus SDK by the camera helper in bounded runs that save no image. The SteamVR mirror, the earlier input, is kept as a diagnostic route only.",
+    "display": "boxes and names on the box panel, a transparent panel fixed in the middle of the view (layout `head-fixed-box-panel-v1`), drawn by the overlay bridge; each box expires one second after its camera frame.",
+    "last_device_outcome": {
+      "evidence": "E109",
+      "date": "2026-11-28",
+      "summary": "the first camera boxes, shown outside the acceptance order and counting toward no acceptance row. A box overlapped the bottle, above its place, for the run's 30 seconds, and SteamVR's compositor crashed as the bridge disconnected at the end. Recorded from the Frame project manager's reports; nothing in it was verified from the cloud."
+    },
+    "open_rows": [
+      "G8",
+      "G9",
+      "G10"
+    ],
+    "stopped": "camera runs and every displayed step, with or without the camera, since 2026-11-28, until the owner reopens them. The owner has reopened one run only, the teardown check (30 seconds of synthetic boxes, no camera), which has not run yet. Preparation that opens no camera and shows nothing is not stopped."
+  }
 }
