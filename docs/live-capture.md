@@ -429,7 +429,7 @@ each checked independently and run on ARM64 on demand before it is merged.
 | T1 | Publish per-module timings from both budgeted CI runs as artifacts, also when a run fails or goes over budget, with a documented way to compare two runs (item 5) | none | Done in the cloud (#158, merged 2026-12-03) |
 | T2 | One current account of the system in the README and the architecture overview, as blocks the status generator writes and checks (item 1) | none | Done in the cloud (#159) |
 | T3 | The minimal decoder contract as its own parallel CI job on the no-skip runner, with nothing dropped from the suite (item 3) | T1 merged (same workflow files) | Done in the cloud (#160) |
-| T4 | Table-test the HUD report decisions, keeping one full-path success, one full-path failure and the real-time tests (item 4) | none | Not started |
+| T4 | Table-test the HUD report decisions, keeping one full-path success, one full-path failure and the real-time tests (item 4) | none | Done in the cloud (#161) |
 | T5 | Fewer work-order updates that trigger the full suite: a proposal first, as a draft pull request, before any content moves (item 6) | T1 merged (same workflow files) | Done in the cloud (#162) |
 
 ### Implementation and evidence reconciliation
