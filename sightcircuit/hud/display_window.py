@@ -11,7 +11,10 @@ raises no bound. Its screens, one thing on each:
 2. The notices: every notice the terminal path prints, in full, each on a
    page of its own, with only the keyboard wording replaced
    (``confirmation.window_notice``); the last page adds what will happen and
-   the run's bounds. A page whose text does not fit scrolls, and its Next or
+   the run's bounds, and an earlier page whose notice says the bounds are
+   shown below (the helper's export notice, page 1 of a camera or paired
+   flow) shows the same bounds line under it (the owner, 2026-12-03). A page
+   whose text does not fit scrolls, and its Next or
    Start stays off until its end has been reached. Start can be pressed once
    the last page has been up a few seconds (counted down) and, with
    ``--hold-start``, once the Frame manager has released it. Pressing Start
@@ -117,6 +120,9 @@ TEXT_PAUSED = "The watch is paused while the headset is off. Press Headset back 
 # result page's words for each.
 TEXT_AFTER_REMOVAL = "The run asked you to take the headset off. Put it back on, then press Headset back on"
 TEXT_SCROLL = "Scroll to the end of the notice to go on"
+# A notice that says this of the run's bounds has them under it on its own page, not only on the last one (the owner's
+# answer of 2026-12-03: "Yes, show them (Recommended)"). The line is the one the last page and the terminal show.
+SHOWN_BELOW = "shown below"
 HOLD_POLL_MS = guidance.HOLD_POLL_MS
 
 
@@ -390,6 +396,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             text = config.notices[self.notice_index]
             if last:
                 text += "\n\n" + " ".join(flows.PLANS[config.flow]) + "\n\n" + config.bounds_prefix + config.bounds
+            elif SHOWN_BELOW in text:
+                text += "\n\n" + config.bounds_prefix + config.bounds
             self.notice_label.setText(text)
             self.notice_area.verticalScrollBar().setValue(0)
             self.notice_read = self.notice_scrolled = False

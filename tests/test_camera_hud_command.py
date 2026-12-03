@@ -771,10 +771,26 @@ class GuideAndTemplateTests(unittest.TestCase):
         self.assertEqual((g10["statistic"], g10["bound_ms"], g10["decided_by"], g10["max_ms"], g10["met"]),
                          ("maximum_over_the_60_s_window", 1000, "runs.camera_display_l_d4_l_d5.timings.input_age_ms.max",
                           None, None))
-        paths = [g10["decided_by"]]
-        for name, condition in list(conditions["b4_alignment_targets"].items())[1:]:
+        # The owner's answer of 2026-12-03, asked again corrected: the canary's "no freeze" (the panel's own picture) is
+        # at least 600 updates presented, none refused or unacknowledged, and the wearer's answer; the scheduled count and
+        # the replaced updates are reported beside it. Each condition's fields are pinned, so that the template cannot
+        # drift from rows L-D2 and G8 (a dropped or redirected field fails).
+        canary = "runs.canary_picture_l_d2."
+        no_freeze = dict(list(conditions["l_d2_canary_no_freeze"].items())[1:])
+        self.assertEqual({name: condition["decided_by"] for name, condition in no_freeze.items()}, {
+            "at_least_600_updates_presented": [canary + "updates.acknowledged_presented"],
+            "none_refused_or_unacknowledged": [canary + "updates.acknowledged_refused", canary + "updates.unacknowledged"],
+            "wearer_says_the_picture_stayed_solid": [canary + "window.final_answers",
+                                                     "wearer_observations.l_d2_canary.picture_solid"]})
+        presented = no_freeze["at_least_600_updates_presented"]
+        self.assertEqual((presented["minimum"], presented["reported_beside"]),
+                         (600, [canary + "updates.requested", canary + "updates.replaced", canary + "complete",
+                                canary + "command.exit_code"]))  # Stricter than the row: reported, not deciding.
+        paths = [g10["decided_by"], *presented["reported_beside"]]
+        fixed = {"decided_by", "minimum", "reported_beside"}  # What the template states; the rest is left to people.
+        for name, condition in [*list(conditions["b4_alignment_targets"].items())[1:], *no_freeze.items()]:
             paths += condition["decided_by"]
-            self.assertTrue(all(value is None for key, value in condition.items() if key != "decided_by"), name)
+            self.assertTrue(all(value is None for key, value in condition.items() if key not in fixed), name)
         for path in paths:
             with self.subTest(path=path):
                 node = template

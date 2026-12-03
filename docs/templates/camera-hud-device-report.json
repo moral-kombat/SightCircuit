@@ -1122,6 +1122,36 @@
     "stop_reason": null
   },
   "pass_conditions": {
+    "l_d2_canary_no_freeze": {
+      "accepted": "owner 2026-12-03, docs/poc-scope.md, 'How the canary's \"no freeze\" is judged' (asked again, corrected; 'At least 600 of 650'); no gate changes",
+      "at_least_600_updates_presented": {
+        "decided_by": [
+          "runs.canary_picture_l_d2.updates.acknowledged_presented"
+        ],
+        "minimum": 600,
+        "reported_beside": [
+          "runs.canary_picture_l_d2.updates.requested",
+          "runs.canary_picture_l_d2.updates.replaced",
+          "runs.canary_picture_l_d2.complete",
+          "runs.canary_picture_l_d2.command.exit_code"
+        ],
+        "met": null
+      },
+      "none_refused_or_unacknowledged": {
+        "decided_by": [
+          "runs.canary_picture_l_d2.updates.acknowledged_refused",
+          "runs.canary_picture_l_d2.updates.unacknowledged"
+        ],
+        "met": null
+      },
+      "wearer_says_the_picture_stayed_solid": {
+        "decided_by": [
+          "runs.canary_picture_l_d2.window.final_answers",
+          "wearer_observations.l_d2_canary.picture_solid"
+        ],
+        "met": null
+      }
+    },
     "b4_alignment_targets": {
       "accepted": "owner 2026-12-02, docs/poc-scope.md, 'The alignment step's pass conditions'; no gate changes",
       "targets_run_complete": {

@@ -1007,6 +1007,22 @@ class MainPairedTests(hud_tests.DeviceModeCase):
         (config,) = configs
         return config
 
+    def test_the_first_page_shows_both_runs_bounds_under_the_export_notice_that_says_they_are_below(self):
+        # The owner's answer of 2026-12-03 ("Yes, show them (Recommended)"): the export notice, the paired flows' first
+        # page, says its bounds are shown below; the paired bounds line (both runs, as the last page names them) is now
+        # under it. The camera run's part is its own limits, the display's its own bounds; the notices are unchanged.
+        from tests.test_display_window import notice_pages
+        for flow in (flows.FLOW_CANARY, flows.FLOW_TARGETS):
+            with self.subTest(flow=flow):
+                config = self.captured(flow)
+                camera = config.companion.config
+                self.assertIn(confirmation.camera_bounds(camera.limits, (camera.camera,)), config.bounds)
+                first, last = notice_pages(config)
+                self.assertIn(display_window.SHOWN_BELOW, config.notices[0])
+                self.assertEqual(first, config.notices[0] + "\n\n" + config.bounds_prefix + config.bounds)
+                self.assertTrue(last.endswith("\n\n" + config.bounds_prefix + config.bounds))
+                self.assertEqual(config.notices[0], confirmation.window_notice(contract.EXPORT_NOTICE, last=False))
+
     def test_both_flows_give_the_window_its_pages_its_companion_and_a_display_worker_without_the_camera(self):
         for flow, page, tail in ((flows.FLOW_CANARY, PICTURE_PAGE, PICTURE_TAIL),
                                  (flows.FLOW_TARGETS, TARGETS_PAGE, TARGETS_TAIL)):

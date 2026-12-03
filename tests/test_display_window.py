@@ -406,10 +406,10 @@ class WindowTests(unittest.TestCase):
         window = self.window(flows.FLOW_L_D4)
         self.assertEqual((window.phase, self.offered()), ("state", ["Colour, stable", "Something else"]))
         self.press(display_window.TEXT_COLOUR_STABLE)
+        # The export notice says its bounds are shown below: they are, under it (the owner, 2026-12-03).
         self.assertEqual((window.title.text(), window.notice_label.text(), self.offered()),
-                         ("Notice 1 of 2", confirmation.window_notice(contract.EXPORT_NOTICE, last=False),
-                          ["Cancel", "Next"]))
-        self.assertTrue(window.notice_label.text().endswith("Press Next to read the next page."))
+                         ("Notice 1 of 2", confirmation.window_notice(contract.EXPORT_NOTICE, last=False) +
+                          "\n\nBounds: 20 seconds, 5 updates a second, no camera.", ["Cancel", "Next"]))
         self.press(display_window.TEXT_NEXT)
         text = window.notice_label.text()
         self.assertTrue(text.startswith(confirmation.window_notice(confirmation.BOX_DISPLAY_NOTICE)))
@@ -425,6 +425,26 @@ class WindowTests(unittest.TestCase):
         (worker,) = FakeWorker.made
         self.assertEqual((worker.started, window.phase, window.started_ns), (True, "run", self.now))
         self.assertEqual(window.notices_shown, [1, 2])
+
+    def test_a_notice_that_says_its_bounds_are_shown_below_has_the_runs_bounds_under_it_on_its_own_page(self):
+        # The owner's answer of 2026-12-03 ("Yes, show them (Recommended)"): the camera flows' first page, the helper's
+        # export notice, says "within the frame and time bounds shown below"; the run's bounds line is now under it,
+        # the same line the last page shows and the terminal prints before the typed yes. The notices are unchanged.
+        prepared = camera_hud.validation_prepared(flows.FLOW_L_D4)
+        config = self.config(flows.FLOW_L_D4, real_finish=True)
+        self.assertEqual(config.bounds, prepared.bounds)
+        self.assertEqual(prepared.bounds, confirmation.camera_bounds(camera_hud.VALIDATION_WINDOW_LIMITS,
+                                                                      (camera_hud.camera_helper.LEFT_CAMERA,)))
+        self.assertEqual(config.notices, camera_hud.window_notices(prepared.notices))
+        first, last = notice_pages(config)
+        self.assertIn(display_window.SHOWN_BELOW, config.notices[0])
+        self.assertEqual(first, config.notices[0] + "\n\n" + config.bounds_prefix + config.bounds)
+        self.assertEqual(last, config.notices[1] + "\n\n" + " ".join(flows.PLANS[flows.FLOW_L_D4]) + "\n\n" +
+                         config.bounds_prefix + config.bounds)
+        # A flow with one notice already had its bounds under it, on the page with Start; nothing is added twice.
+        boxes = self.config(flows.FLOW_BOXES, real_finish=True)
+        (page,) = notice_pages(boxes)
+        self.assertEqual(page.count(boxes.bounds), 1)
 
     def test_something_else_and_cancel_end_with_nothing_launched(self):
         window = self.window()
@@ -999,6 +1019,153 @@ class MainWindowTests(unittest.TestCase):
                         self.assertEqual(written["command"]["confirmation"], "operator_window")
                     else:
                         self.assertEqual(written["reason"], "starting_state_not_stable")
+
+
+class PlanSentenceTests(unittest.TestCase):
+    """The plan sentences (``display_guide.PLANS``) are instructions, not notices (the owner's answer of 2026-12-03,
+    "Reviewed only (Recommended)"): a change to one is reviewed for not contradicting the mode's approved notice and
+    does not go to the owner. These tests are not that review. They check three things a reader could get wrong
+    without judging meaning, and nothing else:
+
+    * every flow has its three plan sentences;
+    * every count or duration they name is the flow's own. A count is a number word (one to twenty, the tens, a
+      hundred, a dozen), a multiplicative word (once, twice, thrice) or figures, keyed with the word after it; a
+      duration is "a", "an" or "half" (also "half a", "half an") before a unit of time (second, minute, hour,
+      moment). Each key must be listed below with the data it counts. The key is the number and the word after it,
+      so even a harmless rewording ("five boxes with names" for "five named boxes") fails until someone ties the new
+      phrase to its data: that is intended, it sends the changed sentence to review. Not caught: a count spelt out
+      another way ("a pair", "several", "a few") or a duration without a number or an article ("briefly");
+    * none names something saved or stored: the words save, store, record, report, file, image, photo, capture, log,
+      written, kept (in any of the forms listed below) and a picture, photo or image "taken". "keep" itself is not
+      checked: the sentences use it as an instruction ("Keep your head still").
+
+    Whether a sentence contradicts its notice, or says something else that is wrong, stays a reviewer's reading."""
+
+    NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+                    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+                    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30,
+                    "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100,
+                    "dozen": 12, "once": 1, "twice": 2, "thrice": 3}
+    COUNT = re.compile(r"\b(" + "|".join(NUMBER_WORDS) + r"|\d+)\b(?:\W+(\w+))?", re.IGNORECASE)
+    DURATION = re.compile(r"\b(half an?|half|an?)\s+(seconds?|minutes?|hours?|moments?)\b", re.IGNORECASE)
+    SAVED_WORDS = {"save", "saves", "saved", "saving", "store", "stores", "stored", "storing", "storage", "record",
+                   "records", "recorded", "recording", "report", "reports", "file", "files", "image", "images",
+                   "photo", "photos", "photograph", "photographs", "capture", "captures", "captured", "capturing",
+                   "log", "logs", "logged", "logging", "written", "kept"}
+    TAKEN = re.compile(r"\b(picture|photo|image|snapshot)s?\b[^.]*\btaken\b|\btak(e|es|en|ing)\b[^.]*\b"
+                       r"(picture|photo|image|snapshot)s?\b", re.IGNORECASE)
+    NOT_A_COUNT = None  # A number word used otherwise (the conjunction "once the ..."), listed so a reader sees it.
+
+    def counts(self, text):
+        """``{"<number> <next word>": value}`` and ``{"<article or half> <unit>": None}`` for one flow's sentences."""
+        found = {}
+        for number, word in self.COUNT.findall(text):
+            key = f"{number.lower()} {word.lower()}".strip()
+            found[key] = int(self.NUMBER_WORDS.get(number.lower(), number) if not number.isdigit() else number)
+        for article, unit in self.DURATION.findall(text):
+            found[f"{article.lower()} {unit.lower()}"] = None
+        return found
+
+    def test_every_flow_has_its_plan_sentences(self):
+        self.assertEqual(set(flows.PLANS), set(flows.FLOWS))
+        for flow, sentences in flows.PLANS.items():
+            with self.subTest(flow=flow):
+                self.assertEqual(len(sentences), 3)
+                self.assertTrue(all(isinstance(text, str) and text.endswith(".") for text in sentences))
+
+    def test_every_count_and_duration_they_name_is_the_flows_own(self):
+        from sightcircuit.camera import guided_run
+        from sightcircuit.hud import box_scenes, synthetic_targets
+
+        def questions(flow, during):
+            return sum(1 for _, _, _, answerable_during in flows.FLOW_QUESTIONS[flow] if answerable_during is during)
+
+        def cues(flow, label):
+            return sum(1 for _, cue, _, _ in flows.TIMELINES[flow] if cue == label)
+
+        def camera_seconds(flow):
+            return guided_run.run_limits(flows.PAIRED[flow][1])["max_seconds"]
+        once = {"once the": 1}  # "... starts once the picture (the first box) is up": a conjunction, not a count.
+        hold = flows.TIMELINES[flows.FLOW_L_D5][1][0] - flows.TIMELINES[flows.FLOW_L_D5][0][0]
+        expected = {
+            flows.FLOW_BOXES: {"five named": len(box_scenes.ORIENTATION_CORNERS) + 1,
+                               "two questions": questions(flows.FLOW_BOXES, True),
+                               "four are": len(flows.FLOW_QUESTIONS[flows.FLOW_BOXES])},
+            flows.FLOW_L_D4: {"three times": cues(flows.FLOW_L_D4, "out_of_view"),
+                              "three questions": questions(flows.FLOW_L_D4, False)},
+            # "for a minute": the hold at the centre lasts until the next place, at least 60 s (checked below).
+            flows.FLOW_L_D5: {"four more": sum(1 for _, _, _, asks in flows.TIMELINES[flows.FLOW_L_D5][1:] if asks),
+                              "four questions": questions(flows.FLOW_L_D5, False), "a minute": self.NOT_A_COUNT},
+            flows.FLOW_CANARY: {**once, "30 seconds": camera_seconds(flows.FLOW_CANARY),
+                                "two questions": questions(flows.FLOW_CANARY, False)},
+            flows.FLOW_TARGETS: {**once, "five places": len(synthetic_targets.TARGETS),
+                                 "30 seconds": camera_seconds(flows.FLOW_TARGETS),
+                                 "one question": questions(flows.FLOW_TARGETS, False)},
+        }
+        for flow, sentences in flows.PLANS.items():
+            with self.subTest(flow=flow):
+                self.assertEqual(self.counts(" ".join(sentences)), expected[flow])
+        self.assertGreaterEqual(hold, 60_000)
+
+    def test_none_names_something_saved(self):
+        for flow, sentences in flows.PLANS.items():
+            text = " ".join(sentences)
+            with self.subTest(flow=flow):
+                self.assertEqual(set(re.findall(r"[a-z]+", text.lower())) & self.SAVED_WORDS, set())
+                self.assertIsNone(self.TAKEN.search(text))
+
+    def test_what_the_checks_catch_and_what_they_leave_to_review(self):
+        # Each of these, added to a plan sentence, is caught; the last ones are not, by design (see the docstring).
+        base = " ".join(flows.PLANS[flows.FLOW_L_D4])
+        for addition in ("Do it twice.", "Hold it twelve inches away.", "Wait for half a minute.",
+                         "Wait for a second.", "Wait an hour.", "Hold it for 5 seconds.", "Take two breaths.",
+                         "Turn four times."):
+            with self.subTest(addition=addition):
+                self.assertNotEqual(self.counts(base + " " + addition), self.counts(base))
+        for addition in ("The picture is stored.", "Nothing is kept.", "A photo is taken.", "The run is saved.",
+                         "It is written to a file.", "The camera captures the room.", "We log each frame.",
+                         "The pictures are taken."):
+            with self.subTest(addition=addition):
+                text = base + " " + addition
+                self.assertTrue(set(re.findall(r"[a-z]+", text.lower())) & self.SAVED_WORDS
+                                or self.TAKEN.search(text))
+        for addition in ("Wait briefly.", "Take a few steps.", "Keep your head still."):
+            with self.subTest(left_to_review=addition):
+                text = base + " " + addition
+                self.assertEqual(self.counts(text), self.counts(base))
+                self.assertFalse(set(re.findall(r"[a-z]+", text.lower())) & self.SAVED_WORDS or self.TAKEN.search(text))
+
+
+def notice_pages(config):
+    """Every notice page's text as the window shows it for ``config``: offscreen, with a scripted worker and its own
+    clock, nothing started. Each page but the last is scrolled to its end and left with Next once the guard has
+    passed, as the wearer would."""
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    now = [T0]
+    window = display_window.create_window(config, worker_factory=FakeWorker, clock=lambda: now[0], size=(1280, 800))
+    window.timer.stop()
+    window.show()
+
+    def press(text):
+        for _ in range(int(display_window.GUARD_SECONDS * 1000 // 50) + 1):
+            now[0] += 50 * MS
+            window.tick()
+        app.processEvents()
+        window.buttons[text].click()
+        app.processEvents()
+    try:
+        press(display_window.TEXT_COLOUR_STABLE)
+        pages = []
+        for index in range(len(config.notices)):
+            pages.append(window.notice_label.text())
+            if index < len(config.notices) - 1:
+                bar = window.notice_area.verticalScrollBar()
+                bar.setValue(bar.maximum())
+                press(display_window.TEXT_NEXT)
+        return pages
+    finally:
+        window.hide()
 
 
 def window_notices(flow):

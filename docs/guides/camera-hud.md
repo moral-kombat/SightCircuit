@@ -1034,7 +1034,9 @@ The window, screen by screen:
    page Next follows ("Press Start to continue." where Start follows it). A
    page whose text is longer than the window scrolls, and its Next or Start
    stays off until its end has been reached. The last page adds what will
-   happen and the bounds. Start can be pressed once that page has been up
+   happen and the bounds; the export notice's page, which says its bounds
+   are shown below, has the same bounds line under it (the owner,
+   2026-12-03, "Yes, show them (Recommended)"). Start can be pressed once the last page has been up
    five seconds, counted down, and, with `--hold-start PATH`, once the Frame
    manager has released it with `touch PATH` (as in the camera guide; ten
    minutes unreleased ends the window with nothing launched). The release
@@ -1300,7 +1302,8 @@ applies; what part 2 adds:
   is saved to `--report`. The two stay separate files, read as they are by
   the solver and the canary's reading.
 - **The notices.** The helper's export notice is the first page (ending
-  "Press Next to read the next page."); the second is the paired page, the
+  "Press Next to read the next page.", with the bounds line naming both runs
+  under it, since the notice says its bounds are shown below); the second is the paired page, the
   display's approved notice in its window variant with three sentences
   replaced because Start there also starts the camera run and saves a
   second report (that no camera is opened, what is saved, and what Start
@@ -1418,6 +1421,46 @@ count as outside the picture's time, though the picture is still up then. The wi
 are that reading; they decide nothing about the row. The camera run covers
 30 s of the 130 s (the camera commands' bound, which item L25 kept), so the
 panel-only part is about 14 s of the picture's first 30 s.
+
+Row G8's "no freeze" is about the panel's own picture, not the passthrough
+(which is its own condition, "passthrough unchanged around the picture"). It
+is judged by the counts and the wearer (the owner, 2026-12-03: asked "Asked
+again, corrected: the canary's "no freeze" is about the panel's own picture
+(horses, 5 updates a second), not the passthrough, which stays a separate
+condition. The 130 s run schedules 650 updates and the row asks for at least
+600. How should "no freeze" be judged?", answered "At least 600 of 650
+(Recommended)": "At least 600 updates presented, none refused or
+unacknowledged by the bridge, and the wearer's Yes to "Was the picture of
+horses solid, hiding the room behind it?". A few late updates the sender
+replaced are allowed; that margin is why the run is 130 s. No code
+change."). From the picture report: `updates.acknowledged_presented` at
+least 600, and `updates.acknowledged_refused` and `updates.unacknowledged`
+both 0. The run is 130 s, not 120, so that its 650 scheduled updates
+(`updates.requested`) leave a margin over the row's 600: a few late updates
+that the sender replaced with a newer one (`updates.replaced`) do not fail
+the step, and are reported with the result beside `updates.requested`, not
+hidden. The wearer's answer is the one the window asks after the run, "Was
+the picture of horses solid, hiding the room behind it?", in the same
+report's window block as `final_answers.picture_solid`; it is copied into
+the device report as `wearer_observations.l_d2_canary.picture_solid` (the
+template's `pass_conditions.l_d2_canary_no_freeze` names these fields). The
+operator asks nothing more for this condition.
+
+The picture report's `complete` and the command's exit code are stricter
+than this reading: they ask for every scheduled update presented and none
+replaced. A canary run with some updates replaced but at least 600
+presented, none refused and none unacknowledged therefore reports
+`complete: false` and exits 1, and that alone does not fail "no freeze";
+both are reported with the result. `complete: false` can also come from an
+unclean bridge end, which fails the row's "both cleanups clean" by itself,
+or from a run that did not end on its bound, which the counts above judge;
+the canary by window takes no stops, so no stop can make it false. The
+headset window's result page does not read `complete`: for a run that
+reached its bound with the bridge's cleanup confirmed it says "The run
+ended on its bound. The display was taken down.", then the camera run's line
+and the canary's counts ("Picture only: … Print held: … Outside the
+picture's time: …"), whatever the update counts were; that is what the
+wearer read.
 
 ### The alignment targets by window (B4)
 
