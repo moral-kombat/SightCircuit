@@ -830,6 +830,42 @@ def documented_run_view(run, layout):
     return scope.view_value(source, layout, list(region.fractions), region.rotation, alignment, True)
 
 
+def described(report, passes=()):
+    """An assertion's message for a validation that did not give the verdict expected: its status, reason and parts
+    not ok, and for each camera pass in ``passes`` (the stage reports, in run order) its frames, results and
+    pipeline counts and its timings' count, p50 and max. Counts and timings only, so a sighting on any host
+    describes itself."""
+    if not isinstance(report, dict):
+        return repr(report)[:2000]
+    lines = [f"status {report.get('status')}, reason {report.get('reason')}; parts not ok: "
+             + ", ".join(name for name, _ in camera_hud.VALIDATION_PARTS
+                         if (report.get(name) or {}).get("ok") is not True)]
+    for index, stage in enumerate(passes):
+        pipeline, timings = stage.get("pipeline") or {}, stage.get("timings") or {}
+        lines.append(json.dumps({
+            "camera_pass": index, "status": stage.get("status"), "reason": stage.get("reason"),
+            "frames": stage.get("frames"), "results": stage.get("results"),
+            "pipeline": {name: pipeline.get(name) for name in ("frames_received", "frames_processed",
+                                                                "frames_submitted", "stale_inputs_skipped", "stale_results_skipped",
+                                                                "stage_ms")},
+            "timings": {name: {key: (timings.get(name) or {}).get(key) for key in ("count", "p50", "max")}
+                        for name in ("input_age_ms", "processing_ms", "capture_to_display_age_ms")}}, default=str))
+    return "\n".join(lines)
+
+
+@contextlib.contextmanager
+def kept_camera_passes():
+    """``camera_hud.run_camera`` as it is, each report it returns also kept (a copy) in the list yielded."""
+    run_camera, kept = camera_hud.run_camera, []
+
+    def run(*arguments, **options):
+        report = run_camera(*arguments, **options)
+        kept.append(copy.deepcopy(report))
+        return report
+    with mock.patch.object(camera_hud, "run_camera", run):
+        yield kept
+
+
 def window_parts(failing=()):
     """A stand-in for ``camera_hud.validate_window``: the window flows run once, in the whole-path test and in
     ``tests/test_display_window.py``; the tests that spoil parts in this process cannot reach the windows' workers,
@@ -863,10 +899,11 @@ class ValidateTests(unittest.TestCase):
 
     def test_validate_runs_the_whole_path_with_nothing_real_in_it(self):
         before = os.environ.get("XDG_RUNTIME_DIR")
-        code, report, _ = run_main(["--validate", "--helper", self.helper])
+        with kept_camera_passes() as passes:
+            code, report, _ = run_main(["--validate", "--helper", self.helper])
         self.assertEqual(os.environ.get("XDG_RUNTIME_DIR"), before)
         self.assertEqual((code, report["report_kind"], report["status"], report["reason"]),
-                         (0, "camera_hud_validation", "validated", None))
+                         (0, "camera_hud_validation", "validated", None), described(report, passes))
         if sys.platform.startswith("linux"):  # No core file from the process that holds the frames.
             self.assertEqual((report["command"]["core_limit_zero"], report["command"]["not_dumpable"]), (True, True))
         self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)
@@ -986,13 +1023,13 @@ class ValidateTests(unittest.TestCase):
                 return super().detect(image, threshold)
         with mock.patch.object(camera_hud, "ValidationDetector", SlowFirstFrame), \
                 mock.patch.object(camera_hud, "run_synthetic_rows", return_value={"status": "error", "reason": "not_run"}), \
-                window_parts():
+                window_parts(), kept_camera_passes() as passes:
             report = camera_hud.validate(self.helper)
         for name in ("camera", "camera_panel"):
             part = report[name]
             with self.subTest(part=name):
                 self.assertEqual((part["status"], part["ok"], part["source_cleanup_ok"], part["bridge_cleanup_ok"]),
-                                 ("completed", True, True, True))
+                                 ("completed", True, True, True), described(report, passes))
                 self.assertGreater(part["frames_sent"], 0)
                 self.assertEqual(part["acknowledged_presented"], part["frames_sent"])
                 self.assertEqual([row["label"] for row in part["labels"]], ["bottle"])
@@ -1156,7 +1193,8 @@ class ValidateTests(unittest.TestCase):
 
         def check(report):
             self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
-                             ("validation_failed", "camera_panel_path_failed", 1))
+                             ("validation_failed", "camera_panel_path_failed", 1),
+                             described(report, [camera for camera, _ in cameras]))
             self.assertEqual((report["camera"]["ok"], report["camera_panel"]["ok"], report["presence_end"]["ok"],
                               report["synthetic_rows"]["ok"], report["synthetic_boxes"]["ok"],
                               report["synthetic_targets"]["ok"], report["synthetic_picture"]["ok"]),
