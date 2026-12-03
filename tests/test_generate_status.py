@@ -29,12 +29,25 @@ class EvidenceGenerationTests(unittest.TestCase):
                      "capabilities": [{"capability": "An area", "state": "Blocked",
                                        "evidence": "[E1](#e1-a-reported-failure)"}],
                      "capability_groups": [{"title": "Active POC", "capabilities": ["An area"]}],
-                     "architecture_capabilities": ["An area"]}
+                     "architecture_capabilities": ["An area"],
+                     "current_account": {"reviewed": "2026-11-01", "active_input": "a camera.",
+                                         "display": "a panel.",
+                                         "last_device_outcome": {"evidence": "E1", "date": "2026-10-30",
+                                                                 "summary": "it failed."},
+                                         "open_rows": ["G8", "G9"], "open_rows_status": "none met",
+                                         "stopped": "everything shown."}}
         for entry in self.index["entries"]:
             (evidence / entry["file"]).write_text(f"# {entry['id']}: {entry['title']}\n\nUnknown revision.\n")
         (self.root / "docs/architecture.md").write_text(
-            "# Untouched before\n\n<!-- BEGIN progress-summary: old -->\nold\n"
+            "# Untouched before\n\n<!-- BEGIN current-account: old -->\nold\n<!-- END current-account -->\n\n"
+            "<!-- BEGIN progress-summary: old -->\nold\n"
             "<!-- END progress-summary -->\n\n## Untouched after\n")
+        (self.root / "README.md").write_text(
+            "# Readme before\n\n<!-- BEGIN current-account: old -->\nold\n<!-- END current-account -->\n\n"
+            "## Readme after\n")
+        (self.root / "docs/live-capture.md").write_text(
+            "# Work order\n\n| Gate | Pass | State |\n| --- | --- | --- |\n| G7. presence | x | Met on 2026-11-28 |\n"
+            "| G8. coexistence | x | Not run |\n| G9. expiry | x | Not run |\n| G10. combined | x | Not run |\n")
         (self.root / "docs/status.md").write_text("old status\n")
         (evidence / "README.md").write_text(
             "# Evidence guidance before\n\n<!-- BEGIN evidence-catalog: old -->\nold\n"
@@ -60,6 +73,98 @@ class EvidenceGenerationTests(unittest.TestCase):
         catalog = (self.root / "docs/evidence/README.md").read_text()
         self.assertTrue(catalog.startswith("# Evidence guidance before\n\n"))
         self.assertTrue(catalog.endswith("\n\n## Maintenance after\n"))
+
+    def test_the_current_account_is_written_into_the_readme_and_the_architecture_and_checked(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(generate_status.main(["--root", str(self.root)]), 0)
+            self.assertEqual(generate_status.main(["--root", str(self.root), "--check"]), 0)
+        readme = (self.root / "README.md").read_text()
+        architecture = (self.root / "docs/architecture.md").read_text()
+        self.assertTrue(readme.startswith("# Readme before\n\n") and readme.endswith("\n\n## Readme after\n"))
+        self.assertTrue(architecture.startswith("# Untouched before\n\n"))
+
+        def block(text):
+            return text[text.index(generate_status.ACCOUNT_START):text.index(generate_status.ACCOUNT_END)]
+        # The same account in both, each with its own links: from the root into docs/, and from inside docs/.
+        self.assertEqual(block(readme).replace("](docs/", "]("), block(architecture))
+        for text in ("**Active input:** a camera.", "**Display:** a panel.",
+                     "2026-10-30, [E1](docs/evidence/e001.md), a device report: it failed.",
+                     "**Open acceptance rows on the camera route:** G8 and G9: none met",
+                     "([acceptance gates](docs/live-capture.md#edge-hud-acceptance-gates))",
+                     "Every production gate is closed.", "**Stopped:** everything shown.",
+                     "[work order](docs/live-capture.md#current-work-order)", "reviewed on 2026-11-01"):
+            self.assertIn(text, block(readme))
+        # Nothing in a block is written by hand afterwards: an edit in either is stale.
+        for path in (self.root / "README.md", self.root / "docs/architecture.md"):
+            with self.subTest(path=path.name):
+                original = path.read_text()
+                path.write_text(original.replace("**Display:** a panel.", "**Display:** a strip."))
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(generate_status.main(["--root", str(self.root), "--check"]), 1)
+                self.assertIn(f"stale generated summary: {path.relative_to(self.root)}", output.getvalue())
+                path.write_text(original)
+
+    def test_the_current_account_must_cite_a_device_report_and_rows_the_work_order_names(self):
+        cases = {
+            "an unknown record": ("last_device_outcome", {"evidence": "E9", "date": "2026-10-30", "summary": "x."}),
+            "a record that is not a device report": (
+                "last_device_outcome", {"evidence": "E2", "date": "2026-10-30", "summary": "x."}),
+            "a row the work order does not name": ("open_rows", ["G8", "G11"]),
+            "a row the work order marks as met": ("open_rows", ["G7", "G8"]),
+            "a row twice": ("open_rows", ["G8", "G8"]),
+            "no row": ("open_rows", []),
+            "a field over two lines": ("display", "a panel\nand more."),
+            "a date that is not one": ("reviewed", "December"),
+        }
+        for name, (key, value) in cases.items():
+            with self.subTest(case=name):
+                data = copy.deepcopy(self.data)
+                data["current_account"][key] = value
+                (self.root / "docs/status-data.json").write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    generate_status.generated_files(self.root)
+        data = copy.deepcopy(self.data)
+        del data["current_account"]["stopped"]
+        (self.root / "docs/status-data.json").write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "invalid current account"):
+            generate_status.generated_files(self.root)
+
+    def test_a_newer_device_report_without_an_updated_account_is_refused_and_a_newer_offline_record_is_not(self):
+        def register(number, kind):
+            entry = {"id": f"E{number}", "title": f"A later {kind} record", "file": f"e{number:03d}.md", "kind": kind,
+                     "reconstructed": False}
+            self.index["entries"].append(entry)
+            (self.root / "docs/evidence" / entry["file"]).write_text(f"# {entry['id']}: {entry['title']}\n")
+            self.write_sources()
+        register(3, "offline")  # Not a device result: the account still cites the newest device report, E1.
+        generate_status.generated_files(self.root)
+        register(4, "device_report")
+        with self.assertRaisesRegex(ValueError, "E4 is a newer device report than the current account's last device "
+                                                "outcome \\(E1\\): update current_account"):
+            generate_status.generated_files(self.root)
+        self.data["current_account"]["last_device_outcome"]["evidence"] = "E4"
+        self.write_sources()
+        generate_status.generated_files(self.root)  # Updated in the same change: accepted.
+
+    def test_an_open_production_gate_stops_the_account_from_being_generated(self):
+        from unittest import mock
+        from sightcircuit import gates
+        with mock.patch.object(gates, "claims", return_value={"production_hud_enabled": True}), \
+                self.assertRaisesRegex(ValueError, "production gate is open"):
+            generate_status.generated_files(self.root)
+
+    def test_a_missing_or_doubled_account_block_fails_before_any_write(self):
+        before = (self.root / "docs/status.md").read_bytes()
+        for path in (self.root / "README.md", self.root / "docs/architecture.md"):
+            original = path.read_text()
+            for content in (original.replace(generate_status.ACCOUNT_END, ""),
+                            original + generate_status.ACCOUNT_START + " duplicate -->"):
+                with self.subTest(path=path.name, content=content[-40:]):
+                    path.write_text(content)
+                    with self.assertRaisesRegex(ValueError, "current account"):
+                        generate_status.generated_files(self.root)
+                    self.assertEqual((self.root / "docs/status.md").read_bytes(), before)
+            path.write_text(original)
 
     def test_metadata_order_does_not_reorder_historical_headings(self):
         self.index["entries"].reverse()

@@ -21,7 +21,10 @@ window. Under the passthrough rule, camera runs and every displayed step,
 with or without the camera, are stopped since 2026-11-28 20:22 EST until the
 owner reopens them (E109); the owner has reopened one run only, the teardown
 check (30 s of synthetic boxes, no camera; row L23). Preparation that opens
-no camera and shows nothing is not stopped.
+no camera and shows nothing is not stopped. Registering a device report, reopening or
+stopping a step, or a change of gate state also updates `current_account` in
+`docs/status-data.json` in the same pull request (the current account in the
+README and the architecture overview is generated from it).
 
 ### The mirror route (history)
 
@@ -416,8 +419,8 @@ each checked independently and run on ARM64 on demand before it is merged.
 
 | Item | Work (the assessment's item) | Depends on | Status |
 | --- | --- | --- | --- |
-| T1 | Publish per-module timings from both budgeted CI runs as artifacts, also when a run fails or goes over budget, with a documented way to compare two runs (item 5) | none | In review |
-| T2 | One current account of the system in the README and the architecture overview, as blocks the status generator writes and checks (item 1) | none | Not started |
+| T1 | Publish per-module timings from both budgeted CI runs as artifacts, also when a run fails or goes over budget, with a documented way to compare two runs (item 5) | none | Done in the cloud (#158, merged 2026-12-03) |
+| T2 | One current account of the system in the README and the architecture overview, as blocks the status generator writes and checks (item 1) | none | Done in the cloud (#159) |
 | T3 | The minimal decoder contract as its own parallel CI job on the no-skip runner, with nothing dropped from the suite (item 3) | T1 merged (same workflow files) | Not started |
 | T4 | Table-test the HUD report decisions, keeping one full-path success, one full-path failure and the real-time tests (item 4) | none | Not started |
 | T5 | Fewer work-order updates that trigger the full suite: a proposal first, as a draft pull request, before any content moves (item 6) | T1 merged (same workflow files) | Not started |

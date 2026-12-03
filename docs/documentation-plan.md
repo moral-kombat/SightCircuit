@@ -12,9 +12,9 @@ The [current work page](live-capture.md) remains the work-order authority.
 
 | Topic | Home | Maintenance rule |
 | --- | --- | --- |
-| Project purpose and entry points | [Root README](../README.md) | Briefly describe the goal, current maturity, and where to start. |
+| Project purpose and entry points | [Root README](../README.md) | Briefly describe the goal, current maturity, and where to start. Its current account is generated: edit `current_account` in `status-data.json`, then regenerate. |
 | Navigation and terminology | [Index](README.md), [glossary](glossary.md) | Group by reader task; introduce terms before IDs. |
-| Verified capabilities | [Generated status](status.md) | Edit reviewed `status-data.json`, then regenerate. |
+| Verified capabilities | [Generated status](status.md) | Edit reviewed `status-data.json`, then regenerate; registering a device report, reopening or stopping a step, or a change of gate state updates `current_account` in `docs/status-data.json` in the same pull request. |
 | Observations and provenance | [Evidence records and catalog](evidence/README.md) | Preserve IDs and history; the coordinator registers new evidence. |
 | Current work, blockers, and gates | [Current work and acceptance](live-capture.md) | Update completion and next actions here, rather than in several handoffs. |
 | Scope and accepted decisions | [POC scope](poc-scope.md) | Keep durable decisions and completion criteria; link current progress. |
@@ -111,8 +111,13 @@ python3 -m unittest discover -s tests -p 'test_check_docs.py'
 git diff --check
 ```
 
-The generator owns the whole status page and marked blocks in architecture and
-the evidence README. Edit its reviewed sources, not the generated output. The
+The generator owns the whole status page and marked blocks in architecture,
+the evidence README and the root README. Edit its reviewed sources, not the
+generated output. The current account in the root README and the architecture
+overview comes from `current_account` in `status-data.json`: registering a device report, reopening or stopping a step, or a change of gate state updates `current_account` in `docs/status-data.json` in the same pull request. The
+generator refuses an account whose last device outcome is not the newest
+device report in the catalog, or whose open rows include one the work order's
+gate table marks as met. The
 catalog's descending evidence IDs express recording order, not execution dates.
 Capability groups must include every capability exactly once.
 
