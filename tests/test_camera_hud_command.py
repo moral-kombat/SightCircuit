@@ -771,9 +771,15 @@ class GuideAndTemplateTests(unittest.TestCase):
         self.assertEqual((g10["statistic"], g10["bound_ms"], g10["decided_by"], g10["max_ms"], g10["met"]),
                          ("maximum_over_the_60_s_window", 1000, "runs.camera_display_l_d4_l_d5.timings.input_age_ms.max",
                           None, None))
-        # The owner's answer of 2026-12-03: the canary's "no freeze" by the counts and the wearer.
-        self.assertEqual(list(conditions["l_d2_canary_no_freeze"])[1:], [
-            "every_scheduled_update_presented", "none_refused_or_unacknowledged", "wearer_says_the_picture_stayed_solid"])
+        # The owner's answer of 2026-12-03: the canary's "no freeze" by the counts and the wearer. Each condition's fields
+        # are pinned, so that the template cannot drift from rows L-D2 and G8 (a dropped or redirected field fails).
+        canary = "runs.canary_picture_l_d2."
+        self.assertEqual({name: condition["decided_by"]
+                          for name, condition in list(conditions["l_d2_canary_no_freeze"].items())[1:]}, {
+            "every_scheduled_update_presented": [canary + "updates.requested", canary + "updates.acknowledged_presented"],
+            "none_refused_or_unacknowledged": [canary + "updates.acknowledged_refused", canary + "updates.unacknowledged"],
+            "wearer_says_the_picture_stayed_solid": [canary + "window.final_answers",
+                                                     "wearer_observations.l_d2_canary.picture_solid"]})
         paths = [g10["decided_by"]]
         for name, condition in [*list(conditions["b4_alignment_targets"].items())[1:],
                                 *list(conditions["l_d2_canary_no_freeze"].items())[1:]]:

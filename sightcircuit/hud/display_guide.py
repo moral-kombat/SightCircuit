@@ -153,7 +153,10 @@ PLACE_WORDS = {"centre": "with the bottle in front of you", "in_view": "with the
 # contradict the approved notice; changes to them do not come to you."). A change to one needs an independent review
 # that it does not contradict the mode's approved notice; it does not go to the owner. The notices themselves
 # (``camera.confirmation``, ``camera.contract.EXPORT_NOTICE``) change only with the owner's approval, as before.
-# ``tests/test_display_window.py`` (``PlanSentenceTests``) checks what can be checked without judging meaning.
+# ``tests/test_display_window.py`` (``PlanSentenceTests``) is not that review. It checks only that every flow has its
+# three sentences, that every count (a number word, once/twice/thrice, figures) and every "a", "an" or "half" before a
+# unit of time is tied to the flow's own data (any new or reworded one fails until it is, which sends it to review),
+# and that none uses a listed word for saving or storing; its docstring lists what it does not catch.
 PLANS = {
     FLOW_BOXES: ("The headset shows five named boxes on a see-through panel, with pauses in which it goes blank.",
                  "Two questions can be answered during the run, and all four are asked after it.",

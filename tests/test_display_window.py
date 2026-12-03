@@ -1024,13 +1024,47 @@ class MainWindowTests(unittest.TestCase):
 class PlanSentenceTests(unittest.TestCase):
     """The plan sentences (``display_guide.PLANS``) are instructions, not notices (the owner's answer of 2026-12-03,
     "Reviewed only (Recommended)"): a change to one is reviewed for not contradicting the mode's approved notice and
-    does not go to the owner. Whether a sentence contradicts a notice is a reviewer's reading; what a test can check
-    without judging meaning is here: every flow has them, every count and duration they name is the flow's own, and
-    none names something saved, which only the notices state."""
+    does not go to the owner. These tests are not that review. They check three things a reader could get wrong
+    without judging meaning, and nothing else:
 
-    NUMBER = re.compile(r"\b(one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(\w+)", re.IGNORECASE)
-    WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
-             "ten": 10}
+    * every flow has its three plan sentences;
+    * every count or duration they name is the flow's own. A count is a number word (one to twenty, the tens, a
+      hundred, a dozen), a multiplicative word (once, twice, thrice) or figures, keyed with the word after it; a
+      duration is "a", "an" or "half" (also "half a", "half an") before a unit of time (second, minute, hour,
+      moment). Each key must be listed below with the data it counts. The key is the number and the word after it,
+      so even a harmless rewording ("five boxes with names" for "five named boxes") fails until someone ties the new
+      phrase to its data: that is intended, it sends the changed sentence to review. Not caught: a count spelt out
+      another way ("a pair", "several", "a few") or a duration without a number or an article ("briefly");
+    * none names something saved or stored: the words save, store, record, report, file, image, photo, capture, log,
+      written, kept (in any of the forms listed below) and a picture, photo or image "taken". "keep" itself is not
+      checked: the sentences use it as an instruction ("Keep your head still").
+
+    Whether a sentence contradicts its notice, or says something else that is wrong, stays a reviewer's reading."""
+
+    NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+                    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+                    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30,
+                    "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100,
+                    "dozen": 12, "once": 1, "twice": 2, "thrice": 3}
+    COUNT = re.compile(r"\b(" + "|".join(NUMBER_WORDS) + r"|\d+)\b(?:\W+(\w+))?", re.IGNORECASE)
+    DURATION = re.compile(r"\b(half an?|half|an?)\s+(seconds?|minutes?|hours?|moments?)\b", re.IGNORECASE)
+    SAVED_WORDS = {"save", "saves", "saved", "saving", "store", "stores", "stored", "storing", "storage", "record",
+                   "records", "recorded", "recording", "report", "reports", "file", "files", "image", "images",
+                   "photo", "photos", "photograph", "photographs", "capture", "captures", "captured", "capturing",
+                   "log", "logs", "logged", "logging", "written", "kept"}
+    TAKEN = re.compile(r"\b(picture|photo|image|snapshot)s?\b[^.]*\btaken\b|\btak(e|es|en|ing)\b[^.]*\b"
+                       r"(picture|photo|image|snapshot)s?\b", re.IGNORECASE)
+    NOT_A_COUNT = None  # A number word used otherwise (the conjunction "once the ..."), listed so a reader sees it.
+
+    def counts(self, text):
+        """``{"<number> <next word>": value}`` and ``{"<article or half> <unit>": None}`` for one flow's sentences."""
+        found = {}
+        for number, word in self.COUNT.findall(text):
+            key = f"{number.lower()} {word.lower()}".strip()
+            found[key] = int(self.NUMBER_WORDS.get(number.lower(), number) if not number.isdigit() else number)
+        for article, unit in self.DURATION.findall(text):
+            found[f"{article.lower()} {unit.lower()}"] = None
+        return found
 
     def test_every_flow_has_its_plan_sentences(self):
         self.assertEqual(set(flows.PLANS), set(flows.FLOWS))
@@ -1051,37 +1085,55 @@ class PlanSentenceTests(unittest.TestCase):
 
         def camera_seconds(flow):
             return guided_run.run_limits(flows.PAIRED[flow][1])["max_seconds"]
-        # Each number in a plan sentence, as "<number> <next word>", and the value the flow's own data gives it. A new
-        # number in a sentence fails here until it is tied to what it counts.
+        once = {"once the": 1}  # "... starts once the picture (the first box) is up": a conjunction, not a count.
+        hold = flows.TIMELINES[flows.FLOW_L_D5][1][0] - flows.TIMELINES[flows.FLOW_L_D5][0][0]
         expected = {
             flows.FLOW_BOXES: {"five named": len(box_scenes.ORIENTATION_CORNERS) + 1,
                                "two questions": questions(flows.FLOW_BOXES, True),
                                "four are": len(flows.FLOW_QUESTIONS[flows.FLOW_BOXES])},
             flows.FLOW_L_D4: {"three times": cues(flows.FLOW_L_D4, "out_of_view"),
                               "three questions": questions(flows.FLOW_L_D4, False)},
+            # "for a minute": the hold at the centre lasts until the next place, at least 60 s (checked below).
             flows.FLOW_L_D5: {"four more": sum(1 for _, _, _, asks in flows.TIMELINES[flows.FLOW_L_D5][1:] if asks),
-                              "four questions": questions(flows.FLOW_L_D5, False)},
-            flows.FLOW_CANARY: {"30 seconds": camera_seconds(flows.FLOW_CANARY),
+                              "four questions": questions(flows.FLOW_L_D5, False), "a minute": self.NOT_A_COUNT},
+            flows.FLOW_CANARY: {**once, "30 seconds": camera_seconds(flows.FLOW_CANARY),
                                 "two questions": questions(flows.FLOW_CANARY, False)},
-            flows.FLOW_TARGETS: {"five places": len(synthetic_targets.TARGETS),
+            flows.FLOW_TARGETS: {**once, "five places": len(synthetic_targets.TARGETS),
                                  "30 seconds": camera_seconds(flows.FLOW_TARGETS),
                                  "one question": questions(flows.FLOW_TARGETS, False)},
         }
         for flow, sentences in flows.PLANS.items():
             with self.subTest(flow=flow):
-                found = {f"{number.lower()} {word.lower()}": int(self.WORDS.get(number.lower(), number))
-                         for number, word in self.NUMBER.findall(" ".join(sentences))}
-                self.assertEqual(found, expected[flow])
-        # L-D5's "for a minute": the hold at the centre lasts until the next place, at least 60 s.
-        self.assertIn("for a minute", flows.PLANS[flows.FLOW_L_D5][0])
-        self.assertGreaterEqual(flows.TIMELINES[flows.FLOW_L_D5][1][0] - flows.TIMELINES[flows.FLOW_L_D5][0][0], 60_000)
+                self.assertEqual(self.counts(" ".join(sentences)), expected[flow])
+        self.assertGreaterEqual(hold, 60_000)
 
     def test_none_names_something_saved(self):
         for flow, sentences in flows.PLANS.items():
+            text = " ".join(sentences)
             with self.subTest(flow=flow):
-                words = set(re.findall(r"[a-z]+", " ".join(sentences).lower()))
-                self.assertEqual(words & {"save", "saves", "saved", "report", "reports", "file", "files", "image",
-                                          "images", "record", "records", "recorded"}, set())
+                self.assertEqual(set(re.findall(r"[a-z]+", text.lower())) & self.SAVED_WORDS, set())
+                self.assertIsNone(self.TAKEN.search(text))
+
+    def test_what_the_checks_catch_and_what_they_leave_to_review(self):
+        # Each of these, added to a plan sentence, is caught; the last ones are not, by design (see the docstring).
+        base = " ".join(flows.PLANS[flows.FLOW_L_D4])
+        for addition in ("Do it twice.", "Hold it twelve inches away.", "Wait for half a minute.",
+                         "Wait for a second.", "Wait an hour.", "Hold it for 5 seconds.", "Take two breaths.",
+                         "Turn four times."):
+            with self.subTest(addition=addition):
+                self.assertNotEqual(self.counts(base + " " + addition), self.counts(base))
+        for addition in ("The picture is stored.", "Nothing is kept.", "A photo is taken.", "The run is saved.",
+                         "It is written to a file.", "The camera captures the room.", "We log each frame.",
+                         "The pictures are taken."):
+            with self.subTest(addition=addition):
+                text = base + " " + addition
+                self.assertTrue(set(re.findall(r"[a-z]+", text.lower())) & self.SAVED_WORDS
+                                or self.TAKEN.search(text))
+        for addition in ("Wait briefly.", "Take a few steps.", "Keep your head still."):
+            with self.subTest(left_to_review=addition):
+                text = base + " " + addition
+                self.assertEqual(self.counts(text), self.counts(base))
+                self.assertFalse(set(re.findall(r"[a-z]+", text.lower())) & self.SAVED_WORDS or self.TAKEN.search(text))
 
 
 def notice_pages(config):
