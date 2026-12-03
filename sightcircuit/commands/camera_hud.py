@@ -797,6 +797,41 @@ def _positive(value):
     return type(value) is int and value > 0
 
 
+def panel_part(boxed, panel):
+    """The box panel's validation part, decided from its camera pass's report (``boxed``) and the layout it ran on
+    (``panel``) alone: the part ``validate`` reports, with ``ok`` true only when the pass completed clean and its
+    boxes block is there and agrees with its frames block."""
+    frames, cleanup, source = boxed.get("frames") or {}, boxed.get("cleanup") or {}, boxed.get("source") or {}
+    config, counted = boxed.get("config") or {}, boxed.get("boxes")
+    counted = counted if isinstance(counted, dict) else {}  # A missing block is a failed part, not an empty one.
+    camera_panel = {
+        "status": boxed["status"], "reason": boxed["reason"], "bridge_mode": boxed.get("bridge_mode"),
+        "layout_id": config.get("hud_config_id"), "update_bytes": config.get("update_bytes"),
+        "region_rotation": (boxed.get("view") or {}).get("rotation"),
+        "frames_emitted": source.get("frames_emitted"), "frames_sent": frames.get("sent"),
+        "acknowledged_presented": frames.get("acknowledged_presented"),
+        "results_sent": counted.get("results_sent"), "boxes_sent": counted.get("boxes_sent"),
+        "labels": [{"label": row["label"], "spells": row["spells"]} for row in (boxed.get("labels") or {}).get("rows", [])],
+        "expiries": (boxed.get("frame_expired") or {}).get("count"),
+        "tile_already_down": (boxed.get("end") or {}).get("tile_already_down"),
+        "presence_armed": (boxed.get("presence_watch") or {}).get("armed"),
+        "source_cleanup_ok": cleanup.get("source_ok"), "bridge_cleanup_ok": cleanup.get("bridge_ok")}
+    camera_panel["ok"] = (
+        boxed["status"] == "completed" and cleanup.get("ok") is True and boxed.get("validation_only") is True
+        and camera_panel["presence_armed"] is True
+        and config.get("hud_config_id") == panel.layout_id
+        and config.get("update_bytes") == panel.width_px * panel.height_px * 4
+        and (frames.get("sent") or 0) > 0 and frames.get("acknowledged_presented") == frames.get("sent")
+        # The boxes block is there and agrees with the frames block: every result the client accepted
+        # (``submitted``; the run's last may be withdrawn unwritten when the end comes, so not ``sent``)
+        # carried the one scripted box.
+        and _positive(counted.get("results_sent")) and counted.get("results_sent") == frames.get("submitted")
+        and counted.get("boxes_sent") == counted.get("results_sent")
+        and counted.get("boxes_selected") == counted.get("results_counted")
+        and [row["label"] for row in camera_panel["labels"]] == ["bottle"])
+    return camera_panel
+
+
 # The validation's parts in the report's order, each with the reason the validation gives when it did not pass.
 VALIDATION_PARTS = (("camera", "camera_path_failed"), ("camera_panel", "camera_panel_path_failed"),
                     ("presence_end", "presence_path_failed"), ("synthetic_rows", "synthetic_rows_failed"),
@@ -891,35 +926,7 @@ def validate(helper=None, bridge=None):
                     and (frames.get("sent") or 0) > 0 and frames.get("acknowledged_presented") == frames.get("sent")
                     and [row["label"] for row in camera["labels"]] == ["bottle"])
     report["camera"] = camera
-    frames, cleanup, source = boxed.get("frames") or {}, boxed.get("cleanup") or {}, boxed.get("source") or {}
-    config, counted = boxed.get("config") or {}, boxed.get("boxes")
-    counted = counted if isinstance(counted, dict) else {}  # A missing block is a failed part, not an empty one.
-    camera_panel = {
-        "status": boxed["status"], "reason": boxed["reason"], "bridge_mode": boxed.get("bridge_mode"),
-        "layout_id": config.get("hud_config_id"), "update_bytes": config.get("update_bytes"),
-        "region_rotation": (boxed.get("view") or {}).get("rotation"),
-        "frames_emitted": source.get("frames_emitted"), "frames_sent": frames.get("sent"),
-        "acknowledged_presented": frames.get("acknowledged_presented"),
-        "results_sent": counted.get("results_sent"), "boxes_sent": counted.get("boxes_sent"),
-        "labels": [{"label": row["label"], "spells": row["spells"]} for row in (boxed.get("labels") or {}).get("rows", [])],
-        "expiries": (boxed.get("frame_expired") or {}).get("count"),
-        "tile_already_down": (boxed.get("end") or {}).get("tile_already_down"),
-        "presence_armed": (boxed.get("presence_watch") or {}).get("armed"),
-        "source_cleanup_ok": cleanup.get("source_ok"), "bridge_cleanup_ok": cleanup.get("bridge_ok")}
-    camera_panel["ok"] = (
-        boxed["status"] == "completed" and cleanup.get("ok") is True and boxed.get("validation_only") is True
-        and camera_panel["presence_armed"] is True
-        and config.get("hud_config_id") == panel.layout_id
-        and config.get("update_bytes") == panel.width_px * panel.height_px * 4
-        and (frames.get("sent") or 0) > 0 and frames.get("acknowledged_presented") == frames.get("sent")
-        # The boxes block is there and agrees with the frames block: every result the client accepted
-        # (``submitted``; the run's last may be withdrawn unwritten when the end comes, so not ``sent``)
-        # carried the one scripted box.
-        and _positive(counted.get("results_sent")) and counted.get("results_sent") == frames.get("submitted")
-        and counted.get("boxes_sent") == counted.get("results_sent")
-        and counted.get("boxes_selected") == counted.get("results_counted")
-        and [row["label"] for row in camera_panel["labels"]] == ["bottle"])
-    report["camera_panel"] = camera_panel
+    report["camera_panel"] = panel_part(boxed, panel)
     watch, frames, cleanup = ended.get("presence_watch") or {}, ended.get("frames") or {}, ended.get("cleanup") or {}
     presence_end = {
         "status": ended["status"], "reason": ended["reason"], "bridge_mode": ended.get("bridge_mode"),

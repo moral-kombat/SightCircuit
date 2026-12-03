@@ -9,6 +9,7 @@ SDK, a headset or a device, and no gate is open before, during or after.
 """
 import ast
 import contextlib
+import copy
 import importlib.util
 import io
 import json
@@ -1088,39 +1089,50 @@ class ValidateTests(unittest.TestCase):
 
     def test_validate_fails_its_panel_part_by_name_when_the_boxes_block_is_missing_or_says_nothing_was_sent(self):
         # The panel's pass is judged on its boxes block: without the block, or with one that counts nothing
-        # sent, the validation is not ``validated``, whatever else the pass reports. The strip's pass and the
-        # synthetic rows are untouched, so the reason is the panel's own.
-        run_camera = camera_hud.run_camera
-
-        def spoiled(change):
-            def run(*arguments, **options):
-                report = run_camera(*arguments, **options)
-                if options.get("layout") is not None:  # The panel's pass.
-                    change(report)
-                return report
-            return run
+        # sent, the part does not pass, whatever else the pass reports. One validation runs the whole path with the
+        # panel's pass spoiled one way (nothing sent): the validation is not ``validated`` and fails by the panel's
+        # own name with exit code 1, the strip's pass and the other parts untouched. The pass's own report, kept from
+        # that run before it was spoiled, is then given to ``panel_part``, the decision the command reports, once
+        # as it came (it passes) and once with each of the four spoilings (each fails), without running the path again.
+        run_camera, kept = camera_hud.run_camera, []
 
         def emptied(report):
             report["boxes"].update(results_sent=0, boxes_sent=0)
 
         def unsent(report):
             report["boxes"].update(boxes_sent=report["boxes"]["boxes_sent"] - 1)
+
+        def spoiled(*arguments, **options):
+            report = run_camera(*arguments, **options)
+            if options.get("layout") is not None:  # The panel's pass.
+                kept.append((copy.deepcopy(report), options["layout"]))
+                emptied(report)
+            return report
+        with mock.patch.object(camera_hud, "run_camera", spoiled), window_parts():
+            report = camera_hud.validate(self.helper)
+        self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
+                         ("validation_failed", "camera_panel_path_failed", 1))
+        self.assertEqual((report["camera"]["ok"], report["camera_panel"]["ok"], report["presence_end"]["ok"],
+                          report["synthetic_rows"]["ok"], report["synthetic_boxes"]["ok"],
+                          report["synthetic_targets"]["ok"], report["synthetic_picture"]["ok"]),
+                         (True, False, True, True, True, True, True))
+        self.assertEqual(report["camera_panel"]["status"], "completed")  # The pass ran; its count failed it.
+        camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
+        self.assertEqual(len(kept), 1)
+        boxed, panel = kept[0]
+        # The command reports exactly the decision's part for the report it was given.
+        as_run = copy.deepcopy(boxed)
+        emptied(as_run)
+        self.assertEqual(report["camera_panel"], camera_hud.panel_part(as_run, panel))
+        self.assertIs(camera_hud.panel_part(copy.deepcopy(boxed), panel)["ok"], True)  # As it came, the pass passes.
         for name, change in (("no block", lambda report: report.update(boxes=None)),
                              ("no block at all", lambda report: report.pop("boxes")),
                              ("nothing sent", emptied), ("a box short", unsent)):
-            with self.subTest(spoiled=name), mock.patch.object(camera_hud, "run_camera", spoiled(change)), \
-                    window_parts():
-                report = camera_hud.validate(self.helper)
+            changed = copy.deepcopy(boxed)
+            change(changed)
             with self.subTest(spoiled=name):
-                self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
-                                 ("validation_failed", "camera_panel_path_failed", 1))
-                self.assertEqual((report["camera"]["ok"], report["camera_panel"]["ok"], report["presence_end"]["ok"],
-                                  report["synthetic_rows"]["ok"], report["synthetic_boxes"]["ok"],
-                                  report["synthetic_targets"]["ok"], report["synthetic_picture"]["ok"]),
-                                 (True, False, True, True, True, True, True))
-                self.assertEqual(report["camera_panel"]["status"], "completed")  # The pass ran; its count failed it.
-                camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
-
+                part = camera_hud.panel_part(changed, panel)
+                self.assertEqual((part["status"], part["ok"]), ("completed", False))
 
 @unittest.skipUnless(RUNNABLE, NEEDS)  # It parses with camera_hud's parser, as its neighbours do.
 class DocumentedPairsInTheFixtureTests(scope_tests.ScopeCase):
