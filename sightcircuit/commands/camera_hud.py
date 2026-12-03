@@ -186,7 +186,18 @@ DESCRIBE_TIMEOUT_SECONDS = 10
 MAX_REPORTED_MARKS = 32  # Marks repeated in the report; the count covers them all.
 # The stage's report is at most ``camera_stage.MAX_REPORT_BYTES``; this command's blocks may add half as much.
 MAX_REPORT_BYTES = camera_stage.MAX_REPORT_BYTES + 20_480
-VALIDATION_LIMITS = {"fps": 5, "max_seconds": 3, "max_frames": 6}
+# The validate mode's strip and panel passes end on their own progress: once the stage has processed
+# ``VALIDATION_FRAMES`` frames of the stand-in camera, however long the first frame took. The helper's own bound is
+# only the backstop. Until 2026-12-03 it was the end (6 frames in 3 s): a first frame of about two seconds then
+# left the pass with nothing sent, the rest of the six emitted meanwhile and too old to show
+# (``camera_path_failed``), seen as one-off failures of a first run in three cloud sessions; what stalled those first
+# frames is not shown. One more pass, ``camera_end``, ends as a device run ends, on the helper's own bound of
+# ``VALIDATION_END_LIMITS`` frames (its time bound only the backstop), and is judged on that end, not on frames shown.
+VALIDATION_FRAMES = 6
+VALIDATION_LIMITS = {"fps": 5, "max_seconds": 20, "max_frames": 100}
+VALIDATION_END_LIMITS = {"fps": 5, "max_seconds": 20, "max_frames": 6}
+# What each camera part also says of its pass's own progress, so that a failed part explains itself wherever it ran.
+PASS_COUNTS = ("frames_processed", "stale_inputs_skipped", "stale_results_skipped", "processing_ms_max")
 VALIDATION_ROWS = {"seconds": 6, "stops": 1, "stop_seconds": 2.0}
 # What the fake backend is asked for: its NV12 scenario through the CPU pixel path, which needs no GPU.
 VALIDATION_HELPER_ARGS = ("--fake-scenario", "export_nv12", "--pixel-path", "cpu_linear")
@@ -248,11 +259,17 @@ VALIDATION_BLOCKS = {
     "helper": ("backend", "fake", "build_dirty", "sdk_release", "contract"),
     "camera": ("status", "reason", "bridge_mode", "frames_emitted", "frames_sent", "acknowledged_presented",
                "labels", "expiries", "tile_already_down", "presence_armed", "source_cleanup_ok", "bridge_cleanup_ok",
-               "ok"),
+               *PASS_COUNTS, "ok"),
     "camera_panel": ("status", "reason", "bridge_mode", "layout_id", "update_bytes", "region_rotation",
                      "frames_emitted", "frames_sent", "acknowledged_presented", "results_sent", "boxes_sent", "labels",
                      "expiries",
-                     "tile_already_down", "presence_armed", "source_cleanup_ok", "bridge_cleanup_ok", "ok"),
+                     "tile_already_down", "presence_armed", "source_cleanup_ok", "bridge_cleanup_ok", *PASS_COUNTS,
+                     "ok"),
+    # The strip once more, ended by the helper's own bound as a device run ends: judged on that end.
+    "camera_end": ("status", "reason", "bridge_mode", "end_reason", "helper_exit_code", "export_status",
+                   "export_signal", "termination_requested", "termination_forced", "frames_exported",
+                   "frames_emitted", "frames_sent", "presence_armed", "source_cleanup_ok", "bridge_cleanup_ok",
+                   *PASS_COUNTS, "ok"),
     # The watch ending a displayed run: the watcher stand-in's standby signal, the end by name and the hide's times.
     "presence_end": ("status", "reason", "bridge_mode", "watcher", "armed", "ended_run", "ending_signal", "frames_sent",
                      "hide_written_after_signal_ms", "bridge_hide_after_signal_ms", "tile_already_down",
@@ -539,7 +556,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                threshold=POC_THRESHOLD, directions=True, orientation="identity", target_label=None, cues=(),
                mark_labels=(), key_fd=None, terminal=None, confirmed=False, validation_only=False, client_env=None,
                extra_args=(), stop=None, signals=None, mode="camera", layout=HUD_CONFIG, region=None, alignment=None,
-               presence_watcher=None, on_first_frame=None):
+               presence_watcher=None, on_first_frame=None, pipeline_frames=None):
     """One bounded camera HUD run; returns the report (the stage's plus this command's blocks). Main thread only.
 
     ``layout`` is the fixed layout the run draws for (the strip unless the
@@ -547,6 +564,11 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
     ``alignment`` the panel's ``Alignment``; the stage and the client are
     built from them, and a device run's ``run_scope`` must have been asked
     for the same, or the sites refuse.
+
+    ``pipeline_frames`` ends the run once the stage has processed that many frames (``completed``,
+    ``max_frames``), the helper's own limits then being only its backstop: the validation's passes, which must not
+    depend on how long the host takes to start the path. A device run never names it (refused): it ends on the
+    helper's bound, as before.
 
     ``presence_watcher`` is the watcher the run's presence watch launches.
     A device run always holds the watch (owner decision of 2026-11-25) and
@@ -570,6 +592,8 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
     run with it: a recorded signal makes the run ``cancelled`` and the report
     is still the run's own.
     """
+    if pipeline_frames is not None and not validation_only:
+        raise ValueError("camera_hud_pipeline_frames_validation_only")
     cues, mark_labels = marks.check_cues(cues), marks.check_mark_labels(mark_labels)
     helper = pinned(manifest.CAMERA_HELPER) if helper is None else helper
     bridge = (DEFAULT_BRIDGE if validation_only else pinned(manifest.BRIDGE)) if bridge is None else bridge
@@ -626,6 +650,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
         presence_watcher, limits["max_seconds"], stop, on_signal=session.freeze)
     stage = CameraHudStage(source, model, client, threshold=threshold, directions=directions, orientation=orientation,
                            max_fps=limits["fps"], seconds=limits["max_seconds"], config=layout, region=region,
+                           max_frames=0 if pipeline_frames is None else pipeline_frames,
                            alignment=alignment, on_frame=lambda frame: first_frame(frame),
                            target_label=target_label if refusal is None else None, signalled=lambda: bool(signals),
                            watch=watch)
@@ -797,6 +822,52 @@ def _positive(value):
     return type(value) is int and value > 0
 
 
+def pass_counts(stage):
+    """A camera pass's own progress, for its part (``PASS_COUNTS``): the frames its stage processed, the inputs and
+    results it dropped as too old, and its largest processing time in ms. Counts and timings only."""
+    pipeline = stage.get("pipeline") or {}
+    return {"frames_processed": pipeline.get("frames_processed"),
+            "stale_inputs_skipped": pipeline.get("stale_inputs_skipped"),
+            "stale_results_skipped": pipeline.get("stale_results_skipped"),
+            "processing_ms_max": ((stage.get("timings") or {}).get("processing_ms") or {}).get("max")}
+
+
+def end_part(bounded):
+    """The ``camera_end`` part, from the report of the strip pass the helper's own bound ends (``bounded``).
+
+    ``ok`` only when the run ended as a device run ends: ``completed`` with
+    ``max_frames``, the source ``completed`` on the helper's own ``max_frames``
+    end, the helper exiting 0 with no signal, its supervision saying the
+    termination was neither requested nor forced (``source.export.supervision``),
+    the export ``exported`` with exactly ``VALIDATION_END_LIMITS['max_frames']``
+    frames, the cleanup good and the watch armed. Each condition is its own:
+    the part's table test spoils each alone. Frames sent are reported, not
+    required: on a slow start the pass may send none and still pass, as it is
+    judged on how it ended.
+    """
+    frames, cleanup, source = bounded.get("frames") or {}, bounded.get("cleanup") or {}, bounded.get("source") or {}
+    export = source.get("export") or {}
+    supervision = export.get("supervision") or {}
+    part = {"status": bounded["status"], "reason": bounded["reason"], "bridge_mode": bounded.get("bridge_mode"),
+            "end_reason": source.get("end_reason"), "helper_exit_code": source.get("helper_exit_code"),
+            "export_status": export.get("status"), "export_signal": export.get("signal"),
+            "termination_requested": supervision.get("worker_termination_requested"),
+            "termination_forced": supervision.get("worker_forced_termination"),
+            "frames_exported": export.get("frames_read"), "frames_emitted": source.get("frames_emitted"),
+            "frames_sent": frames.get("sent"), "presence_armed": (bounded.get("presence_watch") or {}).get("armed"),
+            "source_cleanup_ok": cleanup.get("source_ok"), "bridge_cleanup_ok": cleanup.get("bridge_ok"),
+            **pass_counts(bounded)}
+    part["ok"] = ((bounded["status"], bounded["reason"]) == ("completed", "max_frames")
+                  and source.get("status") == "completed" and part["end_reason"] == "max_frames"
+                  and part["helper_exit_code"] == 0 and part["export_signal"] is None
+                  and part["termination_requested"] is False and part["termination_forced"] is False
+                  and part["export_status"] == "exported"
+                  and part["frames_exported"] == VALIDATION_END_LIMITS["max_frames"]
+                  and cleanup.get("ok") is True and bounded.get("validation_only") is True
+                  and part["presence_armed"] is True)
+    return part
+
+
 def panel_part(boxed, panel):
     """The box panel's validation part, decided from its camera pass's report (``boxed``) and the layout it ran on
     (``panel``) alone: the part ``validate`` reports, with ``ok`` true only when the pass completed clean and its
@@ -815,7 +886,8 @@ def panel_part(boxed, panel):
         "expiries": (boxed.get("frame_expired") or {}).get("count"),
         "tile_already_down": (boxed.get("end") or {}).get("tile_already_down"),
         "presence_armed": (boxed.get("presence_watch") or {}).get("armed"),
-        "source_cleanup_ok": cleanup.get("source_ok"), "bridge_cleanup_ok": cleanup.get("bridge_ok")}
+        "source_cleanup_ok": cleanup.get("source_ok"), "bridge_cleanup_ok": cleanup.get("bridge_ok"),
+        **pass_counts(boxed)}
     camera_panel["ok"] = (
         boxed["status"] == "completed" and cleanup.get("ok") is True and boxed.get("validation_only") is True
         and camera_panel["presence_armed"] is True
@@ -834,6 +906,7 @@ def panel_part(boxed, panel):
 
 # The validation's parts in the report's order, each with the reason the validation gives when it did not pass.
 VALIDATION_PARTS = (("camera", "camera_path_failed"), ("camera_panel", "camera_panel_path_failed"),
+                    ("camera_end", "camera_end_failed"),
                     ("presence_end", "presence_path_failed"), ("synthetic_rows", "synthetic_rows_failed"),
                     ("synthetic_boxes", "synthetic_boxes_failed"), ("synthetic_targets", "synthetic_targets_failed"),
                     ("synthetic_picture", "synthetic_picture_failed"), ("window_boxes", "window_boxes_failed"),
@@ -860,9 +933,10 @@ def validate(helper=None, bridge=None):
     helper = Path(guard.ROOT) / FAKE_HELPER if helper is None else helper
     bridge = DEFAULT_BRIDGE if bridge is None else bridge
     command = command_block("validate", detector=ValidationDetector.name)
-    report = {"report_kind": VALIDATION_KIND, "schema_version": 7, "status": "validation_failed", "reason": None,
+    report = {"report_kind": VALIDATION_KIND, "schema_version": 8, "status": "validation_failed", "reason": None,
               **gates.claims(), "validation_only": True, "images_saved": False, "pixels_in_report": False,
               "camera_opened": False, "command": command, "helper": None, "camera": None, "camera_panel": None,
+              "camera_end": None,
               "presence_end": None, "synthetic_rows": None, "synthetic_boxes": None, "synthetic_targets": None,
               "synthetic_picture": None, "window_boxes": None, "window_l_d4": None, "window_l_d5": None,
               "window_canary": None, "window_targets": None}
@@ -890,15 +964,18 @@ def validate(helper=None, bridge=None):
             tempfile.TemporaryDirectory(prefix="sightcircuit-camera-hud-watcher-") as watcher_directory:
         os.environ["XDG_RUNTIME_DIR"] = runtime_directory
         # The presence watcher needs a running SteamVR, which a validation has not: its stand-in speaks the
-        # watcher's protocol and nothing else (``presence_standin``). Both camera passes run with the watch armed.
+        # watcher's protocol and nothing else (``presence_standin``). Every camera pass runs with the watch armed.
         standin = presence_standin.install(watcher_directory)
         common = dict(helper=helper, bridge=bridge, detector_factory=ValidationDetector, confirmed=True,
                       validation_only=True, extra_args=VALIDATION_HELPER_ARGS, target_label="bottle", mode="validate")
         try:
-            stage = run_camera(VALIDATION_LIMITS, presence_watcher=standin, **common)
+            stage = run_camera(VALIDATION_LIMITS, presence_watcher=standin, pipeline_frames=VALIDATION_FRAMES,
+                               **common)
             # The same path for the box panel, through a region turned a quarter turn: a megabyte per update.
             boxed = run_camera(VALIDATION_LIMITS, presence_watcher=standin, layout=panel, region=VALIDATION_REGION,
-                               alignment=Alignment(), **common)
+                               pipeline_frames=VALIDATION_FRAMES, alignment=Alignment(), **common)
+            # The strip once more, ended by the helper's own bound, as every device run ends.
+            bounded = run_camera(VALIDATION_END_LIMITS, presence_watcher=standin, **common)
             # And a run the watch ends: the stand-in writes SteamVR's standby signal, the tile comes down.
             trigger = Path(watcher_directory) / "standby-now"
             ended = run_camera(VALIDATION_PRESENCE_LIMITS, presence_watcher=presence_standin.install(
@@ -920,13 +997,15 @@ def validate(helper=None, bridge=None):
               "expiries": (stage.get("frame_expired") or {}).get("count"),
               "tile_already_down": (stage.get("end") or {}).get("tile_already_down"),
               "presence_armed": (stage.get("presence_watch") or {}).get("armed"),
-              "source_cleanup_ok": cleanup.get("source_ok"), "bridge_cleanup_ok": cleanup.get("bridge_ok")}
+              "source_cleanup_ok": cleanup.get("source_ok"), "bridge_cleanup_ok": cleanup.get("bridge_ok"),
+              **pass_counts(stage)}
     camera["ok"] = (stage["status"] == "completed" and cleanup.get("ok") is True and stage.get("validation_only") is True
                     and camera["presence_armed"] is True
                     and (frames.get("sent") or 0) > 0 and frames.get("acknowledged_presented") == frames.get("sent")
                     and [row["label"] for row in camera["labels"]] == ["bottle"])
     report["camera"] = camera
     report["camera_panel"] = panel_part(boxed, panel)
+    report["camera_end"] = end_part(bounded)
     watch, frames, cleanup = ended.get("presence_watch") or {}, ended.get("frames") or {}, ended.get("cleanup") or {}
     presence_end = {
         "status": ended["status"], "reason": ended["reason"], "bridge_mode": ended.get("bridge_mode"),

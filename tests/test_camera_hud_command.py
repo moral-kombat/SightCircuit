@@ -830,6 +830,42 @@ def documented_run_view(run, layout):
     return scope.view_value(source, layout, list(region.fractions), region.rotation, alignment, True)
 
 
+def described(report, passes=()):
+    """An assertion's message for a validation that did not give the verdict expected: its status, reason and parts
+    not ok, and for each camera pass in ``passes`` (the stage reports, in run order) its frames, results and
+    pipeline counts and its timings' count, p50 and max. Counts and timings only, so a sighting on any host
+    describes itself."""
+    if not isinstance(report, dict):
+        return repr(report)[:2000]
+    lines = [f"status {report.get('status')}, reason {report.get('reason')}; parts not ok: "
+             + ", ".join(name for name, _ in camera_hud.VALIDATION_PARTS
+                         if (report.get(name) or {}).get("ok") is not True)]
+    for index, stage in enumerate(passes):
+        pipeline, timings = stage.get("pipeline") or {}, stage.get("timings") or {}
+        lines.append(json.dumps({
+            "camera_pass": index, "status": stage.get("status"), "reason": stage.get("reason"),
+            "frames": stage.get("frames"), "results": stage.get("results"),
+            "pipeline": {name: pipeline.get(name) for name in (
+                "frames_received", "frames_processed", "frames_submitted", "stale_inputs_skipped",
+                "stale_results_skipped", "stage_ms")},
+            "timings": {name: {key: (timings.get(name) or {}).get(key) for key in ("count", "p50", "max")}
+                        for name in ("input_age_ms", "processing_ms", "capture_to_display_age_ms")}}, default=str))
+    return "\n".join(lines)
+
+
+@contextlib.contextmanager
+def kept_camera_passes():
+    """``camera_hud.run_camera`` as it is, each report it returns also kept (a copy) in the list yielded."""
+    run_camera, kept = camera_hud.run_camera, []
+
+    def run(*arguments, **options):
+        report = run_camera(*arguments, **options)
+        kept.append(copy.deepcopy(report))
+        return report
+    with mock.patch.object(camera_hud, "run_camera", run):
+        yield kept
+
+
 def window_parts(failing=()):
     """A stand-in for ``camera_hud.validate_window``: the window flows run once, in the whole-path test and in
     ``tests/test_display_window.py``; the tests that spoil parts in this process cannot reach the windows' workers,
@@ -863,10 +899,54 @@ class ValidateTests(unittest.TestCase):
 
     def test_validate_runs_the_whole_path_with_nothing_real_in_it(self):
         before = os.environ.get("XDG_RUNTIME_DIR")
-        code, report, _ = run_main(["--validate", "--helper", self.helper])
+        run_export, exports = camera_helper.run_export, []
+
+        def kept_export(binary, limits, *arguments, **options):  # What supervised each helper, by its limits.
+            report = run_export(binary, limits, *arguments, **options)
+            exports.append((dict(limits), copy.deepcopy(report.get("supervision") or {})))
+            return report
+        with kept_camera_passes() as passes, mock.patch.object(camera_helper, "run_export", kept_export):
+            code, report, _ = run_main(["--validate", "--helper", self.helper])
         self.assertEqual(os.environ.get("XDG_RUNTIME_DIR"), before)
         self.assertEqual((code, report["report_kind"], report["status"], report["reason"]),
-                         (0, "camera_hud_validation", "validated", None))
+                         (0, "camera_hud_validation", "validated", None), described(report, passes))
+        # The fix, pinned on the passes themselves: the strip's and the panel's stages were built with the frame
+        # limit, processed exactly that many frames and ended on the stop they asked for, well before the helper's
+        # backstop; the pass the helper's bound ends had no such limit and its helper emitted exactly its six.
+        strip, boxed_pass, bounded, watched = passes[:4]
+        for name, stage in (("strip", strip), ("panel", boxed_pass)):
+            with self.subTest(camera_pass=name):
+                self.assertEqual((stage["config"]["max_frames"], stage["pipeline"]["frames_processed"]),
+                                 (camera_hud.VALIDATION_FRAMES, camera_hud.VALIDATION_FRAMES))
+                self.assertEqual((stage["source"]["status"], stage["source"]["end_reason"]), ("stopped", "stop_signal"))
+                self.assertLess(stage["source"]["frames_emitted"], camera_hud.VALIDATION_LIMITS["max_frames"])
+        self.assertEqual((bounded["config"]["max_frames"], bounded["source"]["frames_emitted"],
+                          bounded["source"]["status"], bounded["source"]["end_reason"]),
+                         (0, camera_hud.VALIDATION_END_LIMITS["max_frames"], "completed", "max_frames"))
+        self.assertEqual(watched["status"], "presence_ended")
+        # Who ended each helper, from its supervision: the end pass's helper exited by itself, 0, unasked and
+        # unforced; the strip's and the panel's were asked to stop and were not forced.
+        ends = [(supervision.get("worker_termination_requested"), supervision.get("worker_forced_termination"),
+                 supervision.get("worker_exit_code")) for limits, supervision in exports
+                if limits in (camera_hud.VALIDATION_LIMITS, camera_hud.VALIDATION_END_LIMITS)]
+        self.assertEqual(ends, [(True, False, 130), (True, False, 130), (False, False, 0)])
+        ended = report["camera_end"]
+        self.assertEqual({name: ended[name] for name in ("status", "reason", "end_reason", "helper_exit_code",
+                                                         "export_status", "export_signal", "termination_requested",
+                                                         "termination_forced", "frames_exported",
+                                                         "presence_armed", "source_cleanup_ok", "bridge_cleanup_ok",
+                                                         "ok")},
+                         {"status": "completed", "reason": "max_frames", "end_reason": "max_frames",
+                          "helper_exit_code": 0, "export_status": "exported", "export_signal": None,
+                          "termination_requested": False, "termination_forced": False,
+                          "frames_exported": camera_hud.VALIDATION_END_LIMITS["max_frames"], "presence_armed": True,
+                          "source_cleanup_ok": True, "bridge_cleanup_ok": True, "ok": True})
+        # Each camera part says what its pass processed, dropped and took at most.
+        for name, stage in zip(("camera", "camera_panel", "camera_end"), (strip, boxed_pass, bounded)):
+            self.assertEqual({key: report[name][key] for key in camera_hud.PASS_COUNTS[:3]},
+                             {key: stage["pipeline"][key] for key in camera_hud.PASS_COUNTS[:3]}, name)
+            self.assertEqual(report[name]["processing_ms_max"], stage["timings"]["processing_ms"]["max"], name)
+            self.assertGreater(report[name]["processing_ms_max"], 0, name)
         if sys.platform.startswith("linux"):  # No core file from the process that holds the frames.
             self.assertEqual((report["command"]["core_limit_zero"], report["command"]["not_dumpable"]), (True, True))
         self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)
@@ -876,9 +956,10 @@ class ValidateTests(unittest.TestCase):
                                             "sdk_release": None, "contract": "camera-helper/1"})
         camera, rows = report["camera"], report["synthetic_rows"]
         self.assertIs(camera["presence_armed"], True)  # Both camera passes hold a watch, on the watcher's stand-in.
-        self.assertEqual((camera["status"], camera["bridge_mode"], camera["frames_emitted"], camera["ok"],
-                          camera["source_cleanup_ok"], camera["bridge_cleanup_ok"]),
-                         ("completed", "--validate-stdin", 6, True, True, True))
+        self.assertEqual((camera["status"], camera["bridge_mode"], camera["ok"], camera["source_cleanup_ok"],
+                          camera["bridge_cleanup_ok"]), ("completed", "--validate-stdin", True, True, True))
+        # The pass ends once the stage has processed six frames; the stand-in may have emitted one more by then.
+        self.assertGreaterEqual(camera["frames_emitted"], camera_hud.VALIDATION_FRAMES)
         self.assertEqual(camera["acknowledged_presented"], camera["frames_sent"])
         self.assertGreater(camera["frames_sent"], 0)
         self.assertEqual(camera["labels"], [{"label": "bottle", "spells": camera["labels"][0]["spells"]}])
@@ -892,9 +973,10 @@ class ValidateTests(unittest.TestCase):
         # a quarter turn, a megabyte per update on the validation bridge, each one acknowledged.
         panel = report["camera_panel"]
         self.assertEqual((panel["status"], panel["bridge_mode"], panel["layout_id"], panel["update_bytes"],
-                          panel["region_rotation"], panel["frames_emitted"], panel["ok"], panel["source_cleanup_ok"],
+                          panel["region_rotation"], panel["ok"], panel["source_cleanup_ok"],
                           panel["bridge_cleanup_ok"]),
-                         ("completed", "--validate-stdin", "head-fixed-box-panel-v1", 1_048_576, 90, 6, True, True, True))
+                         ("completed", "--validate-stdin", "head-fixed-box-panel-v1", 1_048_576, 90, True, True, True))
+        self.assertGreaterEqual(panel["frames_emitted"], camera_hud.VALIDATION_FRAMES)
         self.assertEqual(panel["acknowledged_presented"], panel["frames_sent"])
         # One box in every result the client accepted. (A result accepted as the run ends can be withdrawn
         # unwritten by the final take-down, so that count is at least, not exactly, the frames written.)
@@ -964,9 +1046,110 @@ class ValidateTests(unittest.TestCase):
         self.assertGreater(report["window_canary"]["canary_frames"], 0)
         self.assertEqual(report["window_targets"]["alignment_status"], "refused")
         # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture,
-        # 6 since the window's flows, 7 since part 2's two.
-        self.assertEqual(report["schema_version"], 7)
+        # 6 since the window's flows, 7 since part 2's two, 8 since the end pass and each camera part's own counts.
+        self.assertEqual(report["schema_version"], 8)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
+
+    def test_both_camera_passes_end_on_their_own_progress_however_slow_the_first_frame(self):
+        # A cold host (2026-12-03): the first frame of a pass took about two seconds to go through the path. When
+        # the helper's six frames in 3 s were the end, they had all been emitted meanwhile and were then too old to
+        # show, so the strip's pass sent nothing (``camera_path_failed``). Here each pass's detector holds its first
+        # frame for two seconds; the passes end once the stage has processed six frames, and each still sends and
+        # has acknowledged frames with the box named. The synthetic runs and the windows are not this test's.
+        class SlowFirstFrame(camera_hud.ValidationDetector):
+            def __init__(self):
+                self.calls = 0
+
+            def detect(self, image, threshold):
+                self.calls += 1
+                if self.calls == 1:
+                    time.sleep(2.0)
+                return super().detect(image, threshold)
+        not_run = {"status": "error", "reason": "not_run"}
+        with mock.patch.object(camera_hud, "ValidationDetector", SlowFirstFrame), \
+                mock.patch.object(camera_hud, "run_synthetic_rows", return_value=not_run), \
+                window_parts(), kept_camera_passes() as passes:
+            report = camera_hud.validate(self.helper)
+        for name in ("camera", "camera_panel"):
+            part = report[name]
+            with self.subTest(part=name):
+                self.assertEqual((part["status"], part["ok"], part["source_cleanup_ok"], part["bridge_cleanup_ok"]),
+                                 ("completed", True, True, True), described(report, passes))
+                self.assertGreater(part["frames_sent"], 0)
+                self.assertEqual(part["acknowledged_presented"], part["frames_sent"])
+                self.assertEqual([row["label"] for row in part["labels"]], ["bottle"])
+                # The stand-in kept emitting while the first frame was held: the pass did not end on its bound.
+                self.assertGreater(part["frames_emitted"], camera_hud.VALIDATION_FRAMES)
+        # The pass the helper's bound ends is judged on that end, not on frames shown: its first frame held too, it
+        # still passes.
+        self.assertIs(report["camera_end"]["ok"], True, described(report, passes))
+        # The synthetic runs are stubbed here, so the validation fails on them; what this checks is only that none
+        # of the three camera parts is among its failures.
+        self.assertEqual([reason for reason in camera_hud.failed_parts(report) if reason.startswith("camera")], [])
+
+    def test_only_the_validation_may_end_a_camera_run_on_the_stages_progress(self):
+        # A device run ends on the helper's bound, as before: naming ``pipeline_frames`` is refused before anything.
+        with mock.patch.object(camera_hud, "CameraHelperSource", side_effect=AssertionError("built")) as built:
+            with self.assertRaisesRegex(ValueError, "camera_hud_pipeline_frames_validation_only"):
+                camera_hud.run_camera(camera_hud.VALIDATION_LIMITS, helper=self.helper, pipeline_frames=6)
+        built.assert_not_called()
+
+    def test_validate_fails_by_its_own_name_when_the_end_pass_does_not_end_on_the_helpers_bound(self):
+        # The pass the helper's bound ends (``camera_end``) fails the validation by its own name: one validation
+        # with that pass's report spoiled after its run (it ended on a requested stop) is ``validation_failed``,
+        # ``camera_end_failed``, exit code 1, every other part untouched. The pass's own report, kept from that run
+        # before it was spoiled, then goes through ``end_part`` as it came (it passes) and with each of the part's
+        # conditions broken alone (each fails), so no condition stands without a test.
+        run_camera, kept = camera_hud.run_camera, []
+
+        def camera(limits, **options):
+            report = run_camera(limits, **options)
+            if limits is camera_hud.VALIDATION_END_LIMITS:
+                kept.append(copy.deepcopy(report))
+                report["source"].update(status="stopped", end_reason="stop_signal")
+            return report
+        with mock.patch.object(camera_hud, "run_camera", camera), window_parts():
+            report = camera_hud.validate(self.helper)
+        self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
+                         ("validation_failed", "camera_end_failed", 1), described(report))
+        self.assertEqual({name: report[name]["ok"] for name in ("camera", "camera_panel", "camera_end", "presence_end",
+                                                                "synthetic_rows", "synthetic_boxes",
+                                                                "synthetic_targets", "synthetic_picture")},
+                         {"camera": True, "camera_panel": True, "camera_end": False, "presence_end": True,
+                          "synthetic_rows": True, "synthetic_boxes": True, "synthetic_targets": True,
+                          "synthetic_picture": True})
+        self.assertEqual(camera_hud.failed_parts(report), ["camera_end_failed"])
+        camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
+        bounded, = kept
+        self.assertIs(camera_hud.end_part(copy.deepcopy(bounded))["ok"], True)  # As it came, the pass passes.
+
+        def source(**fields):
+            return lambda report: report["source"].update(fields)
+
+        def export(**fields):
+            return lambda report: report["source"]["export"].update(fields)
+
+        def supervision(**fields):
+            return lambda report: report["source"]["export"]["supervision"].update(fields)
+        for name, change in (
+                ("ended on a deadline", lambda report: report.update(reason="seconds")),
+                ("not completed", lambda report: report.update(status="stopped")),
+                ("the source not completed", source(status="stopped")),
+                ("the helper's end packet another reason", source(end_reason="stop_signal")),
+                # A helper that exits non-zero after a full run (the reviewer's probe): only the exit code says so.
+                ("the helper exiting 3", source(helper_exit_code=3)),
+                ("a signal", export(signal="SIGTERM")),
+                ("the export not exported", export(status="stopped")),
+                ("five frames exported", export(frames_read=5)),
+                ("the termination requested", supervision(worker_termination_requested=True)),
+                ("the termination forced", supervision(worker_forced_termination=True)),
+                ("the cleanup not confirmed", lambda report: report["cleanup"].update(ok=False)),
+                ("not validation only", lambda report: report.update(validation_only=False)),
+                ("the watch not armed", lambda report: report["presence_watch"].update(armed=False))):
+            changed = copy.deepcopy(bounded)
+            change(changed)
+            with self.subTest(broken=name):
+                self.assertIs(camera_hud.end_part(changed)["ok"], False)
 
     def test_validate_refuses_any_helper_that_does_not_describe_itself_as_the_fake(self):
         os.makedirs(self.directory.name + "/stand-in", exist_ok=True)
@@ -986,10 +1169,10 @@ class ValidateTests(unittest.TestCase):
                 report = camera_hud.validate(helper)
                 self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"],
                                   report["helper"]["fake"], report["camera"], report["camera_panel"],
-                                  report["presence_end"], report["synthetic_rows"], report["synthetic_boxes"],
-                                  report["synthetic_targets"], report["synthetic_picture"]),
+                                  report["camera_end"], report["presence_end"], report["synthetic_rows"],
+                                  report["synthetic_boxes"], report["synthetic_targets"], report["synthetic_picture"]),
                                  ("validation_failed", "validate_requires_fake_helper", 1, False, None, None, None,
-                                  None, None, None, None))
+                                  None, None, None, None, None))
                 camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
                 for called in (exported, camera, rows, watcher):
                     called.assert_not_called()
@@ -1117,7 +1300,8 @@ class ValidateTests(unittest.TestCase):
 
         def check(report):
             self.assertEqual((report["status"], report["reason"], report["command"]["exit_code"]),
-                             ("validation_failed", "camera_panel_path_failed", 1))
+                             ("validation_failed", "camera_panel_path_failed", 1),
+                             described(report, [camera for camera, _ in cameras]))
             self.assertEqual((report["camera"]["ok"], report["camera_panel"]["ok"], report["presence_end"]["ok"],
                               report["synthetic_rows"]["ok"], report["synthetic_boxes"]["ok"],
                               report["synthetic_targets"]["ok"], report["synthetic_picture"]["ok"]),
@@ -1127,9 +1311,10 @@ class ValidateTests(unittest.TestCase):
         with mock.patch.object(camera_hud, "run_camera", kept_camera), \
                 mock.patch.object(camera_hud, "run_synthetic_rows", kept_rows), window_parts():
             check(camera_hud.validate(self.helper))
-        # Three camera passes (the strip's, the panel's, the one the watch ends) and four synthetic runs.
-        self.assertEqual((len(cameras), len(rows)), (3, 4))
-        self.assertEqual([layout is not None for _, layout in cameras], [False, True, False])
+        # Four camera passes (the strip's, the panel's, the one the helper's bound ends, the one the watch ends) and
+        # four synthetic runs.
+        self.assertEqual((len(cameras), len(rows)), (4, 4))
+        self.assertEqual([layout is not None for _, layout in cameras], [False, True, False, False])
         boxed, panel = cameras[1]
 
         def replay(change):

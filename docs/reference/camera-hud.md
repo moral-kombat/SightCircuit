@@ -742,17 +742,34 @@ and presented, in the cycle's order, else `synthetic_targets_failed`; the
 picture's part needs the default seed picture, every update presented and a
 positive span from the first presented to the last, else
 `synthetic_picture_failed`, and the seed images fetched). The report's
-schema version is 6 since the window's flows (5 since the picture's part, 4 since the targets', 3 since
-the watch's and the boxes' parts, 2 since the panel's). The presence watcher needs a running
+schema version is 8 since the end pass and each camera part's own counts (7 since part 2's paired flows, 6 since
+the window's flows, 5 since the picture's part, 4 since the targets', 3 since the watch's and the boxes' parts, 2
+since the panel's). The presence watcher needs a running
 SteamVR, which a validation has not, so the camera passes hold their watch
 on a stand-in (`sightcircuit/camera/presence_standin.py`): the watcher's
 protocol spoken by a process that asks nothing of anyone, with one scripted
-standby signal for the third pass. That signal is asked for by the run
+standby signal for the pass the watch ends. That signal is asked for by the run
 itself, when the detector is given the frame after the first it answered,
-so the part does not depend on how fast the host starts the helper. No device mode can launch it, because a
+so the part does not depend on how fast the host starts the helper. The strip's and the
+panel's passes end on their own progress too: each ends once the stage has processed six of the stand-in's
+frames (`completed`, `max_frames`) and the helper is asked to stop, the helper's own bound (100 frames, 20 s)
+being only the backstop. Until 2026-12-03 the helper's six frames in 3 s were the end, and a first frame of about
+two seconds left the pass with nothing sent (`camera_path_failed`): seen as one-off failures of a first run in
+three cloud sessions; what stalled those first frames is not shown. Because those two passes no longer end as a
+device run ends, one more strip pass does (`camera_end`): its helper is bounded at six frames (20 s only the
+backstop, so a slow start cannot make it a deadline end), and the part is judged on that end, not on frames
+shown: `completed` with `max_frames`, the helper's end packet `max_frames`, exit 0 with no signal, the export
+`exported` with exactly six frames, its supervision saying the termination was neither requested nor forced,
+the cleanup good and the watch armed, else `camera_end_failed`. The frames it sent are reported, not required:
+on a slow start it may send none and still pass, by design, as it is judged on how it ended. Each camera part (`camera`, `camera_panel`, `camera_end`) also carries its
+pass's `frames_processed`, `stale_inputs_skipped`, `stale_results_skipped` and `processing_ms_max`, so a failed
+part says how far its pass got. A pass that hangs now takes longer to be ended: the helper's launch deadline
+follows its 20 s bound (30 s, against 13 s at the old 3 s bound) and the watcher stand-in's bound likewise (40 s
+against 23 s), about 40 s per hung pass against 21 s before (measured in review). A device run still ends on the
+helper's bound, and only the validation may name that frame count. No device mode can launch the stand-in, because a
 device run launches only the watcher at the manifest's path with the
 manifest's digest. Each camera pass must report its watch armed
-(`presence_armed`); the third must end `presence_ended` with reason
+(`presence_armed`); the pass the watch ends must end `presence_ended` with reason
 `standby`, by the watch (`ended_run`), with everything cleaned up, else the
 validation fails with `presence_path_failed`. The hide's times from the
 signal are reported there and are not a pass criterion on a loaded runner. The
@@ -919,7 +936,7 @@ reason `stop_button`, exit code 1; `command.confirmation` is
 to `--window`, which needs `--report` and takes no `--cue`, `--key-marks` or
 `--mark-labels`. `--validate` runs the five flows offscreen
 (`window_boxes`, `window_l_d4`, `window_l_d5`, `window_canary`,
-`window_targets`; validation schema 7): each
+`window_targets`; validation schema 8): each
 window's worker runs on the validation bridge, the camera flows with the fake
 helper and the presence stand-in, and a part passes when the run completed
 from the window's Start with every answer and cue recorded and the watch
