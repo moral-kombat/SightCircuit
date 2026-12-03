@@ -1498,6 +1498,29 @@ class CameraHudStageTests(StageCase):
             idle.submit(Processed(Frame(b"\0" * 12, "BGR3", 2, 2, 6, "arcturus_camera_left", 1, now), result, tile, 1, 1.0, 1.0))
         self.assertEqual((idle.counts["results_after_end"], idle._queued), (0, {}))
 
+    def test_a_tile_replaced_inside_the_next_upload_runs_on_into_its_successor(self):
+        # The bridge cannot hide during an upload: when the shown tile's deadline passes inside the next one it
+        # writes ``frame_expired`` with outcome ``replaced`` and no hide, then presents the next frame. The overlay
+        # never went down, so a label on both tiles is one spell (ARM64 run of 2026-12-03: two intervals, 0.08 ms
+        # apart, against the fake's one visible span).
+        from sightcircuit.hud.camera_stage import DisplayLedger
+        ms = 1_000_000
+        ledger = DisplayLedger()
+        ledger.presented(("bottle",), 1000 * ms, 2000 * ms, True)        # up at 1.0, deadline 2.0
+        ledger.replaced(2300 * ms)                                       # the next upload returned at 2.3
+        ledger.presented(("bottle", "cup"), 2300 * ms + 80_000, 3200 * ms, True)  # and was presented 0.08 ms later
+        ledger.replaced(3500 * ms)                                       # again, but this frame was too late:
+        ledger.expired(3600 * ms)                                        # refused and hidden at 3.6; never booked
+        ledger.presented(("cup",), 4000 * ms, 5000 * ms, True)           # a new tile after the hide: a new spell
+        ledger.replaced(4500 * ms)                                       # a replace followed by a hide, not a frame
+        ledger.hidden(4600 * ms)                                         # (the pending replace is dropped)
+        ledger.shown(4700 * ms)
+        ledger.finish(9000 * ms)
+        rows = {row["label"]: row["intervals"] for row in ledger.rows(0, 9000 * ms)}
+        self.assertEqual(rows["bottle"], [{"start_ms": 1000.0, "end_ms": 3500.0}])
+        self.assertEqual(rows["cup"], [{"start_ms": 2300.0, "end_ms": 3500.0}, {"start_ms": 4000.0, "end_ms": 4500.0}])
+        self.assertIsNone(ledger.replaced_ns)
+
     def test_the_display_ledger_books_only_what_the_bridge_said_was_up(self):
         from sightcircuit.hud.camera_stage import MAX_SPELLS, DisplayLedger
         second = 1_000_000_000
@@ -1839,6 +1862,27 @@ class FixedHudStageTests(StageCase):
                         self.assertAlmostEqual(interval["end_ms"], (hidden - start) / 1e6, delta=5)
                 self.assert_retired(report)
                 self.assert_both_children_closed(report)
+
+    def test_a_deadline_passing_inside_the_next_upload_is_one_visible_span_in_the_ledger_too(self):
+        # The order the ARM64 run of 2026-12-03 met at random with every upload at 600 ms (2 intervals against 1
+        # span), made certain: the first upload is quick, the second takes 900 ms, so the first tile's deadline
+        # passes inside it and the bridge replaces the tile without hiding it. The fake shows one span; so must the
+        # ledger, with the same edges and the same time.
+        client = self.client(FAKE_VR_SetOverlayRaw_DELAY_MS=",".join(["0", "900"] + ["0"] * 60))
+        report = self.stage(limits={"fps": 5, "max_seconds": 4, "max_frames": 20}, client=client).run()
+        self.assertEqual(report["status"], "completed")
+        spans = self.visible_spans()
+        self.assertEqual(len(spans), 1)  # The overlay never went down during the run.
+        self.assertEqual((report["frames"]["expired"], report["frames"]["expired_in_upload"]), (1, 0))  # One replace.
+        row, = report["labels"]["rows"]
+        self.assertEqual(len(row["intervals"]), len(spans))
+        start = report["labels"]["run_start_ns"]
+        for interval, (shown, hidden) in zip(row["intervals"], spans):
+            self.assertAlmostEqual(interval["start_ms"], (shown - start) / 1e6, delta=5)
+            self.assertAlmostEqual(interval["end_ms"], (hidden - start) / 1e6, delta=5)
+        self.assertAlmostEqual(row["display_seconds"], sum(end - begin for begin, end in spans) / 1e9, delta=0.01)
+        self.assert_retired(report)
+        self.assert_both_children_closed(report)
 
     def test_the_end_of_run_hide_waits_behind_a_frame_already_being_written_and_the_report_measures_it(self):
         # Uploads of 600 ms: a stop that lands while a frame is in the pipe finds the bridge inside SetOverlayRaw,
