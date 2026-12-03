@@ -165,13 +165,13 @@ class StageCase(unittest.TestCase):
         return int(self.pid_file.read_text()) if self.pid_file.is_file() else None
 
     def assert_nothing_was_launched(self, stage, report):
-        """A run that ended while its watch was arming: no bridge, no helper, no frame, and a clean report."""
+        """A run that ended in ``prime`` or while its watch was arming: no bridge, no helper, no frame, a clean report."""
         self.assertEqual((stage.client.process, stage.pipeline, self.source.status), (None, None, "not_started"))
         self.assertEqual((self.frames, self.queued, self.packets, self.bridge_lines), ([], [], [], []))
         self.assertEqual((report["bridge"]["started"], report["bridge"]["worker_exit_code"], report["pipeline"],
                           report["frames"]["sent"], report["end"]["hide_written_ns"]), (False, None, None, 0, None))
         self.assertEqual(report["cleanup"], {"source_ok": True, "bridge_ok": True, "sinks_ok": True, "ok": True})
-        pid = self.watcher_pid()
+        pid = self.watcher_pid() if hasattr(self, "pid_file") else None  # A class that holds a watch keeps its pid.
         self.assertFalse(pid is not None and alive(pid))  # No watcher outlives the run.
         self.assert_no_gate_opened(report)
 
@@ -409,7 +409,7 @@ class CameraHudStageTests(StageCase):
         timings = report["timings"]
         self.assertEqual(timings.pop("percentile_method"), "nearest_rank")
         self.assertEqual(set(timings), {"input_age_ms", "inference_ms", "processing_ms", "result_age_ms", "output_age_ms",
-                                        "capture_to_display_age_ms"})
+                                        "capture_to_display_age_ms", "prime_ms"})
         for name, block in timings.items():
             with self.subTest(timing=name):
                 self.assertLessEqual({"count", "samples", "p50", "p95", "max", "unit", "timebase", "from", "to"}, set(block))
@@ -1546,8 +1546,18 @@ class CameraHudStageTests(StageCase):
         converted = []
         stage = CameraHudStage(CameraHelperSource(self.binary, self.LIMITS, confirmed=True), detector, client,
                                convert=lambda frame: converted.append(frame) or to_bgr(frame), **self.STAGE_OPTIONS)
-        seconds = stage.prime()
+        from sightcircuit.camera import region as regions
+        with mock.patch.object(regions, "to_bgr", wraps=regions.to_bgr) as converted_whole, \
+                mock.patch.object(regions, "prepare", wraps=regions.prepare) as prepared:
+            seconds = stage.prime()
         self.assertGreater(seconds, 0)
+        # The path's own conversion ran on the blank frame: the region's preparation for a stage with a region
+        # (the panel's), else the whole frame's conversion.
+        if stage.prepares:
+            self.assertEqual((converted_whole.call_count, prepared.call_count), (0, 1))
+            self.assertEqual(prepared.call_args.args[1], stage.region)
+        else:
+            self.assertEqual((converted_whole.call_count, prepared.call_count), (1, 0))
         self.assertEqual(detector.called_ns, [])
         self.assertEqual(set(stage.counts.values()), {0})
         self.assertEqual((stage._queued, stage.ledger.spells, stage._rendered, stage.first_frame_id), ({}, {}, None, None))
@@ -1564,9 +1574,17 @@ class CameraHudStageTests(StageCase):
                 mock.patch.object(camera_stage, "draw_boxes", side_effect=RuntimeError("renderer_broken")):
             report = self.stage().run()
         self.assertEqual((report["status"], report["reason"]), ("error", "camera_path_prime_failed"))
-        self.assertEqual(self.source.status, "not_started")
-        self.assertIsNone(self.the_stage.client.process)  # The bridge was not started.
-        self.assertEqual(report["frames"]["sent"], 0)
+        self.assertEqual((report["timings"]["prime_ms"]["count"], report["timings"]["prime_ms"]["max"]), (0, None))
+        self.assert_nothing_was_launched(self.the_stage, report)  # The cleanup block included: all true.
+
+    def test_the_wait_prime_added_is_reported_in_milliseconds(self):
+        report = self.stage().run()
+        self.assertEqual(report["status"], "completed")
+        prime = report["timings"]["prime_ms"]
+        self.assertEqual((prime["count"], prime["max"], prime["unit"], prime["from"], prime["to"]),
+                         (1, self.the_stage.prime_ms, "ms", "prime_started", "prime_returned"))
+        self.assertGreater(prime["max"], 0)
+        self.assertLess(prime["max"], 60_000)
 
     def test_the_display_ledger_books_only_what_the_bridge_said_was_up(self):
         from sightcircuit.hud.camera_stage import MAX_SPELLS, DisplayLedger

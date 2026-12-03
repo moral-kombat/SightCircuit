@@ -83,7 +83,7 @@ from ..camera.presence import REASON_NOT_ARMED, STATUS_PRESENCE_ENDED, STATUS_WA
 from ..camera import region as regions
 from ..convert import to_bgr
 from ..detection import POC_THRESHOLD
-from ..frame import Detection, Frame
+from ..frame import Detection
 from ..gates import LIVE_CAMERA_INPUT
 from ..observed_frames import BRIDGE_COUNTS, MAX_ACKNOWLEDGEMENTS, ObservedFrameClient
 from ..overlay import BRIDGE_INPUT_POLL_NS, CLOSE_REPORT_FIELDS, bridge_ended_cleanly, rgba_from_bgr
@@ -167,7 +167,7 @@ REPORT_BLOCKS = {
             "bridge_hide_returned_ns", "bridge_hide_after_end_ms", "bridge_ended_first", "bridge_left_on_signal",
             "signal_recorded"),
     "timings": ("percentile_method", "input_age_ms", "inference_ms", "processing_ms", "result_age_ms", "output_age_ms",
-                "capture_to_display_age_ms"),
+                "capture_to_display_age_ms", "prime_ms"),
     # This side's own work per result, step by step (``STEPS``), beside the pipeline's ``stage_ms``.
     "steps_ms": ("percentile_method", "clock", "unit", *("map", "select", "draw", "pack", "queue")),
     "frame_expired": ("count", "recorded", "dropped", "bridge_poll_ms", "max_noticed_after_deadline_ms",
@@ -867,8 +867,8 @@ class CameraHudStage:
         self._watch_end = None  # "signal" or "lost" when the watch is what ended the run.
         self._watch_armed = False  # ``_arm`` armed the watch and found it live.
         self._watch_refusal = None  # The stage's own word for a watch it would not run with (``WATCH_NOT_LIVE``, ...).
-        self._nothing_launched = False  # The run ended while arming the watch: no bridge and no helper to clean up.
-        self.primed_seconds = None  # How long ``prime`` took, before anything was launched.
+        self._nothing_launched = False  # The run ended in ``prime`` or while arming the watch: nothing to clean up.
+        self.prime_ms = None  # How long ``prime`` took, before anything was launched (``timings.prime_ms``).
         self.on_frame = on_frame
         if type(directions) is not bool:
             raise ValueError("hud_camera_directions_invalid")
@@ -1057,9 +1057,6 @@ class CameraHudStage:
             raise ValueError("camera_hud_tile_size_mismatch")
         return width, height, rgba
 
-    # The blank frame ``prime`` sends down the path: the camera export's pixel format, larger than the processing size
-    # so that the resize is taken too.
-    PRIME_SIZE = (1280, 960)
     PRIME_FAILED = "camera_path_prime_failed"
 
     def prime(self):
@@ -1080,13 +1077,7 @@ class CameraHudStage:
         sink, client, ledger, count or timing is touched.
         """
         started = time.monotonic()
-        width, height = self.PRIME_SIZE
-        frame = Frame(bytes(width * height * 3), camera_contract.FOURCC, width, height, width * 3, "prime", 0,
-                      time.monotonic_ns())
-        if self.prepares:
-            image, mapping = regions.prepare(frame, self.region)
-        else:
-            image, mapping = to_bgr(frame), None
+        image, mapping = regions.prime([self.region] if self.prepares else None)  # Shared with ``recognize``.
         if self.boxed:
             drawn = draw_boxes(camera_boxes([], mapping, self.config, threshold=self.threshold,
                                             alignment=self.alignment).boxes, self.config)
@@ -1261,7 +1252,7 @@ class CameraHudStage:
             stop = watch.stop
         self._ran = True
         try:  # Before the record is checked and before anything is launched (``prime``).
-            self.primed_seconds = self.prime()
+            self.prime_ms = round(self.prime() * 1000, 3)
         except Exception as error:  # Nothing was launched and the record is not spent: an error by name.
             self.failure = error
             self.client.withdraw()
@@ -1511,7 +1502,12 @@ class CameraHudStage:
                 self.display_age.report(), HOST_CLOCK, "camera_frame_observed", "bridge_present_calls_returned",
                 acknowledged_by="bridge_frame_presented_line",
                 frames_without_acknowledgement=max(0, sent - self.display_age.count),
-                ends_at_headset_display=False, physical_display_observed=False)}
+                ends_at_headset_display=False, physical_display_observed=False),
+            # The path's first-use costs, paid before anything was launched (``prime``): the wait it added. One
+            # sample, or none when the run ended in it.
+            "prime_ms": _timing(TimingSample().report() if self.prime_ms is None else {
+                "count": 1, "samples": 1, "p50": self.prime_ms, "p95": self.prime_ms, "max": self.prime_ms},
+                "host_monotonic_duration", "prime_started", "prime_returned")}
 
     def _expiry(self, validation_only):
         events, poll_ms = [], BRIDGE_INPUT_POLL_NS / 1e6

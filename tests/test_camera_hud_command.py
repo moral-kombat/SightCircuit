@@ -39,7 +39,7 @@ NUMPY_CV2 = bool(importlib.util.find_spec("numpy") and importlib.util.find_spec(
 RUNNABLE = sys.platform.startswith("linux") and NUMPY_CV2 and DEFAULT_BRIDGE.is_file()
 NEEDS = "Needs Linux, NumPy, OpenCV and scripts/build_overlay_bridge.sh"
 if NUMPY_CV2:
-    from sightcircuit.commands import camera_hud
+    from sightcircuit.commands import camera_hud, camera_recognize
     from sightcircuit.hud import camera_stage, synthetic_rows
 ALL_CLOSED = scope_tests.ALL_CLOSED
 LIMITS = {"fps": 5, "max_seconds": 3, "max_frames": 15}
@@ -947,6 +947,8 @@ class ValidateTests(unittest.TestCase):
                              {key: stage["pipeline"][key] for key in camera_hud.PASS_COUNTS[:3]}, name)
             self.assertEqual(report[name]["processing_ms_max"], stage["timings"]["processing_ms"]["max"], name)
             self.assertGreater(report[name]["processing_ms_max"], 0, name)
+            self.assertEqual(report[name]["prime_ms"], stage["timings"]["prime_ms"]["max"], name)  # The wait it added.
+            self.assertGreater(report[name]["prime_ms"], 0, name)
         if sys.platform.startswith("linux"):  # No core file from the process that holds the frames.
             self.assertEqual((report["command"]["core_limit_zero"], report["command"]["not_dumpable"]), (True, True))
         self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)
@@ -1046,8 +1048,9 @@ class ValidateTests(unittest.TestCase):
         self.assertGreater(report["window_canary"]["canary_frames"], 0)
         self.assertEqual(report["window_targets"]["alignment_status"], "refused")
         # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture,
-        # 6 since the window's flows, 7 since part 2's two, 8 since the end pass and each camera part's own counts.
-        self.assertEqual(report["schema_version"], 8)
+        # 6 since the window's flows, 7 since part 2's two, 8 since the end pass and each camera part's own counts,
+        # 9 since each camera part's ``prime_ms``.
+        self.assertEqual(report["schema_version"], 9)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
 
     def test_both_camera_passes_end_on_their_own_progress_however_slow_the_first_frame(self):
@@ -1086,6 +1089,78 @@ class ValidateTests(unittest.TestCase):
         # The synthetic runs are stubbed here, so the validation fails on them; what this checks is only that none
         # of the three camera parts is among its failures.
         self.assertEqual([reason for reason in camera_hud.failed_parts(report) if reason.startswith("camera")], [])
+
+    def test_recognize_pays_the_conversions_first_use_before_the_watch_and_the_helper(self):
+        # The validation's other pipeline: ``recognize()`` (``camera_guide --validate``, the window_canary and
+        # window_targets camera halves) with a scripted detector that imports nothing. The first frame's first use
+        # of NumPy holds the interpreter lock for five seconds, as a cold import does: at 357b45b on the processor's
+        # thread while the helper's stream and the watch's heartbeats went unread (``presence_watch_lost``), now in
+        # ``region.prime`` before the watch is armed or the helper launched. The whole frame and a region.
+        from sightcircuit.camera import region as regions
+        from tests.first_use import slow_first_use
+        for view in (None, regions.Region(0.25, 0.25, 0.75, 0.75, rotation=90)):
+            with self.subTest(region=view is not None), tempfile.TemporaryDirectory() as runtime, \
+                    tempfile.TemporaryDirectory() as watcher, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}), \
+                    slow_first_use(5, "numpy") as numpy_first_use:
+                report = camera_recognize.recognize(
+                    self.helper, {"fps": 5, "max_seconds": 20, "max_frames": 30}, (0,),
+                    detector_factory=camera_hud.ValidationDetector, confirmed=True,
+                    extra_args=camera_hud.VALIDATION_HELPER_ARGS, region=view,
+                    presence_watcher=camera_hud.presence_standin.install(watcher))
+                self.assertTrue(numpy_first_use.held)
+                self.assertEqual((report["status"], report.get("reason"), report["frames_processed"]),
+                                 ("recognized", None, 30), (report.get("error"), report["presence_watch"].get("lost")))
+                self.assertIs(report["presence_watch"]["armed"], True)
+                self.assertGreaterEqual(report["prime_ms"], 4900)  # The hold was paid there, before the launch.
+                self.assertLess(report["processing_ms"]["max"], 2000)
+
+    def test_recognize_imports_nothing_once_the_watch_has_started(self):
+        # In a fresh process, as a worker runs it: the modules loaded once the watch starts arming, with a scripted
+        # detector, with and without a region. At 357b45b NumPy, OpenCV and their dependencies (146 modules) were
+        # first imported there, on the processor's thread during the run; now none is.
+        script = """
+import json, os, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from sightcircuit.camera import presence, presence_standin, region as regions
+from sightcircuit.commands import camera_hud, camera_recognize
+at_start = {}
+start = presence.PresenceWatch.start
+def recording(self, *arguments, **options):
+    at_start["modules"] = set(sys.modules)
+    return start(self, *arguments, **options)
+presence.PresenceWatch.start = recording
+view = regions.Region(0.25, 0.25, 0.75, 0.75, rotation=90) if sys.argv[3] == "region" else None
+with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as watcher:
+    os.environ["XDG_RUNTIME_DIR"] = runtime
+    report = camera_recognize.recognize(Path(sys.argv[2]), {"fps": 5, "max_seconds": 4, "max_frames": 5}, (0,),
+                                        detector_factory=camera_hud.ValidationDetector, confirmed=True,
+                                        extra_args=camera_hud.VALIDATION_HELPER_ARGS, region=view,
+                                        presence_watcher=presence_standin.install(watcher))
+print(json.dumps({"status": report["status"], "imported": sorted(set(sys.modules) - at_start["modules"])}))
+"""
+        for view in ("whole", "region"):
+            with self.subTest(view=view):
+                done = subprocess.run([sys.executable, "-c", script, str(ROOT), str(self.helper), view],
+                                      capture_output=True, text=True, timeout=120, cwd=ROOT)
+                self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+                self.assertEqual(json.loads(done.stdout.splitlines()[-1]), {"status": "recognized", "imported": []})
+
+    def test_a_first_use_payment_that_fails_in_recognize_ends_by_name_with_nothing_launched(self):
+        from sightcircuit.camera import region as regions
+        with tempfile.TemporaryDirectory() as watcher, \
+                mock.patch.object(regions, "prime", side_effect=RuntimeError("conversion_broken")), \
+                mock.patch.object(camera_helper, "run_export", side_effect=AssertionError("exported")) as exported, \
+                mock.patch.object(camera_recognize.presence.PresenceWatch, "start",
+                                  side_effect=AssertionError("armed")) as armed:
+            report = camera_recognize.recognize(
+                self.helper, {"fps": 5, "max_seconds": 4, "max_frames": 5}, (0,),
+                detector_factory=camera_hud.ValidationDetector, confirmed=True,
+                extra_args=camera_hud.VALIDATION_HELPER_ARGS, presence_watcher=camera_hud.presence_standin.install(watcher))
+        self.assertEqual((report["status"], report["reason"], report["exit_code"], report["prime_ms"]),
+                         ("error", "camera_path_prime_failed", 1, None))
+        exported.assert_not_called()
+        armed.assert_not_called()
 
     def test_a_camera_run_survives_a_first_use_that_holds_the_interpreter_lock(self):
         # ``run_camera`` as a device run uses it: ended by the helper's own bound (no ``pipeline_frames``) and holding

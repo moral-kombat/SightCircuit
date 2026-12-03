@@ -115,7 +115,8 @@ from sightcircuit.sources import camera_helper
 
 # The report's frame, shared with ``camera_hud``'s headset window (item L20, part 2); the names stay this module's.
 from sightcircuit.camera.recognition_report import (  # noqa: F401
-    REPORT_KIND, SCHEMA_VERSION, MAX_SECONDS, MAX_FRAMES, MAX_FPS, DEFAULT_FPS, CAMERA_DATA_STATEMENT, GATE_STATEMENT, SCOPE, new_report, write_report)
+    REPORT_KIND, SCHEMA_VERSION, MAX_SECONDS, MAX_FRAMES, MAX_FPS, DEFAULT_FPS, CAMERA_DATA_STATEMENT, GATE_STATEMENT, SCOPE,
+    PRIME_FAILED, new_report, write_report)
 MAX_LISTED_DETECTIONS = 20
 PROCESSOR_JOIN_SECONDS = 15.0
 TIMINGS = ("input_age_ms", "processing_ms", "inference_ms")
@@ -390,6 +391,18 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
             if scan_detector_factory is None:
                 report["view"]["detectors"] = {name: describe(other) for name, other in scan_models.items()
                                                if name != detector or not injected}
+    # The conversion's first use, paid before the helper's digest is asked for, the watch armed or the helper
+    # launched (``region.prime``): on a cold host it held the interpreter lock for seconds, and on the processor's
+    # thread it would hold up the reader of the helper's stream and the watch's heartbeat reader. No detector is
+    # called and nothing is shown, saved, sent or counted; a failure ends the run by name with nothing launched.
+    report["phase"] = "priming"
+    primed = time.monotonic()
+    try:
+        regions.prime(views)
+    except Exception as error:
+        report.update(status="error", reason=PRIME_FAILED, error=str(error)[:1024], phase="closed")
+        return report
+    report["prime_ms"] = round((time.monotonic() - primed) * 1000, 3)
     slot = LatestSlot()
     processor = Processor(slot, model, threshold, clock=clock, target_label=target_label, views=views,
                           scan_detectors=scan_models, detector_name=detector)

@@ -942,6 +942,23 @@ class CameraSiteTests(ScopeCase):
         options.setdefault("watch", self.watch(seconds=options["seconds"]))
         return camera_stage.CameraHudStage(self.source(), synthetic.FixtureDetector(), client, **options)
 
+    def test_a_prime_that_fails_spends_no_record_and_launches_nothing(self):
+        # The path's first-use payment (``prime``) comes before the record check: a prime that fails ends the run by
+        # name with the record unspent, nothing in the ledger, nothing launched (not even the helper's describe or
+        # the watcher) and a clean cleanup block. The same record then still permits.
+        path, record = self.staged("L-D4")
+        run = self.run_scope(path, seconds=5)
+        stage = self.stage(self.client(run), seconds=5)
+        with self.launches() as seen, mock.patch.object(stage, "prime", side_effect=RuntimeError("prime_broken")), \
+                mock.patch.object(camera_helper, "run_export", side_effect=AssertionError("exported")):
+            report = stage.run()
+        self.assertEqual((report["status"], report["reason"]), ("error", "camera_path_prime_failed"))
+        self.assertEqual((seen, self.ledger(), run.consumed), ([], [], False))
+        self.assertEqual(report["cleanup"], {"source_ok": True, "bridge_ok": True, "sinks_ok": True, "ok": True})
+        # The control spends the record: it was still there to spend.
+        self.assertIs(observed_frames.fixed_hud_output_permitted(self.client(self.run_scope(path, seconds=5))), True)
+        self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
+
     def test_a_truthy_answer_that_is_not_true_is_refused_at_both_sites(self):
         path, _ = self.staged("L-D4")
         for answer in (1, "true", [True], mock.Mock(), object()):

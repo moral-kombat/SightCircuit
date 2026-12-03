@@ -24,7 +24,10 @@ REPORT_KIND = "camera_recognition"
 # is not the box space; ``box_space_size`` is) and the report may carry ``view`` and ``scan``.
 # 4 (item L16, the presence stop): ``presence_watch`` is always present, each removal entry carries the presence
 # fields, ``marks.marks_refused_after_end`` exists and the statuses ``presence_ended`` and ``presence_watch_lost`` may occur.
-SCHEMA_VERSION = 4
+# 5 (2026-12-03, the cold first frame): ``prime_ms``, the conversion's first use paid before anything was launched,
+# and the reason ``camera_path_prime_failed``.
+SCHEMA_VERSION = 5
+PRIME_FAILED = "camera_path_prime_failed"
 # The command's bounds (work-order item S7), inside the helper's own (``contract.LIMITS``: 100 s, 1000 frames).
 MAX_SECONDS, MAX_FRAMES = 30, 300
 MAX_FPS = contract.LIMITS["fps"][1]
@@ -54,7 +57,7 @@ def new_report(mode):
             "labels_seen": [], "maximum_pending_frames": 1, "maximum_input_observation_age_ms": MAX_DISPLAY_AGE_MS,
             "inference_p95_budget_ms": LIVE_INFERENCE_P95_BUDGET_MS, "inference_p95_within_budget": None,
             "confidence_is_calibrated_probability": False, "scope": SCOPE,
-            "presence_watch": presence.not_requested(), **coredump.status()}
+            "presence_watch": presence.not_requested(), "prime_ms": None, **coredump.status()}
 
 
 def write_report(path, report):

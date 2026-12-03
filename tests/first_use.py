@@ -15,7 +15,6 @@ import contextlib
 import ctypes
 import sys
 import types
-from unittest import mock
 
 
 class _SlowFirstUse(types.ModuleType):
@@ -34,6 +33,10 @@ class _SlowFirstUse(types.ModuleType):
 def slow_first_use(seconds=5, name="cv2"):
     """``sys.modules[name]`` replaced by the stand-in for the block; yields it (``held`` says whether it was used)."""
     __import__(name)
-    stand_in = _SlowFirstUse(sys.modules[name], seconds)
-    with mock.patch.dict(sys.modules, {name: stand_in}):
+    real = sys.modules[name]
+    stand_in = _SlowFirstUse(real, seconds)
+    sys.modules[name] = stand_in  # Only this key is replaced and restored: modules first imported meanwhile stay.
+    try:
         yield stand_in
+    finally:
+        sys.modules[name] = real

@@ -177,7 +177,9 @@ whether every frame was stale), `refused` (the stream violated the contract;
 `--presence-watcher`; see [the presence stop](#the-presence-stop---presence-watcher)),
 `cancelled`, `timed_out`, `stopped`, `error` (a helper that exited non-zero,
 a failing detector, an unusable helper path, a presence watch that could not
-be armed) and `cleanup_failed`. Every
+be armed, or `camera_path_prime_failed`: the conversion's first use, paid
+before anything is launched, failed, and nothing was launched) and
+`cleanup_failed`. Every
 status but `recognized` exits 1, a cancellation 128 + signal.
 
 ## The presence stop (`--presence-watcher`)
@@ -532,7 +534,7 @@ standard library only. Expect `status: validated` and exit 0.
 | `frames_received`, `frames_processed`, `stale_inputs_skipped`, `pending_frames_replaced` | Frames the reader delivered; frames the detector saw; frames older than `maximum_input_observation_age_ms` (1000) at processing; frames replaced in the latest slot |
 | `labels_seen` | Every label detected in the run |
 | `confirmation` | `operator_terminal` once the typed answer was given on this command's terminal; `null` when the run was refused before launch |
-| `schema_version` | 4 since the presence stop (item L16, 2026-11-20): `presence_watch` is always present, each removal entry carries the presence fields, `marks.marks_refused_after_end` exists and the statuses `presence_ended` and `presence_watch_lost` may occur. 3 since item L14: with a region or a scan a record's `box_coordinate_space` may be `whole_frame_processing_pixels`, where `detector_input_size` is what the detector saw and `box_space_size` is the box space, and the report may carry `view` and `scan`; a run without them has the fields of 2 (item L15: the times, marks, target and summaries) unchanged |
+| `schema_version` | 5 since 2026-12-03: `prime_ms` is present and the reason `camera_path_prime_failed` may occur. 4 since the presence stop (item L16, 2026-11-20): `presence_watch` is always present, each removal entry carries the presence fields, `marks.marks_refused_after_end` exists and the statuses `presence_ended` and `presence_watch_lost` may occur. 3 since item L14: with a region or a scan a record's `box_coordinate_space` may be `whole_frame_processing_pixels`, where `detector_input_size` is what the detector saw and `box_space_size` is the box space, and the report may carry `view` and `scan`; a run without them has the fields of 2 (item L15: the times, marks, target and summaries) unchanged |
 | `presence_watch`, `helper_launched` | [The presence stop](#the-presence-stop---presence-watcher): whether SteamVR's headset-off signal was armed, each presence event with its times, what ended the run; `helper_launched: false` only when the watch kept the helper from being launched |
 | `timebase`, `run_started`, `first_frame`, `helper_end`, `export_returned` | The declared clocks with the anchor, and `{monotonic_ns, utc_ns}` of the run's start, the first frame's acquire, the helper's end record as read (with its `reason`; `null` without one) and the export's return; see [times](#times-marks-and-the-target-summary) |
 | `marks` | The vocabulary, the cues and key labels requested, `cues_not_reached`, `key_marks_enabled`, `key_presses`, `key_marks_capacity`, `marks_dropped` and `recorded`: per mark `index`, `source` (`cue`, `key`, or `window` for a mark the [guided window](camera-guide.md) records at a click; `window_marks` counts those, and this command makes none), `label`, `monotonic_ns`, `utc_ns`, `offset_ms` from the first frame's acquire (`null` before it), and for a cue the scheduled offset and times and `late_ms` |
@@ -541,6 +543,7 @@ standard library only. Expect `status: validated` and exit 0.
 | `view` | Only with `--region` or `--rotation` (or the guided window's scan): `mode` (`region` or `scan`), `box_coordinate_space` (`whole_frame_processing_pixels`), the `region`, `rotation`, `crop_native_xyxy` and `resized_size`, the `detector` requested and the orientation statement; each frame record then has `box_space_size` and `view.index`. See [a region of view](#a-region-of-view) |
 | `scan` | Only from the guided window's scan: the schedule and each detector's tallies; `summary.coverage` is then `null` (`coverage_omitted`). See [the scan](camera-guide.md#the-scan-where-in-the-image-and-which-way-up) |
 | `last_result` | The last record of `detections` |
+| `prime_ms` | The conversion's first use, paid before the helper's digest is asked for, the watch armed or the helper launched (a blank frame through the run's conversion or each region's preparation; no detector is called): the wait it added, in ms; `null` when the run ended before it |
 | `inference_ms`, `processing_ms`, `input_age_ms` | Count, sample size, nearest-rank p50 and p95 and the maximum, as the pipeline statistics report them |
 | `inference_p95_budget_ms`, `inference_p95_within_budget` | `LIVE_INFERENCE_P95_BUDGET_MS` (200) and whether this run's p95 met it; which machine ran it is the report's business, so a cloud figure is never a Frame figure |
 | `capture` | The source report: `helper` (resolved path, SHA-256, arguments), `supervision` (the primitive's block: pid, exit code, forced termination, tree reaped), `stream` (packets and frames read, frames per camera, dropped frames, the `ready` and `end` headers, `end_received_monotonic_ns`, the refusal if any), `diagnostics` (the collected stderr lines and the counts of dropped, non-JSON and oversize lines), `helper_exit_code` |

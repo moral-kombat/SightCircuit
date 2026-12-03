@@ -32,12 +32,14 @@ no pixel leaves ``prepare``'s return value.
 from dataclasses import dataclass
 import math
 import statistics
+import time
 
-from ..convert import MAX_PROCESSING_SIDE, buffer_view, processing_size, view_bgr
-from ..frame import Detection, DetectionResult
+from ..convert import MAX_PROCESSING_SIDE, buffer_view, processing_size, to_bgr, view_bgr
+from ..frame import Detection, DetectionResult, Frame
+from .contract import FOURCC
 
 __all__ = ("FRAME_PIXELS", "MAX_PROCESSING_SIDE", "ORIENTATION_STATEMENT", "ROTATIONS", "WHOLE", "MIN_FRACTION", "MIN_PIXELS", "Region", "Mapping", "parse_region",
-           "prepare", "box_space", "scan_schedule", "scan_summary", "scan_result", "SCAN_REGIONS", "SCAN_REGION_NAMES",
+           "prepare", "prime", "PRIME_SIZE", "box_space", "scan_schedule", "scan_summary", "scan_result", "SCAN_REGIONS", "SCAN_REGION_NAMES",
            "BEST_ENTRY_MIN_FRAMES", "SCAN_FAILURE_REASONS", "AXIS_STATEMENT", "COVERAGE_OMITTED")
 
 FRAME_PIXELS = "whole_frame_processing_pixels"  # The whole native frame, longest side at most the processing size.
@@ -196,6 +198,33 @@ def prepare(frame, region, max_side=MAX_PROCESSING_SIDE):
     return image, Mapping((frame.width, frame.height), (left, top, right, bottom), (width, height), region.rotation,
                           box_space(frame.width, frame.height, max_side))
 
+
+
+# The blank frame ``prime`` converts: the camera export's pixel format, larger than the processing size so that the
+# resize is taken too.
+PRIME_SIZE = (1280, 960)
+
+
+def prime(views=None):
+    """Pay the conversion's first use before a camera run launches anything; returns ``(image, mapping)`` of the last.
+
+    A blank frame of the export's format goes through what each camera
+    frame's conversion calls: ``to_bgr`` without views, else ``prepare`` once
+    for each distinct view (``mapping`` is None without views). NumPy and
+    OpenCV are imported inside those functions, so the first call loads their
+    libraries, with the interpreter lock held: on a cold host that took
+    seconds, during which no other Python thread ran (2026-12-03). Paid here,
+    before the helper or a watcher is running, it holds up nothing. Nothing is
+    shown, saved, sent or counted, and no detector is called.
+    """
+    width, height = PRIME_SIZE
+    frame = Frame(bytes(width * height * 3), FOURCC, width, height, width * 3, "prime", 0, time.monotonic_ns())
+    if not views:
+        return to_bgr(frame), None
+    image = mapping = None
+    for view in dict.fromkeys(views):
+        image, mapping = prepare(frame, view)
+    return image, mapping
 
 # ---- the scan ------------------------------------------------------------------------------------------------------
 

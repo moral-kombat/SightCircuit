@@ -197,7 +197,7 @@ VALIDATION_FRAMES = 6
 VALIDATION_LIMITS = {"fps": 5, "max_seconds": 20, "max_frames": 100}
 VALIDATION_END_LIMITS = {"fps": 5, "max_seconds": 20, "max_frames": 6}
 # What each camera part also says of its pass's own progress, so that a failed part explains itself wherever it ran.
-PASS_COUNTS = ("frames_processed", "stale_inputs_skipped", "stale_results_skipped", "processing_ms_max")
+PASS_COUNTS = ("frames_processed", "stale_inputs_skipped", "stale_results_skipped", "processing_ms_max", "prime_ms")
 VALIDATION_ROWS = {"seconds": 6, "stops": 1, "stop_seconds": 2.0}
 # What the fake backend is asked for: its NV12 scenario through the CPU pixel path, which needs no GPU.
 VALIDATION_HELPER_ARGS = ("--fake-scenario", "export_nv12", "--pixel-path", "cpu_linear")
@@ -583,7 +583,8 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
     output with any other. ``confirmed`` is the terminal confirmation's
     result, passed to the helper as its parent's confirmation. Everything
     cheap is checked before the stage runs, because the stage's first act in
-    real output is the record check, which consumes the record: the helper
+    real output after its ``prime`` (which launches nothing and spends
+    nothing) is the record check, which consumes the record: the helper
     and the bridge exist, the detector loads, the target label is one of its
     classes, and for a device run the helper's lock directory is one it
     accepts. A refusal by a gate ends ``refused`` with the gate's reason and
@@ -824,12 +825,14 @@ def _positive(value):
 
 def pass_counts(stage):
     """A camera pass's own progress, for its part (``PASS_COUNTS``): the frames its stage processed, the inputs and
-    results it dropped as too old, and its largest processing time in ms. Counts and timings only."""
-    pipeline = stage.get("pipeline") or {}
+    results it dropped as too old, its largest processing time and its ``prime`` before the launch, in ms. Counts
+    and timings only."""
+    pipeline, timings = stage.get("pipeline") or {}, stage.get("timings") or {}
     return {"frames_processed": pipeline.get("frames_processed"),
             "stale_inputs_skipped": pipeline.get("stale_inputs_skipped"),
             "stale_results_skipped": pipeline.get("stale_results_skipped"),
-            "processing_ms_max": ((stage.get("timings") or {}).get("processing_ms") or {}).get("max")}
+            "processing_ms_max": (timings.get("processing_ms") or {}).get("max"),
+            "prime_ms": (timings.get("prime_ms") or {}).get("max")}
 
 
 def end_part(bounded):
@@ -933,7 +936,7 @@ def validate(helper=None, bridge=None):
     helper = Path(guard.ROOT) / FAKE_HELPER if helper is None else helper
     bridge = DEFAULT_BRIDGE if bridge is None else bridge
     command = command_block("validate", detector=ValidationDetector.name)
-    report = {"report_kind": VALIDATION_KIND, "schema_version": 8, "status": "validation_failed", "reason": None,
+    report = {"report_kind": VALIDATION_KIND, "schema_version": 9, "status": "validation_failed", "reason": None,
               **gates.claims(), "validation_only": True, "images_saved": False, "pixels_in_report": False,
               "camera_opened": False, "command": command, "helper": None, "camera": None, "camera_panel": None,
               "camera_end": None,

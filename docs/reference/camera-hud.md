@@ -262,6 +262,7 @@ stage is built, so a NumPy scalar cannot fail the report at the end of a run.
 | `presence_watch_lost` | the loss's own reason, for example `watcher_exited` | The watcher died or went silent during the run: the tile is hidden and the run ends |
 | `cancelled` | `signal` | The supervision primitive took a signal |
 | `error` | `presence_watch_not_armed` | The run holds a watch and it could not be armed; nothing was launched |
+| `error` | `camera_path_prime_failed` | The path's first-use payment (`prime`) failed, before the record was checked; nothing was launched and the record was not spent |
 | `error` | the client's error when it is a bare code, else `overlay_bridge_failed` (the bridge left without a final report or was forced) or `overlay_client_failed`; otherwise the source's reason, the exception's text when it is a bare code, else `camera_hud_run_failed` | A bridge that failed, a failure on the client's threads, a helper error, a detector or sink exception |
 
 A caller treats `cleanup.ok` false as a failed run whatever the status, as
@@ -559,31 +560,43 @@ run stays the bounded recognition without display. Both sites take only a
 the mirror's HUD mode and `require_synthetic` are unchanged and never consult
 a record.
 
-Before any of that, `CameraHudStage.run` pays the path's one-time costs
+Before any of that, `CameraHudStage.run` pays the path's first-use costs
 (`prime`, since 2026-12-03): a blank frame of the camera export's format
-(1280 by 960) goes through the library calls every camera frame makes on this
-side, the conversion or the region's preparation, the selection and the
-drawing. Nothing is shown, saved, sent or counted, no helper, bridge
-or watcher is running yet, and neither the stage's own conversion nor its
-detector sees that frame. Until then a first
-use paid inside the first frame: on a freshly restarted host the validation's
-first pass spent 6.9 s on its first frame, and as OpenCV and NumPy are imported
-inside the functions that frame calls, the interpreter lock was held for
-seconds while their libraries loaded. Nothing read the helper's stream or the
-watcher's heartbeats meanwhile, so the run ended on the helper's two-second
-rule (`consumer_stalled`) or, holding the lock three seconds or more, on the
-watch's heartbeat (`presence_watch_lost`). A prime that fails ends the run
-`error`, `camera_path_prime_failed`, before the record is checked and with
-nothing launched. In a device run the detector is built (and NumPy, OpenCV and its runtime
-imported) before the stage as before; `prime` adds the first use of the
-conversion or region and of the drawing, so the wait between the operator's
-confirmation and the camera's start grows by the time they take (tens of
-milliseconds on a warm host, more on a cold one). The detector's first
-inference is not primed: both runtimes release the interpreter lock during it
-(a thread ticking every 5 ms waited at most 5 ms during OpenCV DNN's first
-83 ms and 9 ms during ONNX Runtime's first 181 ms), so it delays the first
-result and stops nothing. The helper's first conversion is native and stays
-in the helper, bounded by its own watchdog.
+(1280 by 960, `region.prime`, shared with `camera_recognize`) goes through the
+conversion or the region's preparation, then the selection and the drawing.
+It is not every call a camera frame makes: the strip's packing (`cvtColor`)
+is left out, as it uses nothing those calls have not loaded. Nothing is shown,
+saved, sent or counted, no helper, bridge or watcher is running yet, and
+neither the stage's own conversion nor its detector sees that frame; the time
+it took is `timings.prime_ms`, a declared timing of one sample (none when the run ended in it). A prime that fails ends the run `error`,
+`camera_path_prime_failed`, before the record is checked, with nothing
+launched and the record not spent.
+
+Why: NumPy and OpenCV are imported inside the functions a camera frame
+calls, and the validation's scripted detectors import nothing, so its first
+pass met them in its first frame. On a freshly restarted host that frame took
+6.9 s, and the run ended `consumer_stalled`. That loading their libraries held
+the interpreter lock, so that nothing read the helper's stream or the
+watcher's heartbeats, is inferred for that run (its report has no stacks); it
+is shown with the lock held for a set time at OpenCV's first use: three
+seconds or more end the run on the watch's heartbeat (`presence_watch_lost`),
+on the helper's two-second rule (`consumer_stalled`), or with the helper's end
+packet lost as well (`helper_exit_code`), which of the three depending on the
+timing. In the validation, `prime` took about 75 ms on a warm host.
+
+On a device route the cold import was already paid before anything was
+launched, before this change too: both real detectors import OpenCV and NumPy
+when they are built, and `run_camera` and `camera_recognize` build the
+detector before the stage or the watch. There `prime` is the remaining first
+use of the conversion or region and of the drawing, a few milliseconds on a
+warm host (2 to 6 ms measured in review after either real detector was
+built; not measured on a Frame); the wait between the operator's confirmation
+and the camera's start grows by that time. The detector's first inference is
+not primed: both runtimes release the interpreter lock during it (a thread
+ticking every 5 ms waited at most 5 ms during OpenCV DNN's first 83 ms and
+9 ms during ONNX Runtime's first 181 ms), so it delays the first result and
+stops nothing. The helper's first conversion is native and stays in the
+helper, bounded by its own watchdog.
 
 `RunScope.report()` gives identifiers and format metadata only, for a
 command's report: the requested and the recorded step and source, the run
@@ -768,7 +781,7 @@ and presented, in the cycle's order, else `synthetic_targets_failed`; the
 picture's part needs the default seed picture, every update presented and a
 positive span from the first presented to the last, else
 `synthetic_picture_failed`, and the seed images fetched). The report's
-schema version is 8 since the end pass and each camera part's own counts (7 since part 2's paired flows, 6 since
+schema version is 9 since each camera part's `prime_ms` (8 since the end pass and each camera part's own counts, 7 since part 2's paired flows, 6 since
 the window's flows, 5 since the picture's part, 4 since the targets', 3 since the watch's and the boxes' parts, 2
 since the panel's). The presence watcher needs a running
 SteamVR, which a validation has not, so the camera passes hold their watch
@@ -788,8 +801,8 @@ shown: `completed` with `max_frames`, the helper's end packet `max_frames`, exit
 `exported` with exactly six frames, its supervision saying the termination was neither requested nor forced,
 the cleanup good and the watch armed, else `camera_end_failed`. The frames it sent are reported, not required:
 on a slow start it may send none and still pass, by design, as it is judged on how it ended. Each camera part (`camera`, `camera_panel`, `camera_end`) also carries its
-pass's `frames_processed`, `stale_inputs_skipped`, `stale_results_skipped` and `processing_ms_max`, so a failed
-part says how far its pass got. A pass that hangs now takes longer to be ended: the helper's launch deadline
+pass's `frames_processed`, `stale_inputs_skipped`, `stale_results_skipped`, `processing_ms_max` and `prime_ms`
+(the `max` of the stage's `timings.prime_ms`), so a failed part says how far its pass got and where its time went. A pass that hangs now takes longer to be ended: the helper's launch deadline
 follows its 20 s bound (30 s, against 13 s at the old 3 s bound) and the watcher stand-in's bound likewise (40 s
 against 23 s), about 40 s per hung pass against 21 s before (measured in review). A device run still ends on the
 helper's bound, and only the validation may name that frame count. No device mode can launch the stand-in, because a
@@ -962,7 +975,7 @@ reason `stop_button`, exit code 1; `command.confirmation` is
 to `--window`, which needs `--report` and takes no `--cue`, `--key-marks` or
 `--mark-labels`. `--validate` runs the five flows offscreen
 (`window_boxes`, `window_l_d4`, `window_l_d5`, `window_canary`,
-`window_targets`; validation schema 8): each
+`window_targets`; validation schema 9): each
 window's worker runs on the validation bridge, the camera flows with the fake
 helper and the presence stand-in, and a part passes when the run completed
 from the window's Start with every answer and cue recorded and the watch

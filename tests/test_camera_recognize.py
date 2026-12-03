@@ -444,7 +444,7 @@ class RecognitionTests(unittest.TestCase):
                                    terminal=terminal)
         after = marks.Clock()
         self.assertEqual((report["status"], report["exit_code"], report["frames_processed"]), ("recognized", 0, 5))
-        self.assertEqual(report["schema_version"], 4)  # 3: region fields may be present (item L14); 4: the presence fields are.
+        self.assertEqual(report["schema_version"], 5)  # 3: region fields may be present (item L14); 4: the presence fields are; 5: prime_ms.
         self.assertEqual((report["presence_watch"]["requested"], report["presence_watch"]["armed"]), (False, False))
         terminal.write.assert_not_called()  # No cue, no key press: nothing is printed during the run.
         self.assertEqual(threading.active_count(), 1)  # No mark thread was left, and none was needed.
