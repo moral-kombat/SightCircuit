@@ -14,7 +14,8 @@ CATALOG_START = "<!-- BEGIN evidence-catalog:"
 CATALOG_END = "<!-- END evidence-catalog -->"
 ACCOUNT_START = "<!-- BEGIN current-account:"
 ACCOUNT_END = "<!-- END current-account -->"
-ACCOUNT_KEYS = {"reviewed", "active_input", "display", "last_device_outcome", "open_rows", "stopped"}
+ACCOUNT_KEYS = {"reviewed", "active_input", "display", "last_device_outcome", "open_rows", "open_rows_status",
+                "stopped"}
 OUTCOME_KEYS = {"evidence", "date", "summary"}
 
 
@@ -102,7 +103,8 @@ def check_account(root: Path, data: dict, entries: list[dict]) -> None:
     outcome = account["last_device_outcome"]
     if not isinstance(outcome, dict) or set(outcome) != OUTCOME_KEYS:
         raise ValueError("invalid last device outcome")
-    for value in (account["active_input"], account["display"], account["stopped"], outcome["summary"]):
+    for value in (account["active_input"], account["display"], account["stopped"], account["open_rows_status"],
+                  outcome["summary"]):
         if not single_line(value):
             raise ValueError("current account fields must be nonempty single lines")
     for value in (account["reviewed"], outcome["date"]):
@@ -111,12 +113,21 @@ def check_account(root: Path, data: dict, entries: list[dict]) -> None:
     entry = next((entry for entry in entries if entry["id"] == outcome["evidence"]), None)
     if entry is None or entry["kind"] != "device_report":
         raise ValueError("the last device outcome must cite a device report in the evidence catalog")
+    newest = [entry for entry in entries if entry["kind"] == "device_report"][-1]  # ``entries`` are in ID order.
+    if newest["id"] != entry["id"]:
+        raise ValueError(f"{newest['id']} is a newer device report than the current account's last device outcome "
+                         f"({entry['id']}): update current_account in docs/status-data.json (the outcome, the open "
+                         "rows, what is stopped) in the same change that registers the report")
     rows = account["open_rows"]
     gates = (root / "docs/live-capture.md").read_text()
     if (not isinstance(rows, list) or not rows or len(set(rows)) != len(rows)
             or any(not isinstance(row, str) or not re.fullmatch(r"G[0-9]+", row) or f"\n| {row}. " not in gates
                    for row in rows)):
         raise ValueError("open rows must name acceptance rows of the work order")
+    for row in rows:
+        line = gates.split(f"\n| {row}. ", 1)[1].split("\n", 1)[0]
+        if line.rstrip().rstrip("|").rsplit("|", 1)[-1].strip().startswith("Met"):
+            raise ValueError(f"{row} is met in the work order's gate table: it is not an open row")
 
 
 def provenance(entry: dict) -> str:
@@ -247,7 +258,7 @@ def render_account(data: dict, entries: list[dict], docs: str) -> str:
         f"- **Display:** {account['display']}",
         f"- **Last device outcome:** {outcome['date']}, [{entry['id']}]({docs}evidence/{entry['file']}), a device report:"
         f" {outcome['summary']}",
-        f"- **Open acceptance rows:** {named}, none run on a Steam Frame"
+        f"- **Open acceptance rows on the camera route:** {named}: {account['open_rows_status']}"
         f" ([acceptance gates]({docs}live-capture.md#edge-hud-acceptance-gates)). Every production gate is closed.",
         f"- **Stopped:** {account['stopped']}",
         f"- **Current approvals and next steps:** the [work order]({docs}live-capture.md#current-work-order).",

@@ -11,11 +11,12 @@ leaves counts, labels, boxes and timings, nothing else.
 
 > **Where things stand.** The headset can already recognise objects from its
 > own camera: that has run on a real Steam Frame. Drawing the results in your
-> view is the part being built now: boxes have been shown on the device once,
-> outside the steps that would accept them, and that run ended with SteamVR's
-> compositor crashing, so camera and display runs are stopped while it is looked into. The
-> [current account](#current-account) below says plainly which result comes
-> from where, so you always know what is real today.
+> view is the part being built now: boxes have been shown on the device
+> twice, synthetic ones and then boxes from the camera, outside the steps that
+> would accept them. The second run ended with SteamVR's compositor crashing,
+> and camera and display runs are stopped until the project's owner reopens
+> them. The [current account](#current-account) below says plainly which
+> result comes from where, so you always know what is real today.
 
 Curious, sceptical or keen to help? You are welcome here. You can run the
 whole camera-to-display path on your own Linux machine in a few minutes, no
@@ -71,7 +72,9 @@ second. What is left is the last step: drawing them where you are looking.
 The display is the **box panel**: a transparent panel fixed in the middle of
 your view, on which each object gets a box and its name. It replaced an
 earlier, more modest strip of names at the edge of the view, a holdover from
-a design that read frames back from the headset's mirror. Putting a box over
+a design that read frames back from the headset's mirror; the strip is still
+in the code, and `camera_hud --camera` draws it when no `--layout` is named
+(its default), while the box panel is `--layout head-fixed-box-panel-v1`. Putting a box over
 the object it belongs to needs one more piece, matching a spot in the camera's
 picture to the same spot on the panel; a step that shows target boxes and
 solves for that matching is built and tested in the cloud and has not run on
@@ -80,9 +83,12 @@ the device.
 Three rules shape everything, whichever display is showing:
 
 - **Bounded.** Every camera run has a time limit and starts with a typed
-  confirmation, or a press of Start in the headset window. It stops when the
-  headset comes off: a device report shows that for a camera run with nothing
-  displayed ([E106](docs/evidence/e106.md)).
+  confirmation, or a press of Start in the headset window. With the presence
+  watch armed, a run stops when the headset comes off: one device report shows
+  that for a camera run with nothing displayed, on SteamVR's standby signal
+  7.8 seconds after the wearer's click to take it off
+  ([E106](docs/evidence/e106.md)); on the displayed path it has met only a
+  stand-in.
 - **Nothing stale.** A result carries the time its camera frame was taken. The
   display drops it one second later unless a newer frame confirms it.
 - **Closed until proven.** Live display sits behind gates in
@@ -100,8 +106,8 @@ stated only where a device report in the [evidence catalog](docs/evidence/README
 
 - **Active input:** the left passthrough camera, read through the Arcturus SDK by the camera helper in bounded runs that save no image. The SteamVR mirror, the earlier input, is kept as a diagnostic route only.
 - **Display:** boxes and names on the box panel, a transparent panel fixed in the middle of the view (layout `head-fixed-box-panel-v1`), drawn by the overlay bridge; each box expires one second after its camera frame.
-- **Last device outcome:** 2026-11-28, [E109](docs/evidence/e109.md), a device report: the first camera boxes, shown outside the acceptance order and counting toward no acceptance row. A box overlapped the bottle, above its place, for the run's 30 seconds, and SteamVR's compositor crashed as the bridge disconnected at the end. Recorded from the Frame project manager's reports; nothing in it was verified from the cloud.
-- **Open acceptance rows:** G8, G9 and G10, none run on a Steam Frame ([acceptance gates](docs/live-capture.md#edge-hud-acceptance-gates)). Every production gate is closed.
+- **Last device outcome:** 2026-11-28, [E109](docs/evidence/e109.md), a device report: the first camera boxes, shown outside the acceptance order and counting toward no acceptance row. In the 30-second run (29.9 s) the bottle was boxed for 17.253 s in 22 spells, the panel showing something for 18.6 s, the box overlapping the bottle and offset upward by the wearer's account; SteamVR's compositor crashed as the bridge disconnected at the end. Recorded from the Frame project manager's reports; nothing in it was verified from the cloud.
+- **Open acceptance rows on the camera route:** G8, G9 and G10: none met and none given an acceptance run; the displayed runs of 2026-11-28 (E108, E109) count toward no row ([acceptance gates](docs/live-capture.md#edge-hud-acceptance-gates)). Every production gate is closed.
 - **Stopped:** camera runs and every displayed step, with or without the camera, since 2026-11-28, until the owner reopens them. The owner has reopened one run only, the teardown check (30 seconds of synthetic boxes, no camera), which has not run yet. Preparation that opens no camera and shows nothing is not stopped.
 - **Current approvals and next steps:** the [work order](docs/live-capture.md#current-work-order).
 <!-- END current-account -->
@@ -113,11 +119,14 @@ stated only where a device report in the [evidence catalog](docs/evidence/README
 | Recognise objects from the headset camera, bounded, nothing displayed | **On a Steam Frame** (reported by the wearer) | 100 of 100 frames in a 20-second run, detection in about 39 ms at the 95th percentile, passthrough undisturbed. It missed a small bottle at a distance and reported one unlikely `car`; accuracy is not yet measured. [E99](docs/evidence/e099.md) |
 | Replay a recording with labels, in a window and on a VR panel | **On a Steam Frame** | A 400-frame panel run updated to the end and shut down cleanly; label accuracy unevaluated. [E47](docs/evidence/e047.md), [E81](docs/evidence/e081.md) |
 | Recognise objects in a short capture of the SteamVR mirror | **On a Steam Frame** | An earlier route, kept as a diagnostic. [E48](docs/evidence/e048.md), [E81](docs/evidence/e081.md) |
-| Show what was recognised, in the headset: boxes and names on the box panel (`camera_hud`) | **Cloud tests and CI**; **on a Steam Frame once**, outside the acceptance steps (reported by the Frame project manager) | In the cloud and CI the whole path runs against stand-ins, including boxes expiring on a simulated VR runtime. On the device, synthetic boxes showed upright and see-through ([E108](docs/evidence/e108.md)), and the first camera boxes overlapped the bottle above its place for 30 seconds before SteamVR's compositor crashed as the run ended ([E109](docs/evidence/e109.md)). No acceptance row has run. [Guide](docs/guides/camera-hud.md) |
+| Show what was recognised, in the headset: boxes and names on the box panel (`camera_hud`) | **Cloud tests and CI**; **on a Steam Frame twice**, outside the acceptance steps (reported by the Frame project manager) | In the cloud and CI the whole path runs against stand-ins, including boxes expiring on a simulated VR runtime. On the device, synthetic boxes showed upright and see-through, and the run ended in error after 14.5 s, at its first pause, on the bridge's own hide check ([E108](docs/evidence/e108.md)); then in a 30-second run of camera boxes the bottle was boxed for about 17 seconds (17.253 s in 22 spells), the box overlapping it and offset upward by the wearer's account, and SteamVR's compositor crashed as the bridge disconnected at the end ([E109](docs/evidence/e109.md)). Neither counts toward an acceptance row. [Guide](docs/guides/camera-hud.md) |
 | **The goal:** boxes drawn over the objects themselves, in your view | **Cloud tests only** | The matching from the camera's picture to the panel (the alignment targets step) is built and tested in the cloud and has not run on the device. Depth and splats come later still |
 
 **What comes next** is a short series of headset sessions, each approved
-separately by the project's owner, once headset runs are reopened: confirm
+separately by the project's owner. Of the stopped runs, the owner has reopened
+one, the teardown check: 30 seconds of synthetic boxes with no camera, to see
+whether the bridge's rebuilt ending avoids the compositor crash. Once the
+others are reopened: confirm
 the camera cannot see what the headset itself displays, confirm boxes expire
 on the real display, match the camera's picture to the panel, then show the
 first boxes from the camera and keep them on screen for 60 seconds.

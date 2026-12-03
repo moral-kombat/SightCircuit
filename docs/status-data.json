@@ -19,7 +19,7 @@
     },
     {
       "capability": "Camera label display (`camera_hud`)",
-      "state": "Shown on Frame once, outside the acceptance order: a camera box overlapped the bottle for 30 s; SteamVR's compositor crashed as the bridge disconnected, so displayed steps are stopped until the owner reopens them; gates closed",
+      "state": "Shown on Frame outside the acceptance order: in a 30 s run a camera box was on the bottle for about 17 s (17.253 s in 22 spells), overlapping it and offset upward by the wearer's account; SteamVR's compositor crashed as the bridge disconnected, so displayed steps are stopped until the owner reopens them; gates closed",
       "evidence": "The camera stage, the bridge's real-output mode with expiry, the one-run scope record and the camera input gate are merged and independently reviewed in the cloud, as [current work](live-capture.md#camera-display-work-order-adopted-2026-11-16) records. Since 2026-11-26 the box panel, the region of view and the presence watch are in it, and a camera display record without the watch is refused (#114, #116); acceptance rows G8 to G10, restated for the box panel, have not run. On 2026-11-28, on the owner's first-light shortcut, the synthetic boxes showed upright and transparent and ended at their pause on the bridge's same-instant hide check ([E108](#e108-first-light-synthetic-boxes-on-frame-the-panel-showed-upright-and-see-through-the-run-ended-at-its-pause-on-the-bridges-same-instant-hide-check)), and the first camera boxes ran their 30 s with capture to display at 179 ms p95 and the box overlapping the bottle, offset upward with no alignment; the compositor took a bus error within about 100 ms of the bridge's normal close ([E109](#e109-first-light-camera-boxes-on-frame-a-box-overlapped-the-bottle-above-its-place-and-steamvrs-compositor-crashed-as-the-bridge-disconnected)). The preparation and two camera checks on SteamOS 0.5.11 were clean ([E107](#e107-first-light-preparation-and-camera-checks-on-steamos-0511-clean-at-abd0ef2-the-provider-socket-returned-when-the-headset-was-worn)). The bridge's hide confirmation and retirement are being rebuilt (L23)"
     },
     {
@@ -253,13 +253,14 @@
     "last_device_outcome": {
       "evidence": "E109",
       "date": "2026-11-28",
-      "summary": "the first camera boxes, shown outside the acceptance order and counting toward no acceptance row. A box overlapped the bottle, above its place, for the run's 30 seconds, and SteamVR's compositor crashed as the bridge disconnected at the end. Recorded from the Frame project manager's reports; nothing in it was verified from the cloud."
+      "summary": "the first camera boxes, shown outside the acceptance order and counting toward no acceptance row. In the 30-second run (29.9 s) the bottle was boxed for 17.253 s in 22 spells, the panel showing something for 18.6 s, the box overlapping the bottle and offset upward by the wearer's account; SteamVR's compositor crashed as the bridge disconnected at the end. Recorded from the Frame project manager's reports; nothing in it was verified from the cloud."
     },
     "open_rows": [
       "G8",
       "G9",
       "G10"
     ],
+    "open_rows_status": "none met and none given an acceptance run; the displayed runs of 2026-11-28 (E108, E109) count toward no row",
     "stopped": "camera runs and every displayed step, with or without the camera, since 2026-11-28, until the owner reopens them. The owner has reopened one run only, the teardown check (30 seconds of synthetic boxes, no camera), which has not run yet. Preparation that opens no camera and shows nothing is not stopped."
   }
 }

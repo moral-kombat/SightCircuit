@@ -21,7 +21,10 @@ window. Under the passthrough rule, camera runs and every displayed step,
 with or without the camera, are stopped since 2026-11-28 20:22 EST until the
 owner reopens them (E109); the owner has reopened one run only, the teardown
 check (30 s of synthetic boxes, no camera; row L23). Preparation that opens
-no camera and shows nothing is not stopped.
+no camera and shows nothing is not stopped. Registering a device report, reopening or
+stopping a step, or a change of gate state also updates `current_account` in
+`docs/status-data.json` in the same pull request (the current account in the
+README and the architecture overview is generated from it).
 
 ### The mirror route (history)
 
