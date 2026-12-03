@@ -1034,7 +1034,9 @@ The window, screen by screen:
    page Next follows ("Press Start to continue." where Start follows it). A
    page whose text is longer than the window scrolls, and its Next or Start
    stays off until its end has been reached. The last page adds what will
-   happen and the bounds. Start can be pressed once that page has been up
+   happen and the bounds; the export notice's page, which says its bounds
+   are shown below, has the same bounds line under it (the owner,
+   2026-12-03, "Yes, show them (Recommended)"). Start can be pressed once the last page has been up
    five seconds, counted down, and, with `--hold-start PATH`, once the Frame
    manager has released it with `touch PATH` (as in the camera guide; ten
    minutes unreleased ends the window with nothing launched). The release
@@ -1300,7 +1302,8 @@ applies; what part 2 adds:
   is saved to `--report`. The two stay separate files, read as they are by
   the solver and the canary's reading.
 - **The notices.** The helper's export notice is the first page (ending
-  "Press Next to read the next page."); the second is the paired page, the
+  "Press Next to read the next page.", with the bounds line naming both runs
+  under it, since the notice says its bounds are shown below); the second is the paired page, the
   display's approved notice in its window variant with three sentences
   replaced because Start there also starts the camera run and saves a
   second report (that no camera is opened, what is saved, and what Start
@@ -1418,6 +1421,22 @@ count as outside the picture's time, though the picture is still up then. The wi
 are that reading; they decide nothing about the row. The camera run covers
 30 s of the 130 s (the camera commands' bound, which item L25 kept), so the
 panel-only part is about 14 s of the picture's first 30 s.
+
+Row G8's "no freeze" is judged by the counts and the wearer (the owner,
+2026-12-03: asked "The canary step (L-D2) must show "no freeze" of the
+passthrough picture, but no report field defines that. How should it be
+judged?", answered "Counts plus wearer (Recommended)": "Passes when every
+scheduled panel update was presented, none refused or unacknowledged, and
+the wearer answers that the picture stayed solid. No code change."). From
+the picture report: `updates.acknowledged_presented` equals
+`updates.requested` (the scheduled count), and `updates.acknowledged_refused`
+and `updates.unacknowledged` are both 0. The wearer's answer is the one the
+window asks after the run, "Was the picture of horses solid, hiding the room
+behind it?", in the same report's window block as
+`final_answers.picture_solid`; it is copied into the device report as
+`wearer_observations.l_d2_canary.picture_solid` (the template's
+`pass_conditions.l_d2_canary_no_freeze` names these fields). The operator
+asks nothing more for this condition.
 
 ### The alignment targets by window (B4)
 

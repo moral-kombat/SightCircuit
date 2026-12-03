@@ -406,10 +406,10 @@ class WindowTests(unittest.TestCase):
         window = self.window(flows.FLOW_L_D4)
         self.assertEqual((window.phase, self.offered()), ("state", ["Colour, stable", "Something else"]))
         self.press(display_window.TEXT_COLOUR_STABLE)
+        # The export notice says its bounds are shown below: they are, under it (the owner, 2026-12-03).
         self.assertEqual((window.title.text(), window.notice_label.text(), self.offered()),
-                         ("Notice 1 of 2", confirmation.window_notice(contract.EXPORT_NOTICE, last=False),
-                          ["Cancel", "Next"]))
-        self.assertTrue(window.notice_label.text().endswith("Press Next to read the next page."))
+                         ("Notice 1 of 2", confirmation.window_notice(contract.EXPORT_NOTICE, last=False) +
+                          "\n\nBounds: 20 seconds, 5 updates a second, no camera.", ["Cancel", "Next"]))
         self.press(display_window.TEXT_NEXT)
         text = window.notice_label.text()
         self.assertTrue(text.startswith(confirmation.window_notice(confirmation.BOX_DISPLAY_NOTICE)))
@@ -425,6 +425,26 @@ class WindowTests(unittest.TestCase):
         (worker,) = FakeWorker.made
         self.assertEqual((worker.started, window.phase, window.started_ns), (True, "run", self.now))
         self.assertEqual(window.notices_shown, [1, 2])
+
+    def test_a_notice_that_says_its_bounds_are_shown_below_has_the_runs_bounds_under_it_on_its_own_page(self):
+        # The owner's answer of 2026-12-03 ("Yes, show them (Recommended)"): the camera flows' first page, the helper's
+        # export notice, says "within the frame and time bounds shown below"; the run's bounds line is now under it,
+        # the same line the last page shows and the terminal prints before the typed yes. The notices are unchanged.
+        prepared = camera_hud.validation_prepared(flows.FLOW_L_D4)
+        config = self.config(flows.FLOW_L_D4, real_finish=True)
+        self.assertEqual(config.bounds, prepared.bounds)
+        self.assertEqual(prepared.bounds, confirmation.camera_bounds(camera_hud.VALIDATION_WINDOW_LIMITS,
+                                                                      (camera_hud.camera_helper.LEFT_CAMERA,)))
+        self.assertEqual(config.notices, camera_hud.window_notices(prepared.notices))
+        first, last = notice_pages(config)
+        self.assertIn(display_window.SHOWN_BELOW, config.notices[0])
+        self.assertEqual(first, config.notices[0] + "\n\n" + config.bounds_prefix + config.bounds)
+        self.assertEqual(last, config.notices[1] + "\n\n" + " ".join(flows.PLANS[flows.FLOW_L_D4]) + "\n\n" +
+                         config.bounds_prefix + config.bounds)
+        # A flow with one notice already had its bounds under it, on the page with Start; nothing is added twice.
+        boxes = self.config(flows.FLOW_BOXES, real_finish=True)
+        (page,) = notice_pages(boxes)
+        self.assertEqual(page.count(boxes.bounds), 1)
 
     def test_something_else_and_cancel_end_with_nothing_launched(self):
         window = self.window()
@@ -999,6 +1019,101 @@ class MainWindowTests(unittest.TestCase):
                         self.assertEqual(written["command"]["confirmation"], "operator_window")
                     else:
                         self.assertEqual(written["reason"], "starting_state_not_stable")
+
+
+class PlanSentenceTests(unittest.TestCase):
+    """The plan sentences (``display_guide.PLANS``) are instructions, not notices (the owner's answer of 2026-12-03,
+    "Reviewed only (Recommended)"): a change to one is reviewed for not contradicting the mode's approved notice and
+    does not go to the owner. Whether a sentence contradicts a notice is a reviewer's reading; what a test can check
+    without judging meaning is here: every flow has them, every count and duration they name is the flow's own, and
+    none names something saved, which only the notices state."""
+
+    NUMBER = re.compile(r"\b(one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(\w+)", re.IGNORECASE)
+    WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+             "ten": 10}
+
+    def test_every_flow_has_its_plan_sentences(self):
+        self.assertEqual(set(flows.PLANS), set(flows.FLOWS))
+        for flow, sentences in flows.PLANS.items():
+            with self.subTest(flow=flow):
+                self.assertEqual(len(sentences), 3)
+                self.assertTrue(all(isinstance(text, str) and text.endswith(".") for text in sentences))
+
+    def test_every_count_and_duration_they_name_is_the_flows_own(self):
+        from sightcircuit.camera import guided_run
+        from sightcircuit.hud import box_scenes, synthetic_targets
+
+        def questions(flow, during):
+            return sum(1 for _, _, _, answerable_during in flows.FLOW_QUESTIONS[flow] if answerable_during is during)
+
+        def cues(flow, label):
+            return sum(1 for _, cue, _, _ in flows.TIMELINES[flow] if cue == label)
+
+        def camera_seconds(flow):
+            return guided_run.run_limits(flows.PAIRED[flow][1])["max_seconds"]
+        # Each number in a plan sentence, as "<number> <next word>", and the value the flow's own data gives it. A new
+        # number in a sentence fails here until it is tied to what it counts.
+        expected = {
+            flows.FLOW_BOXES: {"five named": len(box_scenes.ORIENTATION_CORNERS) + 1,
+                               "two questions": questions(flows.FLOW_BOXES, True),
+                               "four are": len(flows.FLOW_QUESTIONS[flows.FLOW_BOXES])},
+            flows.FLOW_L_D4: {"three times": cues(flows.FLOW_L_D4, "out_of_view"),
+                              "three questions": questions(flows.FLOW_L_D4, False)},
+            flows.FLOW_L_D5: {"four more": sum(1 for _, _, _, asks in flows.TIMELINES[flows.FLOW_L_D5][1:] if asks),
+                              "four questions": questions(flows.FLOW_L_D5, False)},
+            flows.FLOW_CANARY: {"30 seconds": camera_seconds(flows.FLOW_CANARY),
+                                "two questions": questions(flows.FLOW_CANARY, False)},
+            flows.FLOW_TARGETS: {"five places": len(synthetic_targets.TARGETS),
+                                 "30 seconds": camera_seconds(flows.FLOW_TARGETS),
+                                 "one question": questions(flows.FLOW_TARGETS, False)},
+        }
+        for flow, sentences in flows.PLANS.items():
+            with self.subTest(flow=flow):
+                found = {f"{number.lower()} {word.lower()}": int(self.WORDS.get(number.lower(), number))
+                         for number, word in self.NUMBER.findall(" ".join(sentences))}
+                self.assertEqual(found, expected[flow])
+        # L-D5's "for a minute": the hold at the centre lasts until the next place, at least 60 s.
+        self.assertIn("for a minute", flows.PLANS[flows.FLOW_L_D5][0])
+        self.assertGreaterEqual(flows.TIMELINES[flows.FLOW_L_D5][1][0] - flows.TIMELINES[flows.FLOW_L_D5][0][0], 60_000)
+
+    def test_none_names_something_saved(self):
+        for flow, sentences in flows.PLANS.items():
+            with self.subTest(flow=flow):
+                words = set(re.findall(r"[a-z]+", " ".join(sentences).lower()))
+                self.assertEqual(words & {"save", "saves", "saved", "report", "reports", "file", "files", "image",
+                                          "images", "record", "records", "recorded"}, set())
+
+
+def notice_pages(config):
+    """Every notice page's text as the window shows it for ``config``: offscreen, with a scripted worker and its own
+    clock, nothing started. Each page but the last is scrolled to its end and left with Next once the guard has
+    passed, as the wearer would."""
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    now = [T0]
+    window = display_window.create_window(config, worker_factory=FakeWorker, clock=lambda: now[0], size=(1280, 800))
+    window.timer.stop()
+    window.show()
+
+    def press(text):
+        for _ in range(int(display_window.GUARD_SECONDS * 1000 // 50) + 1):
+            now[0] += 50 * MS
+            window.tick()
+        app.processEvents()
+        window.buttons[text].click()
+        app.processEvents()
+    try:
+        press(display_window.TEXT_COLOUR_STABLE)
+        pages = []
+        for index in range(len(config.notices)):
+            pages.append(window.notice_label.text())
+            if index < len(config.notices) - 1:
+                bar = window.notice_area.verticalScrollBar()
+                bar.setValue(bar.maximum())
+                press(display_window.TEXT_NEXT)
+        return pages
+    finally:
+        window.hide()
 
 
 def window_notices(flow):

@@ -771,8 +771,12 @@ class GuideAndTemplateTests(unittest.TestCase):
         self.assertEqual((g10["statistic"], g10["bound_ms"], g10["decided_by"], g10["max_ms"], g10["met"]),
                          ("maximum_over_the_60_s_window", 1000, "runs.camera_display_l_d4_l_d5.timings.input_age_ms.max",
                           None, None))
+        # The owner's answer of 2026-12-03: the canary's "no freeze" by the counts and the wearer.
+        self.assertEqual(list(conditions["l_d2_canary_no_freeze"])[1:], [
+            "every_scheduled_update_presented", "none_refused_or_unacknowledged", "wearer_says_the_picture_stayed_solid"])
         paths = [g10["decided_by"]]
-        for name, condition in list(conditions["b4_alignment_targets"].items())[1:]:
+        for name, condition in [*list(conditions["b4_alignment_targets"].items())[1:],
+                                *list(conditions["l_d2_canary_no_freeze"].items())[1:]]:
             paths += condition["decided_by"]
             self.assertTrue(all(value is None for key, value in condition.items() if key != "decided_by"), name)
         for path in paths:
