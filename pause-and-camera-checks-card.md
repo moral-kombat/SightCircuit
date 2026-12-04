@@ -18,9 +18,9 @@ So the stop of 2026-11-28 is lifted for these three runs only: one synthetic run
 
 ## Pinned revision: no pull, no rebuild
 
-`main` at `357b45b67ee69d30ab491575d555455eddaaaf89`, **as built on the Frame on 2026-12-03** (helper `d92eebc8…37c7`, bridge `f0d4ee72…d39f`, manifest `c1d706c3…312d`). The owner approved the pause run "using what is already built there"; I keep the same build for the camera checks. Do not pull `main` and do not rebuild. `main` has moved on (f6eda2a and later); none of it is used in this sitting.
+`main` at `357b45b67ee69d30ab491575d555455eddaaaf89`, **as built on the Frame on 2026-12-03** (helper `d92eebc8…37c7`, bridge `f0d4ee72…d39f`). The manifest of that evening (`c1d706c3…312d`) names the SteamOS build of before the update, so it no longer verifies and a new one is written in Part 0 from the same binaries (corrected on 2026-12-04 after your Part 0 report; the first version of this card wrongly expected it to verify). The owner approved the pause run "using what is already built there"; I keep the same build for the camera checks. Do not pull `main` and do not rebuild. `main` has moved on (f6eda2a and later); none of it is used in this sitting.
 
-If the tree is not clean at that commit, or the manifest does not verify, stop and tell me; do not rebuild on your own reading.
+If the tree is not clean at that commit, or a binary's digest differs from the one built on 2026-12-03, stop and tell me; do not rebuild on your own reading.
 
 ## Order
 
@@ -29,16 +29,22 @@ Preparation, then the pause observation, then the two camera checks. The pause o
 ## Part 0: preparation (no camera, nothing displayed)
 
 1. State: boot, OS build, SteamVR package, the Arcturus application's installed build, the usual counts and the `record.sh` baseline.
-2. The tree clean at the pinned commit, and the manifest of 2026-12-03 verified:
+2. The tree clean at the pinned commit: `test -z "$(git status --porcelain)" && git rev-parse HEAD`. The manifest of 2026-12-03 is expected to differ in one field only, `platform.os_release.build_id` (20261125.6132624 then, 20261201.6121205 now); it is replaced in step 4.
+
+3. Because SteamOS changed since the binaries' last offline run: the helper's and the watcher's `--describe` and the helper's `--query-gpu` (you did these after the reboot; repeat them only if the boot changed again), then the offline tests on the charger, two cores, one module at a time, each once: `tests.test_coredump`, `tests.test_camera_export`, `tests.test_presence_watcher_native`, `tests.test_scope_record`, `tests.test_fixed_hud_runtime`, `tests.test_hud_box_panel`. Never `tests/test_frame_claude_install.py`.
+4. A new manifest from the same binaries, with no rebuild. Keep the old one beside it, write the new one as on 2026-12-03, and verify it:
 
    ```bash
-   test -z "$(git status --porcelain)" && git rev-parse HEAD
+   mv artifacts/camera-hud/checkpoint-manifest.json \
+     artifacts/camera-hud/checkpoint-manifest-20261203-pre-update.json
+   .venv-replay/bin/python scripts/checkpoint_manifest.py \
+     --write artifacts/camera-hud/checkpoint-manifest.json --camera-hud
    .venv-replay/bin/python scripts/checkpoint_manifest.py \
      --verify artifacts/camera-hud/checkpoint-manifest.json
    ```
 
-3. Because SteamOS changed since the binaries' last offline run: the helper's and the watcher's `--describe` and the helper's `--query-gpu` (you did these after the reboot; repeat them only if the boot changed again), then the offline tests on the charger, two cores, one module at a time, each once: `tests.test_coredump`, `tests.test_camera_export`, `tests.test_presence_watcher_native`, `tests.test_scope_record`, `tests.test_fixed_hud_runtime`, `tests.test_hud_box_panel`. Never `tests/test_frame_claude_install.py`.
-4. `.venv-replay/bin/python scripts/camera_hud.py --validate` in this boot, before any run: expect `validated`, exit 0, report schema 8 (this pin). It forces offscreen Qt itself. It took 108 s in a cloud container; allow several minutes on two cores. If it does not say `validated`: keep the whole report and run it once more. If the first report failed only in its `camera` part (every other part `ok`) and the second run says `validated`, that is the cold start known at this pin (the first frame's libraries loading; the part's reason can be `consumer_stalled`, `presence_watch_lost` or `helper_exit_code`): send me both reports and carry on. In every other case send me both and do not go on.
+   Expect `written` with no problems, not dirty, commit 357b45b, then `verified`. Compare the new manifest with the old one and tell me every field that differs: the OS build is expected; every binary's digest must be the same as in the old one (helper `d92eebc8…37c7`, bridge `f0d4ee72…d39f`, and the others). If any binary's digest differs, stop and tell me. Send me the new manifest's SHA-256. The record staged in Part 1 binds this new manifest.
+5. `.venv-replay/bin/python scripts/camera_hud.py --validate` in this boot, before any run: expect `validated`, exit 0, report schema 8 (this pin). It forces offscreen Qt itself. It took 108 s in a cloud container; allow several minutes on two cores. If it does not say `validated`: keep the whole report and run it once more. If the first report failed only in its `camera` part (every other part `ok`) and the second run says `validated`, that is the cold start known at this pin (the first frame's libraries loading; the part's reason can be `consumer_stalled`, `presence_watch_lost` or `helper_exit_code`): send me both reports and carry on. In every other case send me both and do not go on.
 
 Report Part 0 to me in one message. If everything is as expected you need not wait for my answer before Part 1; if anything differs, wait.
 
