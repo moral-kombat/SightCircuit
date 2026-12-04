@@ -570,7 +570,14 @@ saved, sent or counted, no helper, bridge or watcher is running yet, and
 neither the stage's own conversion nor its detector sees that frame; the time
 it took is `timings.prime_ms`, a declared timing of one sample (none when the run ended in it). A prime that fails ends the run `error`,
 `camera_path_prime_failed`, before the record is checked, with nothing
-launched and the record not spent.
+launched and the record not spent. The place is chosen for the record: a
+failed payment spends none. The consequence (coordinator's decision of
+2026-12-04): where the payment cannot run at all, a run that a later check
+would refuse (the output site's preconditions, the record, the camera-input
+gate, the helper's or the watcher's digest, the contract digest) ends
+`camera_path_prime_failed` instead. No device or CI route reaches that: a real
+detector imports OpenCV when it is built, so without OpenCV the run ends
+`detector_unavailable` before the stage, and the stage's tests skip.
 `camera_recognize` pays the same first use at another place: once every
 check that launches nothing has passed (the helper's path, limits, cameras,
 core files and pinned digest, and the watcher's own checks) and the helper's
@@ -595,9 +602,10 @@ On a device route the cold import was already paid before anything was
 launched, before this change too: both real detectors import OpenCV and NumPy
 when they are built, and `run_camera` and `camera_recognize` build the
 detector before the stage or the watch. There `prime` is the remaining first
-use of the conversion or region and of the drawing, a few milliseconds on a
-warm host (2 to 6 ms measured in review after either real detector was
-built; not measured on a Frame); the wait between the operator's confirmation
+use of the conversion or region and of the drawing: under 10 ms on an idle
+container after the default detector was built (in ten fresh processes,
+0.7 to 8.3 ms for the conversion or region and 0.1 to 1.8 ms for the drawing;
+the review measured 3 to 11 ms; not measured on a Frame); the wait between the operator's confirmation
 and the camera's start grows by that time. The detector's first inference is
 not primed: both runtimes release the interpreter lock during it (a thread
 ticking every 5 ms waited at most 5 ms during OpenCV DNN's first 83 ms and

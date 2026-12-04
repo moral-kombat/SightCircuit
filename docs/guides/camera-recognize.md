@@ -286,6 +286,13 @@ E100 found:
   leaves `init_error_code`, the number `VR_Init` returned, and
   `init_error_name` when it is one of the codes this checkout names from the
   pinned header; the watcher's own text is never copied.
+- `presence_watch.refusal` can also hold a word of the run's own, not the
+  watcher's: the step the watch runs after its own checks and right before it
+  launches the watcher refused, so no watcher was launched. That step asks the
+  pinned helper's `--describe` (`contract_digest_mismatch`, the run then
+  `refused`) and pays the camera path's first use (`camera_path_prime_failed`,
+  the run then `error`). The run's `reason` is that word, not
+  `presence_watch_not_armed`.
 - If the watcher is lost during the run (it exits, writes nothing for 3 s,
   writes a line that is not accepted, or the reader of its lines fails for
   any reason), the helper is stopped at once and the run ends `status:

@@ -421,6 +421,43 @@ def _stated_contract_digest(path, digest):
     return answer if answer is not None else described_contract_digest(path)
 
 
+class LaunchChecks:
+    """What ``launch_checks`` found: ``reason`` and ``error`` of its refusal (None when every check passed), and
+    the checked ``path``, ``limits``, ``cameras`` and file ``sha256`` (None for what was not reached)."""
+    __slots__ = ("reason", "error", "path", "limits", "cameras", "sha256")
+
+    def __init__(self, reason=None, error=None, path=None, limits=None, cameras=None, sha256=None):
+        self.reason, self.error, self.path, self.limits, self.cameras, self.sha256 = (
+            reason, error, path, limits, cameras, sha256)
+
+
+def launch_checks(binary, limits, cameras, expected_sha256=None):
+    """The checks ``run_export`` makes before it launches anything, in its order; a ``LaunchChecks``.
+
+    The helper's path, the limits and the cameras; then the core-file
+    protection, which this applies to the calling process (``coredump``: a
+    process that cannot be kept from leaving a core file never receives a
+    frame); then, when ``expected_sha256`` is given, the helper file's digest
+    against it. It launches nothing and runs no binary. ``run_export`` calls
+    it first; ``camera_recognize`` calls it before it pays the camera path's
+    first use, so that a run these checks refuse is refused by them, and a
+    check added here is asked in both places.
+    """
+    try:
+        path = helper_path(binary)
+        limits = check_limits(limits)
+        cameras = check_cameras(cameras)
+    except (SightCircuitError, ValueError) as error:
+        return LaunchChecks(getattr(error, "reason", str(error)), str(error))
+    if coredump.apply_or_refuse():  # A process that cannot be kept from leaving a core file never receives a frame.
+        return LaunchChecks(coredump.REFUSAL, "Core files could not be prevented")
+    digest = helper_digest(path)
+    if expected_sha256 is not None and digest != expected_sha256:
+        return LaunchChecks("helper_digest_mismatch", "The helper binary is not the one the checkpoint manifest recorded",
+                            path, limits, cameras, digest)
+    return LaunchChecks(None, None, path, limits, cameras, digest)
+
+
 def new_export_report():
     return {"report_kind": "camera_helper_export", "schema_version": 1, "protocol": contract.PROTOCOL,
             "status": "not_started", "cleanup_ok": True, "images_saved": False, "pixels_in_report": False,
@@ -472,24 +509,17 @@ def run_export(binary, limits, cameras, *, on_frame, stop=None, extra_args=(), t
     (``checkout``, ``helper``) and where the helper's came from.
     """
     report = new_export_report()
-    try:
-        path = helper_path(binary)
-        limits = check_limits(limits)
-        cameras = check_cameras(cameras)
-    except (SightCircuitError, ValueError) as error:
-        report.update(status="error", reason=getattr(error, "reason", str(error)), error=str(error))
+    checked = launch_checks(binary, limits, cameras, expected_sha256)
+    if checked.path is None:  # Refused before the helper is described in the report.
+        report.update(status="error", reason=checked.reason, error=checked.error)
         return report
-    if coredump.apply_or_refuse():  # A process that cannot be kept from leaving a core file never receives a frame.
-        report.update(status="error", reason=coredump.REFUSAL, error="Core files could not be prevented")
-        return report
+    path, limits, cameras, digest = checked.path, checked.limits, checked.cameras, checked.sha256
     command = helper_command(path, limits, cameras, extra_args, confirmed=confirmed)
-    digest = helper_digest(path)
     report.update(helper={"path": path, "sha256": digest, "arguments": command[1:],
                           "parent_confirmed": bool(confirmed)},
                   limits=limits, cameras=list(cameras), status="launching")
-    if expected_sha256 is not None and digest != expected_sha256:
-        report.update(status="error", reason="helper_digest_mismatch",
-                      error="The helper binary is not the one the checkpoint manifest recorded")
+    if checked.reason is not None:  # The pinned digest: the helper is described, and refused.
+        report.update(status="error", reason=checked.reason, error=checked.error)
         return report
     from ..camera import native  # Here, not at import: the launch trampoline imports this module and needs none of it.
     expected = native.contract_digest()

@@ -106,7 +106,6 @@ from sightcircuit.camera.export_reader import ExportReader, ExportRefused
 from sightcircuit.convert import to_bgr
 from sightcircuit.detection import (DEFAULT_DETECTOR, DETECTORS, LIVE_INFERENCE_P95_BUDGET_MS, POC_THRESHOLD,
                                     class_names, create_detector, describe, require_result)
-from sightcircuit.errors import SightCircuitError
 from sightcircuit.frame import DETECTOR_PIXELS, DetectionResult
 from sightcircuit.hud.contract import MAX_DISPLAY_AGE_MS
 from sightcircuit.latest import LatestSlot
@@ -262,27 +261,6 @@ class Processor(threading.Thread):
         return {name: sample.report() for name, sample in self.timings.items()}
 
 
-def export_launch_refusal(binary, limits, cameras, expected_sha256=None):
-    """The reason ``camera_helper.run_export`` would end with before it launches anything, else None.
-
-    The source's own checks that launch nothing, in its order: the helper's
-    path, the limits and the cameras, core files, and the pinned file digest.
-    ``recognize`` asks it so that the first use is paid only for a run that
-    would go on to launch its export: a refusal keeps its name and its place.
-    """
-    try:
-        path = camera_helper.helper_path(binary)
-        camera_helper.check_limits(limits)
-        camera_helper.check_cameras(cameras)
-    except (SightCircuitError, ValueError) as error:
-        return getattr(error, "reason", str(error))
-    if coredump.apply_or_refuse():
-        return coredump.REFUSAL
-    if expected_sha256 is not None and camera_helper.helper_digest(path) != expected_sha256:
-        return "helper_digest_mismatch"
-    return None
-
-
 def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFAULT_DETECTOR, detector_factory=None,
               extra_args=(), stop=None, timeout=None, confirmed=False, cues=(), mark_labels=(), key_fd=None,
               target_label=None, terminal=None, confirmation=OPERATOR_TERMINAL, on_session=None, on_ready=None,
@@ -431,7 +409,9 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
         (and the pinned helper's describe) and before the watcher is launched;
         without one, right before the export. Paid only when the run would go
         on to launch its export: when the source's checks that launch nothing
-        (``export_launch_refusal``) pass and the helper's describe stated this
+        (``camera_helper.launch_checks``, which ``run_export`` itself calls
+        first; it applies the core-file protection to this process, which
+        ``run_export`` applies again) pass and the helper's describe stated this
         checkout's contract digest. Otherwise it is not paid and the run goes
         on as before, refused by the same name in the same place
         (``prime_ms`` stays null). On a cold host the first use held the
@@ -439,7 +419,7 @@ def recognize(binary, limits, cameras, *, threshold=POC_THRESHOLD, detector=DEFA
         running yet. A failure ends the run by name with nothing launched.
         """
         answer = described.get("answer")
-        if export_launch_refusal(binary, limits, cameras, helper_sha256) is not None or answer is None:
+        if camera_helper.launch_checks(binary, limits, cameras, helper_sha256).reason is not None or answer is None:
             return None
         from sightcircuit.camera import native
         if answer[0] != native.contract_digest():

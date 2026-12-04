@@ -159,6 +159,12 @@ launch, a second notice and a second Start.
   `reason: presence_watch_not_armed`, no watch, and the result says "Not
   started: the headset-off watcher could not be armed, so the camera was not
   read. Tell the Frame manager."
+- **The camera path's first-use payment fails** (a blank frame through the
+  run's conversion or region, paid after the checks that launch nothing and
+  before the watcher or the helper is launched). Nothing is launched:
+  `status: error`, `reason: camera_path_prime_failed`, and the window shows
+  the generic result "The run did not work: error (camera_path_prime_failed)."
+  Tell the Frame manager.
 - **The presence watcher is lost during the run.** The reader is stopped at
   once (`presence_watch_lost`), the run is watched, and the result says the
   run was ended because the headset-off watcher stopped answering.
