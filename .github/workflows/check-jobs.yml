@@ -35,7 +35,10 @@ jobs:
     # the capture reference, lint, and the whole suite under the system
     # interpreter. The modules whose binaries this job builds may not skip.
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 20
+    # 25, not 20 (2026-12-04): on x86_64 the runner's regional Ubuntu mirror sometimes sends mesa-vulkan-drivers
+    # (17.5 MB) at 40 to 80 kB/s; the Vulkan install step then took 545 s and 437 s and the limit cut the suite.
+    # The rest of the job took at most 897 s in 122 passing runs, so 897 + 545 = 1442 s fits in 1500 s.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
