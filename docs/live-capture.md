@@ -29,11 +29,13 @@ hide while the wearer saw no blank (row L27). The Arcturus application
 without camera were clean after the reboot) changed around that run. On
 2026-12-04 the owner reopened three runs and nothing else
 ([scope](poc-scope.md#architecture-decisions-2026-11-07)), each still run
-only on their word in the Frame manager's session, at the commit built on
-the Frame (357b45b): the two camera checks that follow a platform change
+only on their word in the Frame manager's session: the two camera checks that follow a platform change
 (the probe's short run and the 10-second recognition check; camera on,
 nothing displayed), and one synthetic run to observe the pause (110 s with
-eight pauses of about ten seconds, no camera; row L27). None has run yet.
+eight pauses of about ten seconds, no camera; row L27). The owner approved
+the synthetic run "using what is already built there", and the coordinator
+keeps that build (357b45b, with no pull and no rebuild) for the camera
+checks too. None has run yet.
 Every other camera run and every other displayed step stays stopped.
 For the watch after a run, the coordinator does not count E110 as a clean
 run of the synthetic boxes (the rule is the owner's; this is the cautious
