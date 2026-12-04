@@ -519,6 +519,10 @@ provenance and original uncertainty.
 
 [Full evidence](evidence/e109.md). Device report.
 
+### E110: Teardown check on Frame, SteamVR survived the paced end of a synthetic boxes run, and the wearer saw no blank at the pause
+
+[Full evidence](evidence/e110.md). Device report.
+
 ## Maintaining the evidence
 
 The coordinator checks pending allocations before assigning an evidence ID and adds its record

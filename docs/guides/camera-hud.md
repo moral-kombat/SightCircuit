@@ -1556,8 +1556,10 @@ terminal:
 **The present state.** Under the passthrough rule, camera runs and every
 displayed step, with or without the camera, are stopped since 2026-11-28
 20:22 EST (the compositor crash at the end of [E109](../evidence/e109.md))
-until the owner reopens them; the owner has reopened one run only, the
-teardown check (30 s of synthetic boxes, no camera; item L23). Preparation
+until the owner reopens them. The one run the owner reopened, the
+teardown check (30 s of synthetic boxes, no camera; item L23), ran on
+2026-12-03 ([E110](../evidence/e110.md)); nothing else is reopened, and the
+pause in that run is open as item L27. Preparation
 that opens no camera and shows nothing (a pull, a rebuild, offline tests, a
 manifest, `--validate`) is not stopped. Each run is still its own approval with its own record.
 
