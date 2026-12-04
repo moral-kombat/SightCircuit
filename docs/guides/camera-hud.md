@@ -24,7 +24,10 @@ new approval with a new record.
 2026-11-28, outside the acceptance order and counting toward no row
 ([E107](../evidence/e107.md) to [E109](../evidence/e109.md)): the camera
 checks, 30 s of the synthetic boxes from the terminal under an L-D3 record,
-and 30 s of camera boxes on the panel under an L-D4 record. Everything
+and 30 s of camera boxes on the panel under an L-D4 record; and the teardown
+check of 2026-12-03, 30 s of the synthetic boxes from the terminal under an
+L-D3 record on the rebuilt bridge, counting toward no row either
+([E110](../evidence/e110.md)). Everything
 else here (the headset window, the canary, the alignment targets, L-D5 and
 the strip) has been checked in the cloud only, against the camera
 stand-in, the helper's fake backend, the validation bridge and a fake

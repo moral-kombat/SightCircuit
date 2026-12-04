@@ -249,11 +249,11 @@
   "current_account": {
     "reviewed": "2026-12-04",
     "active_input": "the left passthrough camera, read through the Arcturus SDK by the camera helper in bounded runs that save no image. The SteamVR mirror, the earlier input, is kept as a diagnostic route only.",
-    "display": "boxes and names on the box panel, a transparent panel fixed in the middle of the view (layout `head-fixed-box-panel-v1`), drawn by the overlay bridge; each box expires one second after its camera frame (on the device the runtime confirmed such a withdrawal at a pause and the wearer did not see the panel go blank, E110).",
+    "display": "boxes and names on the box panel, a transparent panel fixed in the middle of the view (layout `head-fixed-box-panel-v1`), drawn by the overlay bridge; each box expires one second after its camera frame (on the device, in a synthetic run, the runtime confirmed the withdrawal of an expired panel at a pause and the wearer did not see it go blank, E110).",
     "last_device_outcome": {
       "evidence": "E110",
       "date": "2026-12-03",
-      "summary": "the teardown check, the one run the owner reopened after the stop: 30 seconds of synthetic boxes with one pause, no camera, on the bridge rebuilt with the paced retirement, counting toward no acceptance row. All 135 updates were presented, the application's cleanup was clean and SteamVR's compositor survived the end; a synthetic run's end did not crash it before the change either, so this does not show that E109's crash is prevented. At the pause the runtime confirmed the hide within 10.1 ms and the wearer said the panel never went blank. Recorded from the Frame project manager's reports; nothing in it was verified from the cloud."
+      "summary": "the teardown check, the one run the owner reopened after the stop: 30 seconds of synthetic boxes with one pause, no camera, on the bridge rebuilt with the paced retirement, counting toward no acceptance row. All 135 updates were presented, the application's cleanup was clean and SteamVR's compositor survived the end; E108's synthetic run did not crash it before the change either, and E109's end followed repeated hides and shows with the camera side ending, so this does not show that E109's crash is prevented. At the pause the runtime confirmed the hide within 10.1 ms and the wearer said the panel never went blank. Recorded from the Frame project manager's reports; nothing in it was verified from the cloud."
     },
     "open_rows": [
       "G8",
