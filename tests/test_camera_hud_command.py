@@ -12,6 +12,7 @@ import contextlib
 import copy
 import importlib.util
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -39,7 +40,7 @@ NUMPY_CV2 = bool(importlib.util.find_spec("numpy") and importlib.util.find_spec(
 RUNNABLE = sys.platform.startswith("linux") and NUMPY_CV2 and DEFAULT_BRIDGE.is_file()
 NEEDS = "Needs Linux, NumPy, OpenCV and scripts/build_overlay_bridge.sh"
 if NUMPY_CV2:
-    from sightcircuit.commands import camera_hud
+    from sightcircuit.commands import camera_hud, camera_recognize
     from sightcircuit.hud import camera_stage, synthetic_rows
 ALL_CLOSED = scope_tests.ALL_CLOSED
 LIMITS = {"fps": 5, "max_seconds": 3, "max_frames": 15}
@@ -947,6 +948,8 @@ class ValidateTests(unittest.TestCase):
                              {key: stage["pipeline"][key] for key in camera_hud.PASS_COUNTS[:3]}, name)
             self.assertEqual(report[name]["processing_ms_max"], stage["timings"]["processing_ms"]["max"], name)
             self.assertGreater(report[name]["processing_ms_max"], 0, name)
+            self.assertEqual(report[name]["prime_ms"], stage["timings"]["prime_ms"]["max"], name)  # The wait it added.
+            self.assertGreater(report[name]["prime_ms"], 0, name)
         if sys.platform.startswith("linux"):  # No core file from the process that holds the frames.
             self.assertEqual((report["command"]["core_limit_zero"], report["command"]["not_dumpable"]), (True, True))
         self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)
@@ -1046,8 +1049,9 @@ class ValidateTests(unittest.TestCase):
         self.assertGreater(report["window_canary"]["canary_frames"], 0)
         self.assertEqual(report["window_targets"]["alignment_status"], "refused")
         # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture,
-        # 6 since the window's flows, 7 since part 2's two, 8 since the end pass and each camera part's own counts.
-        self.assertEqual(report["schema_version"], 8)
+        # 6 since the window's flows, 7 since part 2's two, 8 since the end pass and each camera part's own counts,
+        # 9 since each camera part's ``prime_ms``.
+        self.assertEqual(report["schema_version"], 9)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
 
     def test_both_camera_passes_end_on_their_own_progress_however_slow_the_first_frame(self):
@@ -1085,6 +1089,207 @@ class ValidateTests(unittest.TestCase):
         self.assertIs(report["camera_end"]["ok"], True, described(report, passes))
         # The synthetic runs are stubbed here, so the validation fails on them; what this checks is only that none
         # of the three camera parts is among its failures.
+        self.assertEqual([reason for reason in camera_hud.failed_parts(report) if reason.startswith("camera")], [])
+
+    def test_recognize_pays_the_conversions_first_use_before_the_watch_and_the_helper(self):
+        # The validation's other pipeline: ``recognize()`` (``camera_guide --validate``, the window_canary and
+        # window_targets camera halves) with a scripted detector that imports nothing. The first frame's first use
+        # of NumPy holds the interpreter lock for five seconds, as a cold import does: at 357b45b on the processor's
+        # thread while the helper's stream and the watch's heartbeats went unread (``presence_watch_lost``), now in
+        # ``first_use.prime`` before the watcher or the helper is launched. The whole frame and a region, each with
+        # the helper unpinned and pinned (the window halves' route: the payment after the pinned describe).
+        from sightcircuit.camera import region as regions
+        from tests.first_use import slow_first_use
+        pinned_digest = camera_helper.helper_digest(self.helper)
+        for view, pinned in itertools.product((None, regions.Region(0.25, 0.25, 0.75, 0.75, rotation=90)),
+                                              (None, pinned_digest)):
+            with self.subTest(region=view is not None, pinned=pinned is not None), \
+                    tempfile.TemporaryDirectory() as runtime, \
+                    tempfile.TemporaryDirectory() as watcher, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}), \
+                    slow_first_use(5, "numpy") as numpy_first_use:
+                report = camera_recognize.recognize(
+                    self.helper, {"fps": 5, "max_seconds": 20, "max_frames": 30}, (0,),
+                    detector_factory=camera_hud.ValidationDetector, confirmed=True,
+                    extra_args=camera_hud.VALIDATION_HELPER_ARGS, region=view, helper_sha256=pinned,
+                    presence_watcher=camera_hud.presence_standin.install(watcher))
+                self.assertTrue(numpy_first_use.held)
+                self.assertEqual((report["status"], report.get("reason"), report["frames_processed"]),
+                                 ("recognized", None, 30), (report.get("error"), report["presence_watch"].get("lost")))
+                self.assertIs(report["presence_watch"]["armed"], True)
+                self.assertGreaterEqual(report["prime_ms"], 4900)  # The hold was paid there, before the launch.
+                self.assertLess(report["processing_ms"]["max"], 2000)
+
+    def test_recognize_imports_nothing_once_the_watcher_is_running(self):
+        # In a fresh process, as a worker runs it: the modules loaded once the watcher's heartbeat reader starts (the
+        # first thread the run starts that a held interpreter lock would stop), with a scripted detector, with and
+        # without a region. At 357b45b NumPy, OpenCV and their dependencies (146 modules) were first imported later,
+        # on the processor's thread during the run; now none is.
+        script = """
+import json, os, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from sightcircuit.camera import presence, presence_standin, region as regions
+from sightcircuit.commands import camera_hud, camera_recognize
+at_start = {}
+read = presence.PresenceWatch._read
+def recording(self, *arguments, **options):
+    at_start.setdefault("modules", set(sys.modules))
+    return read(self, *arguments, **options)
+presence.PresenceWatch._read = recording
+view = regions.Region(0.25, 0.25, 0.75, 0.75, rotation=90) if sys.argv[3] == "region" else None
+pinned = camera_recognize.camera_helper.helper_digest(sys.argv[2]) if sys.argv[4] == "pinned" else None
+with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as watcher:
+    os.environ["XDG_RUNTIME_DIR"] = runtime
+    report = camera_recognize.recognize(Path(sys.argv[2]), {"fps": 5, "max_seconds": 4, "max_frames": 5}, (0,),
+                                        detector_factory=camera_hud.ValidationDetector, confirmed=True,
+                                        extra_args=camera_hud.VALIDATION_HELPER_ARGS, region=view,
+                                        helper_sha256=pinned, presence_watcher=presence_standin.install(watcher))
+print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is not None,
+                  "imported": sorted(set(sys.modules) - at_start["modules"])}))
+"""
+        for view, pinned in itertools.product(("whole", "region"), ("unpinned", "pinned")):
+            with self.subTest(view=view, helper=pinned):
+                done = subprocess.run([sys.executable, "-c", script, str(ROOT), str(self.helper), view, pinned],
+                                      capture_output=True, text=True, timeout=120, cwd=ROOT)
+                self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+                self.assertEqual(json.loads(done.stdout.splitlines()[-1]),
+                                 {"status": "recognized", "primed": True, "imported": []})
+
+    def test_a_first_use_payment_that_fails_in_recognize_ends_by_name_with_nothing_launched(self):
+        # With a watch the payment fails inside the arming, after the watcher's own checks and before its launch;
+        # without one, right before the export. Either way: no watcher, no export.
+        from sightcircuit.camera import first_use
+        pinned_digest = camera_helper.helper_digest(self.helper)
+        for watched, pinned in itertools.product((True, False), (None, pinned_digest)):
+            with self.subTest(watch=watched, pinned=pinned is not None), tempfile.TemporaryDirectory() as watcher, \
+                    mock.patch.object(first_use, "prime", side_effect=RuntimeError("conversion_broken")) as primed, \
+                    mock.patch.object(camera_helper, "run_export", side_effect=AssertionError("exported")) as exported:
+                report = camera_recognize.recognize(
+                    self.helper, {"fps": 5, "max_seconds": 4, "max_frames": 5}, (0,),
+                    detector_factory=camera_hud.ValidationDetector, confirmed=True,
+                    extra_args=camera_hud.VALIDATION_HELPER_ARGS, helper_sha256=pinned,
+                    presence_watcher=camera_hud.presence_standin.install(watcher) if watched else None)
+                self.assertEqual((report["status"], report["reason"], report["exit_code"], report["prime_ms"]),
+                                 ("error", "camera_path_prime_failed", 1, None))
+                self.assertEqual(report["error"], "conversion_broken")
+                primed.assert_called_once()
+                exported.assert_not_called()
+                self.assertIs(report["helper_launched"], False)
+                if watched:
+                    self.assertEqual((report["presence_watch"]["launched"], report["presence_watch"]["armed"]),
+                                     (None, False))
+                    self.assertIs(report["cleanup_ok"], True)
+
+    def test_in_recognize_a_failing_first_use_changes_no_refusal(self):
+        # Where the conversion cannot be used, a run that a check refuses before its export is still refused by that
+        # check, by the same name and with the same things launched, as with a working conversion: the payment is
+        # made only once every check that launches nothing (and the helper's describe) has passed.
+        from sightcircuit.camera import first_use, native
+        tracked = ROOT / "scripts/camera_recognize.py"
+        other_contract = mock.patch.object(native, "contract_digest", return_value="0" * 64)
+        cases = (("missing helper", {"binary": "/nonexistent/helper"}, None),
+                 ("tracked file as the helper", {"binary": str(tracked)}, None),
+                 ("helper not the pinned one", {"helper_sha256": "0" * 64}, None),
+                 ("helper of another contract", {}, other_contract),
+                 ("missing watcher", {"presence_watcher": "/nonexistent/watcher"}, None),
+                 ("watcher not the pinned one", {"watcher_sha256": "0" * 64}, None))
+
+        def run(options, context, broken):
+            with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as watcher, \
+                    mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}), \
+                    (context if context is not None else contextlib.nullcontext()), \
+                    mock.patch.object(first_use, "prime", side_effect=RuntimeError("conversion_broken")) if broken else contextlib.nullcontext() as primed:
+                arguments = {"binary": self.helper, "presence_watcher": camera_hud.presence_standin.install(watcher),
+                             **options}
+                report = camera_recognize.recognize(
+                    arguments.pop("binary"), {"fps": 5, "max_seconds": 4, "max_frames": 5}, (0,),
+                    detector_factory=camera_hud.ValidationDetector, confirmed=True,
+                    extra_args=camera_hud.VALIDATION_HELPER_ARGS, **arguments)
+                return report, (primed.call_count if broken else None)
+        for name, options, context in cases:
+            for watched in (True, False):
+                if not watched and "watcher" in name:
+                    continue
+                with self.subTest(case=name, watch=watched):
+                    chosen = dict(options) if watched else {**options, "presence_watcher": None}
+                    working, _ = run(chosen, context, False)
+                    broken, calls = run(chosen, context, True)
+                    shape = [(report["status"], report.get("reason"), report["frames_processed"],
+                              (report.get("presence_watch") or {}).get("launched") is None,
+                              (report.get("presence_watch") or {}).get("armed"))
+                             for report in (working, broken)]
+                    self.assertEqual(shape[1], shape[0])
+                    self.assertNotEqual(working["status"], "recognized")  # Each case is a refusal.
+                    self.assertEqual((calls, working["prime_ms"], broken["prime_ms"]), (0, None, None))
+
+    def test_a_check_added_to_the_sources_launch_checks_refuses_before_the_payment_in_recognize(self):
+        # ``run_export`` and ``recognize()`` ask one function, ``camera_helper.launch_checks``: a check added there
+        # refuses the export by its name, and ``recognize()`` does not pay the first use in front of it, with a
+        # watch and without, where the conversion cannot be used.
+        from sightcircuit.camera import first_use
+        real = camera_helper.launch_checks
+
+        def with_an_added_check(*arguments, **options):
+            checked = real(*arguments, **options)
+            return camera_helper.LaunchChecks("an_added_check", "A check added later") if checked.reason is None \
+                else checked
+        for watched in (True, False):
+            with self.subTest(watch=watched), tempfile.TemporaryDirectory() as runtime, \
+                    tempfile.TemporaryDirectory() as watcher, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}), \
+                    mock.patch.object(camera_helper, "launch_checks", side_effect=with_an_added_check), \
+                    mock.patch.object(first_use, "prime", side_effect=RuntimeError("conversion_broken")) as primed:
+                report = camera_recognize.recognize(
+                    self.helper, {"fps": 5, "max_seconds": 4, "max_frames": 5}, (0,),
+                    detector_factory=camera_hud.ValidationDetector, confirmed=True,
+                    extra_args=camera_hud.VALIDATION_HELPER_ARGS,
+                    presence_watcher=camera_hud.presence_standin.install(watcher) if watched else None)
+                self.assertEqual((report["status"], report["reason"], report["prime_ms"], primed.call_count),
+                                 ("error", "an_added_check", None, 0))
+                # The export's own refusal, before the helper is described.
+                self.assertEqual((report["capture"]["reason"], report["capture"]["helper"]), ("an_added_check", None))
+
+    def test_a_camera_run_survives_a_first_use_that_holds_the_interpreter_lock(self):
+        # ``run_camera`` as a device run uses it: ended by the helper's own bound (no ``pipeline_frames``) and holding
+        # its presence watch (on the stand-in). Its first frame's first use of OpenCV holds the interpreter lock for
+        # five seconds, as on a cold host: at 357b45b nothing read the helper's stream or the watcher's heartbeats
+        # meanwhile, and the run ended on the watch's three-second heartbeat (``presence_watch_lost``) with nothing
+        # sent, or, without a watch, on the helper's two-second rule. Now the stage pays it in ``prime``, before the
+        # helper, the bridge or the watcher is launched, and the run is clean.
+        from tests.first_use import slow_first_use
+        with tempfile.TemporaryDirectory() as runtime, tempfile.TemporaryDirectory() as watcher, \
+                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}), slow_first_use(5) as cv2_first_use:
+            started = time.monotonic()
+            report = camera_hud.run_camera({"fps": 5, "max_seconds": 20, "max_frames": 30},
+                                           presence_watcher=camera_hud.presence_standin.install(watcher),
+                                           helper=self.helper, detector_factory=camera_hud.ValidationDetector,
+                                           confirmed=True, validation_only=True,
+                                           extra_args=camera_hud.VALIDATION_HELPER_ARGS, target_label="bottle",
+                                           mode="validate")
+        self.assertTrue(cv2_first_use.held)
+        self.assertEqual((report["status"], report["reason"], report["source"]["status"], report["source"]["end_reason"]),
+                         ("completed", "max_frames", "completed", "max_frames"), described({}, [report]))
+        self.assertEqual((report["frames"]["sent"], report["frames"]["acknowledged_presented"]), (30, 30))
+        self.assertIs(report["presence_watch"]["armed"], True)
+        self.assertLess(report["timings"]["processing_ms"]["max"], 2000)  # The first frame no longer paid it.
+        self.assertGreater(time.monotonic() - started, 5)  # It was paid, before the launch.
+
+    def test_the_first_pass_survives_a_first_use_that_holds_the_interpreter_lock(self):
+        # The cold first run of 2026-12-03 at 357b45b: the strip's pass, the validation's first, met OpenCV's first use
+        # in its first frame; it held the interpreter lock for seconds, the helper's stream went unread and the pass
+        # ended ``consumer_stalled`` (``camera_path_failed``). Here that first use holds the lock for five seconds:
+        # the stage pays it in ``prime``, before anything is launched, and every camera part passes. The synthetic
+        # runs are stubbed and the windows stood in; only the camera parts are this test's.
+        from tests.first_use import slow_first_use
+        not_run = {"status": "error", "reason": "not_run"}
+        with slow_first_use(5) as cv2_first_use, \
+                mock.patch.object(camera_hud, "run_synthetic_rows", return_value=not_run), window_parts(), \
+                kept_camera_passes() as passes:
+            report = camera_hud.validate(self.helper)
+        self.assertTrue(cv2_first_use.held)
+        for name in ("camera", "camera_panel", "camera_end"):
+            with self.subTest(part=name):
+                self.assertIs(report[name]["ok"], True, described(report, passes))
+                self.assertLess(report[name]["processing_ms_max"], 2000, described(report, passes))
         self.assertEqual([reason for reason in camera_hud.failed_parts(report) if reason.startswith("camera")], [])
 
     def test_only_the_validation_may_end_a_camera_run_on_the_stages_progress(self):

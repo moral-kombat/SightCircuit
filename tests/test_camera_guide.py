@@ -621,6 +621,11 @@ class ResultTests(unittest.TestCase):
         self.assertEqual(guidance.status_line({"status": "helper_ended_early", "reason": "transport_lost"}),
                          "The camera reader ended early (transport_lost).")
 
+    def test_a_failed_first_use_payment_reads_as_the_generic_result_with_its_reason(self):
+        # What docs/guides/camera-guide.md says the window shows for ``camera_path_prime_failed``.
+        self.assertEqual(guidance.status_line({"status": "error", "reason": "camera_path_prime_failed"}),
+                         "The run did not work: error (camera_path_prime_failed).")
+
     def test_the_guide_block_holds_steps_marks_and_closed_answers_and_no_free_text(self):
         run = guide("removal", started_ns=T0 - 900 * MS)
         run.ready(T0)

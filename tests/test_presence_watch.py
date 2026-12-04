@@ -666,7 +666,7 @@ class RecognitionPresenceTests(WatchCase):
                          ("presence_ended", "standby", 1, True))
         self.assertLess(self.elapsed, END_BOUND_SECONDS)
         self.assertLess(report["frames_received"], RUN["max_frames"])
-        self.assertEqual(report["schema_version"], 4)
+        self.assertEqual(report["schema_version"], 5)  # 5: the recognition report's prime_ms.
         watch = report["presence_watch"]
         self.assertEqual((watch["requested"], watch["armed"], watch["ended_run"], watch["run_end_reason"], watch["lost"]),
                          (True, True, True, "standby", None))
@@ -1016,7 +1016,7 @@ class RecognitionPresenceTests(WatchCase):
         models = {"mobilenet-ssd": ScriptedDetector([(0.5, 0.5)] * 200), "yolox-nano": ScriptedDetector([])}
         report = self.scan_with_watch("1500:enter_standby_event", models, cues=[(0, "near")], steps_from="first_frame")
         self.assertEqual((report["status"], report["reason"], report["cleanup_ok"], report["schema_version"]),
-                         ("presence_ended", "standby", True, 4))
+                         ("presence_ended", "standby", True, 5))  # 5: the recognition report's prime_ms.
         self.assertLess(self.elapsed, END_BOUND_SECONDS)
         frames = report["frames_processed"]
         self.assertTrue(5 <= frames < RUN["max_frames"], frames)

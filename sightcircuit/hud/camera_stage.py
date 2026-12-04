@@ -77,6 +77,7 @@ import types
 
 from .. import gates
 from ..camera import contract as camera_contract
+from ..camera import first_use
 from ..camera import presence as presence_defaults
 from ..camera.presence import PROTOCOL as PRESENCE_PROTOCOL
 from ..camera.presence import REASON_NOT_ARMED, STATUS_PRESENCE_ENDED, STATUS_WATCH_LOST, STOPPED_WHILE_ARMING, PresenceWatch
@@ -167,7 +168,7 @@ REPORT_BLOCKS = {
             "bridge_hide_returned_ns", "bridge_hide_after_end_ms", "bridge_ended_first", "bridge_left_on_signal",
             "signal_recorded"),
     "timings": ("percentile_method", "input_age_ms", "inference_ms", "processing_ms", "result_age_ms", "output_age_ms",
-                "capture_to_display_age_ms"),
+                "capture_to_display_age_ms", "prime_ms"),
     # This side's own work per result, step by step (``STEPS``), beside the pipeline's ``stage_ms``.
     "steps_ms": ("percentile_method", "clock", "unit", *("map", "select", "draw", "pack", "queue")),
     "frame_expired": ("count", "recorded", "dropped", "bridge_poll_ms", "max_noticed_after_deadline_ms",
@@ -867,7 +868,8 @@ class CameraHudStage:
         self._watch_end = None  # "signal" or "lost" when the watch is what ended the run.
         self._watch_armed = False  # ``_arm`` armed the watch and found it live.
         self._watch_refusal = None  # The stage's own word for a watch it would not run with (``WATCH_NOT_LIVE``, ...).
-        self._nothing_launched = False  # The run ended while arming the watch: no bridge and no helper to clean up.
+        self._nothing_launched = False  # The run ended in ``prime`` or while arming the watch: nothing to clean up.
+        self.prime_ms = None  # How long ``prime`` took, before anything was launched (``timings.prime_ms``).
         self.on_frame = on_frame
         if type(directions) is not bool:
             raise ValueError("hud_camera_directions_invalid")
@@ -1056,6 +1058,38 @@ class CameraHudStage:
             raise ValueError("camera_hud_tile_size_mismatch")
         return width, height, rgba
 
+    PRIME_FAILED = "camera_path_prime_failed"
+
+    def prime(self):
+        """Pay the path's one-time costs before anything is launched; returns the seconds it took.
+
+        A blank frame goes through the library calls every camera frame makes
+        on this side: the path's conversion (``to_bgr``, or the region's
+        ``prepare``), the selection and the drawing (the packing that follows
+        uses nothing they have not loaded). NumPy and OpenCV are imported
+        inside those functions, so their first use loads
+        the libraries, with the interpreter lock held: on a cold host that was
+        seconds, nothing read the helper's stream or the watcher's heartbeats
+        meanwhile, and the run ended (2026-12-03). Here no helper, bridge or
+        watcher is running yet. The stage's own ``convert`` and detector are
+        not called (they see camera frames only); the detector's first
+        inference releases the lock in both runtimes, so it delays the first
+        result and stops nothing. Nothing is shown, saved, sent or counted: no
+        sink, client, ledger, count or timing is touched.
+        """
+        started = time.monotonic()
+        image, mapping = first_use.prime([self.region] if self.prepares else None)  # Shared with ``recognize``.
+        if self.boxed:
+            drawn = draw_boxes(camera_boxes([], mapping, self.config, threshold=self.threshold,
+                                            alignment=self.alignment).boxes, self.config)
+        else:
+            shape = image.shape if mapping is None else (mapping.space[1], mapping.space[0])
+            drawn = draw_tile(camera_rows([], shape, self.config, threshold=self.threshold,
+                                          directions=self.directions, orientation=self.orientation), self.config)
+        if drawn is None:
+            raise ValueError("camera_hud_prime_draw_failed")
+        return time.monotonic() - started
+
     def open(self):
         self.client.start()
         self.run_start_ns = time.monotonic_ns()
@@ -1218,6 +1252,15 @@ class CameraHudStage:
                 raise ValueError("camera_hud_presence_stop_mismatch")
             stop = watch.stop
         self._ran = True
+        try:  # Before the record is checked and before anything is launched (``prime``).
+            self.prime_ms = round(self.prime() * 1000, 3)
+        except Exception as error:  # Nothing was launched and the record is not spent: an error by name.
+            self.failure = error
+            self.client.withdraw()
+            self.close()
+            self._nothing_launched = True
+            self.status, self.reason = "error", self.PRIME_FAILED
+            return self.report()
         real_output = self.client.validation_only is not True  # Fixed at the client's construction.
         if real_output:
             # The output site asks this before it consumes the record, so a wrong helper or an unbounded
@@ -1460,7 +1503,12 @@ class CameraHudStage:
                 self.display_age.report(), HOST_CLOCK, "camera_frame_observed", "bridge_present_calls_returned",
                 acknowledged_by="bridge_frame_presented_line",
                 frames_without_acknowledgement=max(0, sent - self.display_age.count),
-                ends_at_headset_display=False, physical_display_observed=False)}
+                ends_at_headset_display=False, physical_display_observed=False),
+            # The path's first-use costs, paid before anything was launched (``prime``): the wait it added. One
+            # sample, or none when the run ended in it.
+            "prime_ms": _timing(TimingSample().report() if self.prime_ms is None else {
+                "count": 1, "samples": 1, "p50": self.prime_ms, "p95": self.prime_ms, "max": self.prime_ms},
+                "host_monotonic_duration", "prime_started", "prime_returned")}
 
     def _expiry(self, validation_only):
         events, poll_ms = [], BRIDGE_INPUT_POLL_NS / 1e6

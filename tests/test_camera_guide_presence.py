@@ -261,7 +261,7 @@ class WorkerPresenceTests(guide_tests.StandInHelper):
         events.wait("ready")
         report = events.wait("report")
         self.assertEqual((report["status"], report["reason"], report["cleanup_ok"], report["schema_version"]),
-                         ("presence_ended", "standby", True, 4))
+                         ("presence_ended", "standby", True, 5))  # 5: the recognition report's prime_ms.
         frames = report["frames_processed"]
         self.assertGreater(frames, 0)
         self.assertEqual({entry["frames"] for entry in report["scan"]["detectors"].values()}, {frames})
