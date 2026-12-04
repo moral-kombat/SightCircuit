@@ -261,6 +261,6 @@
       "G10"
     ],
     "open_rows_status": "none met and none given an acceptance run; the displayed runs of 2026-11-28 (E108, E109) and of 2026-12-03 (E110) count toward no row",
-    "stopped": "camera runs and every displayed step, with or without the camera, since 2026-11-28, until the owner reopens them. The one run the owner reopened, the teardown check (30 seconds of synthetic boxes, no camera), ran on 2026-12-03 (E110); nothing else is reopened. Preparation that opens no camera and shows nothing is not stopped."
+    "stopped": "camera runs and every displayed step, with or without the camera, since 2026-11-28, until the owner reopens them. The teardown check (30 seconds of synthetic boxes, no camera) ran on 2026-12-03 (E110). On 2026-12-04 the owner reopened three runs and nothing else, none run yet: the two camera checks after the platform updates (camera on, nothing displayed) and one synthetic run of 110 seconds with eight pauses to observe whether a hidden panel leaves the wearer's view (no camera). Preparation that opens no camera and shows nothing is not stopped."
   }
 }
