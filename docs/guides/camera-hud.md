@@ -1562,8 +1562,11 @@ displayed step, with or without the camera, are stopped since 2026-11-28
 20:22 EST (the compositor crash at the end of [E109](../evidence/e109.md))
 until the owner reopens them. The one run the owner reopened, the
 teardown check (30 s of synthetic boxes, no camera; item L23), ran on
-2026-12-03 ([E110](../evidence/e110.md)); nothing else is reopened, and the
-pause in that run is open as item L27. Preparation
+2026-12-03 ([E110](../evidence/e110.md)), and the pause in that run is open
+as item L27. On 2026-12-04 the owner reopened three runs and nothing else,
+each on their word at the time: the two camera checks after the platform
+updates, and one synthetic run with eight pauses to observe item L27
+(`--synthetic-boxes --seconds 110 --stops 8 --stop-seconds 10`). Preparation
 that opens no camera and shows nothing (a pull, a rebuild, offline tests, a
 manifest, `--validate`) is not stopped. Each run is still its own approval with its own record.
 
