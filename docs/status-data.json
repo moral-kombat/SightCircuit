@@ -247,20 +247,20 @@
     }
   ],
   "current_account": {
-    "reviewed": "2026-12-03",
+    "reviewed": "2026-12-04",
     "active_input": "the left passthrough camera, read through the Arcturus SDK by the camera helper in bounded runs that save no image. The SteamVR mirror, the earlier input, is kept as a diagnostic route only.",
-    "display": "boxes and names on the box panel, a transparent panel fixed in the middle of the view (layout `head-fixed-box-panel-v1`), drawn by the overlay bridge; each box expires one second after its camera frame.",
+    "display": "boxes and names on the box panel, a transparent panel fixed in the middle of the view (layout `head-fixed-box-panel-v1`), drawn by the overlay bridge; each box expires one second after its camera frame (on the device, in a synthetic run, the runtime confirmed the withdrawal of an expired panel at a pause and the wearer did not see it go blank, E110).",
     "last_device_outcome": {
-      "evidence": "E109",
-      "date": "2026-11-28",
-      "summary": "the first camera boxes, shown outside the acceptance order and counting toward no acceptance row. In the 30-second run (29.9 s) the bottle was boxed for 17.253 s in 22 spells, the panel showing something for 18.6 s, the box overlapping the bottle and offset upward by the wearer's account; SteamVR's compositor crashed as the bridge disconnected at the end. Recorded from the Frame project manager's reports; nothing in it was verified from the cloud."
+      "evidence": "E110",
+      "date": "2026-12-03",
+      "summary": "the teardown check, the one run the owner reopened after the stop: 30 seconds of synthetic boxes with one pause, no camera, on the bridge rebuilt with the paced retirement, counting toward no acceptance row. All 135 updates were presented, the application's cleanup was clean and SteamVR's compositor survived the end; E108's synthetic run did not crash it before the change either, and E109's end followed repeated hides and shows with the camera side ending, so this does not show that E109's crash is prevented. At the pause the runtime confirmed the hide within 10.1 ms and the wearer said the panel never went blank. Recorded from the Frame project manager's reports; nothing in it was verified from the cloud."
     },
     "open_rows": [
       "G8",
       "G9",
       "G10"
     ],
-    "open_rows_status": "none met and none given an acceptance run; the displayed runs of 2026-11-28 (E108, E109) count toward no row",
-    "stopped": "camera runs and every displayed step, with or without the camera, since 2026-11-28, until the owner reopens them. The owner has reopened one run only, the teardown check (30 seconds of synthetic boxes, no camera), which has not run yet. Preparation that opens no camera and shows nothing is not stopped."
+    "open_rows_status": "none met and none given an acceptance run; the displayed runs of 2026-11-28 (E108, E109) and of 2026-12-03 (E110) count toward no row",
+    "stopped": "camera runs and every displayed step, with or without the camera, since 2026-11-28, until the owner reopens them. The one run the owner reopened, the teardown check (30 seconds of synthetic boxes, no camera), ran on 2026-12-03 (E110); nothing else is reopened. Preparation that opens no camera and shows nothing is not stopped."
   }
 }

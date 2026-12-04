@@ -763,6 +763,13 @@
       "file": "e109.md",
       "kind": "device_report",
       "reconstructed": false
+    },
+    {
+      "id": "E110",
+      "title": "Teardown check on Frame, SteamVR survived the paced end of a synthetic boxes run, and the wearer saw no blank at the pause",
+      "file": "e110.md",
+      "kind": "device_report",
+      "reconstructed": false
     }
   ]
 }
