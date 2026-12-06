@@ -1317,15 +1317,16 @@ tile's deadline still runs, so up to one second after that tile's frame the
 bridge writes `frame_expired` (outcome `hidden`, `already_not_visible` true)
 for a tile that is already down, unless a newer result with rows reached it
 first. [E109](../evidence/e109.md) recorded six such expiries on the Frame,
-each about a second after a take-down. `frame_expired` is also written while
+each 650 to 670 ms after a take-down. `frame_expired` is also written while
 frames are still arriving, when a deadline passes during a frame's upload
 (outcome `replaced` for the old tile, with no hide, or `expired_before_show`
 for the new frame), and when frames stop reaching the bridge (a stalled
 detector or helper). Its count therefore neither shows nor rules out that
-the box went at a turn. In a rehearsal on the fake runtime, whose scene sent
-a result with rows within a second after every take-down, an L-D4 run by
-window with 29 ended spells of the bottle and 14 take-downs had
-`frame_expired.count` 0. What the run does leave:
+the box went at a turn. In the fourth review's runs on the fake runtime,
+whose scene sent a result with rows within a second after every take-down,
+`frame_expired.count` was 0: 15 take-downs in the rehearsal's L-D4, 51 in
+its L-D5, and 14 in the gap check's own L-D4 run by window. What the run
+does leave:
 
 - `labels.rows`, the row whose `label` is the target's: its `intervals`, each
   `start_ms` and `end_ms` from `labels.run_start_ns`, when the bridge
