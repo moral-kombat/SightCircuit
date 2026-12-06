@@ -403,11 +403,11 @@ dirty the checkout. What the run may show is named, not defaulted:
 | `--alignment SX,SY,OX,OY,TURN` | camera steps on a panel layout | refused there (the neutral alignment is `1,1,0,0,0`), and refused everywhere else when given |
 | `--presence-watch required` | camera steps | refused for a camera step: it has no default, so the requirement is stated by whoever stages the step. `none` is refused for a camera step by name (`scope_presence_watch_required`); the synthetic step refuses `required` |
 
-The example below is the strip's L-D3 record (`fixed-edge-hud-v1`), kept
-for its shape; a run on the strip does not count for row G9 (the owner,
+The example below is the strip's L-D3 record (`fixed-edge-hud-v1`), kept for
+its shape; a run on the strip does not count for row G9 (the owner,
 2026-12-02). The box panel's staging commands, the ones the displayed steps
-use, are in the guide's
-[same steps on the box panel](../guides/camera-hud.md#the-same-steps-on-the-box-panel).
+use, are in the guide's [same steps on the box
+panel](../guides/camera-hud.md#the-same-steps-on-the-box-panel).
 
 ```bash
 .venv-replay/bin/python scripts/stage_scope_record.py --step L-D3 \

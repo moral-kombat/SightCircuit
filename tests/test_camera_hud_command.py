@@ -712,6 +712,7 @@ class GuideAndTemplateTests(unittest.TestCase):
         self.assertLessEqual(set(paired), recognition)
         # Row G8's "camera inference p95 at most 200 ms" is read from the canary's camera run (L12's fourth review).
         from sightcircuit.pipeline import TimingSample
+        self.assertEqual(paired["report_kind"], "camera_recognition")
         self.assertIn("inference_ms", paired)
         self.assertLessEqual(set(paired["inference_ms"]), set(TimingSample().report()))
         self.assertLessEqual({"p95"}, set(paired["inference_ms"]))
@@ -728,9 +729,9 @@ class GuideAndTemplateTests(unittest.TestCase):
         paired_leaves({key: value for key, value in paired.items() if key != "report_kind"}, "paired_camera_run")
         self.assertEqual([path for path, value in leaves if value not in (None, [], {})], [])
         # The SteamVR process ids before the run and after its watch, as E110 recorded them (L12's fourth review).
-        self.assertLessEqual({"vrserver_pid_before_the_run", "vrcompositor_pid_before_the_run",
-                              "vrserver_pid_after_the_watch", "vrcompositor_pid_after_the_watch"},
-                             set(template["operator_observations"]))
+        self.assertEqual({key for key in template["operator_observations"] if "pid" in key},
+                         {"vrserver_pid_before_the_run", "vrcompositor_pid_before_the_run",
+                          "vrserver_pid_after_the_watch", "vrcompositor_pid_after_the_watch"})
         guide = guidance.guide_block(None, script="canary", started=False, ended_by="not_started", observations={},
                                      limits_ms={}, watch="run_not_started")
         self.assertLessEqual(set(paired["guide"]), set(guide) | {"paired_with", "worker_lines_dropped"})
