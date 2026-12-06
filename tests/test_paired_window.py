@@ -810,17 +810,29 @@ class ValidationOffscreenTests(unittest.TestCase):
 
 class RealWorkerGiveUpTests(unittest.TestCase):
     def test_closing_a_worker_given_up_on_does_not_wait_for_its_reader(self):
+        # A worker that ignores SIGTERM: closing it with no wait returns at once, and the window does not kill it.
+        # The child says when its handler is in place, and SIGTERM is sent only then: sent earlier, the default
+        # action killed the child before it could ignore anything (``RunWorker.start`` blocks only SIGHUP and SIGTSTP
+        # in it), and the last assertion passed only because ``poll`` ran before the child was reaped (L12's fourth
+        # review, 2026-12-06: -15 in 10 of 10 runs 200 ms later).
         import sys
         import time
-        stubborn = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)"
+        stubborn = ("import signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                    "print('sigterm ignored', flush=True); time.sleep(30)")
         worker = guided_run.Worker({"run": 1}, lambda event: None, command=[sys.executable, "-c", stubborn])
         worker.start()
         self.addCleanup(worker.process.kill)
+        deadline = time.monotonic() + 10
+        while worker.unexpected_lines < 1 and worker.process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(worker.unexpected_lines, 1, "the child never said its handler was in place")
         worker.terminate()
         started = time.monotonic()
         worker.close(join_seconds=0)
         self.assertLess(time.monotonic() - started, 0.5)
         self.assertIsNone(worker.process.poll())  # Never killed by the window: its helper is its own.
+        time.sleep(0.2)  # Long enough for a SIGTERM that killed it to have been reaped.
+        self.assertIsNone(worker.process.poll())  # It took the SIGTERM and lives on.
 
 
 @unittest.skipUnless(hud_tests.NUMPY_CV2, "Needs NumPy and OpenCV")
