@@ -457,10 +457,11 @@ asked on its own; none is assumed here.
     none starting again before the return cue, shows that the bridge took
     the box down within that bound of the bottle leaving view. A later end
     does not show that the box was late. For L-D4 (about 2 s) the bound
-    leaves room for the wearer's turn. For G10 (about 1 s) the time the
-    wearer takes to move the bottle after the cue counts against that
+    should leave room for the wearer's turn. For G10 (about 1 s) the time
+    the wearer takes to move the bottle after the cue counts against that
     second, so a later end is likely in a working run, and the answer to (b)
-    then decides the clause.
+    then decides the clause: under the answer that a late end fails it, G10
+    could fail in a run in which the box went in time.
 
     Proposed for (a): yes. Row L-D4's "the box gone within about 2 s of each
     turn-away by the wearer and `frame_expired`" would read "the box gone
@@ -476,11 +477,14 @@ asked on its own; none is assumed here.
     report, counted, for what it shows, a deadline that passed before a
     newer frame was presented. It would not be a pass line in L-D4 (adding
     one would be decision 7's case), and G10's "nothing displayed past its
-    deadline" stays as it is. The condition itself, the box gone within its
-    bound, stays as it is. An edit of the rows' wording, reviewed, before
-    the runs it applies to. (This item first said that a turn-away leaves no
-    `frame_expired` line; the independent review of the guide's corrections,
-    #177, found that false on 2026-12-06, before the question was put.)
+    deadline" stays as it is. Under (a) and the proposed answer to (b), the
+    condition itself, the box gone within its bound of the bottle leaving
+    view, stays as it is; the other answer to (b) would time the bound from
+    the cue, which is stricter than the condition, and so restates it. An
+    edit of the rows' wording, reviewed, before the runs it applies to.
+    (This item first said that a turn-away leaves no `frame_expired` line;
+    the independent review of the guide's corrections, #177, found that
+    false on 2026-12-06, before the question was put.)
 12. Which region and alignment from B4's step rows L-D4 and L-D5 name. Row
     L-D4 says "through the region and with the alignment that B4's step
     measured". B4's solver gives two solutions. One is the alignment for a
@@ -504,20 +508,25 @@ asked on its own; none is assumed here.
     and L-D5 from `clipped` (its region and alignment), which changes the
     procedure and the guide, needs its own rehearsal and review, and leaves
     the canary, which runs before B4, looking through another region than
-    the displayed runs. Proposed: (a) for stable version 1, because it is
-    the procedure the reviews and the rehearsals ran. What speaks for (b):
-    the detector then looks only at what the panel covers, which makes the
-    bottle larger for it wherever the footprint is smaller than the named
-    region. If neither is chosen, the row and the procedure stay apart, and
-    L-D4's record cannot be shown to meet the row as written. Row L-D5's
-    "in the region of view, with the alignment the wearer set in B4's step"
-    was written on 2026-11-25, before B4 was restated on 2026-11-28 (the
-    alignment found by matching, not set by the wearer). Under (a) it would
-    read "in the region B4's solve was given, with the alignment that solve
-    gave for it (its `given` solution)"; under (b) "in the panel's footprint
-    from B4's solve, with the alignment that solve gave for it (its
-    `clipped` solution)". An edit of the rows' wording, reviewed, before the
-    runs it applies to.
+    the displayed runs, so that row L-D2's "through the region and rotation
+    the displayed runs use" is not met in that sitting unless that row is
+    also edited or the canary is repeated after B4. Proposed: (a) for stable
+    version 1, because it is the procedure the reviews and the rehearsals
+    ran. What speaks for (b): the detector then looks at exactly what the
+    panel covers. That makes the bottle larger for it wherever the footprint
+    is smaller than the named region, and under (a) any part of the panel
+    outside the named region can show no box. How large the footprint is
+    will be known only once B4 runs on the headset. If neither is chosen,
+    the row and the procedure stay apart, and L-D4's record cannot be shown
+    to meet the row as written. Row L-D5's "in the region of view, with the
+    alignment the wearer set in B4's step" was written with the row's
+    restatement for the box panel (#118, accepted on 2026-11-26), before B4
+    was restated on 2026-11-28 (the alignment found by matching, not set by
+    the wearer). Under (a) it would read "in the region B4's solve was
+    given, with the alignment that solve gave for it (its `given`
+    solution)"; under (b) "in the panel's footprint from B4's solve, with
+    the alignment that solve gave for it (its `clipped` solution)". An edit
+    of the rows' wording, reviewed, before the runs it applies to.
 
 **What is not done on the way.** The pause observation is not counted as G9:
 it was approved as an observation, and it schedules 150 updates where G9 asks
