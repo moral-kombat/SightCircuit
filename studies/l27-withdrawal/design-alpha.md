@@ -4,7 +4,7 @@ Written 2026-12-06. A design study for the owner's decision 4 of "Stable version
 It decides nothing. It applies only if the approved pause observation shows the boxes staying, fading or
 flickering in a pause (live-capture.md:222). Nothing here ran on a headset.
 
-Paths. S = `/tmp/claude-0/-home-user-SightCircuit/b215c1d9-cc42-5727-8976-b68dc0646adc/scratchpad`.
+Paths. S = `S`.
 T = `S/l27w/tree` (main c4cd8ab, native code the same as the headset's 357b45b; read only).
 P = `S/l27w/design-alpha/tree` (my copy of T with the prototype; built there).
 The patch: `S/l27w/design-alpha/prototype.patch`. File:line references are to T unless marked P.

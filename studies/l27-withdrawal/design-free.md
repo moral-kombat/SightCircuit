@@ -4,7 +4,7 @@ Written 2026-12-06. A design study for the owner's decision 4 of "Stable version
 It decides nothing. It applies only if the approved pause observation shows the boxes staying, fading or
 flickering in a pause (docs/live-capture.md:219-229). Nothing here ran on a headset.
 
-Paths. S = `/tmp/claude-0/-home-user-SightCircuit/b215c1d9-cc42-5727-8976-b68dc0646adc/scratchpad`.
+Paths. S = `S`.
 T = `S/l27w/tree` (main c4cd8ab; its native code is the headset's 357b45b, per the map; read only).
 P = `S/l27w/design-free/tree` (my copy of T, with the prototype; built there).
 Prototype patch: `S/l27w/design-free/prototype.patch`. Trace script: `S/l27w/design-free/blank_calls.py`;

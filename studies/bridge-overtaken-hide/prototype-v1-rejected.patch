@@ -1,0 +1,54 @@
+diff -ru '--exclude=__pycache__' l27w/tree/tools/overlay_bridge.hpp rhu/judge-fix/tree/tools/overlay_bridge.hpp
+--- l27w/tree/tools/overlay_bridge.hpp	2026-12-06 14:30:21.209498007 +0000
++++ rhu/judge-fix/tree/tools/overlay_bridge.hpp	2026-12-06 18:52:41.735912770 +0000
+@@ -170,6 +170,8 @@
+     // Rendering: placement, show and hide, upload.
+     void configure(const Settings& s);
+     void visibility();
++    // Before a show: polls until no hide is outstanding (answered by a reading or an event), at most the bound.
++    void await_hides_answered() noexcept;
+     void frame(std::uint32_t w, std::uint32_t h, const void* rgba);
+     // The two halves of frame(), for a frame with a deadline: the stream loop re-checks the deadline between
+     // them, so an upload that returns late never leads to a ShowOverlay. upload() is SetOverlayRaw alone.
+diff -ru '--exclude=__pycache__' l27w/tree/tools/overlay_bridge_rendering.cpp rhu/judge-fix/tree/tools/overlay_bridge_rendering.cpp
+--- l27w/tree/tools/overlay_bridge_rendering.cpp	2026-12-06 14:30:21.209498007 +0000
++++ rhu/judge-fix/tree/tools/overlay_bridge_rendering.cpp	2026-12-06 18:52:59.679202143 +0000
+@@ -11,6 +11,7 @@
+ #include <iterator>
+ #include <limits>
+ #include <stdexcept>
++#include <thread>
+ #include <unistd.h>
+ 
+ namespace sightcircuit_bridge {
+@@ -83,6 +84,10 @@
+ void Overlay::visibility() {
+     if (retirement_attempted) throw std::runtime_error("show_or_hide_after_retirement");  // Nothing after it began.
+     if (config.visible && has_image) {
++        // No show over a hide still unanswered (a take-down, a no-image hide or a withdrawal): a runtime may drop a
++        // hide that a show overtakes, with no answer, and the record of outstanding calls would then never credit a
++        // later hide (a hide left at its front for good). The answer is awaited first, at most the bound.
++        await_hides_answered();
+         // A late SetOverlayRaw return must not initiate a new ShowOverlay.
+         // A call that never returns still requires external containment.
+         if (calibration_show_deadline_ns && monotonic_ns()>=calibration_show_deadline_ns)
+@@ -92,6 +97,19 @@
+     }
+     else { note_hide_call(); check(api->HideOverlay(handle), "HideOverlay"); }  // A refusal ends the run.
+ }
++void Overlay::await_hides_answered() noexcept {
++    const auto hide_outstanding = [&] {
++        for (const auto& call : outstanding) if (!call.show) return true;
++        return false;
++    };
++    const auto bound = monotonic_ns() + contract::kVisibilityEventBoundNs;
++    while (hide_outstanding()) {
++        read_visible();  // The reading first, then the events (as settle_withdrawal reads them).
++        poll_overlay_events_quietly();  // events() still reports them: the visibility lines, quit, closed, failed.
++        if (!hide_outstanding() || monotonic_ns() >= bound) return;  // Unanswered at the bound: shown as before.
++        std::this_thread::sleep_for(std::chrono::milliseconds(1));
++    }
++}
+ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
+     if (retirement_attempted) throw std::runtime_error("upload_after_retirement");  // Nothing after it began.
+     check(api->SetOverlayRaw(handle,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");

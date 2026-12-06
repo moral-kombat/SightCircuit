@@ -3,7 +3,7 @@
 Written 2026-12-06. A cloud design study. It decides nothing. Nothing ran on a headset. Nothing was
 committed, pushed or posted. `tests/test_frame_claude_install.py` was not run in any form.
 
-Paths. S = `/tmp/claude-0/-home-user-SightCircuit/b215c1d9-cc42-5727-8976-b68dc0646adc/scratchpad`.
+Paths. S = `S`.
 T = `S/l27w/tree` (main c4cd8ab, read only). File:line is in T unless marked. The header is
 `T/.cache/openvr/headers/openvr.h` (SDK 2.15.6; it describes the interface, not the Frame's SteamVR).
 My scratch files: `S/l27w/judge-safety/` (one script, `late_after_pause.py`, and its fake-runtime work dirs).
@@ -395,7 +395,7 @@ the fake runtime displays nothing.
    left up), but could cost a camera run. Whether it is the fake's model ("A show cancels a hide still due",
    fake_vrclient.cpp header) or the bridge's bookkeeping is not known; worth its own look.
 7. If the owner prefers design "free", its late-upload defect (section 1.3) must be fixed and tested first.
-8. **Process:** T is a git worktree (`T/.git` reads `gitdir: /home/user/SightCircuit/.git/worktrees/tree5`).
+8. **Process:** T is a git worktree (`T/.git` reads `gitdir: <checkout>/.git/worktrees/tree5`).
    `cp -a` copies keep that file, so every copy shares T's index. T's `git status --short` shows
    ` D tests/test_blank_withdrawal.py`: a git command in a copy changed T's index. I ran `git status` in T once to
    see it (it can refresh the index's stat cache; it changes no tracked content). Whoever owns T should reset its

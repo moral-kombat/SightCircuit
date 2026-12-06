@@ -6,7 +6,7 @@ nothing. It applies only if the approved pause observation shows boxes that stay
 
 Paths. T = `S/l27w/tree` (main c4cd8ab; native code equal to the headset's 357b45b, per the map). P =
 `S/l27w/design-transparent/tree` (my copy, with the prototype). S =
-`/tmp/claude-0/-home-user-SightCircuit/b215c1d9-cc42-5727-8976-b68dc0646adc/scratchpad`. File:line is in T
+`S`. File:line is in T
 unless it says P. Header = `T/.cache/openvr/headers/openvr.h` (SDK 2.15.6); it describes the interface, not the
 Frame's SteamVR 2.19.5.
 

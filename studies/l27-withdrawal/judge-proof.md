@@ -3,7 +3,7 @@
 Written 2026-12-06. A design study for the owner's decision 4 ("Stable version 1", docs/live-capture.md:364-368).
 It decides nothing. Nothing ran on a headset. I wrote none of the designs.
 
-Paths. S = `/tmp/claude-0/-home-user-SightCircuit/b215c1d9-cc42-5727-8976-b68dc0646adc/scratchpad`.
+Paths. S = `S`.
 T = `S/l27w/tree` (main c4cd8ab, read only). My copies: `S/l27w/judge-proof/{alpha,transparent,free}` (T with
 each design's `prototype.patch` applied and the bridge rebuilt). File:line is in T unless marked.
 

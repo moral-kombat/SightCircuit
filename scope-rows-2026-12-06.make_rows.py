@@ -4,7 +4,7 @@ import pathlib
 import re
 import sys
 
-S = pathlib.Path("/tmp/claude-0/-home-user-SightCircuit/b215c1d9-cc42-5727-8976-b68dc0646adc/scratchpad")
+S = pathlib.Path("scratchpad")  # the coordinator's scratch directory
 src = (S / "owner-answers-2026-12-06.md").read_text()
 items = {}
 for match in re.finditer(r'^(\w+)\. [^\n]*\n   Q: "(.*?)"\n   A: "(.*?)"\n   Option text: "(.*?)"\n', src, re.M | re.S):

@@ -3,7 +3,7 @@
 Written 2026-12-06 for the designers of row L27's step (3). It designs nothing.
 
 Paths. T = `S/l27w/tree` (main c4cd8ab, read only). M = `S/l27w/map/tree` (my copy, built there).
-S = `/tmp/claude-0/-home-user-SightCircuit/b215c1d9-cc42-5727-8976-b68dc0646adc/scratchpad`.
+S = `S`.
 File:line references are to T; the native files are the same at 357b45b (the headset's build): I ran
 `git diff --stat 357b45b HEAD -- tools/overlay_bridge* tools/overlay_*.hpp tools/hud_contract.hpp` and it
 printed nothing.

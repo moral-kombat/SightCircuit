@@ -1,0 +1,282 @@
+diff -ru '--exclude=__pycache__' l27w/tree/tools/overlay_bridge.hpp rhu/judge-fix/tree2/tools/overlay_bridge.hpp
+--- l27w/tree/tools/overlay_bridge.hpp	2026-12-06 14:30:21.209498007 +0000
++++ rhu/judge-fix/tree2/tools/overlay_bridge.hpp	2026-12-06 19:01:19.241756641 +0000
+@@ -144,6 +144,10 @@
+     bool readings_caught_up = true;
+     unsigned owed_shown_events = 0, owed_hidden_events = 0;
+     bool nothing_outstanding_and_hidden() const noexcept { return outstanding.empty() && !known_visible; }
++    bool hide_outstanding() const noexcept {
++        for (const auto& call : outstanding) if (!call.show) return true;
++        return false;
++    }
+     std::vector<vr::VREvent_t> deferred_events;  // Read for the bookkeeping, before events() reports them.
+     bool withdrawal_pending = false;    // The input loop polls faster while a withdrawal awaits its settling.
+     std::uint64_t calibration_show_deadline_ns = 0;
+@@ -190,6 +194,10 @@
+     void forget_last_call() noexcept;         // a call the runtime refused: nothing will answer it
+     void note_overlay_event(const vr::VREvent_t& event) noexcept;
+     bool read_visible() noexcept;  // IsOverlayVisible through the bookkeeping above
++    // Before a packet that leads to a ShowOverlay: reads and polls until no hide is outstanding, or until until_ns.
++    // A runtime may drop a hide that a show overtakes, unanswered, and the record would then keep that hide at its
++    // front for good and never credit a later one. Returns whether every hide was answered.
++    bool await_hides_answered(std::uint64_t until_ns) noexcept;
+     void poll_overlay_events_quietly() noexcept;  // the overlay's events into the bookkeeping; never throws
+     void view_record(Json::Value& connect, Json::Value& record);
+     // Sensing: the awaited visibility event of a cycle. await_visibility() settles a still pending request
+diff -ru '--exclude=__pycache__' l27w/tree/tools/overlay_bridge_sensing.cpp rhu/judge-fix/tree2/tools/overlay_bridge_sensing.cpp
+--- l27w/tree/tools/overlay_bridge_sensing.cpp	2026-12-06 14:30:21.209498007 +0000
++++ rhu/judge-fix/tree2/tools/overlay_bridge_sensing.cpp	2026-12-06 19:01:36.757789470 +0000
+@@ -144,6 +144,16 @@
+     }
+     return visible;
+ }
++bool Overlay::await_hides_answered(std::uint64_t until_ns) noexcept {
++    if (!api || handle == vr::k_ulOverlayHandleInvalid) return true;
++    for (;;) {
++        read_visible();  // The reading first, then the events, as settle_withdrawal looks.
++        poll_overlay_events_quietly();  // events() still reports them: the visibility lines, quit, closed, failed.
++        if (!hide_outstanding()) return true;
++        if (monotonic_ns() >= until_ns) return false;  // Unanswered by then: the show is made as before.
++        std::this_thread::sleep_for(std::chrono::milliseconds(1));
++    }
++}
+ void Overlay::poll_overlay_events_quietly() noexcept {
+     if (!api || handle == vr::k_ulOverlayHandleInvalid) return;
+     vr::VREvent_t e{};
+@@ -369,6 +379,23 @@
+             throw std::runtime_error(refusal);
+         std::vector<std::uint8_t> payload(size);
+         if (size) read_exact(payload.data(),size,false,overlay,expire);
++        // No show over a hide still unanswered (a take-down, a no-image hide, a withdrawal): a frame on a panel
++        // set visible, or a show request with an image, first awaits that hide's answer, at most the bound, and only
++        // then are the deadlines looked at, so nothing is shown past its deadline after the wait. A pending
++        // withdrawal's wait ends 2 ms before its own bound: a frame arriving within that bound still ends it as
++        // superseded when its hide is unanswered, as before. A withdrawal the expiry makes then is awaited once more.
++        const auto shows = [&] {
++            if (validate || kind == contract::kOpcodeStop || kind == contract::kOpcodeSettings) return false;
++            if (kind != contract::kOpcodeVisibility) return overlay.config.visible;
++            return read_u32(payload.data()+contract::kVisibilityVisibleOffset) == 1 && overlay.has_image;
++        };
++        for (int round = 0; round < 2 && shows() && overlay.hide_outstanding(); ++round) {
++            auto until = monotonic_ns() + contract::kVisibilityEventBoundNs;
++            if (overlay.withdrawal_pending)
++                until = std::min<std::uint64_t>(until, pending.hide_returned_ns + contract::kVisibilityEventBoundNs - 2000000ULL);
++            if (!overlay.await_hides_answered(until)) break;
++            expire();
++        }
+         expire();
+         if (kind == contract::kOpcodeStop) break;
+         if (kind == contract::kOpcodeSettings) {
+diff -ru '--exclude=__pycache__' l27w/tree/tests/fixtures/fake_vrclient.cpp rhu/judge-fix/tree2/tests/fixtures/fake_vrclient.cpp
+--- l27w/tree/tests/fixtures/fake_vrclient.cpp	2026-12-06 14:30:21.189110632 +0000
++++ rhu/judge-fix/tree2/tests/fixtures/fake_vrclient.cpp	2026-12-06 18:52:31.505012254 +0000
+@@ -103,12 +103,22 @@
+     std::uint64_t reading_true_ns = 0;   // FAKE_VR_SHOW_READING_LAG_MS: when it starts answering true; 0 when not due.
+     bool logical = false;  // The state the events describe; `visible` is what IsOverlayVisible answers.
+     std::deque<vr::EVREventType> events;
++    // Investigation knob (judge-fix): FAKE_VR_EVENT_DELAY_MS: each event can be polled only this long after it was
++    // raised (late events, still in order); the readings are not delayed.
++    std::deque<std::uint64_t> event_ready_ns;
++    void push_event(vr::EVREventType type) {
++        events.push_back(type);
++        const long delay = nth("FAKE_VR_EVENT_DELAY_MS", 1);
++        event_ready_ns.push_back(now_ns() + (delay > 0 ? std::uint64_t(delay) * 1000000ULL : 0));
++    }
+     static bool lagging() { return nth("FAKE_VR_HIDE_LAG_MS", 1) > 0 || nth("FAKE_VR_ORDERED_LAG_MS", 1) > 0; }
+     static bool per_call() { return lagging() && !std::getenv("FAKE_VR_EVENTS_ON_CHANGE_ONLY"); }
+     void set_visible(bool wanted) {
+         // Synchronous: an event when the state changes. Lagging: an event for every hide and show (unless
+         // FAKE_VR_EVENTS_ON_CHANGE_ONLY). A show's reading may lag its event (FAKE_VR_SHOW_READING_LAG_MS).
+-        if (wanted != logical || per_call()) events.push_back(wanted ? vr::VREvent_OverlayShown : vr::VREvent_OverlayHidden);
++        // Investigation knob (mechanism): FAKE_VR_HIDDEN_ON_CHANGE_ONLY: hidden events only on a change, shown per call.
++        const bool quiet_hide = !wanted && std::getenv("FAKE_VR_HIDDEN_ON_CHANGE_ONLY");
++        if (wanted != logical || (per_call() && !quiet_hide)) push_event(wanted ? vr::VREvent_OverlayShown : vr::VREvent_OverlayHidden);
+         logical = wanted;
+         const long show_lag = nth("FAKE_VR_SHOW_READING_LAG_MS", 1);
+         if (wanted && show_lag > 0) { reading_true_ns = now_ns() + std::uint64_t(show_lag) * 1000000ULL; }
+@@ -117,7 +127,7 @@
+     // A hide taking effect: the overlay goes, or, event-only, its hidden event now and the reading later.
+     void take_effect() {
+         if (const char* text = std::getenv("FAKE_VR_HIDE_EVENT_ONLY")) {
+-            if (logical || per_call()) events.push_back(vr::VREvent_OverlayHidden);
++            if (logical || per_call()) push_event(vr::VREvent_OverlayHidden);
+             logical = false; reading_true_ns = 0;
+             const long ms = std::strtol(text, nullptr, 10);
+             reading_false_ns = now_ns() + std::uint64_t(ms > 0 ? ms : 650) * 1000000ULL;
+@@ -181,6 +191,9 @@
+             if (const long lag = nth("FAKE_VR_ORDERED_LAG_MS", 1); lag > 0) {
+                 due.emplace_back(now_ns() + std::uint64_t(lag) * 1000000ULL, true);
+             } else {
++                // Investigation knob (mechanism): FAKE_VR_SHOW_FLUSHES_HIDES: the hides still due take effect first,
++                // each with its event, then the show: every hide call is answered by a hidden event, in call order.
++                if (std::getenv("FAKE_VR_SHOW_FLUSHES_HIDES")) while (!due.empty()) { due.pop_front(); take_effect(); }
+                 due.clear(); reading_false_ns = 0;  // A show cancels a hide still due.
+                 set_visible(true);
+             }
+@@ -221,11 +234,14 @@
+     }
+     bool PollNextOverlayEvent(vr::VROverlayHandle_t, vr::VREvent_t* event, uint32_t size) override {
+         apply_due();
+-        query("PollNextOverlayEvent");
+-        if (events.empty()) return false;
++        // Investigation change (mechanism): the event handed out, if any, is logged with the query.
++        if (std::getenv("FAKE_VR_LOG_QUERIES"))
++            Call("PollNextOverlayEvent").done(visible, events.empty() ? std::string(",\"event\":null") :
++                std::string(",\"event\":\"") + (events.front() == vr::VREvent_OverlayShown ? "shown" : "hidden") + "\"");
++        if (events.empty() || now_ns() < event_ready_ns.front()) return false;
+         std::memset(event, 0, size);
+         event->eventType = events.front();
+-        events.pop_front();
++        events.pop_front(); event_ready_ns.pop_front();
+         return true;
+     }
+ };
+diff -ru '--exclude=__pycache__' l27w/tree/tests/test_fixed_hud_runtime.py rhu/judge-fix/tree2/tests/test_fixed_hud_runtime.py
+--- l27w/tree/tests/test_fixed_hud_runtime.py	2026-12-06 14:30:21.193498006 +0000
++++ rhu/judge-fix/tree2/tests/test_fixed_hud_runtime.py	2026-12-06 19:13:43.113870732 +0000
+@@ -318,9 +318,10 @@
+                 self.assertEqual((code, report["expired_frames"]), (0, 1))
+                 self.assert_retired(run, report)
+ 
+-    def test_a_frame_arriving_while_a_hide_settles_is_presented_at_once_and_ends_the_wait(self):
+-        # The hide takes effect 300 ms late; a new frame 50 ms after the expiry is shown as after a completed hide,
+-        # not after the wait, and the old tile's line says its pixels were replaced before anything settled.
++    def test_a_frame_arriving_while_a_hide_settles_ends_the_wait_and_is_shown_by_the_bound(self):
++        # The hide takes effect 300 ms late; a new frame 50 ms after the expiry ends the withdrawal's wait (its line
++        # says its pixels were replaced before anything settled), and is shown once that hide is answered or, as
++        # here, the 250 ms bound has passed: never a show over a hide still unanswered within the bound.
+         run = Run(self, FAKE_VR_HIDE_LAG_MS="300")
+         run.send(tile(1, time.monotonic_ns(), 200 * MS, mark=1))
+         run.wait("frame_submitted")
+@@ -333,13 +334,109 @@
+         self.assertEqual((expired["frame_id"], expired["withdrawal_settled"], expired["settled_by"]),
+                          (1, False, "next_frame"))
+         self.assertEqual(presented["frame_id"], 2)
+-        self.assertLess(presented["presented_ns"] - sent, 100 * MS)
++        self.assertLess(presented["presented_ns"] - sent, 250 * MS + MARGIN_NS)
+         self.assertLess(run.line_received_ns(expired), run.line_received_ns(presented))  # The lines stay in order.
+         # The retirement's own hide also takes effect 300 ms late, past the 250 ms bound: unconfirmed, so the
+         # cleanup is not called clean (L23 native review, finding 2), though every step still ran, paced.
+         self.assertEqual(code, 1)
+         self.assert_paced(fake_vrclient.calls(run.log), report, confirmed=False)
+ 
++    # The runtime models of a hide that a show follows before the hide has taken effect (the fake's knobs): the
++    # show cancels the hide still due, with an event for every call (the fake's default), or events only on a
++    # change (the header's literal reading), or hidden events only on a change; every hide answered in call order
++    # before the show; the hidden event first and the reading 650 ms later; events 30 ms late, in order; every call
++    # applied in order, nothing cancelled.
++    OVERTAKE_MODELS = (("cancel", {}), ("cancel_events_on_change", {"FAKE_VR_EVENTS_ON_CHANGE_ONLY": "1"}),
++                       ("cancel_hidden_on_change", {"FAKE_VR_HIDDEN_ON_CHANGE_ONLY": "1"}),
++                       ("hides_answered_first", {"FAKE_VR_SHOW_FLUSHES_HIDES": "1"}),
++                       ("hidden_event_first", {"FAKE_VR_HIDE_EVENT_ONLY": "650"}),
++                       ("late_events", {"FAKE_VR_EVENT_DELAY_MS": "30"}))
++
++    def assert_clean_and_confirmed(self, run, code, report):
++        self.assertEqual((code, report["status"], report.get("cleanup_failure_reason"),
++                          report["retirement_hide_confirmed"]), (0, "closed", None, True), report)
++        self.assert_retired(run, report)
++        self.assertIn(report["retirement_times"]["hide_confirmed_by"], ("api_reading", "hidden_event"))
++
++    def test_a_show_right_after_a_take_down_never_leaves_the_retirements_hide_unconfirmed(self):
++        # A take-down, then the next frame and a show request at once, while the take-down's hide is still to take
++        # effect (10 ms late, as the Frame showed in E110): the show waits for that hide's answer, so no runtime
++        # can drop the hide unanswered, and the retirement's own hide is confirmed by its own answer.
++        for name, model in self.OVERTAKE_MODELS + (("ordered", {"FAKE_VR_ORDERED_LAG_MS": "10"}),):
++            with self.subTest(model=name):
++                lag = {} if "FAKE_VR_ORDERED_LAG_MS" in model else {"FAKE_VR_HIDE_LAG_MS": "10"}
++                run = Run(self, **lag, **model)
++                run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
++                run.wait("frame_presented")
++                run.send(visibility_packet(1, False))
++                run.wait("hide_returned")
++                run.send(tile(2, time.monotonic_ns(), 900 * MS, mark=2) + visibility_packet(2, True))
++                shown = run.wait("show_returned")
++                code, report = run.finish()
++                self.assertEqual(shown["call"], "ShowOverlay")
++                calls = run.calls("ShowOverlay", "HideOverlay")
++                self.assertEqual([call["call"] for call in calls][-3:], ["HideOverlay", "ShowOverlay", "HideOverlay"])
++                self.assert_clean_and_confirmed(run, code, report)
++
++    def test_a_frame_right_after_an_expirys_hide_never_leaves_the_retirements_hide_unconfirmed(self):
++        # A shown tile expires and its withdrawal's hide takes effect 60 ms late; the next frame arrives 25 ms after
++        # the deadline, inside that lag: it waits for the hide's answer, which settles the withdrawal, and is then
++        # shown, so the record of outstanding calls never keeps a hide that nothing will answer (no
++        # overlay_visible_after_hide later, and the retirement confirmed).
++        for name, model in self.OVERTAKE_MODELS:
++            with self.subTest(model=name):
++                run = Run(self, FAKE_VR_HIDE_LAG_MS="60", **model)
++                start = time.monotonic_ns()
++                run.send(tile(1, start, 200 * MS, mark=1))
++                run.wait("frame_presented")
++                time.sleep(max(0, start + 225 * MS - time.monotonic_ns()) / 1e9)
++                run.send(tile(2, time.monotonic_ns(), 200 * MS, mark=2))
++                expired = run.wait("frame_expired")
++                run.wait("frame_presented", 2)
++                time.sleep(0.5)  # the second tile expires, and nothing presents over its withdrawal: it must settle
++                code, report = run.finish()
++                self.assertEqual((expired["frame_id"], expired["withdrawal_settled"]), (1, True))
++                self.assertIn(expired["settled_by"], ("api_reading", "hidden_event"))
++                self.assertEqual(run.named("frame_expired")[1]["withdrawal_settled"], True)
++                self.assert_clean_and_confirmed(run, code, report)
++
++    def test_a_show_that_waited_for_a_hide_never_shows_a_tile_past_its_deadline(self):
++        # A take-down, then a frame with 6 ms to live and a show request at once, while the take-down's hide takes
++        # effect 10 ms late: the show waits for that hide, the deadline passes meanwhile, and the tile is withdrawn,
++        # not shown: no ShowOverlay starts at or after the tile's deadline, and the run ends clean.
++        run = Run(self, FAKE_VR_HIDE_LAG_MS="10")
++        run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
++        run.wait("frame_presented")
++        run.send(visibility_packet(1, False))
++        run.wait("hide_returned")
++        observed = time.monotonic_ns()
++        run.send(tile(2, observed, 6 * MS, mark=2) + visibility_packet(2, True))
++        run.wait("show_returned")
++        time.sleep(0.3)
++        code, report = run.finish()
++        late_shows = [call for call in run.calls("ShowOverlay") if call["start_ns"] >= observed + 6 * MS]
++        self.assertEqual(late_shows, [])
++        self.assert_clean_and_confirmed(run, code, report)
++
++    def test_a_hide_never_answered_still_ends_the_run_unclean_and_the_show_waits_only_the_bound(self):
++        # The overlay never answers hidden: the show after the take-down waits the 250 ms bound, no longer, and is
++        # made; the retirement's hide is still unconfirmed, the run ends unclean, every step still ran, paced.
++        run = Run(self, FAKE_VR_STICKY_VISIBLE="1")
++        run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
++        run.wait("frame_presented")
++        run.send(visibility_packet(1, False))
++        run.wait("hide_returned")
++        sent = time.monotonic_ns()
++        run.send(visibility_packet(2, True))
++        shown = run.wait("show_returned")
++        code, report = run.finish()
++        waited = shown["returned_ns"] - sent  # The wait comes before the request's lines.
++        self.assertGreaterEqual(waited, 250 * MS)
++        self.assertLess(waited, 250 * MS + MARGIN_NS)
++        self.assertEqual((code, report["status"], report["cleanup_failure_reason"]),
++                         (1, "cleanup_failure", "retirement_hide_unconfirmed"), report)
++        self.assert_paced(fake_vrclient.calls(run.log), report, confirmed=False)
++
+     def assert_paced(self, calls, report, confirmed=True):
+         """The paced retirement: hide, its confirmation, 250 ms, clear, 250 ms, destroy, 250 ms, shutdown."""
+         names = [call["call"] for call in calls]
+@@ -444,15 +541,17 @@
+                     self.assertGreaterEqual(expired[name], 130, name)
+             self.assertEqual(code, 0, report)
+         with self.subTest(case="two_withdrawals"):
+-            # The first tile's hidden event arrives after the second tile's hide: it belongs to the first and must
++            # The second tile arrives while the first tile's hide is still to take effect (180 ms after it returns):
++            # it is shown only after that hide's answer, which settles the first withdrawal, and that answer must
+             # not settle the second, whose own hide takes effect 180 ms after it returns.
+             run = Run(self, FAKE_VR_ORDERED_LAG_MS="180")
+             run.send(tile(1, time.monotonic_ns(), 100 * MS, mark=1))
+             time.sleep(0.12)  # Tile 1's hide was called; its effect and event are 180 ms away.
+-            run.send(tile(2, time.monotonic_ns(), 50 * MS, mark=2))
++            run.send(tile(2, time.monotonic_ns(), 400 * MS, mark=2))
+             first, second = run.wait("frame_expired"), run.wait("frame_expired", 2)
+             code, report = run.finish()
+-            self.assertEqual((first["frame_id"], first["settled_by"]), (1, "next_frame"), first)
++            self.assertEqual((first["frame_id"], first["withdrawal_settled"]), (1, True), first)
++            self.assertLess(run.line_received_ns(first), run.line_received_ns(run.wait("frame_presented", 2)))
+             self.assertEqual((second["frame_id"], second["withdrawal_settled"]), (2, True), second)
+             self.assertIn(second["settled_by"], ("api_reading", "hidden_event"))
+             for name in ("api_hidden_after_hide_ms", "hidden_event_after_hide_ms"):
