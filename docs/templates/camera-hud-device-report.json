@@ -21,7 +21,7 @@
     "python_version": null,
     "arcturus_version": null
   },
-  "how_to_use": "One block of runs per kind of run, each holding the keys its own report has at this commit (tests/test_camera_hud_command.py checks them): copy the values of the run that was made into its block and leave the others null. The wearer's and the operator's fields are filled in by people; the window's own answers are in the run's window block.",
+  "how_to_use": "One block of runs per kind of run, each holding the keys its own report has at this commit (tests/test_camera_hud_command.py checks them): copy the values of the run that was made into its block and leave the others null. The wearer's and the operator's fields are filled in by people; the window's own answers are in the run's window block. The process ids of vrserver and vrcompositor before the run and after its watch are recorded as E110 recorded them, to show whether SteamVR's server and compositor kept their processes; no acceptance row asks for them.",
   "runs": {
     "camera_display_l_d4_l_d5": {
       "report_kind": null,
@@ -1045,6 +1045,12 @@
       "frames_received": null,
       "frames_processed": null,
       "labels_seen": [],
+      "inference_ms": {
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "inference_p95_within_budget": null,
       "presence_watch": null,
       "helper_launched": null,
       "guide": {
@@ -1119,7 +1125,11 @@
     "no_screen_showing_the_frames_output_in_the_cameras_view": null,
     "start_hold_released_on_the_owners_word": null,
     "run_stopped_by_operator": null,
-    "stop_reason": null
+    "stop_reason": null,
+    "vrserver_pid_before_the_run": null,
+    "vrcompositor_pid_before_the_run": null,
+    "vrserver_pid_after_the_watch": null,
+    "vrcompositor_pid_after_the_watch": null
   },
   "pass_conditions": {
     "l_d2_canary_no_freeze": {

@@ -706,8 +706,15 @@ class GuideAndTemplateTests(unittest.TestCase):
         check("canary_picture_l_d2", runs["canary_picture_l_d2"], camera_hud.PICTURE_BLOCKS)
         # The paired camera run's report: the recognition report's keys and camera_guide's block.
         paired = runs["paired_camera_run"]
-        recognition = set(camera_recognize.new_report("recognize")) | {"reason", "guide", "helper_launched"}
+        # ``finish`` adds the timing blocks (``camera_recognize.TIMINGS``) to the keys the empty report starts with.
+        recognition = (set(camera_recognize.new_report("recognize")) | {"reason", "guide", "helper_launched"}
+                       | set(camera_recognize.TIMINGS))
         self.assertLessEqual(set(paired), recognition)
+        # Row G8's "camera inference p95 at most 200 ms" is read from the canary's camera run (L12's fourth review).
+        from sightcircuit.pipeline import TimingSample
+        self.assertLessEqual(set(paired["inference_ms"]), set(TimingSample().report()))
+        self.assertLessEqual({"p95"}, set(paired["inference_ms"]))
+        self.assertIn("inference_p95_within_budget", paired)
         guide = guidance.guide_block(None, script="canary", started=False, ended_by="not_started", observations={},
                                      limits_ms={}, watch="run_not_started")
         self.assertLessEqual(set(paired["guide"]), set(guide) | {"paired_with", "worker_lines_dropped"})
