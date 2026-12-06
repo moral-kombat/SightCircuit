@@ -5,8 +5,8 @@ panel in the middle of the view, from the Frame's left camera through the
 Arcturus camera SDK, while preserving normal passthrough (the
 [camera display work order](#camera-display-work-order-adopted-2026-11-16),
 rows G7 to G10). Since 2026-12-06 that goal has a named end,
-[stable version 1](#stable-version-1), proposed on the owner's instruction
-and waiting for their acceptance. The earlier goal, a fixed edge HUD fed from
+[stable version 1](#stable-version-1), written on the owner's instruction
+and accepted by them that day. The earlier goal, a fixed edge HUD fed from
 the Steam Frame mirror, is kept below as history; its gates stay closed.
 
 This page owns **what comes next and what must pass**. [Project status](status.md)
@@ -15,40 +15,54 @@ and accepted decisions; [architecture](architecture.md) explains the design.
 
 ## Current work order
 
-**What is current.** The camera display work order below: row G7 is met
-(E106); the displayed steps run in the order canary (L-D2, row G8),
-synthetic boxes (L-D3, row G9), alignment targets (B4), first boxes (L-D4)
-and acceptance (L-D5, row G10), each a new approval through the headset
-window. Under the passthrough rule, camera runs and every displayed step,
-with or without the camera, are stopped since 2026-11-28 20:22 EST until the
-owner reopens them (E109). The one run the owner reopened, the teardown
+**What is current.** The camera display work order below: row G7 is met (E106);
+the displayed steps run in the order synthetic boxes (L-D3, row G9), canary
+(L-D2, row G8), alignment targets (B4), first boxes (L-D4) and acceptance (L-D5,
+row G10) (the owner's order of 2026-12-06), each a new approval through the
+headset window. Under the passthrough rule, camera runs and every displayed
+step, with or without the camera, are stopped since 2026-11-28 20:22 EST until
+the owner reopens them (E109). The first run the owner reopened, the teardown
 check (30 s of synthetic boxes, no camera; row L23), ran on 2026-12-03
 ([E110](evidence/e110.md)): the application's cleanup was clean and SteamVR's
 compositor survived the paced end, and at the pause the runtime confirmed the
 hide while the wearer saw no blank (row L27). The Arcturus application
 (27127636, by Steam's own update on 2026-12-03, not launched) and SteamOS
-(`20261201.6121205`, applied after the check; the Frame manager's checks
-without camera were clean after the reboot) changed around that run. On
-2026-12-04 the owner reopened three runs and nothing else
-([scope](poc-scope.md#architecture-decisions-2026-11-07)), each still run
-only on their word in the Frame manager's session: the two camera checks that follow a platform change
-(the probe's short run and the 10-second recognition check; camera on,
-nothing displayed), and one synthetic run to observe the pause (110 s with
-eight pauses of about ten seconds, no camera; row L27). The owner approved
-the synthetic run "using what is already built there", and the coordinator
-keeps that build (357b45b, with no pull and no rebuild) for the camera
-checks too. None has run yet: the Frame manager prepared a sitting for them
-on 2026-12-06; by its report the owner answered "Not now" at its headset-on
-prompt and the sitting is on hold, with nothing run and no record staged.
-Every other camera run and every other displayed step stays stopped.
-For the watch after a run, the coordinator does not count E110 as a clean
-run of the synthetic boxes (the rule is the owner's; this is the cautious
-reading), since its pause is open: the next run of that step keeps
-the 30 s watch. Preparation that opens
-no camera and shows nothing is not stopped. Registering a device report, reopening or
-stopping a step, or a change of gate state also updates `current_account` in
-`docs/status-data.json` in the same pull request (the current account in the
-README and the architecture overview is generated from it).
+(`20261201.6121205`, applied after the check; the Frame manager's checks without
+camera were clean after the reboot) changed around that run. On 2026-12-04 the
+owner reopened three runs and nothing else
+([scope](poc-scope.md#architecture-decisions-2026-11-07)), each still run only
+on their word in the Frame manager's session: the two camera checks that follow
+a platform change (the probe's short run and the 10-second recognition check;
+camera on, nothing displayed), and one synthetic run to observe the pause (110 s
+with eight pauses of about ten seconds, no camera; row L27). The owner approved
+the synthetic run "using what is already built there", and the coordinator keeps
+that build (357b45b, with no pull and no rebuild) for the camera checks too. By
+the Frame manager's reports, not yet recorded as evidence, the pause observation
+ran on 2026-12-06 and completed, and that day the owner opened and closed the
+Arcturus application and the camera provider's socket came back, with no crash
+and no restart. The owner's answer that the two camera checks may follow in the
+same sitting was given for a re-install by the owner (decision 5 of
+[stable version 1](#stable-version-1)), and this return came without one; by the
+Frame manager's report the owner confirmed in its session that day that the
+checks may follow in that sitting, each still only on the owner's word at the
+time. On 2026-12-06 the owner also reopened, for one acceptance sitting, the
+five steps of [stable version 1](#stable-version-1) and a short synthetic run
+ended by the window's Stop, each on the conditions that section gives and on
+their word at the time, and added, in the sitting of the two camera checks and
+after both, one guided positions run that displays nothing, on their word at the
+time. By the Frame manager's reports, not yet recorded as evidence, the two
+camera checks each ran once that day, and then the positions run ran once; their
+records, and what they decide (route step 4 for the checks; the region proposed
+to the owner and decision 12 for the positions run), follow with their evidence
+entries. Every other camera run and every other displayed step stays stopped.
+For the watch after a run, the coordinator does not count E110 as a clean run of
+the synthetic boxes (the rule is the owner's; this is the cautious reading),
+since its pause is open: the next run of that step keeps the 30 s watch.
+Preparation that opens no camera and shows nothing is not stopped. Registering a
+device report, reopening or stopping a step, or a change of gate state also
+updates `current_account` in `docs/status-data.json` in the same pull request
+(the current account in the README and the architecture overview is generated
+from it).
 
 **After a merge.** An implementation pull request writes its own row as it will
 read once merged, with what is next for the item. What is learned only
@@ -59,18 +73,23 @@ this page.
 
 ### Stable version 1
 
-**Status: proposed on 2026-12-06, not yet accepted.** The owner's instruction
-that day, in the coordinator's session: "Make a goal to get to a stable
-version of the application that runs as quickly as possible." The coordinator
-wrote this section from it, after three independent proposals and two
-independent critiques of them, and corrected it after four independent
-reviews of its text. The owner's acceptance of the definition, and of each
-decision listed at the end, is pending. Nothing in this section reopens a
-step, approves a run, accepts a row or changes a rule.
+**Status: accepted on 2026-12-06.** The owner's instruction that day, in the
+coordinator's session: "Make a goal to get to a stable version of the
+application that runs as quickly as possible." The coordinator wrote this
+section from it, after three independent proposals and two independent
+critiques of them, and corrected it after four independent reviews of its
+text. The same day the owner accepted the definition as the question summarised
+it ("Yes, with one-build rule (Recommended)", decisions 1 and 7) and answered
+the decisions listed at the end, by dialog in the coordinator's session
+([scope](poc-scope.md#architecture-decisions-2026-11-07)); decisions 9 and 12
+wait for results named under them, and decision 4 was not put. Nothing in this
+section opens a gate, accepts a row or approves a run; what the owner reopened
+is for one acceptance sitting, each run under its own one-run record and on
+the owner's word at the time.
 
 The instruction is read both ways: reach a stable version by the shortest
-route, and have the application itself start and follow quickly. As proposed
-here, stable version 1 is not made faster before its tag: it measures how
+route, and have the application itself start and follow quickly. As accepted,
+stable version 1 is not made faster before its tag: it measures how
 fast it is, and making it faster is the first work after the tag (part of
 decision 1).
 
@@ -88,8 +107,9 @@ evidence already gathered, and the application's speed is measured and
 reported in every counted run.
 
 A counted run is a run of L-D3, L-D2, B4, L-D4 or L-D5 under its own one-run
-record, offered for criteria SV2 to SV6 below. The pause observation and the
-camera checks are not counted runs.
+record, offered for criteria SV2 to SV6 below. The pause observation, the
+camera checks, the positions run (route step 1) and the run ended by Stop
+(decision 10) are not counted runs.
 
 **What stable means**, as what the wearer can rely on:
 
@@ -119,21 +139,23 @@ and each run needs the owner's approval and its own record. The runs that
 display camera results last at most 40 s (L-D4) or 100 s (L-D5), on one
 bottle, which G10 asks to be within 1 m; only L-D5 judges where the box sits,
 with the head still at five positions. It does not show that the build keeps
-working after a later reboot, standby or platform update, beyond the runs
-that happen to follow one. Nor does it show an end by the window's Stop or by
-a signal on the headset: every end run there so far was the schedule's or an
-error's, the counted runs add the end on taking the headset off, and the
-other ends are shown on the fake runtime only (row L12), unless the owner
-adds a run for one (decision 10).
+working after a later reboot, standby or platform update, beyond the runs that
+happen to follow one. Nor does it show an end by a signal on the headset. An
+end by the window's Stop has not been shown on the headset either; the owner
+added one short run for it (decision 10). Every run there so far ended on its
+schedule or in an error, the counted runs add the end on taking the headset off,
+and the other ends are shown on the fake runtime only (row L12).
 
 **Exit criteria.** They are numbered SV1 to SV9, to keep them apart from the
 SDK lane's items S1 to S9 further down this page. The rows are cited, not
 paraphrased, and none is weakened; SV2 names the one case in which the owner
-may restate a row's condition, decision 7 the only way a pass line may be
-added to one, and decisions 11 and 12 two cases in which, on the owner's
-word, a row's wording may be edited by a reviewed edit: to name the record
-that shows a condition, the condition staying as it is (decision 11), or to
-say which solution of B4's step a run uses (decision 12).
+may restate a row's condition, decision 7 was the only way a pass line could
+be added to one (the owner added none), and decisions 11 and 12 are two cases
+in which, on the owner's word, a row's wording may be edited by a reviewed
+edit: to name the record that shows a condition, the condition staying as it
+is (decision 11, so edited in rows L-D4 and G10 by the owner's decision of
+2026-12-06), or to say which solution of B4's step a run uses (decision 12,
+still open).
 
 | # | Criterion | Shown by |
 | --- | --- | --- |
@@ -143,7 +165,7 @@ say which solution of B4's step a run uses (decision 12).
 | SV4 | B4's pass conditions met as the owner accepted them on 2026-12-02, and its alignment used for L-D4 and L-D5 | A headset run, its two reports (the targets' and the camera run's), its evidence entry and the row's verdict in it |
 | SV5 | Step L-D4's row met, with the first presence stop on the displayed path | A headset run, its report, its evidence entry and the row's verdict in it |
 | SV6 | G10 accepted as written (step L-D5 from the headset window) | A headset run, its evidence entry and the owner's acceptance |
-| SV7 | Stricter than the rows: every counted run on one commit and one manifest digest, and started from the headset window (of the rows only G10 says that a terminal run does not count; this work order already routes every displayed step through the window); in each, cleanup ok, the paced retirement complete, and vrserver and vrcompositor the same processes before the run and after its watch. No evidence entry records whether vrcompositor keeps its process through a standby, as the one that ends L-D4 and L-D5. By the Frame manager's report of 2026-12-06 it kept its process from the boot of 2026-12-03 through several standbys, none of them with our bridge connected; that reading is recorded with that sitting. If L-D4 or L-D5 shows a change of process that follows only the planned standby, it is reported, and this condition is put to the owner again for those two runs | Each run's report and the Frame manager's readings, as in [E110](evidence/e110.md) |
+| SV7 | Stricter than the rows: every counted run on one commit and one manifest digest, and started from the headset window (of the rows only G10 says that a terminal run does not count; this work order already routes every displayed step through the window); in each, cleanup ok, the paced retirement complete, and vrserver and vrcompositor the same processes before the run and after its watch. No evidence entry records whether vrcompositor keeps its process through a standby, as the one that ends L-D4 and L-D5. By the Frame manager's report of 2026-12-06 it kept its process from the boot of 2026-12-03 through several standbys, none of them with our bridge connected; it is to be recorded with that sitting's evidence; it is not evidence yet. If L-D4 or L-D5 shows a change of process that follows only the planned standby, it is reported, and this condition is put to the owner again for those two runs | Each run's report and the Frame manager's readings, as in [E110](evidence/e110.md) |
 | SV8 | That commit tagged `stable-1`, the checks green there on x86_64 and on an ARM64 run, any retry reported, and a note naming the platform builds it was accepted on. The tag is not a package version: `pyproject.toml` reads 0.1.0 on that commit and is not changed there | The cloud |
 | SV9 | Speed reported for every counted run from the fields its report holds: for L-D4 and L-D5 capture to display, inference and processing, input age, and the time from Start to the first box; for L-D2 and B4 the camera run's inference and processing times; for L-D3 the time from each deadline to the hide's return. The extraction, from named report fields, is written into the step card before the run | The runs' reports |
 
@@ -151,16 +173,18 @@ The manifest records the SteamOS build, the kernel, the SteamVR package, the
 Python identity and the versions of NumPy, OpenCV and ONNX Runtime (the only
 packages it names) beside the commit and the files. A change in any of them
 makes the old manifest fail verification, so a new one, with a new digest, is
-written, and SV7 is then met only by repeating the counted runs made before
-it (decision 8 asks whether updates are held). A SteamVR update that leaves
-the package's version unchanged is not seen, nor is a change to any other
-Python package, PySide6 for the headset window among them. Mesa and the
-Arcturus application are not in the manifest: after an Arcturus update this
-work order asks for the two camera checks before any camera run.
+written, and SV7 is then met only by repeating the counted runs made before it
+(under decision 8 the owner decided on 2026-12-06 to hold updates until the
+tag, where Steam allows it; the settings are the owner's to change, and no
+record yet says they are set). A SteamVR update that leaves the package's
+version unchanged is not seen, nor is a change to any other Python package,
+PySide6 for the headset window among them. Mesa and the Arcturus application
+are not in the manifest: after an Arcturus update this work order asks for the
+two camera checks before any camera run.
 
 **The application's speed.** It is measured in every counted run and reported
-as SV9 lists. The rows' numbers stay the only pass lines unless the owner
-decides otherwise: G10's capture to display at most 400 ms and inference and
+as SV9 lists. The rows' numbers stay the only pass lines, as the owner
+decided (decision 7): G10's capture to display at most 400 ms and inference and
 processing at most 200 ms, both at the 95th percentile, and its input age at
 most 1,000 ms, the maximum over the 60-second window; and the 200 ms 95th
 percentiles of G8 (the camera's inference with the bridge running) and of
@@ -191,32 +215,73 @@ is asked to do, so it is the first work after the tag and not before it.
   box panel (E108, which ended in error at its pause) and the whole displayed
   path for 30 s (E109, at whose end SteamVR's compositor crashed); a clean
   paced end of a synthetic run (E110).
-- **Not shown:** that a hidden panel leaves the wearer's view (row L27; the
-  observation the owner approved on 2026-12-04 had reported no result when
-  this was written); an end like E109's on the rebuilt bridge; G8, B4, G9 and
-  G10; step L-D4's row, with the presence stop on the displayed path; a
-  displayed run started from the headset window.
-- **Blocked, the camera half.** By the Frame manager's reports the camera
-  provider's socket, which every camera step needs, has been absent since
-  the Arcturus application's update of 2026-12-01, across four builds of it
-  and one reboot. Without it only L-D3 can run. The project does not control
-  it. The goal is not redefined around it: while it is absent the camera half
-  waits, and the record says so.
+- **Not shown:** that a hidden panel leaves the wearer's view (row L27; by the
+  Frame manager's report, not yet recorded as evidence, the observation the
+  owner approved on 2026-12-04 ran on 2026-12-06 and completed; its record, and
+  what it decides for row L27 and route step 3, follow with its evidence entry,
+  and until then the row stays open); an end like E109's on the rebuilt bridge;
+  G8, B4, G9 and G10; step L-D4's row, with the presence stop on the displayed
+  path; a displayed run started from the headset window.
+- **The camera half.** By the Frame manager's reports the camera provider's
+  socket, which every camera step needs, was absent from the Arcturus
+  application's update of 2026-12-01, across four builds of it and one reboot,
+  until 2026-12-06, when the owner opened and closed the Arcturus application
+  and the socket came back, with no crash and no restart. Its record follows
+  with its evidence entry. The owner's answer that the two camera checks may
+  follow in the same sitting was given for a re-install by the owner (decision
+  5), and this return came without one; by the Frame manager's report the owner
+  confirmed in its session that day that the checks may follow in that sitting.
+  Each check, and the positions run after both (route step 1), was to run only
+  on the owner's word at the time. By the Frame manager's reports, not yet
+  recorded as evidence, the two checks each ran once that day, and then the
+  positions run ran once; their records, and what they decide (route step 4 for
+  the checks; the region proposed to the owner and decision 12 for the positions
+  run), follow with their evidence entries. Without the socket only L-D3 can
+  run. The project does not control it. The goal is not redefined around it:
+  while it is absent the camera half waits, and the record says so.
 
 **The route.**
 
-1. The sitting of 2026-12-06 goes on as carded (the pause observation, then
-   the two camera checks), each run only on the owner's word at the time in
-   the Frame manager's session. Nothing is added to it.
+1. The sitting of 2026-12-06 was carded as the pause observation, then the two
+   camera checks, each run only on the owner's word at the time in the Frame
+   manager's session. By the Frame manager's reports, not yet recorded as
+   evidence, the pause observation ran that day and completed, and the owner
+   then opened and closed the Arcturus application and the provider's socket
+   came back, with no crash and no restart. The owner's answer that the two
+   camera checks may follow in the same sitting (decision 5) was given for a
+   re-install by the owner, and this return came without one; by the Frame
+   manager's report the owner confirmed in its session that day that the checks
+   may follow in that sitting. Each check was still to run only on the owner's
+   word at the time and on the conditions of decision 5 (the application closed,
+   at least five minutes passed, the session up and passthrough normal as the
+   owner saw it); a crash or a change in passthrough during a run of ours or its
+   watch was to stop the camera track, the positions run below included, until
+   the owner reopened it. The owner also approved, for that sitting and after
+   both checks ("Yes, with the camera checks (Recommended)",
+   [scope](poc-scope.md#architecture-decisions-2026-11-07)), one guided
+   positions run (`camera_guide --script positions`, nothing displayed) through
+   the region the acceptance sitting's camera steps are drafted to use, on the
+   owner's word at the time; if its window ended before the camera was opened,
+   one second attempt in that sitting ("Yes, once (Recommended)"), after the
+   Frame manager had told the coordinator what happened, again on the owner's
+   word at the time. The positions run counts toward no acceptance row. By the
+   Frame manager's reports, not yet recorded as evidence, the two camera checks
+   each ran once that day, and then the positions run ran once. Their records,
+   and what they decide, follow with their evidence entries: route step 4 for
+   the checks; for the positions run, the sitting's region, which the
+   coordinator proposes to the owner on its result, and then decision 12.
+   Nothing else was added to that sitting.
 2. In parallel, in the cloud: the evidence record of that sitting; the review
    that row L12 asks for before each displayed step, for the steps of the
-   acceptance sitting at the pinned build; the step card for that sitting;
-   and, if the owner wants the lift (decision 6), row L13 prepared on a
-   branch and merged only after acceptance. If that review finds a defect
-   that needs a code change, coder time goes to it first; the fix means a new
-   commit of main with every binary rebuilt and a new manifest, on the
-   owner's word, before any counted run, and decision 9 is put again.
-3. The pause observation decides:
+   acceptance sitting at the pinned build; the step card for that sitting (a
+   reviewed draft exists and has not been sent). Row L13 is not prepared
+   (decision 6). If that review finds a defect that needs a code change, coder
+   time goes to it first; the fix means a new commit of main with every binary
+   rebuilt and a new manifest, on the owner's word, before any counted run,
+   and decision 9 is put again.
+3. The pause observation decides (it ran on 2026-12-06, by the Frame
+   manager's report; its record, and what it decides here, follow with its
+   evidence entry, and until then row L27 stays open):
    - every pause seen to clear: L27 closes (SV1) and the bridge does not
      change;
    - the boxes stayed, faded or flickered in any pause: a withdrawal that
@@ -241,7 +306,8 @@ is asked to do, so it is the first work after the tag and not before it.
    - anything else (an incomplete run, an unclear or contradicting account):
      L27 stays open and the next step is put to the owner.
 4. The camera checks decide:
-   - both end as the card expects: the camera steps can be proposed;
+   - both end as the card expects: the camera steps of the acceptance sitting
+     may go on its card (decision 3);
    - no provider: a read-only look at why, on the owner's word in the Frame
      manager's session, with nothing launched and nothing restarted, then the
      owner's choice of remedy (decision 5). Before 2026-12-01 the socket came
@@ -250,67 +316,92 @@ is asked to do, so it is the first work after the tag and not before it.
      ([E100](evidence/e100.md)); since then neither a reboot nor wearing the
      headset has brought it back. Opening the Arcturus application is not a
      simple remedy. The probe guide asks that it is not running before a
-     probe and does not authorise running it in the same sitting; it says the
-     SDK admits one client, so with the application connected the helper ends
-     `camera_busy`, and it gives closing it as the remedy. Under the build
-     [E102](evidence/e102.md) saw, the open application hosted the provider
-     itself, which no camera run has covered, and closing it was followed
-     twice by session crashes whose cause is not known. Whether it is opened,
-     and whether it is then closed or left open, is part of decision 5. Once
-     a remedy brings the provider back, the two camera checks are run again,
-     each on the owner's word, before any camera step is proposed;
+     probe, which stays, and did not authorise running it in the same sitting
+     until the owner set that aside for the sitting of the re-install on
+     2026-12-06 (decision 5); it says the SDK admits one client, so with the
+     application connected the helper ends `camera_busy`, and it gives closing
+     it as the remedy. Under the build [E102](evidence/e102.md) saw, the open
+     application hosted the provider itself, which no camera run has covered,
+     and closing it was followed on 2026-11-24 by a session crash whose cause
+     is not known, and on 2026-11-18 by a SteamVR restart that, by the Frame
+     manager's corrected reading of 2026-12-06 (not yet recorded as evidence),
+     the application itself had asked for after a calibration, the
+     compositor's crash line falling inside that stop. The owner chose the
+     remedy on 2026-12-06 (decision 5): their own re-install in the vendor's
+     application, after which the two camera checks may follow in the same
+     sitting on the owner's conditions. Once a remedy brings the provider back,
+     the two camera checks are run, each on the owner's word, before any camera
+     step is proposed;
    - the provider present but a check not ending as the card expects, or the
      camera's format differing from E107's: no camera step is proposed; the
      reports are compared with E102 and E107 in the cloud; a repeat is a new
      camera run on the owner's word.
-5. The questions to the owner (below). Decisions 1, 2, 6, 7, 8, 9, 10, 11 and
-   12 do not wait for the results of the sitting of 2026-12-06: they are put
-   once this section is on main, never during a device step, its watch or
-   the staging of its record.
-   Decisions 3, 4 and 5 follow once steps 3 and 4 show which apply, with a
-   time named for the acceptance sitting. Until decision 9 the review under
-   row L12 and the card are drafted for 357b45b; nothing for row L13 is
-   written before decision 6.
-6. The acceptance sitting, on one card, once a review under row L12 finds
-   the steps on it ready as documented at the pinned build (its fourth
-   review, of 2026-12-06 at 357b45b, found the code path ready for all five
-   steps and each step "not ready as documented" on document findings alone;
-   the guide, the template and the sitting's card follow, and the review
-   looks again at what changes), and
+5. The questions to the owner (below). They were put by dialog in the
+   coordinator's session on 2026-12-06, decisions 3 and 5 among them, and
+   answered that day; decision 4 was not put. Decision 9 is put again with
+   the verdict of the check named under it, and decision 12 with the result
+   of the positions run (step 1), before the acceptance sitting and never
+   during a device step, its watch or the staging of its record. Until
+   decision 9 the review under row L12 and the card are drafted for 357b45b;
+   nothing for row L13 is written (decision 6).
+6. The acceptance sitting, on one card, once a review under row L12 finds the
+   steps on it ready as documented at the pinned build (its fourth review, of
+   2026-12-06 at 357b45b, found the code path ready for all five steps and
+   each step "not ready as documented" on document findings alone; the guide
+   and the template were corrected with #177, a reviewed draft of the
+   sitting's card exists, and the review looks again at what changes), and
    once the card is rehearsed in the cloud and independently reviewed, with
    the preparation that opens no camera and shows nothing done before the
    owner sits down (a pull or a rebuild only on the owner's word, as in steps
-   2 and 3). If the platform changed: the Frame manager's checks
-   (`--describe`, the offline tests, `--query-gpu`), a new manifest where the
-   old one no longer verifies and, after an Arcturus update, the two camera
-   checks, each of those two on the owner's word. Then L-D3, L-D2, B4, L-D4
-   and L-D5 in that order, each under its own one-run record staged just
-   before it, each on the owner's word in the Frame manager's session, each
-   with its stop point. L-D2, B4, L-D4 and L-D5 follow only if that sitting's
-   L-D3 showed the wearer the panel go blank at every stop, which settles row
-   L27 if the pause observation did not; otherwise the sitting ends after
-   L-D3, its record is written and the next step is put to the owner. If a
-   step fails, the steps that depend on it do not run in that sitting (B4
-   needs L-D2; L-D4 needs L-D3, L-D2 and B4; L-D5 needs L-D4 and B4). A
-   crash, or a change in passthrough during a run or its watch, ends the
-   sitting there whatever depends on what: the camera track and every
-   displayed step stop until the owner reopens them; preparation that opens
-   no camera and shows nothing goes on. A repeat is a new approval under a
-   new record, and B4 is repeated as its condition (6) says. If the wearer
-   says at L-D4 that the box is off the bottle, the alignment does not hold:
-   B4 is repeated under a new approval, as the camera HUD guide says, before
-   L-D4 is run again, and L-D5 waits. A failure that needs a code change
-   means a new build, and under SV7 every counted run is then repeated on it.
-   A break is possible after B4.
-   Without the provider only L-D3 runs, and the camera steps move to a later
-   sitting.
+   2 and 3). The card goes to the Frame manager only once decision 9 is settled
+   and the camera checks are in (decision 3); its region is filled in only after
+   the owner has answered decision 12 (route step 5). If the platform changed:
+   the Frame manager's checks (`--describe`, the offline tests,
+   `--query-gpu`), a new manifest where the old one no longer verifies and,
+   after an Arcturus update, the two camera checks, each of those two on the
+   owner's word. Then L-D3, L-D2, B4, L-D4 and L-D5 in that order, each under
+   its own one-run record staged just before it, each on the owner's word in
+   the Frame manager's session, each with its stop point. L-D2, B4, L-D4 and
+   L-D5 follow only if that sitting's L-D3 showed the wearer the panel go
+   blank at every stop, which settles row L27 if the pause observation did
+   not; otherwise the sitting ends after L-D3, its record is written and the
+   next step is put to the owner. If a step fails, the steps that depend on it
+   do not run in that sitting (B4 needs L-D2; L-D4 needs L-D3, L-D2 and B4;
+   L-D5 needs L-D4 and B4). A crash, or a change in passthrough during a run
+   or its watch, ends the sitting there whatever depends on what: the camera
+   track and every displayed step stop until the owner reopens them;
+   preparation that opens no camera and shows nothing goes on. A repeat is a
+   new approval under a new record, and B4 is repeated as its condition (6)
+   says. If the wearer says at L-D4 that the box is off the bottle, the
+   alignment does not hold: B4 is repeated under a new approval, as the camera
+   HUD guide says, before L-D4 is run again, and L-D5 waits. A failure that
+   needs a code change means a new build, and under SV7 every counted run is
+   then repeated on it. A break is possible after B4. The short synthetic run
+   ended by the wearer with the window's Stop (decision 10) comes last: after
+   L-D5, or after L-D3 on a day without camera steps, so that it cannot hold
+   up a counted run (the question's reason). That means after the last step
+   that runs that day; after a sitting ended under the first rule (a No to the
+   blank at L-D3) (the coordinator's reading of rules 1 and 6), by a crash or by
+   a change in passthrough, it does not run that day. The last two, the crash
+   and the change in passthrough, follow from the rules as accepted (the sitting
+   ends; the passthrough rule stops every displayed step) and are not a new
+   rule. Without the provider only L-D3 runs, and the camera steps move to a
+   later sitting, for which the owner is asked again (decision 3). On 2026-12-06
+   the owner accepted the six rules of what follows what in this step, as the
+   question put them ("Yes, those rules (Recommended)",
+   [scope](poc-scope.md#architecture-decisions-2026-11-07)): the Frame manager
+   follows them without asking the owner each time, and every run still starts
+   only on the owner's word at the time. The rest of this step is the
+   coordinator's procedure and was not put.
 7. The record of that sitting; the owner's acceptance of G8, G9 and G10; the
    rows' edit (their state in the acceptance table; no gate opens and
    `gates.py` is unchanged until row L13); the tag.
-8. Only if the owner wants it (decision 6), stable version 1.1: the lift
-   merged, then, each on the owner's word at the time, a rebuild on the
-   headset and at least one run on that build under the criteria decided with
-   decision 6. The `stable-1` tag stays on the accepted build.
+8. Stable version 1.1 is not prepared: the owner answered "Not now
+   (Recommended)" to decision 6, and the coordinator asks again after the
+   tag. If the owner then wants it: the lift merged, then, each on the
+   owner's word at the time, a rebuild on the headset and at least one run on
+   that build under the criteria decided with decision 6. The `stable-1` tag
+   stays on the accepted build.
 
 At best this is one acceptance sitting after the sitting of 2026-12-06: every
 pause clears and the camera provider is back. Each of these adds at least one
@@ -325,33 +416,44 @@ decision of 2026-11-28 lists the canary first. No dependency forbids the
 change. L-D3 needs no camera, so it can run while the provider is absent, and
 row L27 must be settled before any displayed step counts, the canary
 included; if the withdrawal is needed, the first L-D3 on the changed bridge
-is what settles it. It is put to the owner as a change of order.
+is what settles it. The owner accepted the change of order on 2026-12-06
+("Yes, synthetic boxes first (Recommended)", decision 2).
 
 **What is frozen and what waits until the tag.** The headset stays on one
-build. Proposed: 357b45b as built on 2026-12-03, which the owner approved for
-the pause run only and which does not have #167 (the first-use costs paid
-before anything is launched); decision 9 asks whether the counted runs stay
-on it. If the bridge changes, or if the owner chooses a newer build, the
-headset takes one new commit of main with every binary rebuilt and a new
-manifest, which brings every change merged since 357b45b. The tag goes on the
-commit the counted runs used, even if main has moved on. The update rate, the
-display age, the retirement's settles, the watches and every bound stay.
-A defect the review under row L12 finds holds the steps it concerns until it
-is fixed, whatever is decided on decision 1. If the owner accepts decision 1,
+build. Until decision 9: 357b45b as built on 2026-12-03, which the owner
+approved for the pause run only and which does not have #167 (the first-use
+costs paid before anything is launched); decision 9, still open, asks whether
+the counted runs stay on it. If the bridge changes, or if the owner chooses a
+newer build, the headset takes one new commit of main with every binary
+rebuilt and a new manifest, which brings every change merged since 357b45b.
+The tag goes on the commit the counted runs used, even if main has moved on.
+The update rate, the display age, the retirement's settles, the watches and
+every bound stay. The owner decided on 2026-12-06 to hold the Arcturus
+application's updates, and SteamOS and SteamVR updates where Steam allows it,
+until the tag (decision 8); the settings are the owner's to change, and no
+record yet says they are set. A defect the review under row L12 finds holds
+the steps it concerns until it is fixed. Since the owner accepted decision 1,
 coder time goes first to that fix, then to the withdrawal change, if it is
-needed (its design under decision 4), and to the lift, if the owner wants it
-(decision 6), and Lane R, the items row L12 left for later on 2026-12-02 (not
-its review before each displayed step, which step 6 needs), items N1 to N3
-and everything on the mirror route wait. Until then this paragraph moves and
-pauses no other work.
+needed (its design under decision 4); the lift is not prepared (decision 6);
+and Lane R, the items row L12 left for later on 2026-12-02 (not its review
+before each displayed step, which step 6 needs), items N1 to N3 and everything
+on the mirror route wait.
 
-**For the owner to decide.** Each item is put as one or more questions, each
-asked on its own; none is assumed here.
+**For the owner to decide.** The items were put as questions by dialog in the
+coordinator's session on 2026-12-06 (decision 7 within decision 1's question;
+the read-only look of decision 5(a) was not asked), except decision 4, which was
+not put; the answer, as recorded in
+[scope](poc-scope.md#architecture-decisions-2026-11-07), follows each item.
+Decisions 9 and 12 stay open until the results named under them.
 
 1. This goal, including its reading of the instruction (stable first, speed
    measured, making it faster the first work after the tag), this definition
-   of stable, and criterion SV7, which is stricter than the rows.
-2. The order L-D3, L-D2, B4, L-D4, L-D5.
+   of stable, and criterion SV7, which is stricter than the rows. Answered
+   "Yes, with one-build rule (Recommended)": accepted, with SV7 (every
+   counted run on one build of ours and one platform; an update of SteamOS or
+   SteamVR between counted runs means repeating the earlier counted runs).
+2. The order L-D3, L-D2, B4, L-D4, L-D5. Answered "Yes, synthetic boxes
+   first (Recommended)": that is the order.
 3. Reopening those five steps for the acceptance sitting; if the camera steps
    move to a later sitting, the owner is asked again for it. If SteamOS,
    SteamVR, Mesa or the Arcturus application changed before a sitting, the
@@ -360,21 +462,46 @@ asked on its own; none is assumed here.
    of those two its own approval. Each run is still on the owner's word at
    the time; a change in passthrough during a run or its watch, or a crash,
    stops the camera track and every displayed step until the owner reopens
-   them.
+   them. Answered "Yes, on those conditions (Recommended)": the five steps
+   and the run ended by Stop (decision 10) are reopened for one acceptance
+   sitting, each under its own one-run record and on the owner's word at the
+   time, the four camera steps only once the camera provider is back and the
+   two camera checks are done; a change in passthrough during a run or its
+   watch, or a crash, stops them again; if the camera steps move to a later
+   sitting, the owner is asked again. The sitting's card goes to the Frame
+   manager only once decision 9 is settled and the camera checks are in. No gate
+   opens. The checks after a platform change named in this item were not part of
+   the question the owner answered; they stand as a rule of this work order
+   (route step 6).
 4. If the pause observation shows the boxes staying, fading or flickering in
    any pause: the withdrawal's design,
    where G9's 250 ms is then measured from (a restatement of the row, with a
    reviewed edit), and whether the first L-D3 on the changed bridge serves as
-   both that change's device check and G9's run.
+   both that change's device check and G9's run. Not put: it is put only if the
+   pause observation's record shows that case (route step 3).
 5. (a) Whether the Frame manager takes the read-only look of route step 4
-   (nothing launched or restarted; it is not part of the sitting of
-   2026-12-06 as carded), and then the remedy for the camera provider, if it
-   is still absent. (b) If the remedy is opening the Arcturus application:
-   whether it is opened in a sitting of its own and closed before the camera
-   sitting; closed again before a camera run in the same sitting, which keeps
-   the probe guide's "not running" but not its "not in the same sitting"; or
-   left open for the sitting, which sets both aside (step 4 has what is known
-   of each).
+   (nothing launched or restarted; it is not part of the sitting of 2026-12-06
+   as carded), and then the remedy for the camera provider, if it is still
+   absent. (b) If the remedy is opening the Arcturus application: whether it is
+   opened in a sitting of its own and closed before the camera sitting; closed
+   again before a camera run in the same sitting, which keeps the probe guide's
+   "not running" but not its "not in the same sitting"; or left open for the
+   sitting, which sets both aside (step 4 has what is known of each). Answered
+   "I re-install it (Recommended)": the remedy is the owner's own re-install of
+   the camera service in the vendor's application, in which nothing of ours
+   runs. And "Yes, even after a crash (Recommended)": the two camera checks may
+   follow in the same sitting once the application is closed, at least five
+   minutes have passed, the session is up and the owner sees passthrough as
+   normal, also after a crash that the application's closing brings; the probe
+   guide's "not running" stays. That answer was given for a re-install by the
+   owner; by the Frame manager's reports, not yet recorded as evidence, the
+   provider came back on 2026-12-06 when the owner opened and closed the
+   application without one, and the owner confirmed in its session that day
+   that the two checks may follow in that sitting, each still only on the
+   owner's word at the time. Whether the Frame manager takes the read-only look
+   was not put as a question; by its report, not yet recorded as evidence, the
+   Frame manager had already taken such a look that morning (journal reads and
+   file listings only).
 6. Whether the lift (row L13) follows the tag. Stable version 1 is the build
    on which G8 to G10 were accepted, and that build cannot be the lifted one,
    so a lifted build is a later version (1.1), with its own rebuild and, as
@@ -394,39 +521,65 @@ asked on its own; none is assumed here.
    as the coordinator states it. Whether each later run still needs the
    owner's word is part of this question. Without the lift, every run of
    stable version 1 still needs a record staged by the Frame manager.
-7. Whether the speed figures are only reported beside E109's (proposed), or
+   Answered "Not now (Recommended)": row L13 is not prepared; the
+   coordinator asks again after the tag.
+7. Whether the speed figures are only reported beside E109's, or
    some become pass lines beyond the rows' own; if so, the numbers are
    proposed as a separate question and written into the row by a reviewed
-   edit before any run they apply to.
+   edit before any run they apply to. Answered with decision 1: only
+   reported; no new speed pass line.
 8. Whether updates are held until the tag, where Steam allows it: (a) SteamOS
    and SteamVR, on which SV7 depends; (b) the Arcturus application, for which
    it reverses the owner's choice of 2026-11-07 to leave its automatic
-   updates on ([E85](evidence/e085.md)).
+   updates on ([E85](evidence/e085.md)). Answered "Yes, hold them
+   (Recommended)" to (a) and "Yes, hold until the tag (Recommended)" to (b):
+   the owner decided on 2026-12-06 to hold the Arcturus application's
+   updates, and SteamOS and SteamVR updates where Steam allows it, until the
+   tag. The settings are the owner's to change, and no record yet says they
+   are set.
 9. Whether the counted runs and the tag stay on 357b45b, which the owner
    approved for the pause run only and on which the checks were green on both
    architectures on 2026-12-03, or move to a newer main by one pull and
    rebuild, with its checks, before the sitting. Since 357b45b main has one
-   code change, #167: the first-use costs are paid before anything is
-   launched (by its own account a few milliseconds on a warm device route,
-   and not measured on a Frame); it adds a `prime_ms` report field and an end
-   reason, `camera_path_prime_failed`, and raises the recognition report's
-   schema to 5 and the validation's to 9. Nothing native changes in it, but a
-   new commit still means the helper rebuilt for its commit stamp and a new
-   manifest. The rest is documents and CI.
+   code change, #167: the first-use costs are paid before anything is launched
+   (by its own account a few milliseconds on a warm device route, and not
+   measured on a Frame); it adds a `prime_ms` report field and an end reason,
+   `camera_path_prime_failed`, and raises the recognition report's schema to 5
+   and the validation's to 9. Nothing native changes in it, but a new commit
+   still means the helper rebuilt for its commit stamp and a new manifest;
+   that rebuild is when the helper's notices' sentence on writing no file is
+   corrected, its wording put to the owner first (row L12). The rest is
+   documents and CI. Answered "Decide after that check (Recommended)": still
+   open. The check: on 2026-12-06 a design study on the fake runtime in the
+   cloud found that the bridge's bookkeeping of show and hide calls goes wrong
+   when a show is called before an earlier hide has taken effect and the
+   runtime never answers that overtaken hide. The fake runtime does not answer
+   it; whether the headset's runtime does is not known. A run can then end
+   `cleanup_failure` (`retirement_hide_unconfirmed`) or stop early with
+   `overlay_visible_after_hide`, on the fake runtime with the panel in fact
+   hidden. The bookkeeping is the same in 357b45b and on main, so the finding
+   bears on both builds. It has not been seen on the headset. An investigation
+   in the cloud is under way, and decision 9 is put again with its verdict.
 10. Whether the acceptance sitting also has one short synthetic run, no
     camera, that the wearer ends with the window's Stop, to show on the
     headset that the wearer's own stop leaves SteamVR running. No row asks
-    for it; it would be its own approval under its own record.
+    for it; it would be its own approval under its own record. Answered "Yes,
+    add it (Recommended)": one short synthetic run, no camera, ended by the
+    wearer with the window's Stop, under its own one-run record and its own
+    approval on the day; it counts toward no acceptance row and comes last in
+    the sitting (route step 6).
 11. Which record shows, in rows L-D4 and G10, that the box went when the
-    bottle left view. Both rows name `frame_expired` for it, and that line
-    does not show it. Asked: (a) whether each row names, in place of
-    `frame_expired`, the label's shown intervals against the out-of-view
-    cues, beside the wearer; (b) when an interval ends later than the row's
-    bound after its cue, whether the wearer's answer decides the clause or
-    the clause is not met. If the answer to (a) is no, the rows keep
-    `frame_expired`, and in a working run no record shows the clause: the
-    line comes only after a take-down to a view with nothing recognised, and
-    its absence does not show that the box stayed.
+    bottle left view. Both rows named `frame_expired` for it until this
+    change, and that line does not show it. Asked: (a) whether each row names,
+    in place of `frame_expired`, the label's shown intervals against the
+    out-of-view cues, beside the wearer; (b) when an interval ends later than
+    the row's bound after its cue, whether the wearer's answer decides the
+    clause or the clause is not met. Had the answer to (a) been no, the rows
+    would have kept `frame_expired`, and in a working run no record would have
+    shown the clause: the line comes only after a take-down to a view with
+    nothing recognised, and its absence does not show that the box stayed.
+    Answered "The list; late left to me (Recommended)": yes to (a), and under
+    (b) the wearer's answer decides; rows L-D4 and G10 are edited so (below).
 
     Why the line does not show it. The bridge writes `frame_expired` when
     the deadline of the last tile it presented (at most a second after that
@@ -461,27 +614,28 @@ asked on its own; none is assumed here.
     the wearer takes to move the bottle after the cue counts against that
     second, so a later end is likely in a working run, and the answer to (b)
     then decides the clause: under the answer that a late end fails it, G10
-    could fail in a run in which the box went in time.
+    could have failed in a run in which the box went in time.
 
-    Proposed for (a): yes. Row L-D4's "the box gone within about 2 s of each
-    turn-away by the wearer and `frame_expired`" would read "the box gone
+    Decided for (a): yes. Row L-D4's "the box gone within about 2 s of each
+    turn-away by the wearer and `frame_expired`" now reads "the box gone
     within about 2 s of each turn-away, by the wearer and the label's shown
-    intervals against the turn-away cues"; row G10's "by `frame_expired`,
-    the presence watch and the wearer" would read "by the label's shown
-    intervals against the out-of-view cue, the presence watch and the
-    wearer". Proposed for (b): the wearer's answer decides; each row would
-    then add after "cues" (or "cue") "(an interval that ends later than the
-    bound after its cue leaves the clause to the wearer's answer)". The
-    other answer would add "(an interval that ends later than the bound
-    after its cue fails the clause)". `frame_expired` would stay in the
-    report, counted, for what it shows, a deadline that passed before a
-    newer frame was presented. It would not be a pass line in L-D4 (adding
-    one would be decision 7's case), and G10's "nothing displayed past its
-    deadline" stays as it is. Under (a) and the proposed answer to (b), the
-    condition itself, the box gone within its bound of the bottle leaving
-    view, stays as it is; the other answer to (b) would time the bound from
-    the cue, which is stricter than the condition, and so restates it. An
-    edit of the rows' wording, reviewed, before the runs it applies to.
+    intervals against the turn-away cues (an interval that ends later than the
+    bound after its cue leaves the clause to the wearer's answer)"; row G10's
+    "by `frame_expired`, the presence watch and the wearer" now reads "by the
+    label's shown intervals against the out-of-view cue (an interval that ends
+    later than the bound after its cue leaves the clause to the wearer's
+    answer), the presence watch and the wearer". Decided for (b): the wearer's
+    answer decides, hence the parenthesis after "cues" (or "cue"). The other
+    answer would have added "(an interval that ends later than the bound after
+    its cue fails the clause)". `frame_expired` stays in the report, counted,
+    for what it shows, a deadline that passed before a newer frame was
+    presented. It is not a pass line in L-D4 (adding one would have been
+    decision 7's case), and G10's "nothing displayed past its deadline" stays
+    as it is. Under these answers the condition itself, the box gone within
+    its bound of the bottle leaving view, stays as it is; the other answer to
+    (b) would have timed the bound from the cue, which is stricter than the
+    condition, and so would have restated it. The rows' wording is edited so
+    in this page, by a reviewed edit, before the runs it applies to.
     (This item first said that a turn-away leaves no `frame_expired` line;
     the independent review of the guide's corrections, #177, found that
     false on 2026-12-06, before the question was put.)
@@ -510,33 +664,35 @@ asked on its own; none is assumed here.
     the canary, which runs before B4, looking through another region than
     the displayed runs, so that row L-D2's "through the region and rotation
     the displayed runs use" is not met in that sitting unless that row is
-    also edited or the canary is repeated after B4. Proposed: (a) for stable
-    version 1, because it is the procedure the reviews and the rehearsals
-    ran. What speaks for (b): the detector then looks at exactly what the
-    panel covers. That makes the bottle larger for it wherever the footprint
-    is smaller than the named region, and under (a) any part of the panel
-    outside the named region can show no box. How large the footprint is
-    will be known only once B4 runs on the headset. If neither is chosen,
-    the row and the procedure stay apart, and L-D4's record cannot be shown
-    to meet the row as written. Row L-D5's "in the region of view, with the
-    alignment the wearer set in B4's step" was written with the row's
-    restatement for the box panel (#118, accepted on 2026-11-26), before B4
-    was restated on 2026-11-28 (the alignment found by matching, not set by
-    the wearer). Under (a) it would read "in the region B4's solve was
-    given, with the alignment that solve gave for it (its `given`
-    solution)"; under (b) "in the panel's footprint from B4's solve, with
-    the alignment that solve gave for it (its `clipped` solution)". An edit
-    of the rows' wording, reviewed, before the runs it applies to.
+    also edited or the canary is repeated after B4. What speaks for (a): it is
+    the procedure the reviews and the rehearsals ran. What speaks for (b): the
+    detector then looks at exactly what the panel covers. That makes the bottle
+    larger for it wherever the footprint is smaller than the named region, and
+    under (a) any part of the panel outside the named region can show no box.
+    How large the footprint is will be known only once B4 runs on the headset.
+    If neither is chosen, the row and the procedure stay apart, and L-D4's
+    record cannot be shown to meet the row as written. Row L-D5's "in the region
+    of view, with the alignment the wearer set in B4's step" was written with
+    the row's restatement for the box panel (#118, accepted on 2026-11-26),
+    before B4 was restated on 2026-11-28 (the alignment found by matching, not
+    set by the wearer). Under (a) it would read "in the region B4's solve was
+    given, with the alignment that solve gave for it (its `given` solution)";
+    under (b) "in the panel's footprint from B4's solve, with the alignment that
+    solve gave for it (its `clipped` solution)". An edit of the rows' wording,
+    reviewed, before the runs it applies to. Answered "Decide after larger-part
+    run (Recommended)": still open until the positions run through the larger
+    region (route step 1) has been read; the coordinator asks again with its
+    result, before the acceptance sitting.
 
 **What is not done on the way.** The pause observation is not counted as G9:
 it was approved as an observation, and it schedules 150 updates where G9 asks
 for at least 375. L-D4 is not run before B4. No row is accepted in advance,
 the passthrough rule is not narrowed, no test is skipped or loosened, and no
-record or watch is dropped unless the owner so decides (decision 6 asks about
-records after the tag). No route is planned around waiting for a vendor's
-update: the remedies the owner chooses come first. If none brings the
-provider back, the camera half waits for it, and the record says so. The goal
-is not redefined to pass around it.
+record or watch is dropped unless the owner so decides (on records after the
+tag the owner answered "Not now (Recommended)" to decision 6). No route is
+planned around waiting for a vendor's update: the remedies the owner chooses
+come first. If none brings the provider back, the camera half waits for it,
+and the record says so. The goal is not redefined to pass around it.
 
 ### The mirror route (history)
 
@@ -663,7 +819,7 @@ charger, one module at a time on two cores. New from that evening: L18 and L19. 
 | L9 | Done (#92, 2026-11-16), independently reviewed: a device mode runs only under a scope record for the step it names, launches only the binaries the manifest pins, checks its cheap preconditions (the report path, the helper's lock directory) before the record is consulted and leaves its own report after any number of signals; a terminal's Ctrl-C is a cancelled run; the target label has its own interval budget; the export notice says a display command saves only the report you name (the contract digest moved, the protocol version did not); with the guide and the device report template (L3's remaining part). `camera_hud`, the fifteenth command, with `--validate` (fake producer, validation bridge, in CI), `--synthetic-rows` (G9's driver, camera never opened) and `--camera` (at most 90 s); a typed informed start that never creates a scope record; the supervision primitive and G2's green-input abort; never routed through `ReplayWorker`. The terminal confirmation moves from `camera_recognize` into a shared module. Guide `guides/camera-hud.md`; the command count in CLAUDE.md flagged for an owner-reviewed edit | M to L, cloud and docs | L4, L8 (L10 for device use) |
 | L10 | Done (#91, 2026-11-16), independently reviewed and accepted by the owner ("Yes, accept the edit (Recommended)"): the record also binds the step and the run's actual bounds, is re-checked at the start, is revoked by a refused or failed run, and requires a manifest that carries the camera group (schema 3, which also pins the inference runtime); the writer is `scripts/stage_scope_record.py`, outside the operator commands. Reviewed `gates.py` edit 1, no gate opens: a new `LIVE_CAMERA_INPUT` lifted by G7, G8 and G10; `LIVE_HUD_OUTPUT` lifted by G8, G9 and G10; `LIVE_IMAGE_INPUT` (the mirror) and `HARDWARE_MAPPING` unchanged. A one-run scope record consulted only by `camera_hud`, written by the Frame manager when staging an approved step, bound to the revision, the manifest digests, a run id, an absolute deadline, the source and the geometry. This is a procedural control against mistakes, not a cryptographic one: anyone who can run the writer on the Frame can write a record, so the owner's approval in the Frame manager's session stays the authority. Tests refuse a missing, expired, mismatched or reused record, the mirror, both cameras, other geometry and other runners | M, cloud and decision | L3, L7, L8, decisions 1, 2 and 15 |
 | L11 | Done (#85, 2026-11-16). Close the replay window's ungated live-source hook (input review finding 1): `ReplayWorker` accepts recorded sources only | S, cloud | none |
-| L12 | First review done on 2026-11-28 by two independent reviewers on the candidate commit (main with B4's build, #126): no defect in the record-gated path (15 of 15 wrong records refused with nothing launched, 23 reports with nothing beyond counts, labels, boxes and timings, every stop and expiry taking the display down), and "not ready as documented": the displayed steps assume an operator at a keyboard (L20), the canary shows real output on one flag and has no written procedure (L21), a core file could hold camera pixels (L22), and B4's solver and procedure need a fix round. The review is repeated for what changes before the first displayed step. Second review on 2026-11-29, of the changes since (#128, #129, #130): the record gate held again (177 of 177 wrong records refused with nothing launched, 72 of 72 crossings of one step's record with another's mode refused) and the three earlier findings are closed as worded; still "not ready as documented" for every step: a terminal hang-up or Ctrl-Z that reaches the bridge leaves the panel up (L23), the alignment solver accepted what its guide said it refuses (#135), the written procedures for L-D4 and L-D5 on the panel and the report template are stale (with L20), and older command lines (`replay_window --overlay`, the calibration marker, the bridge's test panel) show something in the headset with no record, which waits for the owner's decision. Third review on 2026-12-02, by two independent reviewers on main 4daa084 (the displayed path after L20 to L26, and the written procedures), in the cloud on the fake runtime: the record gate held (371 of 371 wrong-record attempts refused with nothing launched and the record unspent), all 40 endings that leave a report showed the paced retirement in order and none left a process, there were no pixels in about 740 reports and no process that could hold frames could write a core file, and the teardown check's card ran as written (31 s, the notice identical to the card's). Verdict: the teardown check ready as documented, the later steps "not ready as documented". Two defects for steps run by window: Ctrl-Z on the terminal of a window suspended the window with the panel up to its bound, and in the paired windows a helper of another contract was refused only after the record was spent and the picture had been up for about a second. The written procedures were stale: the first-boxes commands used the view from before alignment, the 60-second run on the box panel had no written command, no guide told the operator to confirm the helper after a rebuild, and the report template was the strip's. Follow-through: #149 (the procedures, the template and the owner's answers of 2026-12-02), #150 (the code, independently reviewed four times, merged on 2026-12-02) and #151 (three low items from its last check, merged on 2026-12-02). Left for later by the coordinator's decision, none of them gating a step: a window gives its signal handlers back before its process exits, so a further Ctrl-Z after the report is written can suspend the leaving process (`fg` lets it exit); the terminal `--camera` path still spends the record on a helper of another contract digest, with only `--describe` launched and nothing shown; and a Ctrl-Z or hang-up at the very start of a paired window is reported by the camera half as the window's stop with the signal beside it; the camera helper's watchdog end packet does not say which window it fired in (the bridge's watchdog line names its phase), which is a contract change for a later helper change with a rebuild, after the teardown check; and the install-script test's cause is not found: it is parked by the owner's decision of 2026-12-03 (asked "A test of the Frame's Claude install script failed once on ARM64 CI (a temporary folder left after a burst of signals). The coder's session is not permitted to run that test, so the cause is unknown. What should happen?", answered "Leave it parked (Recommended)": "It passed on every other run and touches no device step. It stays recorded as open in the work order and is looked at again if it recurs.") and is looked at again if it recurs. ARM64: #150 was merged on x86_64 results; main's ARM64 run for it passed on the third attempt after two failures on slow runners in timing-sensitive tests. #152 ties the stage tests that assumed a detector call was under way at a fixed time to that call's start, and raises the suite budget by measurement for the modules #150 and #151 grew; the install-script test's failure under a burst of signals is still open. The teardown check ran on 2026-12-03 ([E110](evidence/e110.md)): SteamVR's compositor survived the paced end of a synthetic run; unproven still is an end like E109's, after repeated hides and shows and with the camera side ending (L23, L27). Fourth review on 2026-12-06, by three independent reviewers on 357b45b, the commit built on the headset, each finding checked again by a challenger (re-run where it could be, otherwise read) and a gap check after them, in the cloud on the fake runtime, for the five steps of the proposed acceptance sitting by window (L-D3, L-D2, B4, L-D4, L-D5; [stable version 1](#stable-version-1)). The code path was found ready for all five: 371 of 371 wrong-record attempts across eleven modes refused with nothing launched and the ledger unchanged; a helper of another contract digest refused before the window in 4 of 4, the record unspent; 88 endings, of which 82 retired the panel in the paced order and 6 were kills of the bridge itself, which nothing can retire from inside, with no process left in any; no pixels in 572 reports and every gate claim in them false; no process that could hold frames able to write a core file; the third review's two defects closed. The five steps were rehearsed in that order, each under its own record, in about 11 minutes of window time (for the wearer, with the notices and the stagings, about 25 to 30 minutes, an estimate). Verdict: each of the five steps "not ready as documented", on document findings alone; none needs a code change or a new build. The findings: B4's pass condition 2 is mapped in the guide to a report key that a clean run never writes; the canary's documented camera region is not the one B4 and the camera display are documented to use, because B4 sets no region (the fix: the coordinator names one region for the sitting's camera steps, on the card; which of the two solutions of B4's solver the rows name is decision 12 of stable version 1); the report template lacks the canary's inference figures; no document says who asks the wearer about tracking (rows G9 and G10), green input (row G10) and the LED, when, or in what words; a wearer's No, and a passthrough change reported in the watch, leave the window's result page and exit code those of a clean run, so the card and the guide have to tell the Frame manager to read those answers before staging the next step, and what follows from them as route step 6 of stable version 1 has it (a reported passthrough change ends the sitting, a No to the blank at L-D3 ends it after L-D3, and any other failed step stops the steps that depend on it); rows L-D4 and G10 name `frame_expired` for the box going when the bottle leaves view, a line whose presence or count does not show when the box went: the next result without the bottle removes the box, and the line normally follows only when that result had nothing in it, at that tile's deadline and for a tile already hidden (six such lines in [E109](evidence/e109.md); none in this review's runs, whose synthetic scene always showed another object again within 0.62 s); the label's intervals against the out-of-view cues show when the bridge took the box down or replaced it (the times its calls returned, not what the headset showed, counted from the cue, so the wearer's reaction is inside them), and the rows' wording, with what a late reading means, is put to the owner, decision 11 of stable version 1; G10's "truthful helper, supervisor, worker, watcher and bridge reports" names no field; the sitting has no step card yet, which this item asks for; and smaller corrections of the guide (what `consumed: false` means under a record already spent, what a retry after a refusal needs, stale sentences). Follow-through: the guide and the template (assigned on 2026-12-06), the sitting's step card (the coordinator, independently reviewed) and the owner's rulings; the review looks again at what changes. Left for a later build, none of them gating a step once the documents say what to read: the alignment solver does not compare the camera file it is given with the display report's record of its paired camera report; after a helper death with a clean bridge end the window still asks the wearer whether the panel went; a refused report carries `cleanup.ok` false with nothing launched; the result page and exit code do not show a wearer's No or a reported passthrough change; and staging does not check that a record's alignment comes from a solved B4, so the order of the steps is held by procedure and by each record's approval. Not shown by any review in the cloud, which ran a fake runtime, a fake-backend helper and synthetic frames: whether SteamVR removes the panel of a bridge that was killed, the real helper against the camera, the real presence watcher against SteamVR's standby signal, whether SteamOS honours a zero core limit, SteamVR's processes surviving each end, any reading of the horse, the print or the bottle, any timing on the Frame, and everything row L27 asks. The item as written: pre-sitting rehearsal before each displayed device step (L-D3 included): the full pre-push list on the pinned commit plus ARM64 on demand, an independent review against this order and the consent rules, the Frame manager's manifest and step cards; afterwards evidence entries and a verdict per row stating what stays unproven | S, cloud and docs | L9, L10, L11 |
+| L12 | First review done on 2026-11-28 by two independent reviewers on the candidate commit (main with B4's build, #126): no defect in the record-gated path (15 of 15 wrong records refused with nothing launched, 23 reports with nothing beyond counts, labels, boxes and timings, every stop and expiry taking the display down), and "not ready as documented": the displayed steps assume an operator at a keyboard (L20), the canary shows real output on one flag and has no written procedure (L21), a core file could hold camera pixels (L22), and B4's solver and procedure need a fix round. The review is repeated for what changes before the first displayed step. Second review on 2026-11-29, of the changes since (#128, #129, #130): the record gate held again (177 of 177 wrong records refused with nothing launched, 72 of 72 crossings of one step's record with another's mode refused) and the three earlier findings are closed as worded; still "not ready as documented" for every step: a terminal hang-up or Ctrl-Z that reaches the bridge leaves the panel up (L23), the alignment solver accepted what its guide said it refuses (#135), the written procedures for L-D4 and L-D5 on the panel and the report template are stale (with L20), and older command lines (`replay_window --overlay`, the calibration marker, the bridge's test panel) show something in the headset with no record, which waits for the owner's decision. Third review on 2026-12-02, by two independent reviewers on main 4daa084 (the displayed path after L20 to L26, and the written procedures), in the cloud on the fake runtime: the record gate held (371 of 371 wrong-record attempts refused with nothing launched and the record unspent), all 40 endings that leave a report showed the paced retirement in order and none left a process, there were no pixels in about 740 reports and no process that could hold frames could write a core file, and the teardown check's card ran as written (31 s, the notice identical to the card's). Verdict: the teardown check ready as documented, the later steps "not ready as documented". Two defects for steps run by window: Ctrl-Z on the terminal of a window suspended the window with the panel up to its bound, and in the paired windows a helper of another contract was refused only after the record was spent and the picture had been up for about a second. The written procedures were stale: the first-boxes commands used the view from before alignment, the 60-second run on the box panel had no written command, no guide told the operator to confirm the helper after a rebuild, and the report template was the strip's. Follow-through: #149 (the procedures, the template and the owner's answers of 2026-12-02), #150 (the code, independently reviewed four times, merged on 2026-12-02) and #151 (three low items from its last check, merged on 2026-12-02). Left for later by the coordinator's decision, none of them gating a step: a window gives its signal handlers back before its process exits, so a further Ctrl-Z after the report is written can suspend the leaving process (`fg` lets it exit); the terminal `--camera` path still spends the record on a helper of another contract digest, with only `--describe` launched and nothing shown; and a Ctrl-Z or hang-up at the very start of a paired window is reported by the camera half as the window's stop with the signal beside it; the camera helper's watchdog end packet does not say which window it fired in (the bridge's watchdog line names its phase), which is a contract change for a later helper change with a rebuild, after the teardown check; and the install-script test's cause is not found: it is parked by the owner's decision of 2026-12-03 (asked "A test of the Frame's Claude install script failed once on ARM64 CI (a temporary folder left after a burst of signals). The coder's session is not permitted to run that test, so the cause is unknown. What should happen?", answered "Leave it parked (Recommended)": "It passed on every other run and touches no device step. It stays recorded as open in the work order and is looked at again if it recurs.") and is looked at again if it recurs. ARM64: #150 was merged on x86_64 results; main's ARM64 run for it passed on the third attempt after two failures on slow runners in timing-sensitive tests. #152 ties the stage tests that assumed a detector call was under way at a fixed time to that call's start, and raises the suite budget by measurement for the modules #150 and #151 grew; the install-script test's failure under a burst of signals is still open. The teardown check ran on 2026-12-03 ([E110](evidence/e110.md)): SteamVR's compositor survived the paced end of a synthetic run; unproven still is an end like E109's, after repeated hides and shows and with the camera side ending (L23, L27). Fourth review on 2026-12-06, by three independent reviewers on 357b45b, the commit built on the headset, each finding checked again by a challenger (re-run where it could be, otherwise read) and a gap check after them, in the cloud on the fake runtime, for the five steps of the acceptance sitting by window (L-D3, L-D2, B4, L-D4, L-D5; [stable version 1](#stable-version-1)). The code path was found ready for all five: 371 of 371 wrong-record attempts across eleven modes refused with nothing launched and the ledger unchanged; a helper of another contract digest refused before the window in 4 of 4, the record unspent; 88 endings, of which 82 retired the panel in the paced order and 6 were kills of the bridge itself, which nothing can retire from inside, with no process left in any; no pixels in 572 reports and every gate claim in them false; no process that could hold frames able to write a core file; the third review's two defects closed. The five steps were rehearsed in that order, each under its own record, in about 11 minutes of window time (for the wearer, with the notices and the stagings, about 25 to 30 minutes, an estimate). Verdict: each of the five steps "not ready as documented", on document findings alone; none needs a code change or a new build. The findings: B4's pass condition 2 is mapped in the guide to a report key that a clean run never writes; the canary's documented camera region is not the one B4 and the camera display are documented to use, because B4 sets no region (the fix: the coordinator names one region for the sitting's camera steps, on the card; which of the two solutions of B4's solver the rows name is decision 12 of stable version 1, which the owner deferred on 2026-12-06 until the positions run through the larger region has been read); the report template lacks the canary's inference figures; no document says who asks the wearer about tracking (rows G9 and G10), green input (row G10) and the LED, when, or in what words; a wearer's No, and a passthrough change reported in the watch, leave the window's result page and exit code those of a clean run, so the card and the guide have to tell the Frame manager to read those answers before staging the next step, and what follows from them as route step 6 of stable version 1 has it (a reported passthrough change ends the sitting, a No to the blank at L-D3 ends it after L-D3, and any other failed step stops the steps that depend on it); rows L-D4 and G10 named `frame_expired` for the box going when the bottle leaves view, a line whose presence or count does not show when the box went: the next result without the bottle removes the box, and the line normally follows only when that result had nothing in it, at that tile's deadline and for a tile already hidden (six such lines in [E109](evidence/e109.md); none in this review's runs, whose synthetic scene always showed another object again within 0.62 s); the label's intervals against the out-of-view cues show when the bridge took the box down or replaced it (the times its calls returned, not what the headset showed, counted from the cue, so the wearer's reaction is inside them), and the rows' wording, with what a late reading means, was put to the owner as decision 11 of stable version 1, and the owner ruled on it on 2026-12-06 (by that decision both rows now name those intervals beside the wearer); G10's "truthful helper, supervisor, worker, watcher and bridge reports" names no field; the sitting had no step card yet, which this item asks for (a reviewed draft of the card now exists on the coordinator's card branch and has not been sent); and smaller corrections of the guide (what `consumed: false` means under a record already spent, what a retry after a refusal needs, stale sentences). Follow-through: the guide and the template (corrected with #177), the sitting's step card (the coordinator, independently reviewed; not sent) and the owner's rulings (decision 11 ruled on 2026-12-06; decision 12 deferred); the review looks again at what changes. Left for a later build, none of them gating a step once the documents say what to read: the alignment solver does not compare the camera file it is given with the display report's record of its paired camera report; after a helper death with a clean bridge end the window still asks the wearer whether the panel went; a refused report carries `cleanup.ok` false with nothing launched; the result page and exit code do not show a wearer's No or a reported passthrough change; and staging does not check that a record's alignment comes from a solved B4, so the order of the steps is held by procedure and by each record's approval. Left for the next rebuild of the camera helper, by the owner's answer of 2026-12-06 ("Guide now, notice later (Recommended)", [scope](poc-scope.md#architecture-decisions-2026-11-07)): its notices say "this helper writes no file" although it creates one empty lock file (the [probe guide](guides/camera-probe.md) says so now); the sentence is corrected at that rebuild, its new wording put to the owner first, with no rebuild for this alone (a move to a newer build under decision 9 of stable version 1 rebuilds the helper and is that rebuild), and the two sentences of the [camera helper reference](reference/camera-helper.md) that say the helper writes no file are brought in line with the notice in that same item. Not shown by any review in the cloud, which ran a fake runtime, a fake-backend helper and synthetic frames: whether SteamVR removes the panel of a bridge that was killed, the real helper against the camera, the real presence watcher against SteamVR's standby signal, whether SteamOS honours a zero core limit, SteamVR's processes surviving each end, any reading of the horse, the print or the bottle, any timing on the Frame, and everything row L27 asks. The item as written: pre-sitting rehearsal before each displayed device step (L-D3 included): the full pre-push list on the pinned commit plus ARM64 on demand, an independent review against this order and the consent rules, the Frame manager's manifest and step cards; afterwards evidence entries and a verdict per row stating what stays unproven | S, cloud and docs | L9, L10, L11 |
 | L13 | Since 2026-11-24 the lift names the box panel's geometry, not `fixed-edge-hud-v1` (B6). Reviewed `gates.py` edit 2, the lift, only after G7 to G10 are accepted and the owner decides: the camera input and HUD output gates open for `camera_hud`, the left camera and `head-fixed-box-panel-v1` only (restated with B6 on 2026-11-26). The gate model has no notion of a gate open for a named runner today, so this edit specifies that mechanism and its tests. Mirror input and hardware mapping stay closed; bounded attended runs and the typed start stay | M, cloud and decision | L-D1 to L-D5 accepted |
 | L14 | Done for runs without display (#99, 2026-11-20), independently reviewed, after [E100](evidence/e100.md) (coverage 0 of 16 windows) and the owner's choice of the centre of view: a region of the frame cropped before the resize and optionally turned by quarter turns, boxes mapped back to one whole-frame space; `--region` and `--rotation` on `camera_recognize` and `camera_guide`; and the guided window's `scan` script, which sees each frame through a schedule of six windows at four rotations with both detectors and tallies where the target was found. A scan gives the image's axis and not which way up, and reports no coverage figure. `camera_hud` is not wired (L17). The helper-side crop stays held. The original text: held remedies if a device step shows processing p95 over 200 ms, a stalled consumer or coverage short of its threshold: downscale or crop inside the helper (frames are 18,213,888 bytes), or preprocessing changes | M, held | a failing device result |
 | L15 | Done (#82, 2026-11-16), independently reviewed: `--cue`, `--key-marks` and `--mark-labels`, `--target-label` with a single camera, coverage bounded by scheduled cue times, one removal entry per `remove` mark; without the new options the terminal is never read after the confirmation. Make L-D1 measurable: `camera_recognize` records a wall-clock time beside each frame's monotonic time and accepts operator marks (removal, cue positions), counts only; the arrow side checked on both axes, with the camera image's orientation confirmed by a cue | S, cloud | none |
@@ -678,7 +834,7 @@ charger, one module at a time on two cores. New from that evening: L18 and L19. 
 | L24 | The Python routes done (#138, reviewed and merged on 2026-11-30, with a route guard in `tests/test_scope_record.py`); the bridge's own `--test-panel` removed from the bridge (#141, reviewed and merged on 2026-12-01: no step needs it on a real runtime, so the production build has no such mode and no test-only build exists; the bridge is rebuilt on the Frame before its next use). Third part done in the cloud (#144, independently reviewed and merged on 2026-12-01; in review the bridge from before it and the one after it made the same OpenVR calls in the same order for `--fixed-hud` on a fake runtime in 31 scenarios): the stream's real output (`--stdin`) and the calibration marker's (`--calibration-marker --seconds N --allow-calibration-output`), which the binary started by hand with SteamVR running still showed with no record, are removed from the binary; every spelling is an unknown mode, exit 64 before any OpenVR call, and `--allow-calibration-output` is gone. What remains by hand: `--fixed-hud`, the product's route, which needs a running SteamVR and observed, expiring frames (opcode 6) on its stdin, and shows each tile only until its deadline; the binary itself checks no record, which is checked in Python before the one gated launch (`camera_hud` through `ObservedFrameClient`). The validation modes, the marker renderer and the read-only view record stay and show nothing. The bridge is rebuilt on the Frame before its next use. From L12's second review and the owner's answer of 2026-11-29 ("Yes, retire them (Recommended)", [scope](poc-scope.md#architecture-decisions-2026-11-07)): every command line that shows something in the headset with no one-run scope record has its headset output retired, as was done for the old still panel, so that `camera_hud` under a one-run record is the only way to show anything. Retired and refused by name before anything is launched: `replay_window --overlay` (`replay_window_overlay_retired`; `--validate-overlay` keeps the panel's transport check) and the `overlay` stage of `frame_session.sh`, the stream client's real output (`overlay_stream_real_output_retired`), the calibration marker's real output (`hud_marker_calibration_output_retired`), the fallback measurement's device run (`fallback_measure_device_run_retired`) and the marker observer's device trial (`hud_marker_observation_retired`); then the bridge's `--test-panel`. Their offline, validation and cloud uses stay. A route guard in `tests/test_scope_record.py` fails on a new literal spelling of a real-output mode, a new use of a listed bridge name, a changed number of direct calls of the listed launchers (the standard library's and the repository's own `supervise` family) in a file that names either, a new class deriving from the stream client, or a shell line that spells a mode or builds an option, each outside its lists; it misses launchers passed as values, `functools.partial`, `importlib` and names it does not list; what it does not catch is stated in [the overlay reference](reference/overlay.md#connect-order-output-and-watchdog-package-k-2026-11-04) | S, cloud | L12 |
 | L25 | Done in the cloud (#139, reviewed and merged on 2026-11-30: camera export v3, L-D5 at 100 s, L-D5 by window enabled; the helper is rebuilt on the Frame before its next use, and an unrebuilt helper is refused by name). Since 2026-11-29. The owner's decision of that day, in the coordinator's session: "Yes, add 10 s to each (Recommended)": step L-D4's bound from 30 to 40 s (in #133, with L20) and step L-D5's from 90 to 100 s, so that SteamVR's standby signal, 5 to 8 s after the headset comes off, lands inside the run. L-D5's cannot be raised without the camera export contract, which capped every run at 90 s and 900 frames: camera export v3 (`camera-export/3`) raises `max_seconds` to 100 and `max_frames` to 1000 (100 s at 10 frames a second) in the Python contract and the generated header, and changes nothing else (the layout, the header fields and the notice text stay; the contract digest moves); the helper accepts up to 100 s; `camera_hud`'s camera bound and the scope record's L-D5 bound are 100 s; `camera_recognize` and `camera_guide` keep 30 s and 300 frames. A version 2 helper is refused by a version 3 reader on its first packet (`unsupported_version`), so a Frame not rebuilt fails closed. The helper is rebuilt on the Frame before its next use | S, cloud, then device | owner decision of 2026-11-29 |
 | L26 | Done in the cloud (#145, independently reviewed three times and merged on 2026-12-01; the camera helper is rebuilt on the Frame before its next use). From the review of #143 (the watch sentence of the helper's notices, the owner's decisions of 2026-11-30): a change of notice wording moves the contract digest without moving the version, and a version 3 helper built from a checkout with other contract text was accepted by the reader. Coordinator's decision of 2026-12-01, in line with the rule that an unrebuilt helper is refused by name: fail closed on the digest. The helper's `--describe` states its contract digest (no connect, no camera, no SDK call) and every command that exports frames compares it before the export is launched; the `ready` packet's digest is the second line, checked before any frame is read. A helper that states another digest, or none (every helper built before this change), is refused `contract_digest_mismatch` with nothing launched for the export. In `camera_hud --camera` the describe is asked only after the record is checked and spent, after the watcher's own digest check and only of a helper whose file digest equals the manifest's pin; a run refused this way starts nothing else (no watcher, no bridge, no export) and its report carries the remedy `rebuild_camera_helper`. Since L12's third review (#150) a camera window (the canary, the targets, `--camera --window` for L-D4 and L-D5) whose record would be granted, checked without being spent, also asks the pinned helper's describe once before the window opens and refuses another contract digest there with the record unspent; the terminal `--camera` keeps the order above. No binary that is not the pinned one is executed in any mode; both orderings are pinned by tests. The contract version (3), the digest and every notice are unchanged. The helper's own `--hello` and `--probe-frames` are run by hand only, so for them the rebuild step stays the protection ([helper reference](reference/camera-helper.md)) | S, cloud | L25 |
-| L27 | Open since 2026-12-03, from [E110](evidence/e110.md): at the teardown check's pause the bridge's expiry hide was confirmed by the runtime's reading and by its event at the bridge's next look, within 10.1 ms of the call, no frame was presented for about 2.2 s, and the wearer said the panel "Never went blank". Step L-D3's acceptance needs the wearer to see the panel blank and nothing displayed past its deadline, so this comes before any displayed step that counts. Step (1), the analysis in the cloud, is done (2026-12-04, from the bridge's code, the fake runtime's call log and the OpenVR header): the bridge has one overlay; a take-down and an expiry's withdrawal make the same `HideOverlay` call and neither changes the texture, the alpha or a flag; nothing of ours can bring the picture back in a pause (the keepalive's show request becomes a hide); the header promises nothing about when a hide takes effect on the display or about a hidden overlay's last picture; and no run on the Frame shows the hide alone taking the picture out of view, because E109's bridge cleared the texture at each expiry about 0.65 s after a take-down, E108's destroy followed its hide at once, and since L23 nothing clears the texture at a withdrawal. In E110 the picture was the same from the first update to the pause, so a hide that left it in view would have looked like nothing happening. If that is what happens, then since L23 an expired or taken-down panel's last picture stays in the wearer's view until the next frame or the end. What is next: (2) a device observation by synthetic run, no camera, approved by the owner on 2026-12-04 ("Yes, eight pauses (Recommended)", [scope](poc-scope.md#architecture-decisions-2026-11-07)) and not yet run, under a new L-D3 record at the built commit with no code change: `camera_hud --synthetic-boxes --seconds 110 --stops 8 --stop-seconds 10`, eight pauses of about ten seconds in which the panel should be hidden for about nine, the wearer told the number and length of the pauses beforehand and calling out when the boxes go, come back, or stay with the counter stopped, and fixed questions asked at once afterwards; it also ends after eight hides and shows, the closest a synthetic run comes to E109's end (it cannot test the camera side; L23). Then (3), only if the hide is shown not to clear the view: a withdrawal that takes stale content out of the wearer's view without the runtime's hide alone and without clears between a hide and the end (for example the overlay's alpha set to zero, or a transparent picture uploaded, before the hide), as a reviewed native change with a rebuild and its own device check. The coordinator proposes no step that displays camera results before this is settled; what runs on the device is the owner's decision | M, cloud, then device | L23 |
+| L27 | Open since 2026-12-03, from [E110](evidence/e110.md): at the teardown check's pause the bridge's expiry hide was confirmed by the runtime's reading and by its event at the bridge's next look, within 10.1 ms of the call, no frame was presented for about 2.2 s, and the wearer said the panel "Never went blank". Step L-D3's acceptance needs the wearer to see the panel blank and nothing displayed past its deadline, so this comes before any displayed step that counts. Step (1), the analysis in the cloud, is done (2026-12-04, from the bridge's code, the fake runtime's call log and the OpenVR header): the bridge has one overlay; a take-down and an expiry's withdrawal make the same `HideOverlay` call and neither changes the texture, the alpha or a flag; nothing of ours can bring the picture back in a pause (the keepalive's show request becomes a hide); the header promises nothing about when a hide takes effect on the display or about a hidden overlay's last picture; and no run on the Frame shows the hide alone taking the picture out of view, because E109's bridge cleared the texture at each expiry about 0.65 s after a take-down, E108's destroy followed its hide at once, and since L23 nothing clears the texture at a withdrawal. In E110 the picture was the same from the first update to the pause, so a hide that left it in view would have looked like nothing happening. If that is what happens, then since L23 an expired or taken-down panel's last picture stays in the wearer's view until the next frame or the end. Step (2), the device observation by synthetic run, no camera, approved by the owner on 2026-12-04 ("Yes, eight pauses (Recommended)", [scope](poc-scope.md#architecture-decisions-2026-11-07)), ran on 2026-12-06, by the Frame manager's report (not yet recorded as evidence), to completion, under a new L-D3 record at the built commit with no code change: `camera_hud --synthetic-boxes --seconds 110 --stops 8 --stop-seconds 10`, planned as eight pauses of about ten seconds in which the panel was to be hidden for about nine, the wearer to be told the number and length of the pauses beforehand and to call out when the boxes went, came back, or stayed with the counter stopped, and fixed questions to be asked at once afterwards; it was also to end after eight hides and shows, the closest a synthetic run comes to E109's end (it cannot test the camera side; L23). What is next: the record of step (2) as evidence and the owner's reading of it for this row; until then the row stays open. Then (3), only if the hide is shown not to clear the view: a withdrawal that takes stale content out of the wearer's view without the runtime's hide alone and without clears between a hide and the end (for example the overlay's alpha set to zero, or a transparent picture uploaded, before the hide), as a reviewed native change with a rebuild and its own device check. The coordinator proposes no step that displays camera results before this is settled; what runs on the device is the owner's decision | M, cloud, then device | L23 |
 
 #### Lane L device steps
 
@@ -701,7 +857,7 @@ SteamVR mirror may be in the cameras' view during a run.
 | L-D1b | One scan run through the guided window, out of gate as E100: `camera_guide --script scan`, left camera, 5 fps, 30 s, both detectors, the bottle held upright and still, straight ahead at about 0.5 m. After E101 the scan runs without the armed watch, since a wearer keeping still might be read as idle; the watcher runs beside it by itself, observing only, to answer that. Approved by the owner on 2026-11-20 ("Yes, approve it (Recommended)") and for SteamOS 0.5.10 on 2026-11-24, after two probes ([E102](evidence/e102.md)). Ran on 2026-11-24 ([E103](evidence/e103.md)): 150 frames, passthrough unchanged, processing p95 76 ms with both detectors; the bottle found on the 90 and 270 axis only (26 of 75 for each detector, none at 180), 7 of 7 through the centre half at 90 for both. The image is a quarter turn from upright, which explains E100. The watcher did not run beside it: the owner clicked Start before the operator's word | the bottle found by at least one detector through at least one window, with the axis and the median box that give L-D1's `--region` and `--rotation`; processing p95 within 200 ms with both detectors, or the scan repeated with one; passthrough unchanged. No coverage figure and no G7 verdict come from a scan | L14, L-D1a, approval |
 | L-D2 | Restated for the box panel on 2026-11-26 (lane B, item B6; the owner: "Yes, full panel size, seated (Recommended)"). G8, coexistence and the canary: the bridge shows the public seed fixture with horses (a class absent from the room) at the box panel's position and size (0.9 m wide at 0.75 m, the middle of the view, about 62 degrees wide, opaque), updated at 5 Hz for at least 120 s, during one `camera_recognize` run through the region and rotation the displayed runs use; the wearer is seated; a printed copy held in view for the last 10 s as the positive control. No camera-derived output is shown. Since 2026-11-28 it runs under a one-run record with a notice and through the guided window (L20, L21), for at least 130 s. The still panel driver takes the box layout since #119 (B6a): `--layout head-fixed-box-panel-v1` | no horse while only the panel shows it; the print detected at least once; at least 600 acknowledged updates, no freeze; "no freeze" (the panel's own picture) is judged in the picture report by `updates.acknowledged_presented` at least 600, `updates.acknowledged_refused` 0 and `updates.unacknowledged` 0, and the wearer's Yes to the window's question "Was the picture of horses solid, hiding the room behind it?" (`final_answers.picture_solid` in the report's window block); updates the sender replaced (`updates.replaced`) are allowed within that margin and reported with the result, beside `updates.requested`, the scheduled count (650 for the documented 130 s run) (the owner, 2026-12-03, asked "Asked again, corrected: the canary's "no freeze" is about the panel's own picture (horses, 5 updates a second), not the passthrough, which stays a separate condition. The 130 s run schedules 650 updates and the row asks for at least 600. How should "no freeze" be judged?", answered "At least 600 of 650 (Recommended)": "At least 600 updates presented, none refused or unacknowledged by the bridge, and the wearer's Yes to "Was the picture of horses solid, hiding the room behind it?". A few late updates the sender replaced are allowed; that margin is why the run is 130 s. No code change."). The picture report's `complete` and the command's exit code are stricter than this reading (every scheduled update presented and none replaced): a canary run with some updates replaced but at least 600 presented and none refused or unacknowledged reports `complete: false` and exits 1, which alone does not fail "no freeze"; both are reported with the result. `complete: false` can also signal an unclean bridge end, which fails the row's "both cleanups clean", or a run that did not end on its bound, which the counts above judge; the canary by window takes no stops, so no stop can make it false; camera p95 within 200 ms with the bridge running; both cleanups clean. Measured for this scene and panel only | L1, decisions 6 and 7, L-D1, B6a, approval |
 | L-D3 | Restated for the box panel on 2026-11-26 (lane B, item B6; the owner: "Yes, accept them (Recommended)"). G9, real-output expiry and soak, no camera: `camera_hud --synthetic-boxes` on the rebuilt bridge under one scope record that names the box panel; the five named boxes of the orientation scene at 5 Hz for at least 75 s with three stops | at least 375 acknowledged updates at 512x512; each stop gives a `frame_expired` record with the hide called within one 20 ms poll of the deadline and returned within 250 ms after it (row G9's bound; this row's earlier "1,000 ms plus one poll" was the wording G9 replaced on 2026-11-16) and the wearer sees the panel blank; the wearer confirms that the largest box is at the top left and wider than tall, that the room is visible between the boxes, and that the centre's counter advances after the first stop; nothing displayed past its deadline; passthrough normal during the run and for the watch after the run (10 s since 2026-11-28, 30 s on the first run of each displayed step; the next run of each displayed step, the synthetic boxes L-D3 and the first boxes L-D4 included, keeps 30 s once more and later runs of a step take 10 s after a clean run of it: the owner, 2026-12-02, [scope](poc-scope.md#architecture-decisions-2026-11-07)) | L7, L9, L10, L12, B5, approval |
-| L-D4 | Restated for the box panel on 2026-11-26 (lane B, item B6; the owner: "Yes, accept them (Recommended)"). First displayed boxes: `camera_hud --camera` on the box panel, at most 40 s (30 s until the owner's decision of 2026-11-29), on the bottle, through the region and with the alignment that B4's step measured (since 2026-11-28; before, L-D1's region with the neutral alignment), turned 90, and the presence watch armed, as every camera display has it; the wearer turns away at least three times; the headset removed once at the end. A separate entry; it does not count as G10 | the bottle boxed and named; the box gone within about 2 s of each turn-away by the wearer and `frame_expired`; on removal the run ends `presence_ended` and the panel is hidden within 250 ms of SteamVR's signal, or was already blank at it (`end.tile_already_down`; the owner on 2026-11-28, "Blank already counts (Recommended)": the signal comes 5 to 8 s after removal and a box lives about 1 s, so the hide is timed only if something was still shown); where the box sits relative to the bottle is noted, not judged (B4's alignment is already applied since 2026-11-28; the judging is L-D5's five positions); p95s within 200 ms | L-D1 to L-D3, B4, L4, L9, L10, L12, B5, approval |
+| L-D4 | Restated for the box panel on 2026-11-26 (lane B, item B6; the owner: "Yes, accept them (Recommended)"). First displayed boxes: `camera_hud --camera` on the box panel, at most 40 s (30 s until the owner's decision of 2026-11-29), on the bottle, through the region and with the alignment that B4's step measured (since 2026-11-28; before, L-D1's region with the neutral alignment), turned 90, and the presence watch armed, as every camera display has it; the wearer turns away at least three times; the headset removed once at the end. A separate entry; it does not count as G10 | the bottle boxed and named; the box gone within about 2 s of each turn-away, by the wearer and the label's shown intervals against the turn-away cues (an interval that ends later than the bound after its cue leaves the clause to the wearer's answer); on removal the run ends `presence_ended` and the panel is hidden within 250 ms of SteamVR's signal, or was already blank at it (`end.tile_already_down`; the owner on 2026-11-28, "Blank already counts (Recommended)": the signal comes 5 to 8 s after removal and a box lives about 1 s, so the hide is timed only if something was still shown); where the box sits relative to the bottle is noted, not judged (B4's alignment is already applied since 2026-11-28; the judging is L-D5's five positions); p95s within 200 ms | L-D1 to L-D3, B4, L4, L9, L10, L12, B5, approval |
 | L-D5 | Restated for the box panel on 2026-11-26 (lane B, item B6; the owner: "Yes, accept them (Recommended)"). G10, the 60-second acceptance with boxes (formerly F7 and WP12): `camera_hud --camera` on the box panel, run from the headset window only (`--window --step L-D5`; a terminal run or a run on the strip does not count: the owner, 2026-12-02, "Yes, window and box panel (Recommended)", [scope](poc-scope.md#architecture-decisions-2026-11-07)), 100 s bound (90 s until the owner's decision of 2026-11-29, item L25, so that SteamVR's standby signal lands inside the run), the bottle within 1 m in the region of view, with the alignment the wearer set in B4's step; with the head still the bottle is held at five cued positions (centre, left, right, up, down), then taken out of view for 5 s and back; the headset removed at the end. No claim is made during head turns | the bottle boxed and named for at least 90% of a contiguous 60 s window, no gap over 2 s, and the wearer agrees; at each of the five positions the wearer says on (the bottle's middle inside the box), touching (the box overlaps the bottle, its middle outside) or off (no overlap), and the result is on at the centre and on or touching at the other four; the box gone within the expiry, about 1 s, when the bottle leaves view, and the panel hidden on removal; capture-to-display p95 at most 400 ms; input age at most 1,000 ms, the maximum over the window (the owner, 2026-12-02, [scope](poc-scope.md#architecture-decisions-2026-11-07)); passthrough and tracking normal during the run and for the watch after the run (10 s since 2026-11-28, 30 s on the first run of each displayed step; the next run of each displayed step, the synthetic boxes L-D3 and the first boxes L-D4 included, keeps 30 s once more and later runs of a step take 10 s after a clean run of it: the owner, 2026-12-02, [scope](poc-scope.md#architecture-decisions-2026-11-07)); clean shutdown; green input aborts (G2) | L-D4, B4, approval |
 
 The red LED is a code property (no software path touches it), not a wearer
@@ -920,11 +1076,11 @@ moves in steps.
 
 ### Engineering assessment work order (lane T, adopted 2026-12-03)
 
-Five improvements from the draft engineering assessment of 2026-12-02 (pull
-request #155, `docs/history/2026-12-02-engineering-assessment.md` on its
-branch). The coordinator listed the assessment's items 1, 3, 4, 5 and 6 and
-gave an order (5 first, then 1, then 3, 4 and 6); the owner answered, in the
-coordinator's session on 2026-12-03: "Do all of them in your prio". The
+Five improvements from the engineering assessment of 2026-12-02 ([dated
+record](history/2026-12-02-engineering-assessment.md), merged in #155). The
+coordinator listed the assessment's items 1, 3, 4, 5 and 6 and gave an order
+(5 first, then 1, then 3, 4 and 6); the owner answered, in the coordinator's
+session on 2026-12-03: "Do all of them in your prio". The
 assessment's item 7 was done in #156; its item 2 goes into the evidence
 write-up. Cloud items only: none touches a gate, a notice, a contract or a
 device procedure, and none changes the teardown check's pinned commit. One
@@ -1303,7 +1459,7 @@ as a numbered evidence entry, distinct from cloud checks and CI results.
 | G7. presence stop and coverage (camera) | Step L-D1, no display of camera results: a bounded recognition run through the guided window ends by itself, `presence_ended` with reason `standby` from the armed presence watch or `headset_removed` or `standby` from the helper, at most 10 s after the wearer's "I am taking it off now" click (made just before the headset comes off, with about 17 s of the run left, so a run that only ends on its bound fails; a click made after SteamVR's signal is not a removal); the helper's end record at most 1.0 s after SteamVR's signal with at most 5 frames received after it; the watch armed and not lost; the bottle, within 1 m, detected in at least 80% of the in-view 1-second windows; inference and processing p95 at most 200 ms; passthrough unchanged during the run and for 30 s after the headset is back on | Met on 2026-11-28 by the removal run ([E106](evidence/e106.md), a device report) and accepted by the owner that day ("Yes, G7 is met (Recommended)"): `presence_ended` with `standby` from the armed watch, the signal 7.8 s after the click, the helper's end 19.6 ms and 0 frames after the signal, the watch not lost, the bottle in 11 of 13 windows (0.846), p95 35.2 and 43.1 ms, passthrough unchanged. Recorded with it as unproven: detection at a true 1 m (the far hold was about arm's length) and the presence stop on the displayed path. No gate opens by this row alone. Before it: the positions run of that day ([E105](evidence/e105.md)) settled the camera's turn at 90 and showed the first region off the wearer's centre, so the removal run used the region moved to the centre hold (`0.30,0.43,0.80,0.93`). The scan of 2026-11-24 ([E103](evidence/e103.md)) found the bottle once the image was turned a quarter turn, and the watcher received SteamVR's standby event alone ([E101](evidence/e101.md)); neither is a G7 run. Not met on the first run ([E100](evidence/e100.md), 2026-11-19, a device report): the guided window worked and passthrough was unchanged, but the bottle was detected in none of 150 frames, and the run ended on its frame bound 13.3 s after the click, not on a presence stop (SteamVR logged standby 7.0 s after the click and frames kept arriving for the 6.3 s left). L14 and L16 come before a re-run, which is a new approval; the timing was restated on 2026-11-20 with L16 (the owner: "Yes, accept it (Recommended)"), replacing the frame-gap stop's "at most 3.0 s after the last frame the helper received"; the 1.0 s and 5 frames are first estimates to be brought back if the Frame's helper needs longer to stop. Before it, the proof of concept ([E99](evidence/e099.md)) did not exercise removal and did not detect the bottle at distance. The limits were revised by the owner on 2026-11-19 ("Yes, accept them (Recommended)"): the first wording timed the stop from a key press made once the headset was off, which a wearer without a keyboard could not give |
 | G8. coexistence and no feedback (camera) | Restated for the box panel (owner, 2026-11-26, item B6: "Yes, full panel size, seated (Recommended)"). Step L-D2: with the bridge showing a public seed image of horses at the box panel's position and size (0.9 m wide at 0.75 m in the middle of the view, about 62 degrees wide, opaque; the wearer seated), updated at 5 Hz for at least 120 s (at least 600 acknowledged updates, no freeze; "no freeze" (the panel's own picture) is judged in the picture report by `updates.acknowledged_presented` at least 600, `updates.acknowledged_refused` 0 and `updates.unacknowledged` 0, and the wearer's Yes to the window's question "Was the picture of horses solid, hiding the room behind it?" (`final_answers.picture_solid` in the report's window block); updates the sender replaced (`updates.replaced`) are allowed within that margin and reported with the result, beside `updates.requested`, the scheduled count (650 for the documented 130 s run) (the owner, 2026-12-03, asked "Asked again, corrected: the canary's "no freeze" is about the panel's own picture (horses, 5 updates a second), not the passthrough, which stays a separate condition. The 130 s run schedules 650 updates and the row asks for at least 600. How should "no freeze" be judged?", answered "At least 600 of 650 (Recommended)": "At least 600 updates presented, none refused or unacknowledged by the bridge, and the wearer's Yes to "Was the picture of horses solid, hiding the room behind it?". A few late updates the sender replaced are allowed; that margin is why the run is 130 s. No code change."). The picture report's `complete` and the command's exit code are stricter than this reading (every scheduled update presented and none replaced): a canary run with some updates replaced but at least 600 presented and none refused or unacknowledged reports `complete: false` and exits 1, which alone does not fail "no freeze"; both are reported with the result. `complete: false` can also signal an unclean bridge end, which fails the row's "both cleanups clean", or a run that did not end on its bound, which the counts above judge; the canary by window takes no stops, so no stop can make it false), one bounded camera run without display (`camera_guide`'s worker beside the picture in the headset window, which runs `camera_recognize`'s recognition) reports no `horse` while only the panel shows it and at least one `horse` when a printed copy is held in view (the positive control); camera inference p95 at most 200 ms with the bridge running; both cleanups clean; passthrough unchanged around the picture; no screen showing the Frame's output in the cameras' view | Not run. That the camera images the room before compositing is the 2026-11-09 review's statement, not device evidence; a pass holds for the scene and panel tested. The still panel driver can show the box panel's geometry since #119 (B6a), in cloud checks only |
 | G9. real-output expiry and soak | Restated for the box panel (owner, 2026-11-26, item B6: "Yes, accept them (Recommended)"). It counts only on the box panel: a run on the strip does not count for it (the owner, 2026-12-02, [scope](poc-scope.md#architecture-decisions-2026-11-07)). Step L-D3, no camera: the synthetic boxes (`camera_hud --synthetic-boxes`) through the `--fixed-hud` bridge on the box panel at 5 Hz for at least 75 s (at least 375 acknowledged updates at 512x512); the wearer confirms that the largest box is at the top left and wider than tall (the panel is the right way up), that the room is visible between the boxes (the panel is see-through), and that the centre's counter advances after the first stop; at each of three stops a `frame_expired` record whose hide was called within one 20 ms poll of the deadline (1,000 ms after the last frame's observation) and whose `hide_returned_ns` is within 250 ms after the deadline, `hide_ok` true and the runtime reporting the panel not visible, and the wearer sees the panel gone; nothing displayed past its deadline; cleanup clean; passthrough and tracking normal during the run and for the watch after the run (10 s since 2026-11-28, 30 s on the first run of each displayed step; the next run of each displayed step, the synthetic boxes L-D3 and the first boxes L-D4 included, keeps 30 s once more and later runs of a step take 10 s after a clean run of it: the owner, 2026-12-02, [scope](poc-scope.md#architecture-decisions-2026-11-07)) | Not run. The mode has met only a fake runtime in tests (#81; on the box panel #107 and #116). The bound was revised by the owner on 2026-11-16 ("Yes, use 1.25 s (Recommended)"): the first wording, hide returned within 1,000 ms plus one poll, measured 1,007 to 1,015 ms on a fake runtime whose calls cost nothing, so a working headset would have failed it |
-| G10. combined camera HUD | Restated for the box panel (owner, 2026-11-26, item B6: "Yes, accept them (Recommended)"). It counts only on the box panel and, for L-D5, only when run from the headset window (the owner, 2026-12-02, [scope](poc-scope.md#architecture-decisions-2026-11-07)). The [60-second POC acceptance](poc-scope.md#acceptance) on the camera route with boxes, step L-D5 after a first-boxes run (L-D4) and the alignment step (B4): the bottle, within 1 m in the region of view, boxed and named for at least 90% of a contiguous 60 s window with no gap over 2 s, and the wearer agrees; with the head still, at each of five cued positions (centre, left, right, up, down) the wearer says whether the box is on the bottle (its middle inside the box), touching it (overlapping, its middle outside) or off it, and the result is on at the centre and on or touching at the other four; the box gone within the expiry when the bottle leaves view and the panel hidden on headset removal, by `frame_expired`, the presence watch and the wearer; nothing displayed past its deadline; input age at most 1,000 ms, the maximum over the 60 s window (no box shown from a camera frame older than one second; the owner, 2026-12-02, "Yes, the maximum (Recommended)", [scope](poc-scope.md#architecture-decisions-2026-11-07)); inference and processing p95 at most 200 ms and capture-to-display p95 at most 400 ms; passthrough and tracking normal during the run and for the watch after the run (10 s since 2026-11-28, 30 s on the first run of each displayed step; the next run of each displayed step, the synthetic boxes L-D3 and the first boxes L-D4 included, keeps 30 s once more and later runs of a step take 10 s after a clean run of it: the owner, 2026-12-02, [scope](poc-scope.md#architecture-decisions-2026-11-07)); clean shutdown with truthful helper, supervisor, worker, watcher and bridge reports; green input aborts the run (G2). No claim is made during head turns | Not run |
+| G10. combined camera HUD | Restated for the box panel (owner, 2026-11-26, item B6: "Yes, accept them (Recommended)"). It counts only on the box panel and, for L-D5, only when run from the headset window (the owner, 2026-12-02, [scope](poc-scope.md#architecture-decisions-2026-11-07)). The [60-second POC acceptance](poc-scope.md#acceptance) on the camera route with boxes, step L-D5 after a first-boxes run (L-D4) and the alignment step (B4): the bottle, within 1 m in the region of view, boxed and named for at least 90% of a contiguous 60 s window with no gap over 2 s, and the wearer agrees; with the head still, at each of five cued positions (centre, left, right, up, down) the wearer says whether the box is on the bottle (its middle inside the box), touching it (overlapping, its middle outside) or off it, and the result is on at the centre and on or touching at the other four; the box gone within the expiry when the bottle leaves view and the panel hidden on headset removal, by the label's shown intervals against the out-of-view cue (an interval that ends later than the bound after its cue leaves the clause to the wearer's answer), the presence watch and the wearer; nothing displayed past its deadline; input age at most 1,000 ms, the maximum over the 60 s window (no box shown from a camera frame older than one second; the owner, 2026-12-02, "Yes, the maximum (Recommended)", [scope](poc-scope.md#architecture-decisions-2026-11-07)); inference and processing p95 at most 200 ms and capture-to-display p95 at most 400 ms; passthrough and tracking normal during the run and for the watch after the run (10 s since 2026-11-28, 30 s on the first run of each displayed step; the next run of each displayed step, the synthetic boxes L-D3 and the first boxes L-D4 included, keeps 30 s once more and later runs of a step take 10 s after a clean run of it: the owner, 2026-12-02, [scope](poc-scope.md#architecture-decisions-2026-11-07)); clean shutdown with truthful helper, supervisor, worker, watcher and bridge reports; green input aborts the run (G2). No claim is made during head turns | Not run |
 
 [`sightcircuit/gates.py`](../sightcircuit/gates.py) is the code's single gate
 table, and since work-order item L10 (its reviewed edit 1) it has four gates.
