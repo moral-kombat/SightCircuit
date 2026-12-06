@@ -1475,10 +1475,17 @@ to stop, because a display cut short does not reach the row's 600
 acknowledged updates.
 
 The camera run's region and rotation are the ones the displayed runs use
-(row L-D2). B4 does not set a region: its region is an input too, which the
-solver echoes (`given.region`). The coordinator names one region for a
-sitting's camera steps (the canary, B4, L-D4 and L-D5) on the step card, and
-the canary's command takes that one, turned 90. The worked example below
+(row L-D2). B4 takes the camera steps' region as an input too, which the
+solver echoes in its `given` solution (`given.region`), the one the
+documented procedure stages from; the solver also measures the panel's
+footprint in the camera's picture and gives a `clipped` solution for it
+(`footprint`, `clipped`), which the procedure uses only for reading where
+the panel lies. The coordinator names one region for a sitting's camera
+steps (the canary, B4, L-D4 and L-D5) on the step card, and the canary's
+command takes that one, turned 90. This is the documented procedure
+([which solution stages L-D4](#which-solution-stages-l-d4)); which of the
+solver's two solutions rows L-D4 and L-D5 name is put to the owner as
+decision 12 of [stable version 1](../live-capture.md#stable-version-1). The worked example below
 uses the same value as B4, L-D4 and L-D5, `0.07,0.33,0.93,0.97`; like
 theirs, it is a parameter of the example, not a finding:
 
