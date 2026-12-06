@@ -1,21 +1,32 @@
 # SightCircuit engineering assessment
 
+> Dated record. It preserves an engineering assessment of revision `4daa084`,
+> cross-checked at `e4fd035`; its times, links and status describe that date.
+> Nothing here is a device result, opens a gate or authorizes a device step.
+> Items 1, 3, 4, 5 and 6 became
+> [lane T of the work order](../live-capture.md#engineering-assessment-work-order-lane-t-adopted-2026-12-03),
+> item 7 was done in #156 and item 2 goes into the evidence write-up; the work
+> order holds their state. The teardown check it mentions ran on 2026-12-03
+> ([E110](../evidence/e110.md)).
+
 **2 December 2026 · Reviewed revision [`4daa084`][baseline] · Publication cross-check [`e4fd035`][publication]**
 
-SightCircuit has drawn camera-derived boxes on a Steam Frame. The next engineering question is whether the panel can come down and leave SteamVR healthy. In the November 28 diagnostic, the wearer saw a box overlap the bottle above its actual position. The application exited successfully, then the compositor crashed at disconnect. The cause is unresolved. For developer feedback, the clearest opportunity is the replay job. The reviewed x86 run took 37m50s, including two consecutive test runs in different environments. [Headset report E109][e109] · [x86 replay job][x86]
+SightCircuit has drawn camera-derived boxes on a Steam Frame. The next engineering question is whether the panel can come down and leave SteamVR healthy. In the November 28 diagnostic, the wearer saw a box overlap the bottle above its actual position. The application exited successfully, then the compositor crashed at disconnect. The cause is unresolved. For developer feedback, the clearest opportunity is the replay job. The reviewed revision's x86 replay job took 37m50s, including two consecutive test runs in different environments. [Headset report E109][e109] · [x86 replay job][x86]
 
 ## From a camera frame to the wearer's view
 
 | Boundary | What the tests or device demonstrated | What could still fail |
 | --- | --- | --- |
-| Left SDK camera → helper → Python | The helper supplies bounded, timestamped frames. The displayed path checks the one-run record and arms the presence watcher before starting the helper or bridge. In the recognition-only removal run, the helper ended 19.6 ms after SteamVR's standby signal, with zero more frames received. | SteamVR took 7.8 s from the wearer's removal cue to the signal. The displayed diagnostic ended on its time limit, leaving removal during display unproven. [Command and startup order][command] · [Removal run E106][e106] |
+| Left SDK camera → helper → Python | The helper supplies bounded, timestamped frames. The displayed path checks the one-run record and arms the presence watcher before starting the helper or bridge. In the recognition-only removal run, the helper ended 19.6 ms after SteamVR's standby signal, with zero more frames received. | SteamVR's signal came 7.8 s after the wearer's removal click, 5.1 s after the headset went idle. The displayed diagnostic ended on its time limit, leaving removal during display unproven. [Command and startup order][command] · [Removal run E106][e106] |
 | Frame → detector → mapped box | The stage applies the selected region, rotation and alignment. The replay and public seed tests exercise conversion, inference and label mapping on repeatable inputs. E106 found the bottle in 11 of 13 one-second windows. | A label can be right while its box is misplaced. E109 used an estimated region and neutral alignment. One wearer at one distance tells us little about placement elsewhere or accuracy on other objects. [Stage implementation][stage] · [Seed evaluation][seed] · [E109][e109] |
 | Mapped box → overlay bridge → SteamVR | Each update carries its observation time and expiry. The native bridge and fake runtime exercise presentation, hide and shutdown. The E109 report counted 95 presented frames with boxes and a 179.3 ms p95 from acquisition to the bridge's present-call return. | The wearer noticed lag. Physical display latency remains unmeasured. In E108, the real runtime still reported the overlay visible immediately after a successful hide. The synchronous fake had hidden it immediately. [Client protocol][protocol] · [Synthetic run E108][e108] · [E109][e109] |
 | Shutdown → platform recovery | E108 ended with an application error and the compositor survived. E109 reported successful application cleanup and SteamVR restarted. The paired observations show why both outcomes matter. | The paced retirement fix has passed cloud checks. Its effect on the physical compositor still needs device evidence. [E108][e108] · [E109 crash timeline][crash] · [Teardown work item][teardown] |
 
+E106, E108 and E109 are headset results reported by the Frame project manager; nothing in them was verified from the cloud.
+
 **Architecture judgment.** Keep the head-fixed panel as the first acceptance target. The head-fixed panel gives the team a measurable first target with a stationary head. Its acceptance run asks the wearer to judge five bottle positions and requires coverage across a contiguous 60 seconds. Rotation compensation then adds capture-time head pose and tracking-space placement. Calibrated projection is conditional. Revisit it if measured placement error warrants camera calibration and stereo depth, and the owner settles permission to use calibration data. The stationary-head measurements give the team the evidence for that decision. The mirror input remains a diagnostic and the edge strip is a fallback. [Adopted design][levels] · [Acceptance rows][gates]
 
-**Device status at publication.** The current work order records G7 (recognition-only removal and coverage) as accepted. G8 (camera/display coexistence), G9 (expiry and sustained display) and G10 (combined camera display) remain open. The owner reopened one 30-second synthetic teardown check, with the camera off. Other displayed steps and camera runs remain on hold. The work-order introduction now states this clearly. The README still says box work has yet to start, and the architecture guide still presents the mirror as the working live input. [Current work order][current] · [README][readme] · [Architecture guide][architecture]
+**Device status at publication.** The current work order records G7 (recognition-only removal and coverage) as accepted. G8 (camera/display coexistence), G9 (expiry and sustained display) and G10 (combined camera display) remain open. The owner reopened one 30-second synthetic teardown check, with the camera off. Other displayed steps and camera runs remain on hold. The work-order introduction now states this clearly. The README still says box work has yet to start, and the architecture guide's camera section still presents the mirror as the working live input, though its generated progress summary names the SDK camera. [Current work order][current] · [README][readme] · [Architecture guide][architecture]
 
 ## From a local change to acceptance
 

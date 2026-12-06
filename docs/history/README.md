@@ -11,13 +11,13 @@ For today's work, use [current work and acceptance](../live-capture.md),
 
 | Topic | Readable entry | Preserved detail |
 | --- | --- | --- |
-| Architecture, test methodology and developer workflow | [Engineering assessment, 2 December 2026](2026-12-02-engineering-assessment.md) | Camera-to-display evidence, measured CI times and seven improvements with verification criteria |
 | Architecture and implementation review | [Design-review summary](../design-review.md) | [Full dated review and progress notes](2026-11-07-design-review.md) |
 | Failed marker run and cleanup analysis | [Lifecycle-review summary](../lifecycle-review.md) | [Full recovered analysis](2026-11-07-lifecycle-review.md) |
 | Experimental capture source review | [Capture-review summary](../capture-reference-review.md) | [Full pinned source analysis](2026-11-07-capture-reference-review.md) |
 | Camera interfaces and community research | [Maintained camera reference](../steam-frame-camera.md) | [Original research and later additions](2026-11-07-camera-research.md) |
 | Architecture council and decision memo | [Accepted decisions](../poc-scope.md#architecture-decisions-2026-11-07) | [Dated memo, three code reviews and resolutions](2026-11-07-architecture-council.md) |
 | Arcturus camera SDK and the input phases | [Vendored SDK headers and terms](../../third_party/arcturus-camera-sdk/README.md) | [Dated review, design panel and owner decisions](2026-11-09-arcturus-sdk-input-review.md) |
+| Architecture, tests and developer workflow | [Lane T of the current work order](../live-capture.md#engineering-assessment-work-order-lane-t-adopted-2026-12-03) | [Dated assessment, 2 December 2026](2026-12-02-engineering-assessment.md): camera-to-display evidence, measured CI times and seven improvements |
 
 ## Earlier plans and handoffs
 
