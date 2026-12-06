@@ -6,6 +6,7 @@ import copy
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -287,6 +288,31 @@ class EvidenceGenerationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "evidence catalog"):
                     generate_status.generated_files(self.root)
                 self.assertEqual((self.root / "docs/status.md").read_bytes(), before)
+
+
+class SummaryAgainstTheReviewedRowsTests(unittest.TestCase):
+    """The status summary's fixed sentences against this checkout's reviewed sources (2026-12-06).
+
+    From 2026-11-28 to 2026-12-06 the summary said nothing camera-derived had been displayed, while the reviewed
+    row of the camera label display said from E109's registration (#136) that it had been shown on the Frame. The
+    reviewed capability rows in ``docs/status-data.json`` are what this reads: they are the reviewed statement of
+    what was shown, which an evidence title is not.
+    """
+
+    ROOT = Path(__file__).resolve().parents[1]
+    DENIALS = re.compile(r"nothing camera-derived|not (yet )?been (displayed|shown)|never (been )?(displayed|shown)",
+                         re.IGNORECASE)
+
+    def test_the_summary_does_not_deny_a_display_that_a_reviewed_row_records(self):
+        data, entries = generate_status.load_sources(self.ROOT)
+        summary = generate_status.render_status(data, entries).split("\n## Capability matrix", 1)[0]
+        shown = [row["capability"] for row in data["capabilities"] if row["state"].startswith("Shown on Frame")]
+        # The camera label display was shown on the Frame (E109); that stays history, so a reviewed row says it.
+        self.assertIn("Camera label display (`camera_hud`)", shown)
+        denial = self.DENIALS.search(" ".join(summary.split()))
+        self.assertIsNone(denial, f"the summary denies a display that the reviewed rows record ({shown}): "
+                                  f"{denial and denial.group(0)!r}")
+        self.assertIn("[E109](evidence/e109.md)", summary)  # And it names the run that showed it.
 
 
 if __name__ == "__main__":
