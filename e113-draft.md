@@ -7,7 +7,9 @@ the probe 13:17:58 to 13:18:01, the recognition check 13:21:04 to 13:21:14, the
 owner's last answer about 13:22:05, the state after them 13:23:27 to 13:23:51),
 recorded by the coordinator from the Frame project manager's reports of that
 day: the preparation, the two openings of the Arcturus application, the two
-checks, and the state right after them. Nothing in this record was verified from
+checks, and the state right after them. The Frame manager checked the
+published entry against its records on 2026-12-06; its corrections are marked
+"corrected after publication". Nothing in this record was verified from
 the cloud: what the software reported is the runs' saved output and logs as the
 Frame manager relayed them, what the owner said is their answers as the Frame
 manager wrote them down, and the readings under "Compared with 2026-11-28" and
@@ -276,8 +278,15 @@ As reported, and once each:
 - That a later update of the application leaves the provider up.
 - The white camera LED's times: no log line and no eye saw them. The red LED
   was not seen either; the controls record `red_recording_led_enabled` 0 and
-  the probe's final record has `led_written` false; the check's report has
-  no such field.
+  the probe's final record has `led_written` false. The check's report
+  embeds the helper's own records under `capture.diagnostics.lines`: its
+  final record (mode `export_frames`) has `led_written` false and
+  `controls_written` false, and its two controls records, at start and end,
+  have `red_recording_led_enabled` 0 and the digest
+  `273bb3fdcc2205ad9c5ebdaf17d4db69d9e8e168a0102b516a06465fbeb67f22` both
+  times, the same digest as the probe's (corrected after publication, by the
+  Frame manager's check of the published entry: the entry had "the check's
+  report has no such field").
 - Whether the heat (88 to 97 °C, three fan warnings) affected anything.
 - How long the provider stays up: it is one sitting's reading.
 - What the journal lines around the camera runs mean: no one has read them
@@ -290,8 +299,13 @@ The coordinator reads this as route step 4's first case in
 [Stable version 1](../live-capture.md#stable-version-1): "both end as the card
 expects: the camera steps of the acceptance sitting may go on its card
 (decision 3)". The provider came back when the owner opened and closed the
-application (by their words they pressed nothing about the camera service, so
-not by the re-install they had chosen; see [E111](e111.md)). The two checks ran
+application (the owner's two answers conflict, "Re-installed camera service"
+at 12:28:47 and "Opened it and closed it only" at 12:40:43; by the later
+answer they pressed nothing about the camera service, so not by the
+re-install they had chosen, and the 1.4 s between the application's start and
+the service's stop is the journal's support; corrected after publication, by
+the Frame manager's check of the published entry: the entry had "by their
+words they pressed nothing"; see [E111](e111.md)). The two checks ran
 again after that, each on the owner's word, after the owner had confirmed at
 12:57 that they may follow in this sitting, as the second case asks before any
 camera step is proposed. The report gives one confirmation of Developer camera
