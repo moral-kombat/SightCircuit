@@ -9,11 +9,15 @@ independent reader's verdicts on five of its claims, and the Frame manager's
 record of the owner's two openings of the Arcturus application on
 2026-12-06. The Frame manager checked the published entry against its
 records on 2026-12-06; its corrections are marked "corrected after
-publication". Nothing in this record was verified from the cloud. No run of
-SightCircuit is part of it; the camera checks that followed are
-[E113](e113.md), an entry added in the same change. It matters because the
-camera helper connects to the camera provider's socket: with the socket
-absent, no camera step can run.
+publication". An independent reader then asked about one sentence of the
+published entry, and the Frame manager answered from the journal the same day
+with one narrowing, three added facts and a correction of its own count of
+lines; those changes are marked "after publication, by" (or "from") "the Frame
+manager's answer to an independent reader's question". Nothing in this record
+was verified from the cloud. No run of SightCircuit is part of it; the camera
+checks that followed are [E113](e113.md), an entry added in the same change.
+It matters because the camera helper connects to the camera provider's
+socket: with the socket absent, no camera step can run.
 
 ## Words
 
@@ -320,15 +324,55 @@ manager gave them to it:
    requested nothing and holds no lease, although the headset was put on; the
    bundle carries another version": **holds with caveats.** Why it stayed
    idle is not in the logs; the two version ids differ but carry no order.
-   Corrected wording: the service logged no line of its own and no provider
-   or lease line; five lines name its pid 3390 in the second 12-03 19:14:16:
-   vrclient_CameraSwitch "startup with PID=3390" (19:14:16.458), three of
-   vrserver (.472, .476, .476) and vrcompositor's "External connection from …
-   CameraControl 3390" (.742); none after that until the stop of 12-06
-   12:25:09 (corrected after publication, by the Frame manager's check of the
-   published entry: the entry had "two lines of 12-03 19:14:16 from other
-   identifiers name its pid", the Frame manager's earlier wording); and its
-   SteamVR client log has lines in this boot.
+   Corrected wording: the service logged no line under its own identifier or
+   pid before its stop (narrowed after publication, by the Frame manager's
+   answer to an independent reader's question: the entry had "no line of its
+   own") and no provider or lease line. The vrclient_CameraSwitch line
+   below is the service's own SteamVR client log: its words come from inside
+   the service's process and reached the journal through the SteamVR log
+   forwarder (process 1980), under another identifier and process id. Seven
+   lines name its pid 3390 in the second 12-03 19:14:16 (corrected after
+   publication, by the Frame manager's answer to an independent reader's
+   question, which corrects the Frame manager's own correction from its check
+   of the published entry: the entry first had "two lines of 12-03 19:14:16
+   from other identifiers name its pid", the Frame manager's earlier wording,
+   which that check corrected to "five lines" with "three of vrserver (.472,
+   .476, .476)"; the Frame manager and its checker had missed two of
+   vrserver's, where the pid stands at the end of the line after the
+   program's path); with the journal's times, "…" standing for the service's
+   program path, which the Frame manager leaves out: vrclient_CameraSwitch
+   "CameraSwitch 2.19.5 startup with PID=3390, …" (19:14:16.457910); five of
+   vrserver (.472 three times, .476 twice): "New Connect message from …
+   (VRApplication_Overlay) (Args: --background) 3390" (19:14:16.472107),
+   "Creating Builtin AppInfo for … (VRApplication_Overlay). , , 3390"
+   (19:14:16.472113), "AppInfoManager.ProcessConnected BEGIN 3390 … 2
+   system.generated.cameracontrol" (19:14:16.472117), "SetApplicationPid
+   appkey=system.generated.cameracontrol pid=3390, external transition"
+   (19:14:16.475684) and "SetApplicationPid: Setting app
+   system.generated.cameracontrol PID to 3390" (19:14:16.475699); and
+   vrcompositor "External connection from … 3390" (19:14:16.741903). None
+   after that until the stop of 12-06 12:25:09 (added after publication, by
+   the Frame manager's check of the published entry); the next are six at the
+   stop, 12-06 12:25:09.110 to 12:25:09.113: the service's own entry below,
+   two of vrcompositor ("Process CameraControl (3390) disconnected", "Lost
+   pipe connection from CameraControl (3390)") and three of vrserver
+   ("AppInfoManager.ProcessDisconnected …") (added after publication, from the
+   Frame manager's answer to an independent reader's question: a search of the
+   journal from 12-03 19:14:17 to 12-06 12:25:11 for the number standing
+   alone). Added after publication, from the same answer (a query by the
+   journal's process-id field): the service wrote exactly one journal entry of
+   its own in this boot, at its stop: 12-06 12:25:09.109996, identifier
+   arcturus-camera-preview, unit arcturus-camera-control.service, "Camera
+   Control profiling history saved to" a file under /tmp; none before it, so
+   "no line under its own identifier or pid" holds from the boot until the
+   stop. Its SteamVR client log has lines in this boot: 143 in the journal
+   (vrclient_CameraSwitch), from 12-03 19:14:16.457 to its last, "VR_Shutdown
+   called" at 12-06 12:25:09.111; 70 on 12-03, 1 on 12-04, 1 on 12-05 and 71
+   on 12-06 (added after publication, from the same answer). For comparison,
+   the present service (238694) writes its own entries under two identifiers:
+   sh (180 by the time of that answer: the provider's lines) and
+   arcturus-camera-control (2, at its start) (added after publication, from
+   the same answer).
 
 ## The state before the owner's opening on 2026-12-06
 
@@ -390,6 +434,7 @@ The journal for the opening:
 | 12:25:06.169 | "Game process added" |
 | 12:25:06.171 | the application running |
 | 12:25:07.524 | the service stopping |
+| 12:25:09.110 | the old service's one journal entry of its own in that boot (pid 3390, identifier arcturus-camera-preview): "Camera Control profiling history saved to" a file under /tmp (added after publication, from the Frame manager's answer to an independent reader's question) |
 | 12:25:09.119 | stopped |
 | 12:25:09.19 | the unit file's path made a symbolic link into the bundle |
 | 12:25:09.21 | "Reload requested from client PID 238674 ('systemctl')", finished 09.89; the PID lies between two of the application's tracked child processes |
