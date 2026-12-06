@@ -1,0 +1,455 @@
+diff --git a/tests/fixtures/fake_vrclient.cpp b/tests/fixtures/fake_vrclient.cpp
+index be82a4c..dbb422b 100644
+--- a/tests/fixtures/fake_vrclient.cpp
++++ b/tests/fixtures/fake_vrclient.cpp
+@@ -46,6 +46,7 @@ std::uint64_t now_ns() {
+     return std::uint64_t(value.tv_sec)*1000000000ULL + std::uint64_t(value.tv_nsec);
+ }
+ std::map<std::string, unsigned> calls;
++float stored_alpha = 1.0f;  // The overlay quad's alpha (the header's default 1.0), logged on every call's line.
+ // The nth comma-separated number of an environment variable (1-based), or 0.
+ long nth(const std::string& name, unsigned index) {
+     const char* text = std::getenv(name.c_str());
+@@ -84,10 +85,10 @@ struct Call {
+     vr::EVROverlayError done(bool visible, const std::string& extra = "") {
+         if (const char* path = std::getenv("FAKE_VR_LOG")) {
+             if (FILE* log = std::fopen(path, "a")) {
+-                std::fprintf(log, "{\"call\":\"%s\",\"start_ns\":%llu,\"end_ns\":%llu,\"ok\":%s,\"visible\":%s%s}\n",
++                std::fprintf(log, "{\"call\":\"%s\",\"start_ns\":%llu,\"end_ns\":%llu,\"ok\":%s,\"visible\":%s,\"alpha\":%g%s}\n",
+                              name.c_str(), static_cast<unsigned long long>(start),
+                              static_cast<unsigned long long>(now_ns()), fail ? "false" : "true",
+-                             visible ? "true" : "false", extra.c_str());
++                             visible ? "true" : "false", double(stored_alpha), extra.c_str());
+                 std::fclose(log);
+             }
+         }
+@@ -167,7 +168,14 @@ struct Overlay final : FakeOverlayStubs {
+         return Call("SetOverlayWidthInMeters").done(visible, ",\"value\":" + std::to_string(width));
+     }
+     vr::EVROverlayError SetOverlayAlpha(vr::VROverlayHandle_t, float alpha) override {
+-        return Call("SetOverlayAlpha").done(visible, ",\"value\":" + std::to_string(alpha));
++        Call call("SetOverlayAlpha");
++        if (!call.fail && !std::getenv("FAKE_VR_IGNORE_ALPHA")) stored_alpha = alpha;
++        return call.done(visible, ",\"value\":" + std::to_string(alpha));
++    }
++    vr::EVROverlayError GetOverlayAlpha(vr::VROverlayHandle_t, float* alpha) override {
++        query("GetOverlayAlpha");
++        *alpha = stored_alpha;
++        return vr::VROverlayError_None;
+     }
+     vr::EVROverlayError SetOverlayTransformTrackedDeviceRelative(vr::VROverlayHandle_t, vr::TrackedDeviceIndex_t,
+                                                                 const vr::HmdMatrix34_t* m) override {
+diff --git a/tests/test_alpha_withdrawal.py b/tests/test_alpha_withdrawal.py
+new file mode 100644
+index 0000000..a2b6a55
+--- /dev/null
++++ b/tests/test_alpha_withdrawal.py
+@@ -0,0 +1,162 @@
++"""Prototype (design study, row L27 step 3, design "alpha"): the overlay's alpha set to zero before every hide that
++follows a show, and set back right after the next show. On the fake runtime only: these tests show the calls the
++bridge makes and their order. They show nothing about a display.
++"""
++import signal
++import time
++import unittest
++
++from sightcircuit.hud.contract import HUD_CONFIG
++from sightcircuit.overlay import DEFAULT_BRIDGE, visibility_packet
++from tests import fake_vrclient
++from tests import test_fixed_hud_runtime as base
++from tests.test_fixed_hud_runtime import MS, Run, tile
++
++SEQUENCE = ("SetOverlayRaw", "ShowOverlay", "HideOverlay", "ClearOverlayTexture", "DestroyOverlay", "SetOverlayAlpha")
++
++
++def named(run):
++    """The drawing calls and the alpha calls, as short names: A0 / A1 for alpha zero / placement."""
++    out = []
++    for call in fake_vrclient.calls(run.log):
++        if call["call"] not in SEQUENCE:
++            continue
++        if call["call"] == "SetOverlayAlpha":
++            out.append("A0" if call["value"] == 0 else "A1")
++        else:
++            out.append(call["call"])
++    return out
++
++
++@unittest.skipUnless(DEFAULT_BRIDGE.is_file() and fake_vrclient.available(),
++                     "Needs scripts/build_overlay_bridge.sh, its SDK checkout and g++")
++class AlphaWithdrawalTests(base.FixedHudRuntimeTests):
++    def assert_no_picture_left_after_a_hide(self, run):
++        """In the fake's log, every HideOverlay that follows a ShowOverlay comes right after an alpha zero, and the
++        fake's stored alpha is zero at every hide after the first show."""
++        shown = False
++        last = None
++        for call in fake_vrclient.calls(run.log):
++            if call["call"] == "ShowOverlay" and call["ok"]:
++                shown = True
++            if call["call"] == "HideOverlay" and shown:
++                self.assertEqual((last["call"], last["value"]), ("SetOverlayAlpha", 0.0), call)
++                self.assertEqual(call["alpha"], 0, call)
++                shown = False
++            if call["call"] in SEQUENCE:
++                last = call
++
++    def test_expiry_keepalive_next_frame_take_down_and_end(self):
++        # No hide lag here: with FAKE_VR_HIDE_LAG_MS a take-down, a frame and a show request leave the retirement
++        # unconfirmed on the unmodified bridge too (the fake's show cancels the frame's hide still due); see the report.
++        run = Run(self)
++        start = time.monotonic_ns()
++        run.send(tile(1, start, 200 * MS, mark=1))
++        expired = run.wait("frame_expired")
++        # Two keepalives in the pause: show requests with no image, answered by a hide alone.
++        for cycle in (1, 2):
++            run.send(visibility_packet(cycle, True))
++            returned = run.wait("show_returned", cycle)
++            self.assertEqual((returned["call"], returned["ok"], returned["alpha_zero_attempted"],
++                              returned["alpha_restored"]), ("HideOverlay", False, False, False))
++        run.send(tile(2, time.monotonic_ns(), 400 * MS, mark=2))
++        run.wait("frame_presented", 1)
++        time.sleep(0.05)
++        run.send(visibility_packet(3, False))  # a take-down
++        down = run.wait("hide_returned", 1)
++        self.assertEqual((down["ok"], down["alpha_zero_attempted"], down["alpha_zero_ok"]), (True, True, True))
++        run.send(tile(3, time.monotonic_ns(), 400 * MS, mark=3))
++        run.wait("frame_presented", 2)
++        run.send(visibility_packet(4, True))
++        up = run.wait("show_returned", 3)
++        self.assertEqual((up["call"], up["ok"], up["alpha_restored"]), ("ShowOverlay", True, True))
++        time.sleep(0.05)
++        run.send(visibility_packet(5, False))  # the client's final hide
++        run.wait("hide_returned", 2)
++        code, report = run.finish()
++        self.assertEqual((code, report["status"], report["cleanup_ok"]), (0, "closed", True), report)
++        # The expiry line: alpha zero before the hide, the runtime's stored value read back as zero.
++        self.assertEqual((expired["alpha_zero_attempted"], expired["alpha_zero_ok"], expired["api_alpha_after_zero"],
++                          expired["hide_ok"], expired["texture_cleared"]), (True, True, 0.0, True, False))
++        self.assertLessEqual(expired["deadline_ns"], expired["alpha_zero_called_ns"])
++        self.assertLessEqual(expired["alpha_zero_returned_ns"], expired["hide_called_ns"])
++        self.assertEqual(named(run), [
++            "A1", "HideOverlay",                     # connect: the placement, the hide of an empty overlay
++            "SetOverlayRaw", "ShowOverlay",          # frame 1
++            "A0", "HideOverlay",                     # its expiry
++            "HideOverlay", "HideOverlay",            # two keepalives: no alpha call
++            "SetOverlayRaw", "ShowOverlay", "A1",    # frame 2: upload, show, then the alpha back
++            "A0", "HideOverlay",                     # take-down
++            "SetOverlayRaw", "HideOverlay",          # frame 3 while taken down: no alpha call
++            "ShowOverlay", "A1",                     # its show request
++            "A0", "HideOverlay",                     # the client's final hide
++            "HideOverlay", "ClearOverlayTexture", "DestroyOverlay",  # the retirement, unchanged
++        ])
++        self.assertEqual((report["alpha_lowered_count"], report["alpha_restored_count"]), (3, 2))
++        self.assertFalse(report["retirement_times"]["alpha_zero_attempted"])
++        self.assert_no_picture_left_after_a_hide(run)
++        self.assert_paced(fake_vrclient.calls(run.log), report)
++        alpha = [c for c in fake_vrclient.calls(run.log) if c["call"] == "SetOverlayAlpha" and c["value"] != 0]
++        self.assertTrue(all(abs(c["value"] - HUD_CONFIG.opacity) < 1e-5 for c in alpha))
++
++    def test_a_signal_with_the_panel_up_lowers_the_alpha_before_the_retirements_hide(self):
++        run = Run(self)
++        run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
++        run.wait("frame_presented")
++        run.process.send_signal(signal.SIGTERM)
++        code, report = run.finish(stop=False)
++        self.assertEqual((report["cleanup_ok"], report["retirement_times"]["alpha_zero_attempted"],
++                          report["retirement_times"]["alpha_zero_ok"]), (True, True, True), report)
++        self.assertEqual(named(run)[-5:], ["ShowOverlay", "A0", "HideOverlay", "ClearOverlayTexture",
++                                           "DestroyOverlay"])
++        self.assert_paced(fake_vrclient.calls(run.log), report)
++
++    def test_a_refused_alpha_at_an_expiry_still_hides_ends_the_run_and_the_retirement_tries_again(self):
++        run = Run(self, FAKE_VR_SetOverlayAlpha_FAIL="2")  # 1 is the placement at connect
++        run.send(tile(1, time.monotonic_ns(), 200 * MS, mark=1))
++        expired = run.wait("frame_expired")
++        code, report = run.finish(stop=False)
++        self.assertEqual((expired["alpha_zero_ok"], expired["alpha_zero_error"], expired["hide_ok"]),
++                         (False, "VROverlayError_RequestFailed", True))
++        self.assertEqual((code, report["status"], report["error"]),
++                         (1, "error", "SetOverlayAlpha:VROverlayError_RequestFailed"))
++        self.assertEqual(named(run), ["A1", "HideOverlay", "SetOverlayRaw", "ShowOverlay", "A0", "HideOverlay",
++                                      "A0", "HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
++        self.assertEqual((report["cleanup_ok"], report["retirement_times"]["alpha_zero_ok"]), (True, True))
++
++    def test_a_refused_alpha_in_the_retirement_still_retires_and_is_not_clean(self):
++        run = Run(self, FAKE_VR_SetOverlayAlpha_FAIL="2")
++        run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
++        run.wait("frame_presented")
++        run.process.send_signal(signal.SIGTERM)
++        code, report = run.finish(stop=False)
++        self.assertEqual((code, report["cleanup_ok"], report["cleanup_failure_reason"], report["hide_returned_ok"],
++                          report["clear_texture_returned_ok"], report["destroy_returned_ok"]),
++                         (1, False, "retirement_alpha_refused", True, True, True), report)
++        self.assertEqual(named(run)[-4:], ["A0", "HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
++
++    def test_a_slow_alpha_delays_the_hide_by_its_own_time_and_the_line_says_so(self):
++        run = Run(self, FAKE_VR_SetOverlayAlpha_DELAY_MS="0,120")
++        run.send(tile(1, time.monotonic_ns(), 200 * MS, mark=1))
++        expired = run.wait("frame_expired")
++        code, report = run.finish()
++        self.assertEqual((code, report["cleanup_ok"]), (0, True))
++        took = (expired["alpha_zero_returned_ns"] - expired["alpha_zero_called_ns"]) / MS
++        self.assertGreaterEqual(took, 115)
++        self.assertGreaterEqual((expired["hide_called_ns"] - expired["deadline_ns"]) / MS, 115)
++
++    def test_a_runtime_that_ignores_the_alpha_is_recorded_not_judged(self):
++        run = Run(self, FAKE_VR_IGNORE_ALPHA="1")
++        run.send(tile(1, time.monotonic_ns(), 200 * MS, mark=1))
++        expired = run.wait("frame_expired")
++        code, report = run.finish()
++        self.assertEqual((code, expired["alpha_zero_ok"], expired["api_alpha_after_zero"]), (0, True, 1.0))
++
++
++# The inherited tests of FixedHudRuntimeTests are not this module's: drop them from this class.
++for _name in [n for n in dir(base.FixedHudRuntimeTests) if n.startswith("test_")]:
++    if _name not in AlphaWithdrawalTests.__dict__:
++        setattr(AlphaWithdrawalTests, _name, None)
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tools/overlay_bridge.hpp b/tools/overlay_bridge.hpp
+index 51c26f5..73705c6 100644
+--- a/tools/overlay_bridge.hpp
++++ b/tools/overlay_bridge.hpp
+@@ -58,7 +58,20 @@ constexpr unsigned kRetireStepAlarmSeconds = 3;
+ constexpr std::uint64_t kRetireSettleAfterHideMs = 250, kRetireSettleAfterClearMs = 250, kRetireSettleAfterDestroyMs = 250;
+ // When each step of the retirement was called and returned (0 when it did not run), how the hide was confirmed,
+ // and the settles actually waited: the final report's retirement_times.
++// Row L27 step (3), design "alpha" (prototype): the overlay's alpha is set to zero before every hide that follows a
++// show, and set back to the placement's value right after the next show. Not a contract value: it never enters a
++// layout, a settings packet or the contract digest, and the placement's limits (0.2 to 1) bound only those.
++constexpr float kWithdrawnAlpha = 0.0f;
++// One SetOverlayAlpha(kWithdrawnAlpha) call, when it was due (a show since the last one), and the runtime's stored
++// value read back at once (GetOverlayAlpha: what the runtime holds, never what the display shows).
++struct AlphaCall {
++    bool attempted = false, ok = true;
++    std::uint64_t called_ns = 0, returned_ns = 0;
++    float read_after = -1.0f;  // -1 when not read
++    std::string error;
++};
+ struct RetirementTimes {
++    AlphaCall alpha;  // Before the retirement's hide, only when a show came after the last alpha zero.
+     std::uint64_t hide_called_ns = 0, hide_returned_ns = 0, hide_confirmed_ns = 0;
+     std::uint64_t clear_called_ns = 0, clear_returned_ns = 0, destroy_called_ns = 0, destroy_returned_ns = 0;
+     std::uint64_t shutdown_called_ns = 0, shutdown_returned_ns = 0;
+@@ -83,6 +96,7 @@ struct Settings {
+ // hide returned (both are watched for the whole bound, so a run records each); superseded when the next frame is
+ // presented first (its pixels take the tile's place, so the readings no longer say anything about the old one).
+ struct Withdrawal {
++    AlphaCall alpha;  // Made before the hide; a refusal ends the run after the line, the hide still made.
+     bool hide_ok = false, visible_after = false, texture_cleared = false;
+     std::uint64_t hide_called_ns = 0, hide_returned_ns = 0;
+     std::uint64_t api_hidden_ns = 0, hidden_event_ns = 0;  // When each first said hidden; 0 when it did not.
+@@ -146,6 +160,13 @@ public:
+     bool nothing_outstanding_and_hidden() const noexcept { return outstanding.empty() && !known_visible; }
+     std::vector<vr::VREvent_t> deferred_events;  // Read for the bookkeeping, before events() reports them.
+     bool withdrawal_pending = false;    // The input loop polls faster while a withdrawal awaits its settling.
++    // The alpha withdrawal (row L27 step 3): a zero is due after every successful show; the placement's alpha is
++    // owed back after a successful zero, at the next show. Counts for the final report.
++    bool alpha_zero_due = false, alpha_lowered = false;
++    unsigned alpha_lowered_count = 0, alpha_restored_count = 0;
++    AlphaCall last_alpha;  // The last zero attempted (a take-down's hide line reports it)
++    bool last_restore = false; std::uint64_t last_restore_called_ns = 0, last_restore_returned_ns = 0;
++    AlphaCall alpha_zero() noexcept;  // rendering unit
+     std::uint64_t calibration_show_deadline_ns = 0;
+     Settings config;
+     // The one visibility request (opcode visibility, stream or marker mode) whose runtime event is awaited, and
+@@ -256,7 +277,7 @@ void emit_frame_refused(std::uint64_t frame_id, std::uint64_t frame_observed_ns,
+ // The visibility lines of one fallback cycle (hud-fallback.md "Bridge events"): hide_requested or
+ // show_requested, hide_returned or show_returned, overlay_hidden or overlay_shown, visibility_event_missing.
+ void emit_visibility_requested(bool hide, std::uint32_t cycle, std::uint64_t request_ns, bool validate);
+-void emit_visibility_returned(bool hide, std::uint32_t cycle, std::uint64_t returned_ns, bool ok, const char* call,
++void emit_visibility_returned(const Overlay* overlay, bool hide, std::uint32_t cycle, std::uint64_t returned_ns, bool ok, const char* call,
+                               const std::string& reason, bool validate);
+ void emit_visibility_event(bool hide, std::uint32_t cycle, std::uint64_t observed_ns, bool validate);
+ void emit_visibility_event_missing(std::uint32_t cycle, std::uint64_t waited_ns, bool validate);
+diff --git a/tools/overlay_bridge_lifecycle.cpp b/tools/overlay_bridge_lifecycle.cpp
+index 50321dc..afb585b 100644
+--- a/tools/overlay_bridge_lifecycle.cpp
++++ b/tools/overlay_bridge_lifecycle.cpp
+@@ -103,6 +103,9 @@ bool Overlay::close() noexcept {
+                 poll_overlay_events_quietly();
+                 deferred_events.clear();  // The stream is over: nothing more is reported from these.
+                 times.already_not_visible = nothing_outstanding_and_hidden();
++                // Alpha to zero before the hide when a show came since the last zero (a signal with the panel up);
++                // after a client's final hide it is already zero and nothing is called. Never after the hide.
++                times.alpha = alpha_zero();
+                 const auto seq = note_hide_call();
+                 hide_seq = seq;
+                 times.hide_called_ns = monotonic_ns();
+@@ -157,7 +160,7 @@ bool Overlay::close() noexcept {
+             });
+         // A hide the runtime never confirmed is not a clean retirement, whatever its return code said: the panel
+         // may still be up, and the wearer must be asked (the report says retirement_hide_confirmed false).
+-        ok = retirement.ok() && times.confirmed();
++        ok = retirement.ok() && times.confirmed() && times.alpha.ok;
+         handle = vr::k_ulOverlayHandleInvalid;
+         step_alarm();
+         times.settled_after_destroy_ns =
+diff --git a/tools/overlay_bridge_rendering.cpp b/tools/overlay_bridge_rendering.cpp
+index 010a3f5..f0259e3 100644
+--- a/tools/overlay_bridge_rendering.cpp
++++ b/tools/overlay_bridge_rendering.cpp
+@@ -89,8 +89,44 @@ void Overlay::visibility() {
+             throw std::runtime_error("calibration_deadline_before_show");
+         check(api->ShowOverlay(handle), "ShowOverlay");
+         note_show_call();
++        alpha_zero_due = true;  // A picture may be in view from here: the next hide lowers the alpha first.
++        if (alpha_lowered) {
++            // The placement's alpha back, after the show and after the upload that preceded it (row L27 step 3). A
++            // refusal ends the run with the panel shown at alpha zero, which shows nothing.
++            last_restore = true;
++            last_restore_called_ns = monotonic_ns();
++            check(api->SetOverlayAlpha(handle, config.alpha), "SetOverlayAlpha");
++            last_restore_returned_ns = monotonic_ns();
++            alpha_lowered = false;
++            ++alpha_restored_count;
++        }
++    }
++    else {
++        // Alpha to zero first, when a show came since the last (row L27 step 3), then the hide, made even when the
++        // alpha was refused; either refusal ends the run.
++        const auto alpha = alpha_zero();
++        note_hide_call();
++        check(api->HideOverlay(handle), "HideOverlay");
++        if (!alpha.ok) throw std::runtime_error("SetOverlayAlpha:" + alpha.error);
++    }
++}
++AlphaCall Overlay::alpha_zero() noexcept {
++    AlphaCall alpha;
++    if (!alpha_zero_due) return alpha;  // Nothing shown since the last zero (a keepalive's hide, the connect hide).
++    alpha.attempted = true;
++    alpha.called_ns = monotonic_ns();
++    const auto error = api->SetOverlayAlpha(handle, kWithdrawnAlpha);
++    alpha.returned_ns = monotonic_ns();
++    alpha.ok = error == vr::VROverlayError_None;
++    if (alpha.ok) {
++        alpha_zero_due = false; alpha_lowered = true; ++alpha_lowered_count;
++        float stored = -1.0f;  // What the runtime holds, read back at once; recorded, never judged.
++        if (api->GetOverlayAlpha(handle, &stored) == vr::VROverlayError_None) alpha.read_after = stored;
++    } else {
++        alpha.error = api->GetOverlayErrorNameFromEnum(error);  // Still due: the retirement tries again.
+     }
+-    else { note_hide_call(); check(api->HideOverlay(handle), "HideOverlay"); }  // A refusal ends the run.
++    last_alpha = alpha;
++    return alpha;
+ }
+ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
+     if (retirement_attempted) throw std::runtime_error("upload_after_retirement");  // Nothing after it began.
+@@ -110,6 +146,7 @@ Withdrawal Overlay::withdraw() noexcept {
+     poll_overlay_events_quietly();  // What was already answered is counted before this hide's own answers.
+     read_visible();  // And a reading, so the state is known caught up (or not) before the hide.
+     result.already_not_visible = nothing_outstanding_and_hidden();
++    result.alpha = alpha_zero();  // Before the hide (row L27 step 3); the hide is made whatever it returned.
+     result.hide_seq = note_hide_call();  // Only a reading or an event that belongs to this hide settles it.
+     result.hide_called_ns = monotonic_ns();
+     const auto hidden = api->HideOverlay(handle);
+diff --git a/tools/overlay_bridge_reporting.cpp b/tools/overlay_bridge_reporting.cpp
+index ab5aa7d..8efcbbc 100644
+--- a/tools/overlay_bridge_reporting.cpp
++++ b/tools/overlay_bridge_reporting.cpp
+@@ -149,6 +149,16 @@ void emit_frame_expired(const ExpiryRecord& record) {
+             if (!withdrawal->hide_ok) event["hide_error"] = withdrawal->hide_error;
+             event["api_visible_after_hide"] = withdrawal->visible_after;  // The instant answer, kept as it was.
+             event["texture_cleared"] = withdrawal->texture_cleared;
++            // The alpha zero made before the hide (row L27 step 3): attempted only when a show came since the last.
++            const auto& a = withdrawal->alpha;
++            event["alpha_zero_attempted"] = a.attempted;
++            if (a.attempted) {
++                event["alpha_zero_called_ns"] = Json::UInt64(a.called_ns);
++                event["alpha_zero_returned_ns"] = Json::UInt64(a.returned_ns);
++                event["alpha_zero_ok"] = a.ok;
++                if (!a.ok) event["alpha_zero_error"] = a.error;
++                event["api_alpha_after_zero"] = a.read_after >= 0 ? Json::Value(double(a.read_after)) : Json::Value();
++            }
+             if (withdrawal->hide_ok) {
+                 // What settled the withdrawal and when, each after the hide returned: the API reading going false
+                 // and the hidden event, both watched for the whole bound so one run answers both questions.
+@@ -209,13 +219,28 @@ void emit_visibility_requested(bool hide, std::uint32_t cycle, std::uint64_t req
+     line["request_ns"] = Json::UInt64(request_ns);
+     emit(line);
+ }
+-void emit_visibility_returned(bool hide, std::uint32_t cycle, std::uint64_t returned_ns, bool ok, const char* call,
++void emit_visibility_returned(const Overlay* overlay, bool hide, std::uint32_t cycle, std::uint64_t returned_ns, bool ok, const char* call,
+                               const std::string& reason, bool validate) {
+     // call names the OpenVR call actually made ("none" in validation); ok is whether that call was the requested
+     // transition and returned without error, and reason says why not (no_image, or the call's error name).
+     auto line = visibility_line(hide ? "hide_returned" : "show_returned", cycle, validate);
+     line["returned_ns"] = Json::UInt64(returned_ns); line["ok"] = ok; line["call"] = call;
+     if (!ok) line["reason"] = reason;
++    if (overlay && !validate) {
++        // Row L27 step 3: the alpha zero made before this request's hide, or the alpha restored after its show.
++        const auto& a = overlay->last_alpha;
++        line["alpha_zero_attempted"] = a.attempted;
++        if (a.attempted) {
++            line["alpha_zero_called_ns"] = Json::UInt64(a.called_ns);
++            line["alpha_zero_returned_ns"] = Json::UInt64(a.returned_ns);
++            line["alpha_zero_ok"] = a.ok;
++        }
++        line["alpha_restored"] = overlay->last_restore;
++        if (overlay->last_restore && overlay->last_restore_returned_ns) {
++            line["alpha_restore_called_ns"] = Json::UInt64(overlay->last_restore_called_ns);
++            line["alpha_restore_returned_ns"] = Json::UInt64(overlay->last_restore_returned_ns);
++        }
++    }
+     emit(line);
+ }
+ void emit_visibility_event(bool hide, std::uint32_t cycle, std::uint64_t observed_ns, bool validate) {
+@@ -287,7 +312,12 @@ int record_cleanup(Json::Value& report, const Overlay& overlay, bool marker, boo
+         for (const auto value : {kRetireSettleAfterHideMs, kRetireSettleAfterClearMs, kRetireSettleAfterDestroyMs})
+             times["settle_targets_ms"].append(Json::UInt64(value));
+         times["hide_confirm_bound_ms"] = double(contract::kVisibilityEventBoundNs) / 1e6;
++        times["alpha_zero_attempted"] = t.alpha.attempted;
++        times["alpha_zero_called_ns"] = ns(t.alpha.called_ns); times["alpha_zero_returned_ns"] = ns(t.alpha.returned_ns);
++        times["alpha_zero_ok"] = t.alpha.attempted ? Json::Value(t.alpha.ok) : Json::Value();
+     }
++    report["alpha_lowered_count"]=overlay.alpha_lowered_count;
++    report["alpha_restored_count"]=overlay.alpha_restored_count;
+     report["physical_display_recovery_verified"]=false;
+     report["cleanup_ok"]=ok;
+     if (!ok) {
+@@ -295,6 +325,8 @@ int record_cleanup(Json::Value& report, const Overlay& overlay, bool marker, boo
+         if (!(report.isMember("status") && report["status"].asString()=="error")) report["status"]="cleanup_failure";
+         if (overlay.retirement_attempted && !overlay.retirement_times.confirmed())
+             report["cleanup_failure_reason"]="retirement_hide_unconfirmed";
++        else if (overlay.retirement_attempted && !overlay.retirement_times.alpha.ok)
++            report["cleanup_failure_reason"]="retirement_alpha_refused";
+         exit_code=1;
+     }
+     report["exit_code"]=exit_code;
+diff --git a/tools/overlay_bridge_sensing.cpp b/tools/overlay_bridge_sensing.cpp
+index a33f87d..9a2d32e 100644
+--- a/tools/overlay_bridge_sensing.cpp
++++ b/tools/overlay_bridge_sensing.cpp
+@@ -232,16 +232,17 @@ bool Overlay::visibility_request(const std::vector<std::uint8_t>& payload, bool
+     // image (the frame expired during the hidden window, or validation, where nothing is ever presented)
+     // makes a HideOverlay call: the return line says so and no shown event can follow.
+     const bool can_show = !hide && has_image;
++    last_alpha = AlphaCall{}; last_restore = false;  // What this request's own calls did, for its return line.
+     const char* call = validate ? "none" : can_show ? "ShowOverlay" : "HideOverlay";
+     const bool ok = hide || can_show;
+     if (!validate) {
+         try { visibility(); }
+         catch (const std::exception& error) {
+-            emit_visibility_returned(hide, cycle, monotonic_ns(), false, call, error.what(), validate);
++            emit_visibility_returned(this, hide, cycle, monotonic_ns(), false, call, error.what(), validate);
+             throw;
+         }
+     }
+-    emit_visibility_returned(hide, cycle, monotonic_ns(), ok, call, ok ? "" : "no_image", validate);
++    emit_visibility_returned(this, hide, cycle, monotonic_ns(), ok, call, ok ? "" : "no_image", validate);
+     await_visibility(cycle, hide, request_ns);
+     return !hide;
+ }
+@@ -330,6 +331,11 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
+             emit_frame_expired(record);
+             throw std::runtime_error("HideOverlay:" + withdrawal.hide_error);
+         }
++        if (!withdrawal.alpha.ok) {  // A refused alpha is fatal at once too, after the hide was made.
++            record.withdrawal = &withdrawal;
++            emit_frame_expired(record);
++            throw std::runtime_error("SetOverlayAlpha:" + withdrawal.alpha.error);
++        }
+         pending_record = record; pending = withdrawal; overlay.withdrawal_pending = true;
+         settle(monotonic_ns());
+     };

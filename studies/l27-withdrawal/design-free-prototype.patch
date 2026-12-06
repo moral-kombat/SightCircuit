@@ -1,0 +1,343 @@
+diff --git a/tests/fixtures/fake_vrclient.cpp b/tests/fixtures/fake_vrclient.cpp
+index be82a4c..ccaa64c 100644
+--- a/tests/fixtures/fake_vrclient.cpp
++++ b/tests/fixtures/fake_vrclient.cpp
+@@ -97,6 +97,7 @@ struct Call {
+ 
+ struct Overlay final : FakeOverlayStubs {
+     bool created = false, visible = false, textured = false;
++    bool content_blank = false;  // PROTOTYPE (design-free): the last accepted upload was fully transparent.
+     // Hides and shows still due (FAKE_VR_HIDE_LAG_MS, FAKE_VR_ORDERED_LAG_MS): when, and whether a show.
+     std::deque<std::pair<std::uint64_t, bool>> due;
+     std::uint64_t reading_false_ns = 0;  // Event-only: when IsOverlayVisible starts answering false; 0 when not due.
+@@ -202,6 +203,13 @@ struct Overlay final : FakeOverlayStubs {
+                                       uint32_t depth) override {
+         Call call("SetOverlayRaw");
+         if (!call.fail) textured = true;
++        // PROTOTYPE (design-free): whether every alpha byte is zero (a transparent picture), logged as a flag only,
++        // and, with FAKE_VR_IMAGE_LOADED, the runtime's VREvent_ImageLoaded after a successful upload.
++        bool blank = depth == 4;
++        for (std::size_t at = 3; blank && at < std::size_t(width) * height * depth; at += 4)
++            blank = static_cast<const unsigned char*>(buffer)[at] == 0;
++        if (!call.fail) content_blank = blank;
++        if (!call.fail && std::getenv("FAKE_VR_IMAGE_LOADED")) events.push_back(vr::VREvent_ImageLoaded);
+         // On request, the bytes handed over, exactly: the last upload replaces the file. Test images only.
+         if (const char* path = std::getenv("FAKE_VR_RAW_DUMP")) {
+             if (std::FILE* file = std::fopen(path, "wb")) {
+@@ -212,7 +220,8 @@ struct Overlay final : FakeOverlayStubs {
+         // The first pixel's red byte tells one test tile from another in the log.
+         return call.done(visible, ",\"width\":" + std::to_string(width) + ",\"height\":" + std::to_string(height) +
+                                   ",\"depth\":" + std::to_string(depth) + ",\"first\":" +
+-                                  std::to_string(static_cast<const unsigned char*>(buffer)[0]));
++                                  std::to_string(static_cast<const unsigned char*>(buffer)[0]) +
++                                  ",\"blank\":" + (blank ? "true" : "false"));
+     }
+     vr::EVROverlayError ClearOverlayTexture(vr::VROverlayHandle_t) override {
+         Call call("ClearOverlayTexture");
+diff --git a/tools/overlay_bridge.hpp b/tools/overlay_bridge.hpp
+index 51c26f5..d1ce6b7 100644
+--- a/tools/overlay_bridge.hpp
++++ b/tools/overlay_bridge.hpp
+@@ -55,6 +55,9 @@ constexpr unsigned kRetireStepAlarmSeconds = 3;
+ // generous side the owner allowed (about a second in all at the end of a run): the worst case from the start of
+ // the retirement to VR_Shutdown is 250 ms + 3 x 250 ms = 1 s plus the calls themselves, well inside the cleanup
+ // watchdog's kWatchdogCleanupSeconds.
++// PROTOTYPE (design-free): the retirement's hide is not called sooner than this after the last SetOverlayRaw
++// returned (a transparent upload at the client's final hide is followed by the stop within a millisecond).
++constexpr std::uint64_t kRetireSettleAfterUploadMs = 100;
+ constexpr std::uint64_t kRetireSettleAfterHideMs = 250, kRetireSettleAfterClearMs = 250, kRetireSettleAfterDestroyMs = 250;
+ // When each step of the retirement was called and returned (0 when it did not run), how the hide was confirmed,
+ // and the settles actually waited: the final report's retirement_times.
+@@ -63,6 +66,7 @@ struct RetirementTimes {
+     std::uint64_t clear_called_ns = 0, clear_returned_ns = 0, destroy_called_ns = 0, destroy_returned_ns = 0;
+     std::uint64_t shutdown_called_ns = 0, shutdown_returned_ns = 0;
+     std::uint64_t settled_after_hide_ns = 0, settled_after_clear_ns = 0, settled_after_destroy_ns = 0;
++    std::uint64_t settled_after_upload_ns = 0, last_upload_returned_ns = 0;  // PROTOTYPE (design-free)
+     std::uint64_t api_hidden_ns = 0, hidden_event_ns = 0;  // Both readings, each the first time it said hidden.
+     bool already_not_visible = false;  // Hidden and confirmed before the hide: its own state, not a confirmation.
+     // "api_reading" or "hidden_event" (the first of the two), "already_not_visible", or null: not confirmed.
+@@ -98,7 +102,12 @@ struct Withdrawal {
+         if (!hidden_event_ns || (api_hidden_ns && api_hidden_ns <= hidden_event_ns)) return "api_reading";
+         return "hidden_event";
+     }
+-    bool ok() const { return hide_ok && (settled() || superseded || already_not_visible); }
++    // PROTOTYPE (design-free): the tile is withdrawn by a fully transparent upload of the same size on the shown
++    // overlay; no hide during the run. A refused upload falls back to the hide above, then ends the run.
++    bool blank_ok = false, already_blank = false, fallback_hide = false;
++    std::uint64_t blank_called_ns = 0, blank_returned_ns = 0, image_loaded_ns = 0;
++    std::string blank_error;
++    bool ok() const { return blank_ok || already_blank; }
+ };
+ // One frame_expired line (reporting unit). outcome says what became of the tile: "hidden" (withdrawn at its
+ // deadline), "replaced" (its successor's pixels took its place while an upload overran its deadline; no hide
+@@ -146,6 +155,12 @@ public:
+     bool nothing_outstanding_and_hidden() const noexcept { return outstanding.empty() && !known_visible; }
+     std::vector<vr::VREvent_t> deferred_events;  // Read for the bookkeeping, before events() reports them.
+     bool withdrawal_pending = false;    // The input loop polls faster while a withdrawal awaits its settling.
++    // PROTOTYPE (design-free): the transparent picture (zeros, kept for the overlay's life), the size of the last
++    // upload, when an upload last returned, and the last VREvent_ImageLoaded.
++    std::vector<std::uint8_t> blank_pixels;
++    std::uint32_t last_w = 0, last_h = 0;
++    std::uint64_t last_upload_returned_ns = 0, latest_image_loaded_ns = 0;
++    std::uint32_t blank_uploads = 0;
+     std::uint64_t calibration_show_deadline_ns = 0;
+     Settings config;
+     // The one visibility request (opcode visibility, stream or marker mode) whose runtime event is awaited, and
+diff --git a/tools/overlay_bridge_lifecycle.cpp b/tools/overlay_bridge_lifecycle.cpp
+index 50321dc..2985b95 100644
+--- a/tools/overlay_bridge_lifecycle.cpp
++++ b/tools/overlay_bridge_lifecycle.cpp
+@@ -99,6 +99,10 @@ bool Overlay::close() noexcept {
+         retirement = sightcircuit_overlay::retire_overlay(
+             [&] {
+                 step_alarm();
++                // PROTOTYPE (design-free): no hide sooner than kRetireSettleAfterUploadMs after the last upload.
++                times.last_upload_returned_ns = last_upload_returned_ns;
++                if (last_upload_returned_ns)
++                    times.settled_after_upload_ns = settle_until(last_upload_returned_ns + kRetireSettleAfterUploadMs * 1000000ULL);
+                 // What was already answered is counted first; only what belongs to this hide confirms it.
+                 poll_overlay_events_quietly();
+                 deferred_events.clear();  // The stream is over: nothing more is reported from these.
+diff --git a/tools/overlay_bridge_rendering.cpp b/tools/overlay_bridge_rendering.cpp
+index 010a3f5..f8aedae 100644
+--- a/tools/overlay_bridge_rendering.cpp
++++ b/tools/overlay_bridge_rendering.cpp
+@@ -95,6 +95,7 @@ void Overlay::visibility() {
+ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
+     if (retirement_attempted) throw std::runtime_error("upload_after_retirement");  // Nothing after it began.
+     check(api->SetOverlayRaw(handle,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
++    last_w = w; last_h = h; last_upload_returned_ns = monotonic_ns();  // PROTOTYPE (design-free)
+ }
+ void Overlay::present() {
+     has_image = true;
+@@ -105,39 +106,37 @@ void Overlay::frame(std::uint32_t w, std::uint32_t h, const void* rgba) {
+     present();
+ }
+ Withdrawal Overlay::withdraw() noexcept {
++    // PROTOTYPE (design-free): the picture is replaced by a fully transparent one of the same size, with the call
++    // every frame uses, while the overlay stays shown. No hide, no clear, no alpha change during the run.
+     Withdrawal result;
++    if (!has_image || !last_w || !last_h) { result.already_blank = true; has_image = false; return result; }
+     has_image = false;
+-    poll_overlay_events_quietly();  // What was already answered is counted before this hide's own answers.
+-    read_visible();  // And a reading, so the state is known caught up (or not) before the hide.
+-    result.already_not_visible = nothing_outstanding_and_hidden();
+-    result.hide_seq = note_hide_call();  // Only a reading or an event that belongs to this hide settles it.
++    if (blank_pixels.size() != std::size_t(last_w) * last_h * 4) blank_pixels.assign(std::size_t(last_w) * last_h * 4, 0);
++    poll_overlay_events_quietly();
++    result.blank_called_ns = monotonic_ns();
++    const auto blanked = api->SetOverlayRaw(handle, blank_pixels.data(), last_w, last_h, 4);
++    result.blank_returned_ns = monotonic_ns();
++    result.blank_ok = blanked == vr::VROverlayError_None;
++    if (result.blank_ok) { last_upload_returned_ns = result.blank_returned_ns; ++blank_uploads; return result; }
++    result.blank_error = api->GetOverlayErrorNameFromEnum(blanked);
++    // Refused: fall back to today's hide at once, so the runtime is at least asked to take the overlay down; the
++    // caller then ends the run, and the paced retirement follows.
++    result.fallback_hide = true;
++    result.hide_seq = note_hide_call();
+     result.hide_called_ns = monotonic_ns();
+     const auto hidden = api->HideOverlay(handle);
+     result.hide_returned_ns = monotonic_ns();
+     result.hide_ok = hidden == vr::VROverlayError_None;
+-    if (!result.hide_ok) {
+-        result.hide_error = api->GetOverlayErrorNameFromEnum(hidden);
+-        forget_last_call();  // A refused hide is not outstanding: nothing will answer it.
+-    }
+-    // The return code alone is not the tile being down: ask the runtime (the instant answer is kept, and is
+-    // settling only when it answers this hide: hidden, with no show called before it still unanswered). The texture is no longer cleared
+-    // here (L23 review: no texture call microseconds after a hide during a run): nothing is shown without a
+-    // fresh upload (has_image), and the retirement clears it, paced.
+-    result.visible_after = read_visible();
+-    if (result.hide_ok && result.hide_seq == latest_hide_seq) result.api_hidden_ns = latest_hide_api_ns;
+-    result.texture_cleared = false;
++    if (!result.hide_ok) { result.hide_error = api->GetOverlayErrorNameFromEnum(hidden); forget_last_call(); }
+     return result;
+ }
+ bool Overlay::settle_withdrawal(Withdrawal& withdrawal, std::uint64_t now) noexcept {
+-    // The reading first, then the events: a reading and an event that change together are recorded in that order.
+-    read_visible();
++    // PROTOTYPE (design-free): a transparent upload is watched for its VREvent_ImageLoaded (recorded, never
++    // required) until the bound after its return; nothing here ends the run.
+     poll_overlay_events_quietly();
+-    if (answers_hide(withdrawal.hide_seq)) {
+-        if (!withdrawal.api_hidden_ns) withdrawal.api_hidden_ns = latest_hide_api_ns;
+-        if (!withdrawal.hidden_event_ns) withdrawal.hidden_event_ns = latest_hide_event_ns;
+-    }
+-    return (withdrawal.api_hidden_ns && withdrawal.hidden_event_ns) ||
+-           now >= withdrawal.hide_returned_ns + contract::kVisibilityEventBoundNs;
++    if (!withdrawal.image_loaded_ns && latest_image_loaded_ns >= withdrawal.blank_called_ns)
++        withdrawal.image_loaded_ns = latest_image_loaded_ns;
++    return withdrawal.image_loaded_ns || now >= withdrawal.blank_returned_ns + contract::kVisibilityEventBoundNs;
+ }
+ std::vector<std::uint8_t> calibration_marker(Json::Value& description, const Settings& applied) {
+     // Every size, position, gray level and corner id comes from the generated
+diff --git a/tools/overlay_bridge_reporting.cpp b/tools/overlay_bridge_reporting.cpp
+index ab5aa7d..5578974 100644
+--- a/tools/overlay_bridge_reporting.cpp
++++ b/tools/overlay_bridge_reporting.cpp
+@@ -143,6 +143,17 @@ void emit_frame_expired(const ExpiryRecord& record) {
+         // to be down, and only when hide_ok is true and api_visible_after_hide is false.
+         event["outcome"] = record.outcome;
+         if (const auto* withdrawal = record.withdrawal) {
++            // PROTOTYPE (design-free): the transparent upload that withdrew the tile, and its watch.
++            event["withdrawn_by"] = "transparent_upload";
++            event["blank_ok"] = withdrawal->blank_ok;
++            event["already_blank"] = withdrawal->already_blank;
++            event["blank_called_ns"] = withdrawal->blank_called_ns ? Json::Value(Json::UInt64(withdrawal->blank_called_ns)) : Json::Value();
++            event["blank_returned_ns"] = withdrawal->blank_returned_ns ? Json::Value(Json::UInt64(withdrawal->blank_returned_ns)) : Json::Value();
++            if (!withdrawal->blank_ok && !withdrawal->already_blank) event["blank_error"] = withdrawal->blank_error;
++            event["image_loaded_ns"] = withdrawal->image_loaded_ns ? Json::Value(Json::UInt64(withdrawal->image_loaded_ns)) : Json::Value();
++            event["texture_cleared"] = false;
++            event["fallback_hide"] = withdrawal->fallback_hide;
++            if (!withdrawal->fallback_hide) { emit(event); return; }
+             event["hide_called_ns"] = Json::UInt64(withdrawal->hide_called_ns);
+             event["hide_returned_ns"] = Json::UInt64(withdrawal->hide_returned_ns);
+             event["hide_ok"] = withdrawal->hide_ok;
+@@ -283,6 +294,8 @@ int record_cleanup(Json::Value& report, const Overlay& overlay, bool marker, boo
+         times["settle_after_hide_ms"] = ms(t.hide_confirmed_ns ? t.hide_confirmed_ns : t.hide_returned_ns, t.clear_called_ns);
+         times["settle_after_clear_ms"] = ms(t.clear_returned_ns, t.destroy_called_ns);
+         times["settle_after_destroy_ms"] = ms(t.destroy_returned_ns, t.shutdown_called_ns ? t.shutdown_called_ns : t.settled_after_destroy_ns);
++        times["settle_after_upload_ms"] = t.settled_after_upload_ns && t.last_upload_returned_ns
++            ? Json::Value(double(t.settled_after_upload_ns - t.last_upload_returned_ns) / 1e6) : Json::Value();  // PROTOTYPE
+         times["settle_targets_ms"] = Json::Value(Json::arrayValue);
+         for (const auto value : {kRetireSettleAfterHideMs, kRetireSettleAfterClearMs, kRetireSettleAfterDestroyMs})
+             times["settle_targets_ms"].append(Json::UInt64(value));
+diff --git a/tools/overlay_bridge_sensing.cpp b/tools/overlay_bridge_sensing.cpp
+index a33f87d..cfb7548 100644
+--- a/tools/overlay_bridge_sensing.cpp
++++ b/tools/overlay_bridge_sensing.cpp
+@@ -100,6 +100,7 @@ void Overlay::forget_last_call() noexcept {
+     latest_hide_seq = 0; latest_hide_answered = false;
+ }
+ void Overlay::note_overlay_event(const vr::VREvent_t& e) noexcept {
++    if (e.eventType == vr::VREvent_ImageLoaded) { latest_image_loaded_ns = monotonic_ns(); return; }  // PROTOTYPE
+     const bool shown = e.eventType == vr::VREvent_OverlayShown;
+     if (!shown && e.eventType != vr::VREvent_OverlayHidden) return;
+     (shown ? overlay_shown_event_seen : overlay_hidden_event_seen) = true;
+@@ -228,6 +229,19 @@ bool Overlay::visibility_request(const std::vector<std::uint8_t>& payload, bool
+     settle_visibility(request_ns, true);  // A superseded request is settled before the new lines.
+     emit_visibility_requested(hide, cycle, request_ns, validate);
+     config.visible = !hide;
++    if (!validate && !has_image) {
++        // PROTOTYPE (design-free): nothing in the overlay to take down or show (blank, or nothing yet): no call.
++        emit_visibility_returned(hide, cycle, monotonic_ns(), hide, "none", hide ? "already_blank" : "no_image", validate);
++        return !hide;
++    }
++    if (!validate && hide) {
++        // PROTOTYPE (design-free): a take-down is the transparent upload, the overlay stays shown.
++        const Withdrawal blank = withdraw();
++        emit_visibility_returned(hide, cycle, monotonic_ns(), blank.blank_ok, "SetOverlayRaw",
++                                 blank.blank_ok ? "" : blank.blank_error.c_str(), validate);
++        if (!blank.blank_ok) throw std::runtime_error("SetOverlayRaw:" + blank.blank_error);
++        return false;
++    }
+     // visibility() shows only while an image is presented and hides otherwise, so a show request with no
+     // image (the frame expired during the hidden window, or validation, where nothing is ever presented)
+     // makes a HideOverlay call: the return line says so and no shown event can follow.
+@@ -325,11 +339,12 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
+         if (validate) overlay.has_image = false;
+         if (validate || !withdraw) { emit_frame_expired(record); return; }
+         Withdrawal withdrawal = overlay.withdraw();
+-        if (!withdrawal.hide_ok) {  // A failed hide is fatal at once.
++        if (!withdrawal.ok()) {  // PROTOTYPE: a refused transparent upload is fatal at once (after its fallback hide).
+             record.withdrawal = &withdrawal;
+             emit_frame_expired(record);
+-            throw std::runtime_error("HideOverlay:" + withdrawal.hide_error);
++            throw std::runtime_error("SetOverlayRaw:" + withdrawal.blank_error);
+         }
++        if (withdrawal.already_blank) { record.withdrawal = &withdrawal; emit_frame_expired(record); return; }
+         pending_record = record; pending = withdrawal; overlay.withdrawal_pending = true;
+         settle(monotonic_ns());
+     };
+@@ -357,28 +372,9 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
+         }
+         return visible;
+     };
+-    try {
+-    while (read_exact(header.data(),header.size(),true,overlay,expire)) {
+-        if (std::memcmp(header.data()+contract::kPacketHeaderMagicOffset, contract::kPacketMagic,
+-                        sizeof contract::kPacketMagic - 1))
+-            throw std::runtime_error("invalid_packet_magic");
+-        const auto kind = read_u32(header.data()+contract::kPacketHeaderOpcodeOffset);
+-        const auto size = read_u32(header.data()+contract::kPacketHeaderPayloadBytesOffset);
+-        // What this mode takes is decided on the header, before any payload is read (overlay_frame.hpp).
+-        if (const char* refusal = sightcircuit_overlay::packet_refusal(mode, kind, size))
+-            throw std::runtime_error(refusal);
+-        std::vector<std::uint8_t> payload(size);
+-        if (size) read_exact(payload.data(),size,false,overlay,expire);
+-        expire();
+-        if (kind == contract::kOpcodeStop) break;
+-        if (kind == contract::kOpcodeSettings) {
+-            const auto s = settings(payload);
+-            visible = s.visible;
+-            if (!validate) overlay.configure(s);
+-            count("settings_received");
+-        } else if (kind == contract::kOpcodeVisibility) {
+-            visible = overlay.visibility_request(payload, validate, report);
+-        } else {
++    // PROTOTYPE (design-free): one arriving frame, taken from the loop so that a frame held during a take-down can
++    // be taken the same way when its show request arrives.
++    const auto take_frame = [&](std::uint32_t kind, const std::vector<std::uint8_t>& payload) {
+             const auto frame = sightcircuit_overlay::decode_frame(kind, payload);
+             sightcircuit_overlay::check_frame_size(mode, frame);
+             const auto w = frame.width, h = frame.height;
+@@ -395,12 +391,12 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
+                 if (frame.observed) emit_frame_refused(frame.frame_id, frame.observed_ns, reason, at, validate);
+             };
+             if (arrival == Arrival::Retransmission) {
+-                count("frames_retransmitted"); refused("retransmission", judged_ns); continue;
++                count("frames_retransmitted"); refused("retransmission", judged_ns); return;
+             }
+             if (arrival != Arrival::Present) {
+                 count("stale_frames_dropped");
+                 refused(arrival == Arrival::Stale ? "stale" : "expired_on_arrival", judged_ns);
+-                continue;
++                return;
+             }
+             count("frames_received");
+             if (validate) {
+@@ -445,6 +441,44 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
+             }
+             if (!validate) report["frames_submitted"] = report["frames_received"];
+             if (report["frames_received"].asUInt() == 1) emit_first_frame(validate, w, h);
++            };
++    std::vector<std::uint8_t> held; std::uint32_t held_kind = 0;
++    try {
++    while (read_exact(header.data(),header.size(),true,overlay,expire)) {
++        if (std::memcmp(header.data()+contract::kPacketHeaderMagicOffset, contract::kPacketMagic,
++                        sizeof contract::kPacketMagic - 1))
++            throw std::runtime_error("invalid_packet_magic");
++        const auto kind = read_u32(header.data()+contract::kPacketHeaderOpcodeOffset);
++        const auto size = read_u32(header.data()+contract::kPacketHeaderPayloadBytesOffset);
++        // What this mode takes is decided on the header, before any payload is read (overlay_frame.hpp).
++        if (const char* refusal = sightcircuit_overlay::packet_refusal(mode, kind, size))
++            throw std::runtime_error(refusal);
++        std::vector<std::uint8_t> payload(size);
++        if (size) read_exact(payload.data(),size,false,overlay,expire);
++        expire();
++        if (kind == contract::kOpcodeStop) break;
++        if (kind == contract::kOpcodeSettings) {
++            const auto s = settings(payload);
++            visible = s.visible;
++            if (!validate) overlay.configure(s);
++            count("settings_received");
++        } else if (kind == contract::kOpcodeVisibility) {
++            if (!validate && !held.empty() && payload.size() == contract::kVisibilityBytes &&
++                    read_u32(payload.data()+contract::kVisibilityVisibleOffset) == 1) {
++                // PROTOTYPE (design-free): the held frame is taken first, then the show request as today.
++                overlay.config.visible = true;
++                const auto frame_payload = std::move(held); held.clear();
++                take_frame(held_kind, frame_payload);
++            } else if (!held.empty() && payload.size() == contract::kVisibilityBytes) {
++                held.clear();  // Another hide while taken down: the held frame is dropped.
++            }
++            visible = overlay.visibility_request(payload, validate, report);
++        } else if (!validate && !overlay.config.visible) {
++            // PROTOTYPE (design-free): taken down, the overlay stays shown (transparent); a frame waits here for
++            // the show request the client sends right after it, and is never uploaded before that.
++            held = std::move(payload); held_kind = kind; count("frames_held");
++        } else {
++            take_frame(kind, payload);
+         }
+         expire();
+     }

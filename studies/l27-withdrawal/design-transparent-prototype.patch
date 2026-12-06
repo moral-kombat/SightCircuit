@@ -1,0 +1,449 @@
+diff --git a/tests/fixtures/fake_vrclient.cpp b/tests/fixtures/fake_vrclient.cpp
+index be82a4c..8360520 100644
+--- a/tests/fixtures/fake_vrclient.cpp
++++ b/tests/fixtures/fake_vrclient.cpp
+@@ -18,6 +18,8 @@
+ //   FAKE_VR_EVENTS_ON_CHANGE_ONLY  with a lag: an event only when the state changes, not for every call
+ //   FAKE_VR_SHOW_READING_LAG_MS    a show's event comes when it takes effect, its true reading this much later
+ //   FAKE_VR_RAW_DUMP         a path: each SetOverlayRaw writes the bytes it was handed there (the last upload stays)
++//   FAKE_VR_IMAGE_LOADED_MS  each successful SetOverlayRaw hands out VREvent_ImageLoaded this long after it returns
++//                            (none when unset: the Frame's runtime has never been seen to send it)
+ // For the presence watcher's tests (tools/presence_watcher.cpp), all relative to the first Init:
+ //   FAKE_VR_EVENTS           comma-separated ms:eventType[:device[:button]] entries PollNextEvent hands out when due
+ //   FAKE_VR_ACTIVITY         comma-separated ms:level entries: the HMD's activity level from that time on (first: 0:1)
+@@ -103,6 +105,7 @@ struct Overlay final : FakeOverlayStubs {
+     std::uint64_t reading_true_ns = 0;   // FAKE_VR_SHOW_READING_LAG_MS: when it starts answering true; 0 when not due.
+     bool logical = false;  // The state the events describe; `visible` is what IsOverlayVisible answers.
+     std::deque<vr::EVREventType> events;
++    std::deque<std::uint64_t> loads_due;  // FAKE_VR_IMAGE_LOADED_MS: when each upload's ImageLoaded is handed out.
+     static bool lagging() { return nth("FAKE_VR_HIDE_LAG_MS", 1) > 0 || nth("FAKE_VR_ORDERED_LAG_MS", 1) > 0; }
+     static bool per_call() { return lagging() && !std::getenv("FAKE_VR_EVENTS_ON_CHANGE_ONLY"); }
+     void set_visible(bool wanted) {
+@@ -126,6 +129,10 @@ struct Overlay final : FakeOverlayStubs {
+         }
+     }
+     void apply_due() {
++        while (!loads_due.empty() && now_ns() >= loads_due.front()) {
++            loads_due.pop_front();
++            events.push_back(vr::VREvent_ImageLoaded);
++        }
+         while (!due.empty() && now_ns() >= due.front().first) {
+             const bool show = due.front().second;
+             due.pop_front();
+@@ -209,10 +216,16 @@ struct Overlay final : FakeOverlayStubs {
+                 std::fclose(file);
+             }
+         }
+-        // The first pixel's red byte tells one test tile from another in the log.
++        if (const long ms = nth("FAKE_VR_IMAGE_LOADED_MS", 1); ms > 0 && !call.fail)
++            loads_due.push_back(now_ns() + std::uint64_t(ms) * 1000000ULL);
++        // The first pixel's red byte tells one test tile from another in the log; zero says every byte was 0 (the
++        // bridge's blank picture, or a test tile of zeros).
++        const auto* bytes = static_cast<const unsigned char*>(buffer);
++        bool zero = true;
++        for (std::size_t at = 0, size = std::size_t(width) * height * depth; zero && at < size; ++at) zero = !bytes[at];
+         return call.done(visible, ",\"width\":" + std::to_string(width) + ",\"height\":" + std::to_string(height) +
+                                   ",\"depth\":" + std::to_string(depth) + ",\"first\":" +
+-                                  std::to_string(static_cast<const unsigned char*>(buffer)[0]));
++                                  std::to_string(bytes[0]) + ",\"zero\":" + (zero ? "true" : "false"));
+     }
+     vr::EVROverlayError ClearOverlayTexture(vr::VROverlayHandle_t) override {
+         Call call("ClearOverlayTexture");
+diff --git a/tests/test_blank_withdrawal.py b/tests/test_blank_withdrawal.py
+new file mode 100644
+index 0000000..09462f4
+--- /dev/null
++++ b/tests/test_blank_withdrawal.py
+@@ -0,0 +1,176 @@
++"""Design study for row L27 step (3), "transparent picture": the prototype bridge on the fake runtime.
++
++The bridge uploads a fully transparent picture of the layout's size (``SetOverlayRaw`` of zeros) before the hide of an
++expiry's withdrawal and of a take-down, waits up to 50 ms from the blank's call, then hides. These tests show the
++calls and their order on the fake runtime only. They do not show what a headset displays.
++"""
++import signal
++import tempfile
++import time
++import unittest
++
++from sightcircuit.overlay import DEFAULT_BRIDGE, visibility_packet
++from tests import fake_vrclient
++from tests.test_fixed_hud_runtime import MS, POLL_NS, MARGIN_NS, WIDTH, HEIGHT, Run, tile
++
++SETTLE_NS = 50 * MS
++
++
++def drawing(run):
++    return [(call["call"], call.get("zero")) for call in run.calls()]
++
++
++@unittest.skipUnless(DEFAULT_BRIDGE.is_file() and fake_vrclient.available(),
++                     "Needs scripts/build_overlay_bridge.sh, its SDK checkout and g++")
++class BlankWithdrawalTests(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.directory = tempfile.TemporaryDirectory()
++        cls.addClassCleanup(cls.directory.cleanup)
++        cls.runtime_env, _ = fake_vrclient.runtime(cls.directory.name)
++
++    def assert_retired(self, run, report, *, code=0):
++        self.assertEqual((report["exit_code"], report["cleanup_ok"], report["hide_returned_ok"],
++                          report["clear_texture_returned_ok"], report["destroy_returned_ok"]),
++                         (code, True, True, True, True), report)
++        self.assertEqual([call["call"] for call in run.calls()][-3:],
++                         ["HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
++        times = report["retirement_times"]
++        self.assertGreaterEqual(times["clear_called_ns"] - times["hide_returned_ns"], 250 * MS)
++        # No upload of any kind once the retirement's hide began.
++        later = [c for c in run.calls() if c["start_ns"] >= times["hide_called_ns"]]
++        self.assertNotIn("SetOverlayRaw", [c["call"] for c in later])
++        self.assertNotIn("ShowOverlay", [c["call"] for c in later])
++
++    def test_an_expiry_uploads_the_blank_while_visible_then_hides_after_the_settle(self):
++        run = Run(self, FAKE_VR_HIDE_LAG_MS="10")
++        start = time.monotonic_ns()
++        run.send(tile(1, start, 250 * MS, mark=9))
++        expired = run.wait("frame_expired")
++        code, report = run.finish()
++        self.assertEqual((code, report["frames_received"], report["expired_frames"], report["blank_uploads"]),
++                         (0, 1, 1, 1))
++        self.assertEqual(len(run.named("frame_presented")), 1)  # The blank is no frame.
++        self.assertEqual(drawing(run)[:6], [("HideOverlay", None), ("SetOverlayRaw", False), ("ShowOverlay", None),
++                                            ("SetOverlayRaw", True), ("HideOverlay", None), ("HideOverlay", None)])
++        blank, hide = run.calls()[3], run.calls()[4]
++        self.assertEqual((blank["width"], blank["height"], blank["visible"]), (WIDTH, HEIGHT, True))
++        self.assertEqual((expired["outcome"], expired["blanked"], expired["blank_ok"], expired["hide_ok"],
++                          expired["texture_cleared"], expired["settled_by"]),
++                         ("hidden", True, True, True, False, "api_reading"))
++        deadline = expired["deadline_ns"]
++        self.assertLess(expired["blank_called_ns"] - deadline, POLL_NS + MARGIN_NS)
++        self.assertGreaterEqual(expired["hide_called_ns"] - expired["blank_called_ns"], SETTLE_NS)
++        self.assertLess(expired["hide_called_ns"] - expired["blank_called_ns"], SETTLE_NS + MARGIN_NS)
++        self.assertGreaterEqual(hide["start_ns"], blank["end_ns"] + SETTLE_NS - (blank["end_ns"] - blank["start_ns"]))
++        self.assertLess(expired["hide_returned_ns"] - deadline, 250 * MS)
++        self.assertLess(expired["api_hidden_ns"] - deadline, 250 * MS)
++        self.assertIsNone(expired["image_loaded_ns"])  # The fake sends no ImageLoaded unless told to.
++        self.assert_retired(run, report)
++
++    def test_the_first_image_loaded_after_the_blank_is_recorded_not_judged(self):
++        run = Run(self, FAKE_VR_IMAGE_LOADED_MS="5")
++        start = time.monotonic_ns()
++        run.send(tile(1, start, 250 * MS, mark=9))
++        expired = run.wait("frame_expired")
++        code, report = run.finish()
++        self.assertGreater(expired["image_loaded_ns"], expired["blank_returned_ns"])
++        self.assertLess(expired["image_loaded_ns"], expired["hide_called_ns"])
++        self.assert_retired(run, report)
++
++    def test_a_pause_keepalive_uploads_nothing_and_the_next_frame_replaces_the_blank_and_shows(self):
++        run = Run(self, FAKE_VR_HIDE_LAG_MS="10")
++        start = time.monotonic_ns()
++        run.send(tile(1, start, 250 * MS, mark=9))
++        run.wait("frame_expired")
++        run.send(visibility_packet(1, True))  # The keepalive's show request in a pause.
++        returned = run.wait("show_returned")
++        now = time.monotonic_ns()
++        run.send(tile(2, now, 250 * MS, mark=10))
++        run.wait("frame_presented", 2)
++        code, report = run.finish()
++        self.assertEqual((returned["ok"], returned["reason"], returned["call"]), (False, "no_image", "HideOverlay"))
++        self.assertNotIn("blank_called_ns", returned)
++        calls = drawing(run)
++        self.assertEqual(calls[3:8], [("SetOverlayRaw", True), ("HideOverlay", None), ("HideOverlay", None),
++                                      ("SetOverlayRaw", False), ("ShowOverlay", None)])
++        self.assertEqual(report["blank_uploads"], 1)  # The stop comes before the second frame expires.
++        self.assert_retired(run, report)
++
++    def test_a_take_down_blanks_before_its_hide_and_its_expiry_and_keepalive_do_not_blank_again(self):
++        run = Run(self, FAKE_VR_HIDE_LAG_MS="10")
++        start = time.monotonic_ns()
++        run.send(tile(1, start, 400 * MS, mark=9))
++        run.wait("frame_presented")
++        run.send(visibility_packet(1, False))  # The client's take-down.
++        returned = run.wait("hide_returned")
++        run.send(visibility_packet(2, True))  # A show with no new frame: the image is gone.
++        shown = run.wait("show_returned")
++        expired = run.wait("frame_expired")
++        run.send(visibility_packet(3, False))  # A keepalive repeating the hide.
++        run.wait("hide_returned", 2)
++        code, report = run.finish()
++        self.assertEqual((returned["ok"], returned["call"], returned["blank_ok"]), (True, "HideOverlay", True))
++        self.assertGreaterEqual(returned["returned_ns"] - returned["blank_called_ns"], SETTLE_NS)
++        self.assertEqual((shown["ok"], shown["reason"]), (False, "no_image"))
++        self.assertEqual((expired["blanked"], expired["hide_ok"]), (False, True))
++        self.assertEqual(report["blank_uploads"], 1)
++        self.assertEqual([c for c in drawing(run) if c[0] == "SetOverlayRaw"], [("SetOverlayRaw", False),
++                                                                                ("SetOverlayRaw", True)])
++        self.assertEqual(len(run.calls("ShowOverlay")), 1)
++        self.assert_retired(run, report)
++
++    def test_a_refused_blank_still_hides_writes_its_record_and_ends_the_run_paced(self):
++        run = Run(self, FAKE_VR_SetOverlayRaw_FAIL="2")
++        start = time.monotonic_ns()
++        run.send(tile(1, start, 250 * MS, mark=9))
++        expired = run.wait("frame_expired")
++        code, report = run.finish(stop=False)
++        self.assertEqual((expired["blank_ok"], expired["blank_error"], expired["hide_ok"]),
++                         (False, "VROverlayError_RequestFailed", True))
++        self.assertLess(expired["hide_called_ns"] - expired["blank_returned_ns"], 5 * MS)  # No settle after a refusal.
++        self.assertEqual((report["status"], report["error"]), ("error", "SetOverlayRaw:VROverlayError_RequestFailed"))
++        self.assertEqual(drawing(run)[3:5], [("SetOverlayRaw", True), ("HideOverlay", None)])
++        self.assert_retired(run, report, code=1)
++
++    def test_a_slow_blank_is_followed_by_its_hide_at_once(self):
++        run = Run(self, FAKE_VR_SetOverlayRaw_DELAY_MS="0,120")
++        start = time.monotonic_ns()
++        run.send(tile(1, start, 250 * MS, mark=9))
++        expired = run.wait("frame_expired")
++        code, report = run.finish()
++        self.assertGreaterEqual(expired["blank_returned_ns"] - expired["blank_called_ns"], 120 * MS)
++        self.assertLess(expired["hide_called_ns"] - expired["blank_returned_ns"], 5 * MS)
++        self.assert_retired(run, report)
++
++    def test_a_signal_during_the_blanks_settle_still_hides_and_retires_paced(self):
++        run = Run(self, FAKE_VR_HIDE_LAG_MS="10")
++        start = time.monotonic_ns()
++        run.send(tile(1, start, 250 * MS, mark=9))
++        time.sleep(max(0, start + 275 * MS - time.monotonic_ns()) / 1e9)  # Inside the 50 ms settle, about.
++        run.process.send_signal(signal.SIGTERM)
++        code, report = run.finish(stop=False)
++        names = drawing(run)
++        self.assertEqual(names[3:5], [("SetOverlayRaw", True), ("HideOverlay", None)])
++        expired = run.named("frame_expired")
++        self.assertEqual(len(expired), 1)
++        self.assertGreaterEqual(expired[0]["hide_called_ns"] - expired[0]["blank_called_ns"], SETTLE_NS)
++        self.assertEqual(report["status"], "stopped")
++        self.assert_retired(run, report)
++
++    def test_the_clients_final_hide_blanks_then_the_retirement_is_unchanged(self):
++        run = Run(self, FAKE_VR_HIDE_LAG_MS="10")
++        start = time.monotonic_ns()
++        run.send(tile(1, start, 900 * MS, mark=9))
++        run.wait("frame_presented")
++        run.send(visibility_packet(1, False))  # The client's final hide, then the stop packet.
++        code, report = run.finish()
++        self.assertEqual([c for c in drawing(run)][1:], [("SetOverlayRaw", False), ("ShowOverlay", None),
++                                                         ("SetOverlayRaw", True), ("HideOverlay", None),
++                                                         ("HideOverlay", None), ("ClearOverlayTexture", None),
++                                                         ("DestroyOverlay", None)])
++        self.assert_retired(run, report)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tools/overlay_bridge.hpp b/tools/overlay_bridge.hpp
+index 51c26f5..1e65c35 100644
+--- a/tools/overlay_bridge.hpp
++++ b/tools/overlay_bridge.hpp
+@@ -56,6 +56,19 @@ constexpr unsigned kRetireStepAlarmSeconds = 3;
+ // the retirement to VR_Shutdown is 250 ms + 3 x 250 ms = 1 s plus the calls themselves, well inside the cleanup
+ // watchdog's kWatchdogCleanupSeconds.
+ constexpr std::uint64_t kRetireSettleAfterHideMs = 250, kRetireSettleAfterClearMs = 250, kRetireSettleAfterDestroyMs = 250;
++// The blank tile (row L27 step 3, design study "transparent picture"): before the hide of a withdrawal or a take-down
++// a fully transparent picture of the layout's size is uploaded with the same call the frames use, so whatever the
++// runtime keeps showing is empty. The hide is called this long after the blank's call (at once when the upload took
++// longer), so the runtime has a few compositor frames to load and draw it while the overlay is still visible. A cloud
++// choice: the header ties no setter to a frame and the Frame's load time is not known.
++constexpr std::uint64_t kBlankSettleMs = 50;
++// One blank upload: whether it was made, its times, and the first VREvent_ImageLoaded polled after it (recorded,
++// never judged: the header says only that the event is sent when a SetOverlayRaw call "finishes loading").
++struct Blank {
++    bool attempted = false, ok = false;
++    std::uint64_t called_ns = 0, returned_ns = 0, image_loaded_ns = 0;
++    std::string error;
++};
+ // When each step of the retirement was called and returned (0 when it did not run), how the hide was confirmed,
+ // and the settles actually waited: the final report's retirement_times.
+ struct RetirementTimes {
+@@ -92,6 +105,7 @@ struct Withdrawal {
+     std::uint64_t hide_seq = 0;  // Which hide this is, in the overlay's record of outstanding calls.
+     bool concluded = false, superseded = false;
+     std::string hide_error;
++    Blank blank;  // The transparent picture uploaded before the hide; not attempted when the tile was already blank.
+     bool settled() const { return api_hidden_ns != 0 || hidden_event_ns != 0; }
+     const char* settled_by() const {
+         if (!settled()) return superseded ? "next_frame" : already_not_visible ? "already_not_visible" : nullptr;
+@@ -146,6 +160,10 @@ public:
+     bool nothing_outstanding_and_hidden() const noexcept { return outstanding.empty() && !known_visible; }
+     std::vector<vr::VREvent_t> deferred_events;  // Read for the bookkeeping, before events() reports them.
+     bool withdrawal_pending = false;    // The input loop polls faster while a withdrawal awaits its settling.
++    // The overlay's texture is the blank picture (since the last blank, until the next frame's upload).
++    bool texture_blank = false;
++    unsigned blank_uploads = 0;
++    std::vector<std::uint8_t> blank_pixels;  // Zeros of the layout's size, made at the first blank; never a frame.
+     std::uint64_t calibration_show_deadline_ns = 0;
+     Settings config;
+     // The one visibility request (opcode visibility, stream or marker mode) whose runtime event is awaited, and
+@@ -175,6 +193,9 @@ public:
+     // them, so an upload that returns late never leads to a ShowOverlay. upload() is SetOverlayRaw alone.
+     void upload(std::uint32_t w, std::uint32_t h, const void* rgba);
+     void present();
++    // The transparent picture before a hide (rendering unit): SetOverlayRaw of zeros at the layout's size, then the
++    // settle up to kBlankSettleMs after its call, polling events. Never throws; a refusal is recorded for the caller.
++    Blank blank_tile() noexcept;
+     // Take the tile down at its deadline: HideOverlay, then IsOverlayVisible at once (recorded, not judged), then
+     // ClearOverlayTexture so the expired pixels are gone from the overlay. Never throws; the caller settles the
+     // withdrawal (settle_withdrawal) and ends the run when the hide failed or the overlay is still visible after
+@@ -257,7 +278,7 @@ void emit_frame_refused(std::uint64_t frame_id, std::uint64_t frame_observed_ns,
+ // show_requested, hide_returned or show_returned, overlay_hidden or overlay_shown, visibility_event_missing.
+ void emit_visibility_requested(bool hide, std::uint32_t cycle, std::uint64_t request_ns, bool validate);
+ void emit_visibility_returned(bool hide, std::uint32_t cycle, std::uint64_t returned_ns, bool ok, const char* call,
+-                              const std::string& reason, bool validate);
++                              const std::string& reason, bool validate, const Blank* blank = nullptr);
+ void emit_visibility_event(bool hide, std::uint32_t cycle, std::uint64_t observed_ns, bool validate);
+ void emit_visibility_event_missing(std::uint32_t cycle, std::uint64_t waited_ns, bool validate);
+ void emit_visibility_api_reading(bool hide, std::uint32_t cycle, std::uint64_t request_ns, std::uint64_t turned_ns,
+diff --git a/tools/overlay_bridge_rendering.cpp b/tools/overlay_bridge_rendering.cpp
+index 010a3f5..39fe10f 100644
+--- a/tools/overlay_bridge_rendering.cpp
++++ b/tools/overlay_bridge_rendering.cpp
+@@ -9,6 +9,8 @@
+ #include <cstring>
+ #include <fcntl.h>
+ #include <iterator>
++#include <thread>
++#include <algorithm>
+ #include <limits>
+ #include <stdexcept>
+ #include <unistd.h>
+@@ -94,8 +96,37 @@ void Overlay::visibility() {
+ }
+ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
+     if (retirement_attempted) throw std::runtime_error("upload_after_retirement");  // Nothing after it began.
++    texture_blank = false;  // A frame's pixels replace the blank picture.
+     check(api->SetOverlayRaw(handle,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
+ }
++Blank Overlay::blank_tile() noexcept {
++    Blank result;
++    if (retirement_attempted || !api || handle == vr::k_ulOverlayHandleInvalid) return result;
++    const auto* layout = sightcircuit_overlay::layout_in_force(StreamMode::FixedHud);
++    const std::size_t bytes = std::size_t(layout->width) * layout->height * 4;
++    if (blank_pixels.size() != bytes) blank_pixels.assign(bytes, 0);
++    poll_overlay_events_quietly();  // What came before the blank is read first, so an ImageLoaded after it is its own.
++    const auto before = deferred_events.size();
++    result.attempted = true;
++    result.called_ns = monotonic_ns();
++    const auto uploaded = api->SetOverlayRaw(handle, blank_pixels.data(), layout->width, layout->height, 4);
++    result.returned_ns = monotonic_ns();
++    result.ok = uploaded == vr::VROverlayError_None;
++    if (!result.ok) { result.error = api->GetOverlayErrorNameFromEnum(uploaded); return result; }
++    texture_blank = true;
++    ++blank_uploads;
++    const auto until = result.called_ns + kBlankSettleMs * 1000000ULL;
++    for (bool last = false; !last;) {
++        const auto now = monotonic_ns();
++        last = now >= until;
++        poll_overlay_events_quietly();
++        for (std::size_t at = before; !result.image_loaded_ns && at < deferred_events.size(); ++at)
++            if (deferred_events[at].eventType == vr::VREvent_ImageLoaded) result.image_loaded_ns = monotonic_ns();
++        if (!last) std::this_thread::sleep_for(std::chrono::nanoseconds(
++            std::min<std::uint64_t>(until - now, std::uint64_t(kWithdrawalPollMs) * 1000000ULL)));  // Each look is a pipe call.
++    }
++    return result;
++}
+ void Overlay::present() {
+     has_image = true;
+     visibility();
+@@ -107,6 +138,9 @@ void Overlay::frame(std::uint32_t w, std::uint32_t h, const void* rgba) {
+ Withdrawal Overlay::withdraw() noexcept {
+     Withdrawal result;
+     has_image = false;
++    // The transparent picture first, while the overlay is still visible, unless the tile is already blank (a
++    // take-down blanked it). A refused blank does not stop the hide; the caller ends the run after it.
++    if (!texture_blank) result.blank = blank_tile();
+     poll_overlay_events_quietly();  // What was already answered is counted before this hide's own answers.
+     read_visible();  // And a reading, so the state is known caught up (or not) before the hide.
+     result.already_not_visible = nothing_outstanding_and_hidden();
+diff --git a/tools/overlay_bridge_reporting.cpp b/tools/overlay_bridge_reporting.cpp
+index ab5aa7d..9ef2396 100644
+--- a/tools/overlay_bridge_reporting.cpp
++++ b/tools/overlay_bridge_reporting.cpp
+@@ -126,6 +126,16 @@ void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64
+     if (marker) ready["display_deadline_ns"]=Json::UInt64(marker_deadline_ns);
+     emit(ready);
+ }
++namespace {
++void add_blank(Json::Value& line, const Blank& blank) {
++    line["blank_called_ns"] = Json::UInt64(blank.called_ns);
++    line["blank_returned_ns"] = Json::UInt64(blank.returned_ns);
++    line["blank_ok"] = blank.ok;
++    if (!blank.ok) line["blank_error"] = blank.error;
++    line["image_loaded_ns"] = blank.image_loaded_ns ? Json::Value(Json::UInt64(blank.image_loaded_ns)) : Json::Value();
++    line["blank_settle_ms"] = double(kBlankSettleMs);
++}
++}  // namespace
+ void emit_frame_expired(const ExpiryRecord& record) {
+     Json::Value event;
+     event["event"] = "frame_expired";
+@@ -149,6 +159,10 @@ void emit_frame_expired(const ExpiryRecord& record) {
+             if (!withdrawal->hide_ok) event["hide_error"] = withdrawal->hide_error;
+             event["api_visible_after_hide"] = withdrawal->visible_after;  // The instant answer, kept as it was.
+             event["texture_cleared"] = withdrawal->texture_cleared;
++            // The transparent picture before the hide (row L27 step 3 study): not a frame, never presented or counted
++            // as one. blanked false: the tile was already blank (a take-down blanked it) and only the hide was made.
++            event["blanked"] = withdrawal->blank.attempted;
++            if (withdrawal->blank.attempted) add_blank(event, withdrawal->blank);
+             if (withdrawal->hide_ok) {
+                 // What settled the withdrawal and when, each after the hide returned: the API reading going false
+                 // and the hidden event, both watched for the whole bound so one run answers both questions.
+@@ -210,12 +224,13 @@ void emit_visibility_requested(bool hide, std::uint32_t cycle, std::uint64_t req
+     emit(line);
+ }
+ void emit_visibility_returned(bool hide, std::uint32_t cycle, std::uint64_t returned_ns, bool ok, const char* call,
+-                              const std::string& reason, bool validate) {
++                              const std::string& reason, bool validate, const Blank* blank) {
+     // call names the OpenVR call actually made ("none" in validation); ok is whether that call was the requested
+     // transition and returned without error, and reason says why not (no_image, or the call's error name).
+     auto line = visibility_line(hide ? "hide_returned" : "show_returned", cycle, validate);
+     line["returned_ns"] = Json::UInt64(returned_ns); line["ok"] = ok; line["call"] = call;
+     if (!ok) line["reason"] = reason;
++    if (blank) add_blank(line, *blank);  // A take-down's transparent picture, uploaded before its hide.
+     emit(line);
+ }
+ void emit_visibility_event(bool hide, std::uint32_t cycle, std::uint64_t observed_ns, bool validate) {
+diff --git a/tools/overlay_bridge_sensing.cpp b/tools/overlay_bridge_sensing.cpp
+index a33f87d..42ebfb9 100644
+--- a/tools/overlay_bridge_sensing.cpp
++++ b/tools/overlay_bridge_sensing.cpp
+@@ -234,6 +234,10 @@ bool Overlay::visibility_request(const std::vector<std::uint8_t>& payload, bool
+     const bool can_show = !hide && has_image;
+     const char* call = validate ? "none" : can_show ? "ShowOverlay" : "HideOverlay";
+     const bool ok = hide || can_show;
++    // A take-down of a tile with an image blanks it first (the same transparent picture as a withdrawal), and the
++    // image is then gone: a show request before the next frame is answered no_image, as after an expiry.
++    Blank blank;
++    if (!validate && hide && has_image) { blank = blank_tile(); has_image = false; }
+     if (!validate) {
+         try { visibility(); }
+         catch (const std::exception& error) {
+@@ -241,7 +245,9 @@ bool Overlay::visibility_request(const std::vector<std::uint8_t>& payload, bool
+             throw;
+         }
+     }
+-    emit_visibility_returned(hide, cycle, monotonic_ns(), ok, call, ok ? "" : "no_image", validate);
++    emit_visibility_returned(hide, cycle, monotonic_ns(), ok, call, ok ? "" : "no_image", validate,
++                             blank.attempted ? &blank : nullptr);
++    if (blank.attempted && !blank.ok) throw std::runtime_error("SetOverlayRaw:" + blank.error);
+     await_visibility(cycle, hide, request_ns);
+     return !hide;
+ }
+@@ -330,6 +336,11 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
+             emit_frame_expired(record);
+             throw std::runtime_error("HideOverlay:" + withdrawal.hide_error);
+         }
++        if (withdrawal.blank.attempted && !withdrawal.blank.ok) {  // So is a refused blank, after its hide.
++            record.withdrawal = &withdrawal;
++            emit_frame_expired(record);
++            throw std::runtime_error("SetOverlayRaw:" + withdrawal.blank.error);
++        }
+         pending_record = record; pending = withdrawal; overlay.withdrawal_pending = true;
+         settle(monotonic_ns());
+     };
+@@ -341,6 +352,7 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
+         settle(now);
+         overlay.settle_visibility(now);
+         report["visibility_events_missing"] = overlay.visibility_events_missing;
++        report["blank_uploads"] = overlay.blank_uploads;
+         report["content_current"] = current;
+         report["presentation_visible"] = current && visible;
+     };
