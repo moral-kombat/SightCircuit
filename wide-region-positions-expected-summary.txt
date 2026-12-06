@@ -1,0 +1,279 @@
+== the file
+size_bytes: 213440
+sha256: 3f72f2e3c20e98a17a2dadb8134f44363a5f7080d9a6cef88cf064cf6ec4d9a1
+== the run
+report_kind: camera_recognition
+schema_version: 4
+status: recognized
+reason: <absent>
+exit_code: 0
+phase: closed
+confirmation: operator_window
+elapsed_seconds: 29.939
+frames_received: 150
+frames_processed: 150
+seconds_requested: 30
+max_frames_requested: 150
+fps_requested: 5
+cameras_requested: 0
+pending_frames_replaced: 0
+stale_inputs_skipped: 0
+maximum_pending_frames: 1
+cleanup_ok: true
+core_limit_zero: true
+not_dumpable: true
+pixels_in_report: false
+images_saved: false
+display_started: false
+overlay_requested: false
+helper_end.reason: max_frames
+capture.helper_exit_code: 0
+capture.contract_digest.source: describe
+capture.contract_digest.checkout: 947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b
+capture.contract_digest.helper: 947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b
+capture.stream.ready.backend: fake
+capture.stream.ready.pixel_path: cpu_linear
+capture.stream.ready.build.build_commit: 357b45b67ee69d30ab491575d555455eddaaaf89
+capture.stream.ready.build.build_dirty: false
+presence_watch.requested: false
+presence_watch.armed: false
+== the view and the detector
+view.mode: region
+view.region: 0.07,0.33,0.93,0.97
+view.rotation: 90
+view.crop_native_xyxy: 4,11,58,31
+view.resized_size: 54,20
+view.processing_side: 960
+view.detector: mobilenet-ssd
+detector.name: mobilenet-ssd
+detector.runtime: opencv-dnn
+threshold: 0.5
+target_label: bottle
+target.frames_with_target: 54
+labels_seen: bottle,chair,tvmonitor
+== timings, ms
+inference_ms.p50: 34.402
+inference_ms.p95: 42.469
+inference_ms.max: 118.032
+processing_ms.p50: 35.871
+processing_ms.p95: 43.986
+processing_ms.max: 119.158
+input_age_ms.p50: 0.609
+input_age_ms.p95: 0.873
+input_age_ms.max: 3.188
+inference_p95_within_budget: true
+maximum_input_observation_age_ms: 1000
+== the window
+guide.script: positions
+guide.schema_version: 3
+guide.started_by_start_button: true
+guide.ended_by: helper
+guide.out_of_time: false
+guide.watch: held
+guide.observations.starting_state: colour_stable
+guide.observations.headset: not_asked
+guide.observations.passthrough_after: unchanged
+guide.observations.watch_seconds_elapsed: 10.041
+guide.observations.watch_completed: true
+guide.watch_seconds_required: 10
+guide.start_hold.requested: true
+guide.start_hold.released: true
+guide.start_hold.release_to_start_click_ms: 1203.195
+guide.start_hold.timed_out: false
+guide.steps_not_reached: none
+step 1: centre, reached true, mark 1
+step 2: left, reached true, mark 2
+step 3: right, reached true, mark 3
+step 4: up, reached true, mark 4
+step 5: down, reached true, mark 5
+step 6: out_of_view, reached true, mark 6
+== the marks' intervals
+frames before the first mark: 1, with the target: 0
+-- interval 1: centre
+   source: window
+   boundary: actual
+   duration_ms: 4000.788
+   frames: 20
+   target_frames: 8
+   windows: 4
+   windows_with_frames: 4
+   windows_with_target: 3
+   remainder_ms: 0.788
+   frames placed here by acquire time: 20, with the target: 8 (the same as the report's own counts and label: true)
+   frames in order, 1 with the target: 01110011000000011001
+   frames with more than one target box: 0
+   target confidence: min 0.520 median 0.658 max 0.998
+   target box centre x, fraction of the frame as exported: min 0.492 median 0.492 max 0.492
+   target box centre y, fraction of the frame as exported: min 0.672 median 0.672 max 0.672
+   the same centre upright (turned 90 clockwise), fraction of the whole frame, across from the left: min 0.328 median 0.328 max 0.328; down from the top: min 0.492 median 0.492 max 0.492
+   target box size along x, fraction of the frame: min 0.855 median 0.855 max 0.855
+   target box size along y, fraction of the frame: min 0.594 median 0.594 max 0.594
+   target box side x0 (upright top), fraction of the frame as exported: min 0.065 median 0.065 max 0.065
+   target box side y0 (upright right), fraction of the frame as exported: min 0.375 median 0.375 max 0.375
+   target box side x1 (upright bottom), fraction of the frame as exported: min 0.919 median 0.919 max 0.919
+   target box side y1 (upright left), fraction of the frame as exported: min 0.969 median 0.969 max 0.969
+   target boxes with a side at the region's side, of the frame as exported: x0 (upright top) 8, y0 (upright right) 8, x1 (upright bottom) 8, y1 (upright left) 8
+   the same within 0.01 of the frame of that side (these include those above): x0 (upright top) 8, y0 (upright right) 8, x1 (upright bottom) 8, y1 (upright left) 8
+   target box along x of the frame as exported (upright height), camera pixels: min 53 median 53 max 53
+   target box along y of the frame as exported (upright width), camera pixels: min 19 median 19 max 19
+   the same after the resize to at most 960 (times 1.000): x min 53 median 53 max 53; y min 19 median 19 max 19
+   the same at the detector's 300 by 300 input (stretched on each axis): x min 294 median 294 max 294; y min 285 median 285 max 285
+   other labels at or above the threshold: tvmonitor in 9 frames (best 0.99)
+-- interval 2: left
+   source: window
+   boundary: actual
+   duration_ms: 4049.97
+   frames: 20
+   target_frames: 6
+   windows: 4
+   windows_with_frames: 4
+   windows_with_target: 3
+   remainder_ms: 49.97
+   frames placed here by acquire time: 20, with the target: 6 (the same as the report's own counts and label: true)
+   frames in order, 1 with the target: 00011001100000011000
+   frames with more than one target box: 0
+   target confidence: min 0.630 median 0.910 max 0.998
+   target box centre x, fraction of the frame as exported: min 0.492 median 0.492 max 0.492
+   target box centre y, fraction of the frame as exported: min 0.672 median 0.672 max 0.672
+   the same centre upright (turned 90 clockwise), fraction of the whole frame, across from the left: min 0.328 median 0.328 max 0.328; down from the top: min 0.492 median 0.492 max 0.492
+   target box size along x, fraction of the frame: min 0.855 median 0.855 max 0.855
+   target box size along y, fraction of the frame: min 0.594 median 0.594 max 0.594
+   target box side x0 (upright top), fraction of the frame as exported: min 0.065 median 0.065 max 0.065
+   target box side y0 (upright right), fraction of the frame as exported: min 0.375 median 0.375 max 0.375
+   target box side x1 (upright bottom), fraction of the frame as exported: min 0.919 median 0.919 max 0.919
+   target box side y1 (upright left), fraction of the frame as exported: min 0.969 median 0.969 max 0.969
+   target boxes with a side at the region's side, of the frame as exported: x0 (upright top) 6, y0 (upright right) 6, x1 (upright bottom) 6, y1 (upright left) 6
+   the same within 0.01 of the frame of that side (these include those above): x0 (upright top) 6, y0 (upright right) 6, x1 (upright bottom) 6, y1 (upright left) 6
+   target box along x of the frame as exported (upright height), camera pixels: min 53 median 53 max 53
+   target box along y of the frame as exported (upright width), camera pixels: min 19 median 19 max 19
+   the same after the resize to at most 960 (times 1.000): x min 53 median 53 max 53; y min 19 median 19 max 19
+   the same at the detector's 300 by 300 input (stretched on each axis): x min 294 median 294 max 294; y min 285 median 285 max 285
+   other labels at or above the threshold: chair in 1 frames (best 0.65), tvmonitor in 12 frames (best 0.96)
+-- interval 3: right
+   source: window
+   boundary: actual
+   duration_ms: 4049.59
+   frames: 20
+   target_frames: 9
+   windows: 4
+   windows_with_frames: 4
+   windows_with_target: 4
+   remainder_ms: 49.59
+   frames placed here by acquire time: 20, with the target: 9 (the same as the report's own counts and label: true)
+   frames in order, 1 with the target: 10101100110100001100
+   frames with more than one target box: 0
+   target confidence: min 0.569 median 0.703 max 0.976
+   target box centre x, fraction of the frame as exported: min 0.492 median 0.492 max 0.500
+   target box centre y, fraction of the frame as exported: min 0.672 median 0.672 max 0.672
+   the same centre upright (turned 90 clockwise), fraction of the whole frame, across from the left: min 0.328 median 0.328 max 0.328; down from the top: min 0.492 median 0.492 max 0.500
+   target box size along x, fraction of the frame: min 0.839 median 0.855 max 0.855
+   target box size along y, fraction of the frame: min 0.594 median 0.594 max 0.594
+   target box side x0 (upright top), fraction of the frame as exported: min 0.065 median 0.065 max 0.081
+   target box side y0 (upright right), fraction of the frame as exported: min 0.375 median 0.375 max 0.375
+   target box side x1 (upright bottom), fraction of the frame as exported: min 0.919 median 0.919 max 0.919
+   target box side y1 (upright left), fraction of the frame as exported: min 0.969 median 0.969 max 0.969
+   target boxes with a side at the region's side, of the frame as exported: x0 (upright top) 9, y0 (upright right) 9, x1 (upright bottom) 9, y1 (upright left) 9
+   the same within 0.01 of the frame of that side (these include those above): x0 (upright top) 9, y0 (upright right) 9, x1 (upright bottom) 9, y1 (upright left) 9
+   target box along x of the frame as exported (upright height), camera pixels: min 52 median 53 max 53
+   target box along y of the frame as exported (upright width), camera pixels: min 19 median 19 max 19
+   the same after the resize to at most 960 (times 1.000): x min 52 median 53 max 53; y min 19 median 19 max 19
+   the same at the detector's 300 by 300 input (stretched on each axis): x min 289 median 294 max 294; y min 285 median 285 max 285
+   other labels at or above the threshold: tvmonitor in 10 frames (best 0.99)
+-- interval 4: up
+   source: window
+   boundary: actual
+   duration_ms: 4050.236
+   frames: 20
+   target_frames: 7
+   windows: 4
+   windows_with_frames: 4
+   windows_with_target: 4
+   remainder_ms: 50.236
+   frames placed here by acquire time: 20, with the target: 7 (the same as the report's own counts and label: true)
+   frames in order, 1 with the target: 00010100011010000110
+   frames with more than one target box: 0
+   target confidence: min 0.711 median 0.927 max 0.963
+   target box centre x, fraction of the frame as exported: min 0.492 median 0.492 max 0.500
+   target box centre y, fraction of the frame as exported: min 0.672 median 0.672 max 0.672
+   the same centre upright (turned 90 clockwise), fraction of the whole frame, across from the left: min 0.328 median 0.328 max 0.328; down from the top: min 0.492 median 0.492 max 0.500
+   target box size along x, fraction of the frame: min 0.839 median 0.855 max 0.855
+   target box size along y, fraction of the frame: min 0.594 median 0.594 max 0.594
+   target box side x0 (upright top), fraction of the frame as exported: min 0.065 median 0.065 max 0.081
+   target box side y0 (upright right), fraction of the frame as exported: min 0.375 median 0.375 max 0.375
+   target box side x1 (upright bottom), fraction of the frame as exported: min 0.919 median 0.919 max 0.919
+   target box side y1 (upright left), fraction of the frame as exported: min 0.969 median 0.969 max 0.969
+   target boxes with a side at the region's side, of the frame as exported: x0 (upright top) 7, y0 (upright right) 7, x1 (upright bottom) 7, y1 (upright left) 7
+   the same within 0.01 of the frame of that side (these include those above): x0 (upright top) 7, y0 (upright right) 7, x1 (upright bottom) 7, y1 (upright left) 7
+   target box along x of the frame as exported (upright height), camera pixels: min 52 median 53 max 53
+   target box along y of the frame as exported (upright width), camera pixels: min 19 median 19 max 19
+   the same after the resize to at most 960 (times 1.000): x min 52 median 53 max 53; y min 19 median 19 max 19
+   the same at the detector's 300 by 300 input (stretched on each axis): x min 289 median 294 max 294; y min 285 median 285 max 285
+   other labels at or above the threshold: tvmonitor in 9 frames (best 0.99)
+-- interval 5: down
+   source: window
+   boundary: actual
+   duration_ms: 4000.119
+   frames: 20
+   target_frames: 8
+   windows: 4
+   windows_with_frames: 4
+   windows_with_target: 4
+   remainder_ms: 0.119
+   frames placed here by acquire time: 20, with the target: 8 (the same as the report's own counts and label: true)
+   frames in order, 1 with the target: 01001010011001000011
+   frames with more than one target box: 0
+   target confidence: min 0.774 median 0.886 max 0.994
+   target box centre x, fraction of the frame as exported: min 0.492 median 0.492 max 0.492
+   target box centre y, fraction of the frame as exported: min 0.672 median 0.672 max 0.672
+   the same centre upright (turned 90 clockwise), fraction of the whole frame, across from the left: min 0.328 median 0.328 max 0.328; down from the top: min 0.492 median 0.492 max 0.492
+   target box size along x, fraction of the frame: min 0.855 median 0.855 max 0.855
+   target box size along y, fraction of the frame: min 0.594 median 0.594 max 0.594
+   target box side x0 (upright top), fraction of the frame as exported: min 0.065 median 0.065 max 0.065
+   target box side y0 (upright right), fraction of the frame as exported: min 0.375 median 0.375 max 0.375
+   target box side x1 (upright bottom), fraction of the frame as exported: min 0.919 median 0.919 max 0.919
+   target box side y1 (upright left), fraction of the frame as exported: min 0.969 median 0.969 max 0.969
+   target boxes with a side at the region's side, of the frame as exported: x0 (upright top) 8, y0 (upright right) 8, x1 (upright bottom) 8, y1 (upright left) 8
+   the same within 0.01 of the frame of that side (these include those above): x0 (upright top) 8, y0 (upright right) 8, x1 (upright bottom) 8, y1 (upright left) 8
+   target box along x of the frame as exported (upright height), camera pixels: min 53 median 53 max 53
+   target box along y of the frame as exported (upright width), camera pixels: min 19 median 19 max 19
+   the same after the resize to at most 960 (times 1.000): x min 53 median 53 max 53; y min 19 median 19 max 19
+   the same at the detector's 300 by 300 input (stretched on each axis): x min 294 median 294 max 294; y min 285 median 285 max 285
+   other labels at or above the threshold: tvmonitor in 11 frames (best 0.99)
+-- interval 6: out_of_view
+   source: window
+   boundary: actual
+   duration_ms: 9619.054
+   frames: 49
+   target_frames: 16
+   windows: 9
+   windows_with_frames: 9
+   windows_with_target: 8
+   remainder_ms: 619.054
+   frames placed here by acquire time: 49, with the target: 16 (the same as the report's own counts and label: true)
+   frames in order, 1 with the target: 0010000100110000000110010011100110000000110010001
+   frames with more than one target box: 0
+   target confidence: min 0.534 median 0.923 max 0.998
+   target box centre x, fraction of the frame as exported: min 0.492 median 0.492 max 0.492
+   target box centre y, fraction of the frame as exported: min 0.672 median 0.672 max 0.672
+   the same centre upright (turned 90 clockwise), fraction of the whole frame, across from the left: min 0.328 median 0.328 max 0.328; down from the top: min 0.492 median 0.492 max 0.492
+   target box size along x, fraction of the frame: min 0.855 median 0.855 max 0.855
+   target box size along y, fraction of the frame: min 0.594 median 0.594 max 0.594
+   target box side x0 (upright top), fraction of the frame as exported: min 0.065 median 0.065 max 0.065
+   target box side y0 (upright right), fraction of the frame as exported: min 0.375 median 0.375 max 0.375
+   target box side x1 (upright bottom), fraction of the frame as exported: min 0.919 median 0.919 max 0.919
+   target box side y1 (upright left), fraction of the frame as exported: min 0.969 median 0.969 max 0.969
+   target boxes with a side at the region's side, of the frame as exported: x0 (upright top) 16, y0 (upright right) 16, x1 (upright bottom) 16, y1 (upright left) 16
+   the same within 0.01 of the frame of that side (these include those above): x0 (upright top) 16, y0 (upright right) 16, x1 (upright bottom) 16, y1 (upright left) 16
+   target box along x of the frame as exported (upright height), camera pixels: min 53 median 53 max 53
+   target box along y of the frame as exported (upright width), camera pixels: min 19 median 19 max 19
+   the same after the resize to at most 960 (times 1.000): x min 53 median 53 max 53; y min 19 median 19 max 19
+   the same at the detector's 300 by 300 input (stretched on each axis): x min 294 median 294 max 294; y min 285 median 285 max 285
+   other labels at or above the threshold: tvmonitor in 24 frames (best 0.98)
+all frames placed: 150, with the target: 54 (the same as the report's own totals: true)
+== coverage, the report's own
+summary.coverage.windows: 20
+summary.coverage.windows_with_target: 18
+summary.coverage.windows_without_frames: 0
+summary.coverage.fraction: 0.9
+== read
+every interval placed and every count, label and total the same as the report's own: true
