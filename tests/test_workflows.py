@@ -160,6 +160,20 @@ class NoSkipLists(unittest.TestCase):
         text = (WORKFLOWS / "check-jobs.yml").read_text().split("\njobs:\n", 1)[1]
         self.assertEqual(re.findall(r"(?m)^  ([\w-]+):$", text), ["native", "decoder", "replay", "replay-pacing"])
 
+    def test_every_shared_job_has_a_limit_and_the_native_job_has_room_for_a_slow_mirror(self):
+        # Without ``timeout-minutes`` a job may run for GitHub's default six hours, so none may lose its limit. The
+        # native job's is 30 minutes (2026-12-04): a slow mirror took the Vulkan install step to 545 s and 437 s,
+        # the rest of that job has taken up to 897 s, and at 20 minutes the limit ended one job in mid-suite and
+        # another during cleanup after its suite had passed.
+        text = (WORKFLOWS / "check-jobs.yml").read_text().split("\njobs:\n", 1)[1]
+        jobs = re.split(r"(?m)^  ([\w-]+):\n", text)[1:]
+        limits = {name: re.findall(r"(?m)^    timeout-minutes: (\d+)$", body) for name, body in zip(jobs[::2], jobs[1::2])}
+        self.assertEqual(set(limits), {"native", "decoder", "replay", "replay-pacing"})
+        for name, found in limits.items():
+            with self.subTest(job=name):
+                self.assertEqual(len(found), 1, "each shared job states exactly one limit")
+        self.assertEqual(limits["native"], ["30"])
+
     def test_the_decoder_job_runs_the_minimal_environments_contract_with_no_skip(self):
         # Lane T3: the tests that pass with requirements-replay.lock (PyAV) and not without it run in a job of their
         # own, set up with that lock alone, under the no-skip runner, so a missing PyAV fails the job; the replay job
