@@ -5,9 +5,13 @@ Documentation review: 2026-11-29. This page summarizes the evidence
 committed to this repository. The review date is not a device-test date.
 
 Recorded replay, bounded mirror recognition and bounded recognition from the
-Arcturus SDK camera have Frame results. Nothing camera-derived has been
-displayed in the headset: the live label display still needs device
-acceptance and its gates are closed. The capture-provider track is paused.
+Arcturus SDK camera have Frame results. Camera-derived boxes have been
+displayed in the headset once, on 2026-11-28, in one attended, bounded run
+under a one-run record, outside the acceptance order
+([E109](evidence/e109.md)); SteamVR's compositor crashed as that run ended.
+No displayed step has been accepted (rows G8 to G10 have not run as
+acceptance), and every gate in `sightcircuit/gates.py` is closed. The
+capture-provider track is paused.
 See [current work](live-capture.md#current-work-order) for the next
 steps and pending reports, or the [evidence catalog](evidence/README.md#catalog)
 to inspect a result.
