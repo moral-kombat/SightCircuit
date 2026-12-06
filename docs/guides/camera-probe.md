@@ -405,11 +405,12 @@ What the command passes, and why:
   acquire per pass, well below camera rate, so the helper never drains the
   service. Each acquire waits at most 50 ms for a frame set (`frame_timeout_ms`,
   a helper constant). Both numbers are cloud defaults, unmeasured on the Frame.
-- Each SDK call runs under a watchdog of the connect timeout plus the frame
-  timeout, rounded up to whole seconds, plus one second (4 s at the defaults).
-  A call that hangs that long ends the process with a pre-built final record
-  (`watchdog_expired`, exit 124, `cleanup_ok` false, `reader_deactivated`
-  `"unknown"`).
+- Each SDK call runs under a watchdog of twice the connect timeout plus the
+  frame timeout, rounded up to whole seconds, plus one second (6 s at the
+  defaults: `tools/camera_helper.cpp`, the `Session` constructor). A call that
+  hangs that long, a connect included, ends the process with a pre-built
+  final record (`watchdog_expired`, exit 124, `cleanup_ok` false,
+  `reader_deactivated` `"unknown"`).
 
 Order of SDK calls: connect, control state (`"phase": "start"`), reader on
 (the `recording` flag false), the acquire passes, reader off, control state
