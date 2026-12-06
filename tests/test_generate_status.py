@@ -290,7 +290,6 @@ class EvidenceGenerationTests(unittest.TestCase):
                 self.assertEqual((self.root / "docs/status.md").read_bytes(), before)
 
 
-
 class SummaryAgainstTheReviewedRowsTests(unittest.TestCase):
     """The status summary's fixed sentences against this checkout's reviewed sources (2026-12-06).
 

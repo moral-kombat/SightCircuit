@@ -309,9 +309,9 @@ Arcturus SDK camera is the display's input in place of the mirror; since
 presence stop is met in a run without display (row G7, 2026-11-28).
 Camera boxes were shown on the Frame once on 2026-11-28, outside the
 acceptance order; SteamVR's compositor crashed as that run ended. Since
-then camera runs and displayed steps are stopped except the runs the owner
-reopens one at a time (the teardown check, synthetic boxes without the
-camera, ran on 2026-12-03).
+then camera runs and every displayed step are stopped except the runs the
+owner reopens by name; the first, the teardown check (synthetic boxes
+without the camera), ran on 2026-12-03.
 Coexistence without feedback, physical expiry and the 60-second headset
 acceptance run remain separate gates (rows G8 to G10).
 World-locked labels, the capture-provider track, depth and splats stay
