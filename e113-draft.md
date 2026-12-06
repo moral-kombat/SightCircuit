@@ -287,21 +287,21 @@ As reported, and once each:
 ## What it means for the route
 
 The coordinator reads this as route step 4's first case in
-[Stable version 1](../live-capture.md#stable-version-1): "both end as the
-card expects: the camera steps can be proposed". The provider came back when
-the owner opened and closed the application (by their words they pressed
-nothing about the camera service, so not by the re-install they had chosen;
-see [E111](e111.md)). The two checks ran again after that, each on the owner's
-word, after the owner had confirmed at 12:57 that they may follow in this
-sitting, as the second case asks before any camera step is proposed. The
-report gives one confirmation of Developer camera access, at 13:13:15, for
-both checks, where the recovery card asks for one before each. The third case
-does not apply as reported: both checks ended as the card expects, and the
-format signature is equal to that of 2026-11-28 by the report, with
-`format_changed` false within the run. The first sequence step was 11 where
-E107 gives 12; the coordinator does not read that as a format difference,
-since the later eight steps were 12 and the report gives the signature as
-equal to that of 2026-11-28 and the sequence separately, but this is the
-coordinator's reading. Proposed means put to the owner: each camera step still
-needs their approval. The larger-region positions run is not part of this
-record. No row is accepted and no gate opens.
+[Stable version 1](../live-capture.md#stable-version-1): "both end as the card
+expects: the camera steps of the acceptance sitting may go on its card
+(decision 3)". The provider came back when the owner opened and closed the
+application (by their words they pressed nothing about the camera service, so
+not by the re-install they had chosen; see [E111](e111.md)). The two checks ran
+again after that, each on the owner's word, after the owner had confirmed at
+12:57 that they may follow in this sitting, as the second case asks before any
+camera step is proposed. The report gives one confirmation of Developer camera
+access, at 13:13:15, for both checks, where the recovery card asks for one
+before each. The third case does not apply as reported: both checks ended as
+the card expects, and the format signature is equal to that of 2026-11-28 by
+the report, with `format_changed` false within the run. The first sequence step
+was 11 where E107 gives 12; the coordinator does not read that as a format
+difference, since the later eight steps were 12 and the report gives the
+signature as equal to that of 2026-11-28 and the sequence separately, but this
+is the coordinator's reading. Going on the card approves no run: each camera
+step still needs the owner's approval. The larger-region positions run is not
+part of this record. No row is accepted and no gate opens.

@@ -571,15 +571,15 @@ The coordinator's reading, against route step 4 and decisions 5 and 8 of
   later answer, nothing pressed about it. Whether the owner's answer on the
   same sitting also covers this return without a re-install is the owner's
   to confirm in the Frame manager's session before any check (scope row).
-- **Route step 4.** Its line that the socket came back before 2026-12-01
-  "when the owner opened the Arcturus application" ([E100](e100.md)) reads,
-  by this record, as a start during a held lease, ended and renewed within
-  seconds, not a recovery; its line that closing the application "was
-  followed twice by session crashes" is qualified as above: on 2026-11-18
-  the restart was the application's own request and the compositor's crash
-  line fell inside that stop. Once the provider is back, the step has the
-  two camera checks run again, each on the owner's word, before any camera
-  step is proposed; they are [E113](e113.md).
+- **Route step 4.** Its line that the socket came back before 2026-12-01 "when
+  the owner opened the Arcturus application" ([E100](e100.md)) reads, by this
+  record, as a start during a held lease, ended and renewed within seconds, not
+  a recovery; its line that closing the application was followed on 2026-11-18
+  by a SteamVR restart already carries this record's correction (the restart
+  was the application's own request and the compositor's crash line fell inside
+  that stop). Once the provider is back, the step has the two camera checks run
+  again, each on the owner's word, before any camera step is proposed; they are
+  [E113](e113.md).
 - **Decision 8.** Asked in the coordinator's session on 2026-12-06 whether
   to hold the application's updates in Steam until the stable version is
   tagged, the owner answered "Yes, hold until the tag (Recommended)", which
