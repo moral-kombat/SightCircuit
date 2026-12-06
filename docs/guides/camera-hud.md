@@ -1321,9 +1321,11 @@ The reading: for each `out_of_view` mark, its time from the run's start is
 2 s of the turn when the target's interval running at that time (if any)
 ends by that time plus 2,000 ms, and no interval of the target starts
 before the next `in_view` mark. A count of 0 in `frame_expired` is what a
-working run gives, not a failure. Whether this reading is what decides the
-row's clause is the owner's to rule: the rows' wording is under the owner's
-ruling and is not changed here.
+working run gives, not a failure. This describes what each record shows;
+it does not judge the row. Which record the rows name for this clause is put
+to the owner as decision 11 of
+[stable version 1](../live-capture.md#stable-version-1), and the rows'
+wording stays as it is until the owner rules.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
