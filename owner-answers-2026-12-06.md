@@ -116,3 +116,16 @@ S. Sitting rules (route step 6).
    A: "Review it, then merge"
    Option text: "I have it reviewed against current main (it is four days behind), send findings to its author session, and merge it when it is green."
    Other options: "Leave it to me, Jon (Recommended)"; "Close it".
+
+## Batch 6, answered by 2026-12-06T19:02Z (the canary's picture)
+
+Asked because the owner had asked in the Frame manager's session at 13:56:09 EST (the Frame manager's corrected
+time; its first report said "about 14:00"): "can i display this fullscreen on a monitor instead?" ("this" is the
+canary's public picture of horses, which the Frame manager had sent them so that a print would not hold the
+acceptance sitting up).
+
+16. Canary pic.
+   Q: "For the canary in the acceptance sitting, the row says the horses picture is shown to the cameras as 'a printed copy held in view for the last 10 s'. You asked whether a monitor can replace the print. The cameras must see no horse for the first 14 s and then the picture close enough to fill the view; if the detector finds no horse then, the canary fails and the alignment step does not follow that day. None of these has been tried on the headset. Which should the sitting use?"
+   A: "Fixed monitor"
+   Option text: "The monitor shows only that picture from another device. It must be dark or out of the cameras' view for the first 14 s, and from a desk it fills less of the view. Same rewrite as the handheld screen, and the most ways to fail."
+   Other options: "Keep the print (Recommended)" ("As the row and the guide are written. Face down it cannot be seen early, it gives off no light and it fills the view when held close. The sitting is not today, so there is time to print it. Nothing has to be rewritten."); "Handheld screen, like the print" ("A tablet showing only that picture, dark or face down until the cue, then held up close. I edit the row's words, the guide and the card (reviewed, no time of yours). Risk: glare, exposure, or the detector seeing a 'tvmonitor' and no horse; then the canary fails that day."); "Decide at the sitting" ("I write the card for the print and add the handheld screen as a stated fallback if no print is at hand, with the same risks. The row's words are edited to allow either.").

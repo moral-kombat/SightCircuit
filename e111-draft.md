@@ -57,7 +57,10 @@ As the Frame manager reports it:
   log for those of 2026-12-06, and the independent reader's result. Two
   checkers went through the Frame manager's draft against the journal and the
   notes; their corrections are marked "corrected" or "added" below as the
-  Frame manager marks them.
+  Frame manager marks them. Later that day four independent checkers
+  compared the Frame manager's four reports of the day with the raw files
+  and the journal (726 numbers checked); the corrections it sent after that
+  comparison are marked "corrected later" below, once for each.
 - For the openings of 2026-12-06: the journal, file listings and the process
   table only; version ids only; no vendor file opened beyond the version
   file.
@@ -105,18 +108,22 @@ Three arrived during a lease and each ended it one second later; six arrived
 with none held.
 
 Added by the checkers: Steam also runs short "update queued, update running"
-steps for the application that end with no new build. One ran 3 to 4 s
-before the application started on 11-18 (19:31:56 to 19:31:57) and on
-11-24 (from 18:47:15), and one at the first start on 12-06 (12:25:05.0 to
-12:25:06.2); the second start of 12-06, 13:12:48.4, has none: Steam logged
-only "App Running" and, at 13:12:55.9, installed (corrected: the Frame
-manager had first written that one ran at each start that day). The record
-of the first opening also notes another queued step while the application's
-state went back to installed, 12:26:05.500 to 12:26:07.154. Others: 11-24
-18:49:47 to 18:49:48, 19:50:11 to 19:50:14 and 20:25:44 to 20:25:45; 11-27
-01:03:18 to 01:03:19, which is 18 s before the provider initialised in that
-boot; 11-28 14:11:49 to 14:11:51; and 11-28 20:22:50 to 20:22:53, ending
-0.3 s before the 20:22:53.4 grant. The Frame manager: "I draw nothing from it."
+steps that end with no new build. By the later checkers, these queued update
+steps, here, in the two timelines below and in the record of the first opening,
+are Steam's shader-cache jobs ("Shader Swarm download job"), and the
+application's build did not change (corrected later). One ran 3 to 4 s before
+the application started on 11-18 (19:31:56 to 19:31:57) and on 11-24 (from
+18:47:15), and one at the first start on 12-06 (12:25:05.0 to 12:25:06.2); the
+second start of 12-06, 13:12:48.4, has none: Steam logged only "App Running"
+and, at 13:12:55.9, installed (corrected: the Frame manager had first written
+that one ran at each start that day). The record of the first opening also
+notes two update runs while the application's state went back to installed,
+between 12:26:05.5 and 12:26:07.1 (corrected later: the Frame manager had
+written one). Others: 11-24 18:49:47 to 18:49:48, 19:50:11 to 19:50:14 and
+20:25:44 to 20:25:45; 11-27 01:03:18 to 01:03:19, which is 18 s before the
+provider initialised in that boot; 11-28 14:11:49 to 14:11:51; and 11-28
+20:22:50 to 20:22:53, ending 0.3 s before the 20:22:53.4 grant. The Frame
+manager: "I draw nothing from it."
 
 ## The two starts after which the provider came back
 
@@ -338,16 +345,18 @@ SightCircuit ran from the pause run until the coordinator answered.
 
 The owner opened the application without telling the Frame manager first, so
 the "before" reading is marked late: it was taken at 12:24:52 to 12:24:56,
-10 to 14 s before the application's first state line, as the "after"
-baseline of the pause run ([E112](e112.md)). Nothing of SightCircuit was
-running at the opening: the pause run ended 12:16:12, its watch 12:16:42.
+9 to 13 s before the application's first state line (12:25:05.046) and 10
+to 14 s before "App Running" (corrected later: the Frame manager had given
+10 to 14 s before the first state line), as the "after" baseline of the
+pause run ([E112](e112.md)). Nothing of SightCircuit was running at the
+opening: the pause run ended 12:16:12, its watch 12:16:42.
 
 | Item | Before (12:24:52 to 12:24:56) | After (reading 12:35:00 to 12:35:21; owner's answers to 12:40:43) |
 | --- | --- | --- |
 | Processes | boot ca8b1f76; vrserver 2273 (started 12-03 19:14:09), vrcompositor 2394 (12-03 19:14:10), service 3390 (12-03 19:14:14) | the same boot, vrserver 2273 and vrcompositor 2394; service 238694 (started 12:25:09) |
-| Service version | installed b70c3ebb… (install folder dated 11-24 18:47); the bundle f8011c83… | f8011c83… (the bundle's version file); the unit file rewritten at 12:25:09, now starting the service from the application's own bundle; the old install folder (b70c3ebb…) no longer exists |
+| Service version | installed b70c3ebb… (install folder dated 11-24 18:47); the bundle f8011c83… | f8011c83… (the bundle's version file); the unit file not rewritten, but its path now a symbolic link into the application's own bundle, created 12:25:09.19, so the service now starts from the bundle; the old install folder (b70c3ebb…) no longer exists |
 | Socket and lease | socket absent; no lease line since boot | socket present, listener CameraControl, pid 238694; lease held, no release line since the grant |
-| Counts (stable over 15 s) | IPE 5, colour 1/0, ownership 0, iova faults 0, ICP IRQ 0, suspend exits 0, failed recoveries 0 | at 12:35:17 and again at 12:40:43, the same both times: IPE 5, colour connects 1 / disconnects 1 (was 1/0), ownership requests 1 (was 0), iova faults 0, ICP IRQ 0, suspend exits 0, failed recoveries 0 |
+| Counts (stable over 15 s) | IPE 5, colour 1/0, ownership 0, iova faults 0, ICP IRQ 0, suspend exits 0, failed recoveries 0 | at 12:35:17 (in the sitting's log) and again at 12:40:43 (from the Frame manager's shell, not in the sitting's log; corrected later), the same both times: IPE 5, colour connects 1 / disconnects 1 (was 1/0), ownership requests 1 (was 0), iova faults 0, ICP IRQ 0, suspend exits 0, failed recoveries 0 |
 | Power, load, heat | battery 73 % charging, charger online; load 4.81 4.65 3.82; hottest CPU zone 92 C | battery 80 % charging; load 1.28 2.75 3.50; hottest 69 C |
 | The application | build 27155510, feedback branch, Steam's update setting 0 (taken by the Frame manager as automatic updates on) | no process of the application runs; the baseline tool's record changed only in the last-played stamp (11-24 20:26:08 to 12-06 12:26:05) |
 | Passthrough | the owner: "On: colour and steady" (12:13:37) and "Unchanged" for the pause run and its watch (12:24:34) | see the owner's words below |
@@ -362,32 +371,56 @@ The journal for the opening:
 | 12:25:06.171 | the application running |
 | 12:25:07.524 | the service stopping |
 | 12:25:09.119 | stopped |
+| 12:25:09.19 | the unit file's path made a symbolic link into the bundle |
+| 12:25:09.21 | "Reload requested from client PID 238674 ('systemctl')", finished 09.89; the PID lies between two of the application's tracked child processes |
 | 12:25:09.943 | starting |
 | 12:25:10.083 | started: new process 238694 |
-| 12:25:10.317 | "[CameraPlaybackLEDs] Initializing LED controller" |
+| 12:25:10.317 | "[CameraPlaybackLEDs] Initializing LED controller", from the new camera service |
 | 12:25:10.478 | passthrough interface initialised (the provider's lines carry the identifier "sh" with pid 238694) |
+| 12:25:10.553 | the same LED controller line from the application |
 | 12:25:10.572 | provider loaded |
 | 12:25:10.573 | "Failed to connect to socket: Connection refused" (once) |
 | 12:25:10.576 | XRService "External camera ownership requested" |
+| 12:25:10.600 | the same LED controller line again from the application |
 | 12:25:10.773 | "Connected to socket" |
 | 12:25:11.526 | XRService "Color passthrough cameras disconnected, switching Room View to use tracking cameras" |
 | 12:25:11.531 | "Color passthrough requested: 0" |
 | 12:25:11.599 | "Granted the provider's pipeline lease (generation 1)" |
+| 12:25:11.655 | the provider: "Opened LED fault file for monitoring" |
 | 12:25:12.958 | "Color passthrough requested: 1" |
 | 12:25:13.009 | "Passthrough cameras resumed" |
 | 12:26:04.851 and 12:26:04.956 | at the application's close, the provider's cameras paused and resumed |
-| 12:26:05.500 to 12:26:07.154 | the application's state back to installed (another queued update step in between); about 59 s in all |
+| 12:26:05.500 to 12:26:07.154 | the application's state back to installed (two update runs in between, Steam's shader-cache jobs by the checkers); about 59 s in all |
 
 No crash line, no SteamVR launcher or session line and no core file from
-12:25:00 (checked to 12:40:43); no reboot. The journal names no installer;
-that the service was re-installed is inferred by the Frame manager from the
-stop, the rewritten unit and the new process. The journal has no LED request
-line after 12:25:12. The headset was on from 12:12:52; off and on between
-12:30:26 and 12:31:12; in standby from 12:31:18.8; the provider pauses and
-resumes its cameras with it. The after reading was taken five minutes after
-the owner said it was closed (12:29:57) and 8 min 55 s after the journal's
-close. The only process running from the application's folder was the
-camera service itself, which now runs from the bundle.
+12:25:00 (checked to 12:40:43); no reboot. The journal names no installer; that
+the service was re-installed is inferred by the Frame manager from the stop,
+the unit's path made a symbolic link and the new process (corrected later: the
+Frame manager had written that the unit file was rewritten and had not named
+the reload line). By its corrected account, the reload line names a systemctl
+process whose PID lies between two of the application's tracked child
+processes, "so the application doing it is better supported than I said". There
+were three LED controller lines, one from the new camera service and two from
+the application, with the application's "camera-playback-leds" helper process
+(pid 238796, tracked by Steam until 12:26:05.5; no start time given) and the
+provider's LED fault file line (corrected later: the Frame manager had reported
+one such line); the journal has no LED request line after 12:25:12, which
+stands. The headset was on from 12:12:52; off and on between 12:30:26 and
+12:31:12; in standby from 12:31:18.8; the provider pauses and resumes its
+cameras with it. The after reading was taken five minutes after the owner said
+it was closed (12:29:57) and 8 min 55 s after the journal's close. The only
+process running from the application's folder was the camera service itself,
+which now runs from the bundle.
+
+While the application was open, by the Frame manager's corrections (left
+out of its earlier report): the provider logged "Applying appearance preset
+12 (Prefer Low Noise with Stationary Detail) at 2464x2464" at 12:25:57.4 and
+"[StereoCalib] Stereo applied; front alignment waiting" at 12:26:02.99; two
+ASSERT lines at 12:25:15.97 ("Somebody locked a non-leaf shared memory …");
+and at 12:26:04.8 "Process called VR_Shutdown … but still has 1
+reference(s) … Behavior is undefined". By the Frame manager, none is a crash
+line; the journal does not show who caused the preset line, and the owner
+said they pressed nothing.
 
 **The owner's words**, by dialog in the Frame manager's session (labels they
 picked; a free answer was possible):
@@ -407,12 +440,15 @@ picked; a free answer was possible):
   update setting for the application: "No, not yet"; the setting still
   reads 0.
 
-So the owner first answered that they had re-installed the camera service
-and then that they had only opened and closed the application. By their
-later answer they pressed nothing about the camera service; the Frame
-manager reads the service's restart, 1.4 s after the application started,
-as the application's own doing, and its re-install as inferred. By the
-Frame manager, the outcome is the card's fourth case: no process of the
+So the owner's two answers conflict: at 12:28:47 they answered that they
+had re-installed the camera service, and at 12:40:43 that they had only
+opened and closed the application. The Frame manager's "by their words they
+pressed nothing" rests on the later answer, and the journal's support for
+it is the timing: the service's restart came 1.4 s after the application
+started (corrected later: the Frame manager had not said that the answers
+conflict or what its reading rests on). The Frame manager reads that
+restart as the application's own doing, and its re-install as inferred. By
+the Frame manager, the outcome is the card's fourth case: no process of the
 application running, the socket present with the camera service listening,
 no crash or restart, and passthrough normal by the owner.
 
@@ -425,6 +461,7 @@ The owner opened the application again to check Developer camera access.
 | 13:12:21.658 | headset put on |
 | 13:12:48.430 | "Game process added" |
 | 13:12:48.431 | the application running (no queued update step) |
+| 13:12:49.48 to 13:12:55.89 | the same two LED controller lines from the application as at the first opening, and a "camera-playback-leds" helper process (pid 257373); added later |
 | 13:12:55.818 | the provider's "Passthrough cameras paused" |
 | 13:12:55.871 | "resumed" |
 | 13:12:55.886 | state back to installed; about 7.5 s |
@@ -443,10 +480,28 @@ load 2.53 1.61 1.63; hottest CPU zone 78 C.
 
 The owner, by dialog: at 13:13:15, before the Frame manager had seen the
 second opening, headset "On: colour and steady" and Developer camera access
-"Yes, it is on"; about 13:17, asked about the opening, "Me: checking
+"Yes, it is on"; about 13:15, asked about the opening, "Me: checking
 Developer access", and what they saw when it closed, "Went dark for a
 moment" (choices: "Nothing changed", "Went dark for a moment", "Something
-else changed").
+else changed"). Corrected later: the Frame manager's earlier report, and
+the positions card's second issue after it, had "about 13:17".
+
+### Journal lines per minute around the openings
+
+Left out of the Frame manager's earlier reports and given in its
+corrections; its usual counts do not include these kinds. Lines per minute
+of four kinds: kernel "qcom-camss acb8000.isp" such as "Active estimator 4,
+Large drop detected. Running switch now"; XRService "ISP to kernel offset
+has changed … It is possible some frame times were incorrect"; "We will
+drop" or "Large drop detected"; "not in-sync". The rows for the openings:
+
+| Minute | camss | ISP offset | drop | not in-sync | What was happening |
+| --- | --- | --- | --- | --- | --- |
+| 12:25 | 0 | 0 | 8 | 1 | application opened; new service takes the lease |
+| 12:26 to 12:31 | 0 | 0 | 0 | 3 | application closed; headset off |
+| 13:12 | 0 | 0 | 0 | 1 | headset on 13:12:21; application 13:12:48 to 13:12:56 |
+
+The Frame manager: "I draw nothing from this."
 
 ## What this record shows
 
@@ -533,5 +588,11 @@ The coordinator's reading, against route step 4 and decisions 5 and 8 of
   (Recommended)" (scope row "Updates held until the tag (2026-12-06)"). The
   setting is the owner's to change; by their answer "No, not yet" and the
   value still 0, it had not been changed by 12:40 EST that day.
+
+The read-only check the owner asked for was set up in the Frame manager's
+session at 13:53 EST on the owner's confirmation there ("Yes, set it up in
+this session"); it runs there at about 06:48 and 18:48, messages the
+coordinator only when something changed, lives only as long as that
+session and expires after 30 days.
 
 No acceptance row is accepted by this record and no gate opens.

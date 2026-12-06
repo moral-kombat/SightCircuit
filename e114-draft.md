@@ -2,27 +2,29 @@
 
 [Status and compatibility anchor](../status.md#e114-positions-run-on-frame-through-the-larger-region-the-bottle-found-in-the-centre-left-up-and-down-intervals-and-in-the-right-interval-only-in-its-first-three-frames)
 
-Device report, 2026-12-06 13:23 to 13:30 EST (the preparation 13:23 to
-13:24, the owner's picks 13:24 to 13:26:38, the first word 13:27:15, the
-window 13:27:17 to 13:29:00.6, the owner's answers afterwards 13:29 to
+Device report, 2026-12-06 13:23 to 13:30 EST (the preparation 13:23 to 13:24,
+the owner's five picks in by about 13:26:38, the first word 13:27:15, the
+window 13:27:17 to 13:29:00.6, the owner's six answers afterwards in by about
 13:30:11, the baseline 13:30:43), recorded by the coordinator from the Frame
 project manager's record of the run and the positions summary script's whole
-output (280 lines, SHA-256 beginning 7be5d35ba18bab83, relayed unchanged in
-two parts), with its reports of the preparation and of the earlier steps
-that day. Nothing in this record was verified from the cloud: what the
-software reported is the summary's output as the Frame manager relayed it,
-what the owner said is their answers as the Frame manager wrote them down,
-and the readings under "Compared with E105" and after it are the
-coordinator's. It covers one guided recognition run:
-the `positions` script of `camera_guide`, the left camera, `mobilenet-ssd`,
-5 frames a second, at most 30 seconds and 150 frames, nothing displayed in
-the headset, through the region `0.07,0.33,0.93,0.97` turned 90, at main
-357b45b as built on the Frame on 2026-12-03, on the camera service that the
-two camera checks of that day tested ([E113](e113.md), version id
-`f8011c83…`). The run was made because that region is the one the
-acceptance sitting's camera steps were drafted to use, and no run had looked
-through it. It counts toward no acceptance row. By the Frame manager's
-record the run is not to be repeated: the card has had its run.
+output (280 lines, SHA-256 beginning 7be5d35ba18bab83, relayed unchanged in two
+parts), with its reports of the preparation and of the earlier steps that day,
+and its corrections of those reports, sent after four independent checkers had
+compared them with the raw files and the journal. Where those corrections
+changed what an earlier report said, this record gives the corrected content.
+Nothing in this record was verified from the cloud: what the software reported
+is the summary's output as the Frame manager relayed it, what the owner said is
+their answers as the Frame manager wrote them down, and the readings under
+"Compared with E105" and after it are the coordinator's. It covers one guided
+recognition run: the `positions` script of `camera_guide`, the left camera,
+`mobilenet-ssd`, 5 frames a second, at most 30 seconds and 150 frames, nothing
+displayed in the headset, through the region `0.07,0.33,0.93,0.97` turned 90,
+at main 357b45b as built on the Frame on 2026-12-03, on the camera service that
+the two camera checks of that day tested ([E113](e113.md), version id
+`f8011c83…`). The run was made because that region is the one the acceptance
+sitting's camera steps were drafted to use, and no run had looked through it.
+It counts toward no acceptance row. By the Frame manager's record the run is
+not to be repeated: the card has had its run.
 
 **Approval.** Coordinator's session, 2026-12-06, by dialog (answered by 12:21
 and 12:27 EST), as the scope row "A positions run through the larger region
@@ -33,25 +35,28 @@ places the screen shows, after the two camera checks, the owner answered "Yes,
 with the camera checks (Recommended)" (the other choices "Yes, in a later
 sitting" and "No"); asked whether the window may be opened once more in the
 same sitting if it ends before the camera is opened, "Yes, once (Recommended)"
-(the other choice "No"). The step card's first issue (commit baa56b2) lapsed
-by its own rule at 13:12:56, when the view went dark for a moment as the
-Arcturus application was closed a second time; a second issue (commit d3f6987)
-was named by the coordinator at 13:19 EST (the time of the coordinator's own
-message) and was the one in force. In the Frame manager's session, before the
-first word, by dialog: on heat, after the Frame manager gave the temperatures
-(13:24), "Go on now" (the other choices "Cool first" and "Stop here for
-today"); the briefing, shown in full beside the choice: "Read it; no screen in
-view"; the coordinator's two readings (that the run may follow the checks that
-day and the dark moments of 12:28 and 13:12 do not stand in its way, said to
-be the coordinator's reading; and that a second try is only for an end with no
-camera opened): "Yes, that is right" to each; with the changed camera service
-named (application build 27155510, version id `f8011c83…`), Developer camera
-access: "Yes, it is on". All five answers were in by 13:26:38. No process of
-the application ran then or at the start (checked by script); the last-played
-stamp was still 13:12:55. The two words: "Go: open the window" at 13:27:15,
-and "Ready, release Start" at 13:27:57, after the "Please read" page; the
-notice and the page's six lines were shown beside that choice for comparison,
-and the owner did not pick "The page shows something else".
+(the other choice "No"). The step card's first issue (commit baa56b2) lapsed by
+its own rule at 13:12:56, when the view went dark for a moment as the Arcturus
+application was closed a second time; a second issue (commit d3f6987) was named
+by the coordinator at 13:19 EST (the time of the coordinator's own message) and
+was the one in force. In the Frame manager's session, before the first word, by
+dialog: on heat, after the Frame manager gave the temperatures, "Go on now"
+(the other choices "Cool first" and "Stop here for today"); the briefing, shown
+in full beside the choice: "Read it; no screen in view"; the coordinator's two
+readings (that the run may follow the checks that day and the dark moments do
+not stand in its way, said to be the coordinator's reading; and that a second
+try is only for an end with no camera opened): "Yes, that is right" to each;
+with the changed camera service named (application build 27155510, version id
+`f8011c83…`), Developer camera access: "Yes, it is on". The Frame manager's
+report of the reading dated the dark moments "12:28 and 13:12"; by the Frame
+manager's corrections they were at the two closings of the application, 12:26
+and 13:12:56, and 12:28 is when the owner told of the first. The Frame manager
+has one time for the five answers, about 13:26:38, and none for each answer. No
+process of the application ran then or at the start (checked by script); the
+last-played stamp was still 13:12:55. The two words: "Go: open the window" at
+13:27:15, and "Ready, release Start" at 13:27:57, after the "Please read" page;
+the notice and the page's six lines were shown beside that choice for
+comparison, and the owner did not pick "The page shows something else".
 
 ## Preparation (13:23 to 13:24, no camera, nothing displayed)
 
@@ -81,10 +86,12 @@ script file, token-identical to the card: `camera_guide.py
 --hold-start artifacts/camera/wide-region-positions-01.go`. The window
 "SightCircuit camera guide" was on the desktop by 13:27:23, with no helper
 running and no report yet. The release (`touch` of the `.go` file) was
-typed 13:27:59.410 to 13:27:59.413; the wearer's Start click came 1,868 ms
-after it, by the summary. The report file was written at 13:28:43.43;
-`window exit 0` was seen at 13:29:00.6 (a half-second poll), then `summary
-exit 0`. The release file was removed and the report kept:
+typed 13:27:59.410 to 13:27:59.413; the window noticed it at 13:27:59.628,
+and the wearer's Start click came at 13:28:01.496, 1,868 ms after the window
+noticed the release, by the summary, and 2.08 s after the touch. The report
+file was written at 13:28:43.43; `window exit 0` was seen at 13:29:00.6 (a
+half-second poll), then `summary exit 0`. The release file was removed and
+the report kept:
 `artifacts/camera/wide-region-positions-01.json`, 228,772 bytes, SHA-256
 `7eebea1eed5dc6b1c5ebe971f4b777f5102b61d98690c383084d5dc424622377`.
 
@@ -109,9 +116,36 @@ exit 0`. The release file was removed and the report kept:
 | --- | --- |
 | At the first word (read 13:27:17) | load 4.12 4.55 3.57; hottest CPU zone 90 °C |
 | At the release (13:27:59) | load 4.65 4.63 3.64; hottest 96 °C; battery 97 %, charger online |
-| After the questions (13:30:11) | load 2.29 3.82 3.48; hottest 82 °C |
+| After the questions (13:30:11) | load 2.29 3.82 3.48; hottest 82 °C, 100 s after the camera run ended; read with the headset off (standby from 13:29:16) |
 | Baseline, 13:30:43 | `record.sh` unchanged; the same counts, stable over 15 s; boot, builds, version id, socket and listener unchanged; vrserver 2273 and vrcompositor 2394 unchanged; no process of the application; no core file this boot; nothing of the Frame manager's running; the tree clean; battery 97 %; hottest 79 °C. The headset went to standby at 13:29:16 |
 | The camera service's journal in the window's time | one line, 13:28:31.626: "[StereoCalib] Stereo applied; front alignment waiting: host has supplied no tracking-camera frames", as at both checks of E113; no LED request line |
+
+## Journal lines around the run
+
+From the Frame manager's corrections, which say it had left these out. At
+the standby of 13:29:16 the camera service logged "Passthrough cameras
+paused" and one warning carrying 25 suppressed repeats over the previous
+1,015 s, which, by the Frame manager, reaches back over the whole run.
+
+The same message gives lines per minute that day of four kinds its usual
+counts do not include; its rows from 13:12 to 13:29, with what the columns
+are and the earlier comparisons, are in
+[E113's section "Journal lines around the camera runs"](e113.md#journal-lines-around-the-camera-runs).
+In short: kernel "qcom-camss acb8000.isp" lines (camss); XRService "ISP to
+kernel offset has changed … It is possible some frame times were incorrect"
+(ISP offset); "We will drop" or "Large drop detected" (drop); and "not
+in-sync". The three rows of this run's minutes:
+
+| Minute | camss | ISP offset | drop | not in-sync | What was happening (the Frame manager's words) |
+| --- | --- | --- | --- | --- | --- |
+| 13:27 | 0 | 0 | 0 | 0 | window open, camera off |
+| 13:28 | 46 | 7 | 24 | 4 | positions run 13:28:01 to 13:28:31 (the kernel lines 13:28:05.8 to 13:28:20.8) |
+| 13:29 | 35 | 16 | 28 | 6 | window closed 13:29:00; standby 13:29:16 |
+
+By the same message, the fan controller's over-limit warnings peaked at
+97.1 °C during this run. The owner reported passthrough unchanged and
+tracking normal. The Frame manager: "I draw nothing from this." Nor does
+this record.
 
 ## The six intervals
 
@@ -189,11 +223,12 @@ where is not in the record beyond what follows.
   and all five within 0.01 of it; then no bottle in the 44 frames to the end
   of the run.
 
-## The owner's answers afterwards (13:29 to 13:30:11)
+## The owner's answers afterwards (in by about 13:30:11)
 
 By dialog in the Frame manager's session, in the card's words; the labels
-the owner picked, with a free answer possible. The record gives the span,
-not each answer's time, and the choices offered only where shown.
+the owner picked, with a free answer possible. The Frame manager has one
+time for the six answers, about 13:30:11, not each answer's time; the
+choices offered are given only where shown.
 
 - "During the run and the ten seconds after it, did the passthrough stay as
   it was (no freeze, black, grey, green, colour change or judder)?": "Yes,
@@ -215,7 +250,9 @@ The Frame manager reported nothing in the run that departed from the card,
 and two notes on how it did things: the briefing, the notice and the page's
 lines were shown to the owner in the dialog beside each choice, since the
 owner had not been reading the chat text; and the "after" load and heat
-were read 70 s after the window closed, once the questions were answered.
+were read 70 s after the window closed, once the questions were answered:
+by its corrections, with the headset off (standby from 13:29:16), and the
+82 °C reading 100 s after the camera run ended.
 
 ## Compared with E105
 
@@ -246,7 +283,8 @@ were read 70 s after the window closed, once the questions were answered.
   `f8011c83…`); the end (Stop after the last step, 124 frames, 24.757 s,
   exit 1 then; ended by itself, 150 frames, 29.962 s, exit 0 now); the watch
   (30 s, 41.8 s then; 10 s, 11.687 s now); release to Start 15.2 s then,
-  1,868 ms now; beside the run an observe-only presence watcher then,
+  1,868 ms now (counted from when the window noticed the release); beside
+  the run an observe-only presence watcher then,
   nothing now; the no-screen briefing not given then, given now; the
   distance not recorded then, "About an arm's length" by the owner now; the
   bottle a brown glass soda bottle then, while this record does not name the
@@ -303,6 +341,10 @@ As reported, once:
   in the 10-second check, "about half a metre, or a little more"): the
   owner's answer was "About an arm's length", and the record has no measured
   distance.
+- What the journal lines around the run mean (the kernel, ISP offset, drop
+  and not-in-sync lines, the warning with 25 suppressed repeats, the fan
+  controller's warnings): the Frame manager draws nothing from them, and
+  neither does this record.
 
 ## What it means for the route
 

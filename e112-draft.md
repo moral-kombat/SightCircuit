@@ -150,7 +150,7 @@ and 12:24:34.
 | Question, as asked | Choices offered | Answer picked |
 | --- | --- | --- |
 | The Frame manager's own added question: "After you chose Go, did you see the five named boxes in the middle of your view?" | "Yes, I saw the boxes", "No, I saw no boxes at all", "Not sure" | "Yes, I saw the boxes" |
-| 1. "How many times did all the boxes disappear?" | "Never (0 times)", "1 to 3 times", "4 to 7 times", "8 times" | "4 to 7 times" |
+| 1. "How many times did all the boxes disappear?" | "Never (0 times)", "1 to 3 times", "4 to 7 times", "8 times" | "4 to 7 times" (below the 8 pauses the report records) |
 | 2. "While they were away, could you see any box or name at all: nothing, some, faint, or as before?" | not listed in the report (the Frame manager says every answer was a label picked) | "Nothing" |
 | 3. "Did the number in the middle box ever stop changing while the boxes were still showing? How many times?" | "No, it never stopped", "Yes, 1 to 3 times", "Yes, 4 to 6 times", "Yes, 7 or 8 times" | "No, it never stopped" |
 | 4. "If a number stood still, which number was it, and in how many pauses?" | "No number stood still", "One did; I don't recall which" | "No number stood still" |
@@ -160,15 +160,24 @@ and 12:24:34.
 | "Passthrough during the run and in the last 30 seconds: unchanged, or what changed?" | "Unchanged", "Something changed" | "Unchanged" (the watch ended about 12:16:42; this answer came at about 12:24:34) |
 
 The Frame manager's own statement of what limits these answers: the count is
-a range it offered, not the wearer's number; the answers came 7 to 8 minutes
-after the run; there are no times to set against the stops.
+a range it offered, not the wearer's number; the answers came about 6 min
+50 s to 8 min 22 s after the run; there are no times to set against the
+stops. The range picked, "4 to 7 times", is below the 8 pauses the report
+records; the Frame manager had given both without saying so. It corrected
+these points, and others below, after four checkers compared its reports of
+the day with the raw files and the journal (its first report had "7 to 8
+minutes").
 
 ## Processes, baselines and logs
 
-vrserver 2273 and vrcompositor 2394 were the same processes before the run
-(12:13:55, 12:14:20), 28 s after the end (12:16:40), after the watch
-(12:16:48) and at 12:24:53. No coredump in the window or in this boot;
-nothing of SightCircuit left running; the tree clean.
+vrserver 2273 and vrcompositor 2394 were the same processes at every reading in
+the sitting's log: before the run (12:13:55, 12:14:20, 12:14:21), after the
+watch (12:16:48) and at 12:24:53. The reading at 12:16:40 (28 s after the end)
+that the report also gave is from the Frame manager's shell and not in the
+sitting's log. No coredump in the window or in this boot; the tree clean.
+Nothing of SightCircuit left running: the after-baseline's field listed one
+process, the Frame manager's own logging command matching itself, and the count
+taken after it was 0.
 
 | Reading | Counts | Battery | Load | Hottest CPU zone | Socket |
 | --- | --- | --- | --- | --- | --- |
@@ -203,15 +212,32 @@ called" .736993, the overlay's startup .740538, "Received success response
 from vrcompositor connect" .768392, the final "VR_Shutdown called"
 12:16:12.533693.
 
-The journal for the window, filtered as on 2026-12-03 (SteamVR's processes,
-the bridge, crash words): 155 lines (vrserver 102, the bridge's client 35,
-vrcompositor 9, its client 9). Lines of warning priority or above from any
-unit: two, the "Old connection found" line and XRService at 12:14:25.126,
-"Less than one sample since last filter update, this shouldn't be possible!".
-Kernel lines 0; camera, standby or LED events 0; crash lines 0. Counted but
-not kept: XRService 135, webhelper 103, deckard_charge_daemon 63,
-steamui_audio 30, select_steamvr.sh 26, eyetracking 18, cloud_log 17,
-vrwebhelper_systemui 8, softapmanager 7, dsp_service 2.
+The journal for the window held 758 lines. Filtered as on 2026-12-03
+(SteamVR's processes, the bridge, crash words), 155 were kept (vrserver 102,
+the bridge's client 35, vrcompositor 9, its client 9). The filter also
+dropped 100 of vrserver's 202 lines and 90 of the bridge client's 125
+(input-type, binding and "legacy app" lines; all are in the kept text logs).
+Lines of warning priority or above from any unit: two, the "Old connection
+found" line and XRService at 12:14:25.126, "Less than one sample since last
+filter update, this shouldn't be possible!". Kernel lines 0; camera, standby
+or LED events 0; crash lines 0. Counted but not kept: XRService 135,
+webhelper 103, deckard_charge_daemon 63, steamui_audio 30, select_steamvr.sh
+26, eyetracking 18, cloud_log 17, vrwebhelper_systemui 8, softapmanager 7,
+dsp_service 2; and four identifiers with one line each that the first report
+did not name: webhelper_js, vrclient_steamwebhelper, vrclient_gamescope,
+connection_log.
+
+In its corrections the Frame manager also gave per-minute counts of four
+kinds of journal line its usual counts do not include: the kernel's
+"qcom-camss acb8000.isp" lines (camss), XRService's "ISP to kernel offset has
+changed …" (ISP offset), "We will drop" or "Large drop detected" (drop), and
+"not in-sync". For the minutes of this run:
+
+| Minute | camss | ISP offset | drop | not in-sync | What was happening |
+|---|---|---|---|---|---|
+| 12:12 to 12:16 | 0 | 0 | 0 | 3 | headset on; the pause run (no camera) |
+
+Of these lines the Frame manager says: "I draw nothing from this."
 
 By the Frame manager's report, the gate for the camera checks in the card of
 2026-12-04 (passthrough unchanged and the same two processes at the end of
@@ -232,23 +258,23 @@ As reported by the software, and by the wearer when asked afterwards:
   (`texture_cleared` false at all eight).
 - The paced retirement completed, and SteamVR's two processes were the same
   before and after. No crash.
-- In dialog labels picked 7 to 8 minutes after the run, the wearer said all
-  the boxes disappeared "4 to 7 times" (a range offered), that they saw no box
-  or name while the boxes were away ("Nothing"), that the number never stopped
-  changing while the boxes were showing and no number stood still, that the
-  boxes vanished once before the first number appeared, that at the end the
-  boxes went away, and that nothing went black, flickered or restarted.
-  Passthrough unchanged.
+- In dialog labels picked about 6 min 50 s to 8 min 22 s after the run, the
+  wearer said all the boxes disappeared "4 to 7 times" (a range offered, below
+  the 8 pauses the report records), that they saw no box or name while the
+  boxes were away ("Nothing"), that the number never stopped changing while
+  the boxes were showing and no number stood still, that the boxes vanished
+  once before the first number appeared, that at the end the boxes went away,
+  and that nothing went black, flickered or restarted. Passthrough unchanged.
 
 ## What it does not show
 
 - That the wearer saw all eight pauses clear. The count they picked was the
   range "4 to 7 times" for eight pauses, a range the Frame manager offered
-  ("8 times" was offered and not picked), picked seven to eight minutes after
-  the run. There were no call-outs during it, so there are no times to set
-  against the stops. The briefing that asked for call-outs was read about ten
-  hours before the run, with a short reminder at 12:05, and at 12:17 the owner
-  asked whether they should have been hearing audio messages.
+  ("8 times" was offered and not picked), picked about 6 min 50 s to 8 min
+  22 s after the run. There were no call-outs during it, so there are no
+  times to set against the stops. The briefing that asked for call-outs was
+  read about ten hours before the run, with a short reminder at 12:05, and at
+  12:17 the owner asked whether they should have been hearing audio messages.
 - What the headset displayed at any instant. The report's times are the
   bridge's calls and the runtime's answers, not the display; no instrument
   on the Frame looks at the display itself.
@@ -278,6 +304,7 @@ owner with this record.
 
 What came next: at 12:25:06 EST the owner opened the Arcturus application on
 their own, and the camera provider's socket came back; that is recorded
-separately. Nothing of SightCircuit was running then: the run's watch had
-ended at 12:16:42, and its "after" reading was taken at 12:24:52 to 12:24:56,
-10 to 14 s before the application's first state line.
+separately. Nothing of SightCircuit was running then: the run's watch had ended
+at 12:16:42, and its "after" reading was taken at 12:24:52 to 12:24:56, 9 to 13
+s before the application's first state line (12:25:05.046) and 10 to 14 s
+before "App Running", by the Frame manager's corrected reading.

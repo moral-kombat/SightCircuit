@@ -118,7 +118,7 @@ report name did not exist yet (the name carries the card's date).
 | Counters | `pending_frames_replaced` 0, `stale_inputs_skipped` 0, `maximum_pending_frames` 1 |
 | Safety flags | `cleanup_ok` true, `core_limit_zero` true, `not_dumpable` true; `images_saved` false, `pixels_in_report` false, `display_started` false, `overlay_requested` false |
 | Detector and region | `mobilenet-ssd` (opencv-dnn, 20 classes), threshold 0.5; region 0.19,0.33,0.83,0.97, rotation 90, crop 468,813,2045,2390, resized 960 x 960 |
-| The bottle | found in 16 of 50 frames, the last 16 (frames 35 to 50); none in frames 1 to 34. Per second: 0 of 6, 0 of 5, 0 of 5, 0 of 5, 0 of 5, 0 of 5, 2 of 5, 5 of 5, 5 of 5, 4 of 4. The owner, asked when they had it up: "Raised it after choosing Go". Confidence 0.940 to 1.000 (median 0.996). Boxes in the 960 x 960 space: x0 263 to 431, y0 531 to 654, x1 587 to 792, y1 655 to 746; width 297 to 374, height 85 to 156 |
+| The bottle | found in 16 of 50 frames, the last 16 (frames 35 to 50); none in frames 1 to 34. Per second: 0 of 6, 0 of 5, 0 of 5, 0 of 5, 0 of 5, 0 of 5, 2 of 5, 5 of 5, 5 of 5, 4 of 4. The owner, asked when they had it up: "Raised it after choosing Go". Confidence 0.940 to 0.99984, no frame scoring 1 (median 0.995 of the 16 values; the earlier report had 0.996 and 1.000, which the Frame manager corrected after its checkers compared its reports with the raw files). Boxes in the 960 x 960 space: x0 263 to 431, y0 531 to 654, x1 587 to 792, y1 655 to 746; width 297 to 374, height 85 to 156 |
 | Labels seen in the run | bottle, cat, person, tvmonitor |
 | Timings, ms | `inference_ms` p50 38.1, p95 51.7, max 84.2; `processing_ms` p50 47.3, p95 61.3, max 96.7; `input_age_ms` p50 18.6, p95 25.0, max 25.7 |
 | Pixel path | `capture.stream.ready`: `pixel_path` `gpu_convert`, protocol 3, backend `sdk`. `pixel_path_facts`: path `gpu_convert`, device Turnip Adreno (TM) 750, `api_version` 1.4.363, `driver_version` 109457507, import `drm_format_modifier`, `import_strategy` `ycbcr_sampler` (as on 2026-11-28 by the report; the full block is in the report). `build_commit` 357b45b…, `build_dirty` false |
@@ -127,8 +127,10 @@ report name did not exist yet (the name carries the card's date).
 | Owner, by dialog about 13:22:05 | passthrough during the check and the 10 s after: "Unchanged"; red light: "Couldn't see it (wearing)" |
 
 By the checks' report (received 13:22), no crash, no core file, nothing of
-the Frame manager's left running and the tree clean after both checks. By
-the report of 13:24, at 13:23:27 to 13:23:51: boot `ca8b1f76`; SteamOS
+the Frame manager's left running and the tree clean after both checks; by
+the Frame manager's corrections, that statement was confirmed by readings
+logged just after the message, 13:23:46 to 13:23:51, not before. By the
+report of 13:24, at 13:23:27 to 13:23:51: boot `ca8b1f76`; SteamOS
 20261201.6121205; SteamVR package `r26931722+6968e2a5-1`; Mesa
 `27.0.0_devel+git4e819fca-2`; the camera service still process 238694,
 version id `f8011c83…`; no process of the application, the last-played
@@ -150,6 +152,47 @@ tracking-camera frames" at 13:18:01.104 and 13:21:14.715.
 The Frame ran hot with the headset worn: the hottest CPU zone 88 to 97 °C
 through both checks, and three fan-at-maximum warnings in the journal since
 13:00.
+
+## Journal lines around the camera runs
+
+From the Frame manager's corrections, which say its usual counts do not
+include these kinds of journal line and that it had left them out. Lines per
+minute that day, as the Frame manager gives them, in four columns: kernel
+"qcom-camss acb8000.isp" lines, such as "Active estimator 4, Large drop
+detected. Running switch now" (camss); XRService "ISP to kernel offset has
+changed … It is possible some frame times were incorrect" (ISP offset); "We
+will drop" or "Large drop detected" (drop); and "not in-sync". The rows from
+13:12 to 13:29 are all those the message gives for that span; minutes it does
+not list are not given.
+
+| Minute | camss | ISP offset | drop | not in-sync | What was happening (by the Frame manager) |
+| --- | --- | --- | --- | --- | --- |
+| 13:12 | 0 | 0 | 0 | 1 | headset on 13:12:21; application 13:12:48 to 13:12:56 |
+| 13:13 | 15 | 2 | 7 | 4 | nothing of ours |
+| 13:14 | 9 | 0 | 3 | 2 | nothing of ours |
+| 13:17 | 0 | 0 | 0 | 1 | probe starts 13:17:59 |
+| 13:18 | 27 | 8 | 21 | 4 | probe ended 13:18:01; the burst is 13:18:26 to 13:18:34 |
+| 13:21 | 50 | 14 | 35 | 8 | recognition check 13:21:04 to 13:21:14 |
+| 13:23 | 16 | 4 | 11 | 2 | nothing of ours (the Frame manager's preparation look-ups) |
+| 13:24 | 10 | 0 | 6 | 2 | nothing of ours |
+| 13:27 | 0 | 0 | 0 | 0 | window open, camera off |
+| 13:28 | 46 | 7 | 24 | 4 | positions run 13:28:01 to 13:28:31 (the kernel lines 13:28:05.8 to 13:28:20.8) |
+| 13:29 | 35 | 16 | 28 | 6 | window closed 13:29:00; standby 13:29:16 |
+
+For comparison, the message gives three earlier ranges of that day with the
+headset on, the old idle service and nothing of the Frame manager's running,
+in the same column order: 01:35 to 01:47: 7, 2, 5, 2; 11:49 to 11:53: 2, 1,
+4, 6; 11:56 to 12:04: 0, 0, 3, 3. By the Frame manager, these lines also come
+without a client of its own running, but they are densest in the minutes of
+the three camera runs and just after.
+
+Three further lines, by the same message: "Large shown VIO jump" at
+13:21:08.9; during the recognition check XRService switched the front
+cameras' gain and re-synchronised the upper cameras; and the fan controller's
+over-limit warnings, which the message says peaked at 97.1 °C during the
+positions run. The owner reported passthrough unchanged and tracking normal
+each time. The Frame manager: "I draw nothing from this." Nor does this
+record.
 
 ## Compared with 2026-11-28
 
@@ -177,6 +220,13 @@ report".
   Today's digest `273bb3fd…7f22` is the one E102 gives for 2026-11-24.
 - **Sequence step:** E107: 12. Today: 11, then 12 eight times (by the report,
   on 2026-11-28 12 nine times).
+- **Clock offsets:** by the Frame manager's corrections (left out of its
+  earlier report), the probe's final record's `clock_offsets` differ from
+  2026-11-28: host monotonic clock minus the frames' exposure timestamps
+  about -5.94 s today against about -0.51 s then. Its checker notes that it
+  grows roughly with uptime (about 25 parts per million). Every other
+  compared field is as the Frame manager reported. This is the Frame
+  manager's statement; neither E107 nor E102 is compared for it here.
 - **Probe output:** `probe.ndjson` 21,856 bytes then, 21,920 bytes today.
 - **Export notice:** by the report, on 2026-11-28 at abd0ef2 its watch
   sentence read "for 30 seconds afterwards"; today it ends "for at least 10
@@ -213,8 +263,9 @@ As reported, and once each:
   displayed. Passthrough was unchanged in both by the owner's word and the
   SteamVR processes were the same.
 - The bottle was found in the last 16 frames (35 to 50), with confidence
-  0.940 to 1.000, and in none of frames 1 to 34. When the owner raised it
-  was not timed, so no detection rate follows from these counts.
+  0.940 to 0.99984 (median 0.995), and in none of frames 1 to 34. When the
+  owner raised it was not timed, so no detection rate follows from these
+  counts.
 
 ## What it does not show
 
@@ -229,6 +280,9 @@ As reported, and once each:
   no such field.
 - Whether the heat (88 to 97 °C, three fan warnings) affected anything.
 - How long the provider stays up: it is one sitting's reading.
+- What the journal lines around the camera runs mean: no one has read them
+  against the camera's behaviour, and the passthrough rule rests on the
+  wearer's eye.
 
 ## What it means for the route
 
