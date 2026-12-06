@@ -17,3 +17,5 @@ documentation checks only.
 
 | Date | Item | Note |
 | --- | --- | --- |
+| 2026-12-06 | L12; stable version 1, decision 11 | As merged with #176, row L12's fourth-review finding and decision 11 said that a turn-away leaves no `frame_expired` line. The independent review of #177 found that false: a result with nothing in it takes the tile down at once, and the line follows up to a second after that tile's frame, for a tile already hidden (six such lines in [E109](../evidence/e109.md)). Corrected in the work order with #179, before the question was put to the owner. |
+| 2026-12-06 | L12 | The fourth review's test-only item (`RealWorkerGiveUpTests` proved nothing as written) is done in #178: the test waits until its child ignores SIGTERM, and fails 10 of 10 without that handler where the old one passed 10 of 10. |
