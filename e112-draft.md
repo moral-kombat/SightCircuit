@@ -191,9 +191,13 @@ background probe's connect at 12:14:21.724085 and its disconnect at
 .737470; at .742830 an [Error] line "Old connection found for pid 232979.
 Forcing it to disconnect before processing Msg_Connect"; the overlay's
 connect at .744158; the bridge's disconnect at 12:16:12.534295 and its
-application entry cleared at .534490. The Frame manager notes that its
-extract of 2026-12-03 has no "Old connection found" line, and that it does
-not know whether that is a difference in the run or in what it kept then.
+application entry cleared at .534490. The Frame manager noted that its
+journal extract of 2026-12-03 has no "Old connection found" line. Asked
+afterwards, it found the same line in its kept copy of vrserver's text log
+of that evening, at 19:06:01.705724, 37 ms after the bridge's first log line
+of the run of [E110](e110.md); the journal for those seconds does not carry
+it, which is why the extract lacked it. By its reading the line is the
+bridge's background probe followed by its overlay connect, in both runs.
 The bridge's client log: startup 12:14:21.721979, the probe's "VR_Shutdown
 called" .736993, the overlay's startup .740538, "Received success response
 from vrcompositor connect" .768392, the final "VR_Shutdown called"
