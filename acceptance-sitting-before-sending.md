@@ -1,8 +1,9 @@
 # Before the acceptance sitting's card is sent (for the coordinator; not part of the card)
 
-Third revision with the coordinator's final edit, 2026-12-06. Line numbers were those of the card before the
-final edit (523 lines); after it (524 lines) they are off by at most one below condition 8. Find each place by its
-words.
+Third revision with the coordinator's final edit, 2026-12-06, and the comparison with the guide as merged in #177
+(main 534d849) applied the same day (accard3/final-edit-3.py and final-edit-4.py; the card is 524 lines, SHA-256
+24b1bf5f…fd32). Line numbers were those of the card before the final edit (523 lines); they are off by at most one
+below condition 8. Find each place by its words.
 Each item below is something the card leaves to you; the card itself only states it as a condition under "Before the
 sitting can start" (lines 19 to 31) or, for the digest, as the one placeholder.
 
@@ -50,22 +51,29 @@ sitting can start" (lines 19 to 31) or, for the digest, as the one placeholder.
     Condition 9 of the card: unless your message says the owner chose option (a), only L-D3 runs on this card. After option (b) (the footprint, `clipped`) the
     hand-over and the record check change, and the canary, which runs before B4, would look through another region
     than the displayed runs: a new card, a new rehearsal, a new review.
-11. **The region, on evidence.** Through the provisional region (86% of the frame's width) the bottle is about three
-    quarters of its first-light size for the detector (64% then; the crop is shrunk to a fixed size). A 30-second
-    guided "positions" recognition run without display through the sitting's region is proposed to the owner with
-    the camera checks (owner-dialog-batches, question 12). Confirm or replace the region on its result, and say in
-    the message which run it rests on.
+11. **The region, on evidence.** The detector stretches what it is given to 300 by 300 pixels, so through the
+    provisional region the bottle is about three quarters as long for it as through the 10-second check's region
+    (122 by 42 pixels against 164 by 42 for a bottle 0.35 of the frame long), where E107 found it in 46 of 50
+    frames; E105's right hold reaches the region's raw y0 side at its median box, and E105's left, up and down
+    boxes were cut by that run's region. A 30-second guided "positions" recognition run without display through
+    the sitting's region is to be proposed to the owner with the camera checks (owner-dialog-batches, question 12;
+    the draft card is widepos/wide-region-positions-card.md with positions_summary.py). Propose the region to the
+    owner on its result, this one or another, and say in the message which run it rests on. The region of a run
+    has been part of what the owner approves (E106), so "I confirm or replace it" in condition 5 means: with the
+    owner's word.
 
 ## Also before sending
 
-- **The questions after Close** (line 128 onward): the final edit gave questions 1 and 3 the words asked of the
-  guide in #177's last round ("During the run, apart from what the run itself showed, did the passthrough stay as it
-  was (no freeze, black, grey, green, colour change or judder)?"; "Did the Arcturus input itself turn green at any
-  time (the boxes' green outlines do not count)?"), with what does not count (the boxes, the canary's picture) and
-  "ask again in the same words". BEFORE SENDING: compare all five questions, word for word, and the sentences around them (what does not
-  count, asking again in the same words, question 4 only after the camera steps), with the guide on main
-  once #177 is merged (docs/guides/camera-hud.md, "What the Frame manager asks the wearer after Close"); they must
-  be identical, or the card says "Card over guide" with the reason.
+- **The questions after Close** (line 128 onward): DONE on 2026-12-06 against main 534d849 (#177 merged). The five
+  questions and their fields are identical to the guide's table ("What the Frame manager asks the wearer after
+  Close"), checked by script and by two independent readers (cardcheck/compare-report.md and compare-verify.md).
+  Where the card departs from the corrected guide it now says so: both answers are written down when a question is
+  asked again; a No to question 2 or a Yes to question 5 ends the sitting by the coordinator's ruling; the Frame
+  manager fills no template copy. If the guide changes again before the card is sent, compare again.
+- **The whole card against the merged guide:** DONE the same day. No must-fix; fourteen should-fix points, all
+  applied to the prose (the marks "Card over guide" now number twelve and each was checked against the pinned and
+  the merged guide), then a last look (cardcheck/edit3-check.md and edit3-verify.md: one should-fix and five notes,
+  applied). The 34 command blocks are byte for byte the rehearsed ones.
 - **A box off the bottle at L-D4** (rule (f)): the card now says "noted, not judged; L-D5 is not staged: tell me and
   wait for my answer". Be ready to answer on the day: if the owner has not accepted route step 6, their decision of
   2026-11-28 stands (the box's place is judged in L-D5), so L-D5 may go ahead on the owner's word; if they accepted
@@ -80,9 +88,9 @@ sitting can start" (lines 19 to 31) or, for the digest, as the one placeholder.
   written from the Frame manager's own reading.
 - The script's `frame_expired` note (lines 263-265) was corrected in the fix round; the digest in item 2 and the
   expected-output file (its lines 687 and 881) already reflect it. The final edit did not touch the script.
-- The card's L-D4 paragraph on `frame_expired` no longer carries a "Card over guide" mark: #177's rounds corrected
-  the guide, and the card's account is the work order's (decision 11 on main since #179). Check once more against
-  the merged guide before sending.
+- The card's L-D4 paragraph on `frame_expired` carries no "Card over guide" mark: #177 corrected the guide, and the
+  card's account is the work order's (decision 11 on main since #179). Checked against the merged guide on
+  2026-12-06: the same.
 - **The final edit was checked** by two independent readers (accard3/final-check-edit.md and
   final-check-literal.md: 4 must-fix and 17 should-fix, all in the coordinator's own prose) and their findings were
   applied in a second pass (accard3/final-edit-2.py). The 34 command blocks are byte for byte the rehearsed ones.
