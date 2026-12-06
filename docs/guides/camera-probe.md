@@ -32,9 +32,19 @@ it does the same, then enables this client's frame reader, acquires up to N
 frame sets within S seconds (S at most 10), copies each frame set's format
 metadata, timestamps and validity flags, releases it before the next pass, and
 at the end reads the control state again to show whether anything changed
-during the run. Every record is a JSON line on standard output; the helper
-writes no file. Before either camera mode starts it asks for a typed `yes` on
-the terminal and takes a lock so that only one helper can run.
+during the run. Every record is a JSON line on standard output; apart from
+one empty lock file, the helper writes no file. Before either camera mode
+starts it takes a lock so that only one helper can run, and then asks for a
+typed `yes` on the terminal. The lock is a file: before its notice the helper
+creates `sightcircuit-camera-helper.lock` in `$XDG_RUNTIME_DIR` (mode 0600)
+(or opens it, if an earlier run left it there), and holds a lock on it. The
+file stays empty, holds no camera data and is left in place after the run.
+The helper's notices quoted below say "this helper writes no file", which is
+not exact for that reason; by the owner's answer of 2026-12-06 ("Guide now,
+notice later (Recommended)",
+[scope](../poc-scope.md#architecture-decisions-2026-11-07)) the notices'
+sentence is corrected at the next rebuild of the helper, its new wording put
+to the owner first.
 
 What it does not do, by construction and checked by its tests: it reads no
 pixel and maps no buffer (no `cameraFd`, no import), writes no camera control
@@ -59,7 +69,20 @@ the probes establish facts about the camera service, nothing about live input.
   probe either.
 - Running the Arcturus Vision Camera app, the mirror observer, the marker
   bridge, the replay window, the VR panel, the agent runner or any other
-  SightCircuit process in the same sitting.
+  SightCircuit process in the same sitting. For the app, the owner set this
+  aside on 2026-12-06 for the sitting in which they re-install its camera
+  service ([scope](../poc-scope.md#architecture-decisions-2026-11-07)): the
+  two camera checks (this guide's short probe and the
+  [10-second recognition check](camera-recognize.md#the-10-second-camera-check))
+  may follow in that sitting once the app is closed, at least five minutes
+  have passed, the SteamVR session is up and the owner sees passthrough as
+  normal, also after a crash that the app's closing brings, each on the
+  owner's word at the time. That answer was given for a re-install by the owner;
+  by the Frame manager's reports, not yet recorded as evidence, on 2026-12-06
+  the provider came back when the owner opened and closed the app without one,
+  and the owner confirmed in its session that day that the two checks may follow
+  in that sitting, each still only on the owner's word at the time. The
+  precondition below that the app is not running stays.
 - Running the helper from a cloud session, from the on-device agent runner (no
   task exists for it, and the guard refuses it) or by anyone but the operator at
   a terminal with the owner present.

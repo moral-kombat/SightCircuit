@@ -247,7 +247,7 @@
     }
   ],
   "current_account": {
-    "reviewed": "2026-12-04",
+    "reviewed": "2026-12-06",
     "active_input": "the left passthrough camera, read through the Arcturus SDK by the camera helper in bounded runs that save no image. The SteamVR mirror, the earlier input, is kept as a diagnostic route only.",
     "display": "boxes and names on the box panel, a transparent panel fixed in the middle of the view (layout `head-fixed-box-panel-v1`), drawn by the overlay bridge; each box expires one second after its camera frame (on the device, in a synthetic run, the runtime confirmed the withdrawal of an expired panel at a pause and the wearer did not see it go blank, E110).",
     "last_device_outcome": {
@@ -261,6 +261,6 @@
       "G10"
     ],
     "open_rows_status": "none met and none given an acceptance run; the displayed runs of 2026-11-28 (E108, E109) and of 2026-12-03 (E110) count toward no row",
-    "stopped": "camera runs and every displayed step, with or without the camera, since 2026-11-28, until the owner reopens them. The teardown check (30 seconds of synthetic boxes, no camera) ran on 2026-12-03 (E110). On 2026-12-04 the owner reopened three runs and nothing else, none run yet: the two camera checks after the platform updates (camera on, nothing displayed) and one synthetic run of 110 seconds with eight pauses to observe whether a hidden panel leaves the wearer's view (no camera). Preparation that opens no camera and shows nothing is not stopped."
+    "stopped": "camera runs and every displayed step, with or without the camera, since 2026-11-28, until the owner reopens them. The teardown check (30 seconds of synthetic boxes, no camera) ran on 2026-12-03 (E110). On 2026-12-04 the owner reopened three runs and nothing else: the two camera checks after the platform updates (camera on, nothing displayed) and one synthetic run of 110 seconds with eight pauses to observe whether a hidden panel leaves the wearer's view (no camera). On 2026-12-06 the owner reopened, for one acceptance sitting of stable version 1, the five displayed steps and a short synthetic run ended by the window's Stop, each under its own one-run record and on the owner's word at the time, the four camera steps only once the camera provider is back and the two camera checks are done; and approved one guided positions run that displays nothing, in the sitting of the two camera checks and after both, on the owner's word at the time; a change in passthrough during a run or its watch, or a crash, stops them again, and no gate opens. No run after E110 is recorded in the evidence catalog yet. Preparation that opens no camera and shows nothing is not stopped."
   }
 }

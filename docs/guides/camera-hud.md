@@ -918,17 +918,18 @@ on x, 0.3125 on y), which under the assumed precision is usual on x.
 `not_for_scope_record` is set only for a refusal (`refused`) or a rehearsal
 (`validation_reports`).
 
-First boxes is the check of the alignment. At L-D4 the wearer says whether
-the box is on the bottle, touching it or off it; at L-D5 the same at five
-places (centre, left, right, up, down), with on required at the centre. A
-box off at the centre, or off at two or more places, means the alignment
-does not hold: B4 is repeated (a new approval and a new record) before the
-step is run again. A box touching rather than on is what the expected
-estimate allows at the edge and is not by itself a reason to repeat B4. At
-L-D4 itself the row only notes where the box sits (the judging is L-D5's);
-whether an off box at L-D4 holds L-D5 back is proposed in route step 6 of
-[stable version 1](../live-capture.md#stable-version-1) and not yet accepted
-by the owner.
+First boxes is the check of the alignment. At L-D4 the wearer says whether the
+box is on the bottle, touching it or off it; at L-D5 the same at five places
+(centre, left, right, up, down), with on required at the centre. A box off at
+the centre, or off at two or more places, means the alignment does not hold: B4
+is repeated (a new approval and a new record) before the step is run again. A
+box touching rather than on is what the expected estimate allows at the edge
+and is not by itself a reason to repeat B4. At L-D4 itself the row only notes
+where the box sits (the judging is L-D5's); by the rules of what follows what
+in route step 6 of [stable version 1](../live-capture.md#stable-version-1),
+rules the owner accepted for the acceptance sitting on 2026-12-06, a box off
+the bottle at L-D4 means B4 is repeated under a new approval before L-D4 runs
+again, and L-D5 waits.
 
 The display run need not be `complete`. A run that ended on its schedule
 (`completed`) or on a stop (`stopped`) is solved from its intact segments:
@@ -1308,12 +1309,14 @@ observation to the start of its processing; a frame 1,000 ms old or older at
 that point is skipped unprocessed (`pipeline.stale_inputs_skipped`) and is
 not in the timing, so every processed frame's input age is under 1,000 ms.
 That a shown box is taken down one second after the frame it came from is
-the row's expiry clause, decided by `frame_expired` and "nothing displayed
-past its deadline", not by this number.
+the row's clause "nothing displayed past its deadline" (the `frame_expired`
+records in the report show the deadlines that passed), not this number.
 
-**What a turn away leaves in the report.** Rows L-D4 and G10 name
-`frame_expired` for the box going when the bottle leaves view. Whether a turn
-away writes it depends on what the camera sees next. A result with other rows
+**What a turn away leaves in the report.** Before the owner's decision of
+2026-12-06 rows L-D4 and G10 named `frame_expired` for the box going when the
+bottle leaves view; they now name the label's shown intervals against the
+cues, beside the wearer (the end of this part). Whether a turn away writes
+`frame_expired` depends on what the camera sees next. A result with other rows
 replaces the tile, and that frame's own deadline then applies. A result with
 no rows takes the tile down at once: a hide request goes to the bridge, and no
 frame is sent for it ([the stage's
@@ -1340,22 +1343,28 @@ gap check's own L-D4 run by window. What the run does leave:
 - `marks.recorded`: the run's `out_of_view` and `in_view` marks, each with its
   `monotonic_ns`, on the same host clock. In a run by window they are the
   window's cues (`source` `cue`): the times the screen told the wearer to turn
-  away, or to take the bottle out of view, and back, so the 2 s includes the
-  wearer's own turn. At the terminal, `--cue` gives cues too, and
-  `--mark-labels` gives the operator's Enter presses (`source` `key`).
+  away, or to take the bottle out of view, and back, so the bound (about 2 s
+  at L-D4, about 1 s at L-D5) includes the wearer's own turn or movement. At
+  the terminal, `--cue` gives cues too, and `--mark-labels` gives the
+  operator's Enter presses (`source` `key`).
 
 The reading: for each `out_of_view` mark (or cue), its time from the run's
 start is (`monotonic_ns` − `labels.run_start_ns`) / 10⁶ ms. If the bottle left
 view at or after that cue, no interval of the target overlapping the span from
-that time plus 2,000 ms to the next `in_view` mark (every interval that
-started before that span ended by its start, and none starts inside it) shows
-that the bridge took the box down within about 2 s of the cue. These are the
+that time plus 2,000 ms at L-D4 (plus 1,000 ms at L-D5, row G10's expiry of
+about 1 s) to the next `in_view` mark (every interval that started before
+that span ended by its start, and none starts inside it) shows that the
+bridge took the box down within that bound of the cue. These are the
 times the bridge's calls returned, not what the headset showed (row L27), and
 an interval that ends later does not by itself show that the box was late.
-This describes what each record shows; it does not judge the row. Which record
-the rows name for this clause is put to the owner as decision 11 of [stable
-version 1](../live-capture.md#stable-version-1), and the rows' wording stays
-as it is until the owner rules.
+This describes what each record shows; it does not judge the row. The owner
+decided on 2026-12-06 which record the rows name for this clause (decision 11
+of [stable version 1](../live-capture.md#stable-version-1), "The list; late
+left to me (Recommended)"): rows L-D4 and G10 now name the label's shown
+intervals against the cues, beside the wearer, and an interval that ends
+later than the bound after its cue leaves the clause to the wearer's answer.
+`frame_expired` stays in the report, counted; it is no pass line for this
+clause.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
@@ -1492,9 +1501,10 @@ refusal of it refuses the whole solve). The coordinator names one region for a
 sitting's camera steps (the canary, B4, L-D4 and L-D5) on the step card, and
 the canary's command takes that one, turned 90. This is the documented
 procedure ([which solution stages L-D4](#which-solution-stages-l-d4)); which
-of the solver's two solutions rows L-D4 and L-D5 name is put to the owner as
-decision 12 of [stable version 1](../live-capture.md#stable-version-1). The
-worked example below uses the same value as B4, L-D4 and L-D5,
+of the solver's two solutions rows L-D4 and L-D5 name is decision 12 of
+[stable version 1](../live-capture.md#stable-version-1), which the owner
+deferred on 2026-12-06 until the positions run through the larger region has
+been read. The worked example below uses the same value as B4, L-D4 and L-D5,
 `0.07,0.33,0.93,0.97`; like theirs, it is a parameter of the example, not a
 finding:
 
@@ -1653,7 +1663,8 @@ terminal:
   `scope_run_id_used` and `consumed: false`, because this run did not spend
   it; that record cannot be used again. `consumed: true` means it is spent,
   and a re-run is a new approval with a new record. Where the report has
-  `command.remedy` (for example `rebuild_camera_helper`), do that first. A
+  `command.remedy` (for example `rebuild_camera_helper`), do that first, on
+  the owner's word, as every pull and rebuild on the headset is. A
   headset window that refuses before it opens (a usage error, exit 2) has
   spent nothing.
 - **A retry after an attempt that left the record unspent** (a refusal by
@@ -1728,9 +1739,12 @@ These rules stand:
   left its record unspent is retried under that record, on the owner's word
   at the time (the retry above).
 
-These are proposed in route step 6 of
-[stable version 1](../live-capture.md#stable-version-1) and not yet accepted
-by the owner:
+These, with the rule above that a repeat needs a new approval under a new
+record, are the six rules of route step 6 of
+[stable version 1](../live-capture.md#stable-version-1), rules the owner
+accepted for the acceptance sitting on 2026-12-06 ("Yes, those rules
+(Recommended)"); the Frame manager follows them without asking the owner each
+time, and every run still starts only on the owner's word at the time:
 
 - L-D2, B4, L-D4 and L-D5 follow only if that sitting's L-D3 showed the
   wearer the panel go blank at every stop: a No to `blank_in_each_pause` ends
@@ -1741,26 +1755,46 @@ by the owner:
   L-D4 and B4;
 - if the wearer says at L-D4 that the box is off the bottle, B4 is repeated
   under a new approval and a new record before L-D4 is run again, and L-D5
-  waits (row L-D4 itself says where the box sits is noted, not judged).
+  waits (row L-D4 itself says where the box sits is noted, not judged);
+- a break is possible after B4;
+- the short synthetic run ended by the wearer with the window's Stop (decision
+  10 of stable version 1) comes last: after L-D5, or after L-D3 on a day
+  without camera steps, so that it cannot hold up a counted run. That means
+  after the last step that runs that day; after a sitting ended under the first
+  rule (a No to `blank_in_each_pause` at L-D3) (the coordinator's reading of
+  rules 1 and 6), by a crash or by a change in passthrough, it does not run that
+  day. The last two, the crash and the change in passthrough, follow from the
+  rules as accepted (the sitting ends; the passthrough rule stops every
+  displayed step) and are not a new rule.
 
-Until the owner accepts them, after a No, a box off the bottle, a refused
-solve, a failed condition, or an attempt that did not complete (a refusal, a
-Cancel, a Start hold that ran out), the Frame manager stages nothing more and
-asks the coordinator. When in doubt, the Frame manager stages nothing and
-asks the coordinator.
+After an attempt that did not complete (a refusal, a Cancel, a Start hold
+that ran out), which the rules of route step 6 do not cover, the Frame
+manager stages nothing more and asks the coordinator before any retry. When
+in doubt, the Frame manager stages nothing and asks the coordinator.
 
 **The present state.** Under the passthrough rule, camera runs and every
-displayed step, with or without the camera, are stopped since 2026-11-28
-20:22 EST (the compositor crash at the end of [E109](../evidence/e109.md))
-until the owner reopens them. The one run the owner reopened, the
-teardown check (30 s of synthetic boxes, no camera; item L23), ran on
-2026-12-03 ([E110](../evidence/e110.md)), and the pause in that run is open
-as item L27. On 2026-12-04 the owner reopened three runs and nothing else,
-each on their word at the time: the two camera checks after the platform
-updates, and one synthetic run with eight pauses to observe item L27
-(`--synthetic-boxes --seconds 110 --stops 8 --stop-seconds 10`). Preparation
-that opens no camera and shows nothing (a pull, a rebuild, offline tests, a
-manifest, `--validate`) is not stopped. Each run is still its own approval with its own record.
+displayed step, with or without the camera, are stopped since 2026-11-28 20:22
+EST (the compositor crash at the end of [E109](../evidence/e109.md)) until the
+owner reopens them. The first run the owner reopened, the teardown check (30 s
+of synthetic boxes, no camera; item L23), ran on 2026-12-03
+([E110](../evidence/e110.md)), and the pause in that run is open as item L27.
+On 2026-12-04 the owner reopened three runs and nothing else, each on their
+word at the time: the two camera checks after the platform updates, and one
+synthetic run with eight pauses to observe item L27
+(`--synthetic-boxes --seconds 110 --stops 8 --stop-seconds 10`); by the Frame
+manager's report, not yet recorded as evidence, that run took place on
+2026-12-06 and completed. By the same reports the two camera checks each ran
+once that day, and then one guided positions run that displays nothing, which
+the owner approved that day for the sitting of the two camera checks, ran once;
+their records follow as evidence. On 2026-12-06 the owner reopened, for one
+acceptance sitting, L-D3, L-D2, B4, L-D4, L-D5 and the short run ended by Stop,
+each under its own one-run record and on their word at the time, the four
+camera steps only once the camera provider is back and the two camera checks
+are done; a change in passthrough during a run or its watch, or a crash, stops
+them again ([stable version 1](../live-capture.md#stable-version-1), decision
+3). Preparation that opens no camera and shows nothing (a pull, a rebuild,
+offline tests, a manifest, `--validate`) is not stopped. Each run is still its
+own approval with its own record.
 
 ## The report
 
