@@ -48,7 +48,8 @@ sitting can start" (lines 19 to 31) or, for the digest, as the one placeholder.
 10. **Decision 12** (which of the solver's two solutions rows L-D4 and L-D5 name; on main since #179). The card
     stages L-D4 and L-D5 from the solve's `given` solution, and the canary looks through the same region.
     Condition 9 of the card: unless your message says the owner chose option (a), only L-D3 runs on this card. After option (b) (the footprint, `clipped`) the
-    hand-over, the canary's region and the record check all change: a new card, a new rehearsal, a new review.
+    hand-over and the record check change, and the canary, which runs before B4, would look through another region
+    than the displayed runs: a new card, a new rehearsal, a new review.
 11. **The region, on evidence.** Through the provisional region (86% of the frame's width) the bottle is about three
     quarters of its first-light size for the detector (64% then; the crop is shrunk to a fixed size). A 30-second
     guided "positions" recognition run without display through the sitting's region is proposed to the owner with
@@ -85,7 +86,8 @@ sitting can start" (lines 19 to 31) or, for the digest, as the one placeholder.
 - **The final edit was checked** by two independent readers (accard3/final-check-edit.md and
   final-check-literal.md: 4 must-fix and 17 should-fix, all in the coordinator's own prose) and their findings were
   applied in a second pass (accard3/final-edit-2.py). The 34 command blocks are byte for byte the rehearsed ones.
-  A last look at the second pass is in accard3/final-check-2*.
+  A last look at the second pass (accard3/final-check-2.md) found one must-fix and three should-fix, applied as
+  given; the card then stands as the reviewed draft.
 - **Files to send with the card:** `extract_sitting.py` (the digest above), `acceptance-sitting-notice-pages.md`
   (unchanged from the second revision: every page of the third rehearsal is byte-identical to it) and
   `acceptance-sitting-expected-output.md` (regenerated from the third rehearsal; no doctored number in it; the
