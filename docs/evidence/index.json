@@ -770,6 +770,34 @@
       "file": "e110.md",
       "kind": "device_report",
       "reconstructed": false
+    },
+    {
+      "id": "E111",
+      "title": "Camera provider on Frame, the socket was there only while the provider held its lease, each application update during a lease ended it, and it came back when the application was started",
+      "file": "e111.md",
+      "kind": "device_report",
+      "reconstructed": false
+    },
+    {
+      "id": "E112",
+      "title": "Pause observation on Frame, eight hides confirmed by the runtime, and the wearer reported the boxes going with no number standing still but picked four to seven disappearances from offered ranges",
+      "file": "e112.md",
+      "kind": "device_report",
+      "reconstructed": false
+    },
+    {
+      "id": "E113",
+      "title": "Camera checks on Frame after the camera service restarted, the probe read ten frame sets in the format of 2026-11-28 and the 10-second check processed 50 of 50 frames",
+      "file": "e113.md",
+      "kind": "device_report",
+      "reconstructed": false
+    },
+    {
+      "id": "E114",
+      "title": "Positions run on Frame through the larger region, the bottle found in the centre, left, up and down intervals and in the right interval only in its first three frames",
+      "file": "e114.md",
+      "kind": "device_report",
+      "reconstructed": false
     }
   ]
 }

@@ -27,7 +27,10 @@ checks, 30 s of the synthetic boxes from the terminal under an L-D3 record,
 and 30 s of camera boxes on the panel under an L-D4 record; and the teardown
 check of 2026-12-03, 30 s of the synthetic boxes from the terminal under an
 L-D3 record on the rebuilt bridge, counting toward no row either
-([E110](../evidence/e110.md)). Everything
+([E110](../evidence/e110.md)); and the pause observation of 2026-12-06,
+110 s of the synthetic boxes with eight pauses from the terminal under an
+L-D3 record on the same bridge, counting toward no row
+([E112](../evidence/e112.md)). Everything
 else here (the headset window, the canary, the alignment targets, L-D5 and
 the strip) has been checked in the cloud only, against the camera
 stand-in, the helper's fake backend, the validation bridge and a fake
@@ -1504,9 +1507,10 @@ procedure ([which solution stages L-D4](#which-solution-stages-l-d4)); which
 of the solver's two solutions rows L-D4 and L-D5 name is decision 12 of
 [stable version 1](../live-capture.md#stable-version-1), which the owner
 deferred on 2026-12-06 until the positions run through the larger region has
-been read. The worked example below uses the same value as B4, L-D4 and L-D5,
-`0.07,0.33,0.93,0.97`; like theirs, it is a parameter of the example, not a
-finding:
+been read (that run is [E114](../evidence/e114.md); the decision stays open
+until the owner answers it). The worked example below uses the same value
+as B4, L-D4 and L-D5, `0.07,0.33,0.93,0.97`; like theirs, it is a parameter
+of the example, not a finding:
 
 ```bash
 REGION=0.07,0.33,0.93,0.97
@@ -1781,12 +1785,14 @@ of synthetic boxes, no camera; item L23), ran on 2026-12-03
 On 2026-12-04 the owner reopened three runs and nothing else, each on their
 word at the time: the two camera checks after the platform updates, and one
 synthetic run with eight pauses to observe item L27
-(`--synthetic-boxes --seconds 110 --stops 8 --stop-seconds 10`); by the Frame
-manager's report, not yet recorded as evidence, that run took place on
-2026-12-06 and completed. By the same reports the two camera checks each ran
-once that day, and then one guided positions run that displays nothing, which
-the owner approved that day for the sitting of the two camera checks, ran once;
-their records follow as evidence. On 2026-12-06 the owner reopened, for one
+(`--synthetic-boxes --seconds 110 --stops 8 --stop-seconds 10`); that run took
+place on 2026-12-06 and completed, and item L27 stays open
+([E112](../evidence/e112.md)). That day the camera provider came back when the
+owner opened the Arcturus application ([E111](../evidence/e111.md)), the two
+camera checks each ran once ([E113](../evidence/e113.md)), and then one guided
+positions run that displays nothing, which the owner approved that day for the
+sitting of the two camera checks, ran once ([E114](../evidence/e114.md)). On
+2026-12-06 the owner reopened, for one
 acceptance sitting, L-D3, L-D2, B4, L-D4, L-D5 and the short run ended by Stop,
 each under its own one-run record and on their word at the time, the four
 camera steps only once the camera provider is back and the two camera checks

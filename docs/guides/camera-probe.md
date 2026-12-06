@@ -78,10 +78,11 @@ the probes establish facts about the camera service, nothing about live input.
   have passed, the SteamVR session is up and the owner sees passthrough as
   normal, also after a crash that the app's closing brings, each on the
   owner's word at the time. That answer was given for a re-install by the owner;
-  by the Frame manager's reports, not yet recorded as evidence, on 2026-12-06
-  the provider came back when the owner opened and closed the app without one,
-  and the owner confirmed in its session that day that the two checks may follow
-  in that sitting, each still only on the owner's word at the time. The
+  on 2026-12-06 the provider came back when the owner opened and closed the
+  app, by their later answer without one ([E111](../evidence/e111.md)), and the
+  owner confirmed in the Frame manager's session that day that the two checks
+  may follow in that sitting, each still only on the owner's word at the time;
+  both then ran once ([E113](../evidence/e113.md)). The
   precondition below that the app is not running stays.
 - Running the helper from a cloud session, from the on-device agent runner (no
   task exists for it, and the guard refuses it) or by anyone but the operator at
