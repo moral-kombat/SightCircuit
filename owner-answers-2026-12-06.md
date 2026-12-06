@@ -129,3 +129,24 @@ acceptance sitting up).
    A: "Fixed monitor"
    Option text: "The monitor shows only that picture from another device. It must be dark or out of the cameras' view for the first 14 s, and from a desk it fills less of the view. Same rewrite as the handheld screen, and the most ways to fail."
    Other options: "Keep the print (Recommended)" ("As the row and the guide are written. Face down it cannot be seen early, it gives off no light and it fills the view when held close. The sitting is not today, so there is time to print it. Nothing has to be rewritten."); "Handheld screen, like the print" ("A tablet showing only that picture, dark or face down until the cue, then held up close. I edit the row's words, the guide and the card (reviewed, no time of yours). Risk: glare, exposure, or the detector seeing a 'tvmonitor' and no horse; then the canary fails that day."); "Decide at the sitting" ("I write the card for the print and add the handheld screen as a stated fallback if no print is at hand, with the same risks. The row's words are edited to allow either.").
+
+## Batch 7, answered by 2026-12-06T22:59Z (the owner wrote "ask"; questions as in questions-batch-7.md Q1 to Q4, as shown in the dialog)
+
+17. Build (decision 9). A: "Fix first, one rebuild (Recommended)". Option text: "I finish the fix's review in the cloud. Then one short sitting with nothing displayed: update and rebuild on the headset, the two camera checks again. The acceptance sitting runs wholly on that build." Other: "Stay on today's build".
+18. Region (decision 12). A: "Test full height first (Recommended)". Option text: "One more 30-second camera run through full height, nothing shown, in the short sitting before the acceptance sitting. Full height if the bottle is found there as well as today; otherwise the drafted part." Others: "Full height now", "Keep the drafted part", "Panel's own area".
+19. Row L27. A: "Every pause was clear". Option text: "You tell me now that every pause you saw was blank and you only lost count. The row closes on today's record." Others: "Unclear; sitting settles (Recommended)", "Unclear; repeat the run".
+20. Bottle. A: "Today's bottle". Option text: "The brown bottle the detector found today. I plan with a slim bottle." Others: "A wider bottle", "Tell you later".
+
+## Batch 8, answered by 2026-12-06T23:01Z (questions as shown in the dialog; drafts Q5 to Q8)
+
+21. Hide monitor. A: "Black until you press (Recommended)". Option text: "The page I sent you: black until you press. At the cue, press right arrow (or a presenter's next) three times; when the camera part ends, left arrow ten times and it is black again. One stray and one lost press allowed for." Others: "Covered until you uncover", "Beside you until you turn".
+22. Check first. A: "Yes, check first (Recommended)". Option text: "About 30 seconds of camera, on your word at the time. Only counts and labels kept. If the horses are not found, distance or screen is changed beforehand instead of losing the camera steps that day." Other: "No, go straight on".
+23. Screen. A: "Desk monitor to 24 inch". Option text: "Your eyes would be about 30 to 40 cm from the screen." Others: "27-inch monitor", "32-inch or larger", "A television".
+24. Screens. A: "Face away from screens (Recommended)". Option text: "Nothing moved. In the break after the alignment step you turn the chair or stand so you see no screen during those two steps. Fewer extra boxes near the bottle." Others: "Leave everything as is", "Move every screen away".
+
+## Batch 9, answered by 2026-12-06T23:02Z (questions as shown in the dialog; drafts Q9 to Q12; Q13 not asked: the card does not depend on it)
+
+25. Your word. A: "Clicks only". Option text: "Only a clicked choice is your word; after a typed message the Frame manager asks again with the choices." Others: "Click or typed words (Recommended)", "Typed go-aheads only".
+26. Arcturus app. A: "Go on after five minutes (Recommended)". Option text: "As today: the Frame manager records what changed, I answer, and the next step waits at least five minutes after the app closed and until you say the view looks normal. Each step still only on your word." Others: "No more camera steps", "End the sitting".
+27. Notice. A: "Names the lock file (Recommended)". Option text: "'this helper writes no file except one empty lock file'. Short and exact; the guide says where it lies and that it stays empty." Others: "Says why as well", "Says what is not saved".
+28. Window words. A: "Yes, neutral words (Recommended)". Option text: "e.g. 'Now show the cameras the real copy of the picture, straight ahead of you, and keep it there'; the question becomes 'Did you show the real copy when the screen asked?'. Report field names stay. Reviewed and tested like any change." Other: "No, keep the built words".
