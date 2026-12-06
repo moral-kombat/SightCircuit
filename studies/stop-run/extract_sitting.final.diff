@@ -1,0 +1,66 @@
+--- a/extract_sitting.py
++++ b/extract_sitting.py
+@@ -211,6 +211,54 @@
+     start_to_first_presented(report, "frame the bridge presented")
+ 
+ 
++def stop_end(report):
++    """The end by the window's Stop (the Stop run, or any synthetic boxes run the window's Stop ended; never a
++    signal's end, which also sets end.stop_requested): where the end fell against the pauses, the centre box's last
++    count, and the bridge's take-down and retirement after it. Host monotonic clock throughout. Printed, not judged."""
++    heading("B5. the end by the window's Stop (read at the Stop run; at any other step only sent)")
++    show(report, "window.ended_by", "end.stop_requested", "end.bridge_left_on_stop", "end.elapsed_ms",
++         "updates.acknowledged_presented", "updates.last_frame_id")
++    print("    (updates.last_frame_id: the last update sent; from the first update after the first pause on, the "
++          "centre box showed it as its count, count NNNN)")
++    first, ended = get(report, "window.first_presented_ns"), get(report, "end.ended_ns")
++    line("derived end_after_first_presented_ms", ms_between(ended, first),
++         "end.ended_ns is when the run's driver ended on the stop; the press itself is not recorded")
++    events = get(report, "stops.events")
++    where = ABSENT
++    if type(ended) is int and isinstance(events, list):
++        where = "before_the_first_pause"
++        if get(report, "updates.acknowledged_presented") in (0, None):
++            where = "nothing_presented"
++        for event in events:
++            if not isinstance(event, dict):
++                continue
++            began, seen = event.get("stop_began_ns"), event.get("last_observed_ns")
++            finished = event.get("stop_ended_ns")
++            if not (type(began) is int and type(seen) is int and (finished is None or type(finished) is int)):
++                where = ABSENT
++                break
++            index = event.get("index")
++            if ended < began:
++                break
++            if ended <= seen + 1_000_000_000:
++                where = f"in_pause_{index}_before_its_hide"
++            elif finished is None or ended <= finished:  # stop_ended_ns is null for a pause the end cut short
++                where = f"in_pause_{index}_blank"
++            else:
++                where = f"after_pause_{index}"
++    line("derived end_against_the_pauses", where,
++         "after_pause_N: boxes with the count shown; in_pause_N_blank: the panel already hidden by the pause")
++    show(report, "bridge.take_downs", "bridge.lines.hide_requested", "bridge.lines.overlay_hidden",
++         "bridge.lines.frame_expired", "bridge.final_report.retirement_times.already_not_visible")
++    times = get(report, "bridge.final_report.retirement_times")
++    if isinstance(times, dict):
++        for name in ("hide_called_ns", "hide_returned_ns", "clear_returned_ns", "destroy_returned_ns",
++                     "shutdown_returned_ns"):
++            line(f"derived end_to_retirement.{name[:-3]}_ms", ms_between(times.get(name), ended))
++    else:
++        line("bridge.final_report.retirement_times", times)
++
++
+ def paired_camera(report):
+     show(report, "window.paired.camera_script", "window.paired.camera_report.saved",
+          "window.paired.camera_report.status", "window.paired.camera_report.reason",
+@@ -606,6 +654,8 @@
+             stop_rule(data)
+             if kind == "camera_hud_synthetic_boxes":
+                 boxes_l_d3(data)
++                if get(data, "reason") == "stop_button" or get(data, "window.ended_by") == "stop_button":
++                    stop_end(data)
+             elif kind == "camera_hud_synthetic_picture":
+                 picture_l_d2(data)
+             elif kind == "camera_hud_synthetic_targets":

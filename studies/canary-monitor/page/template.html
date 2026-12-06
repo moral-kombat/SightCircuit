@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>Monitor picture for the camera check</title>
+<style>
+  html, body, #show, #picture { forced-color-adjust: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; overscroll-behavior: none;
+    background: #000; color: #eee;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  #setup {
+    position: fixed; inset: 0; overflow-x: hidden; overflow-y: auto;
+    background: #111; padding: 3vh 4vw; box-sizing: border-box;
+    font-size: clamp(14px, 1.9vh, 22px); line-height: 1.4;
+  }
+  #setup h1 { font-size: 1.6em; margin: 0 0 0.4em; font-weight: 600; }
+  #setup h2 { font-size: 1.1em; margin: 0.9em 0 0.2em; font-weight: 600; color: #fff; }
+  #setup p, #setup li { margin: 0.15em 0; max-width: 60em; }
+  #setup ul, #setup ol { margin: 0.1em 0; padding-left: 1.4em; }
+  #status { padding: 0.5em 0.8em; border-radius: 6px; margin: 0.6em 0; max-width: 60em; font-weight: 600; }
+  #status.checking { background: #333; color: #fff; }
+  #status.ok { background: #0b3d1a; color: #c9f7d5; }
+  #status.bad { background: #5a0b0b; color: #fff; }
+  #setup .small { font-size: 0.8em; color: #aaa; }
+  kbd { border: 1px solid #777; border-radius: 4px; padding: 0 0.3em; background: #222; font-family: inherit; }
+  #show {
+    display: none; position: fixed; inset: 0; margin: 0; padding: 0;
+    background: #000; overflow: hidden;
+  }
+  #picture {
+    display: none; position: absolute; inset: 0; width: 100%; height: 100%;
+    margin: 0; padding: 0; border: 0;
+    object-fit: contain; object-position: 50% 50%;
+    background: #000;
+  }
+  html.showing, html.showing body, html.showing * {
+    cursor: none !important;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-user-drag: none;
+    touch-action: none;
+  }
+  html.showing #setup { display: none; }
+  html.showing #show { display: block; }
+  html.showing.picture-slide #picture { display: block; }
+</style>
+</head>
+<body>
+<div id="setup">
+  <h1>Monitor picture for the camera check</h1>
+  <p>This page keeps this monitor black, shows a public picture of horses after the person in the headset presses
+    "next" three times, and goes black again when they press "previous".</p>
+  <div id="status" class="checking" role="status">Checking the picture...</div>
+  <p>This page uses no network and stores nothing. It works without an internet connection.</p>
+
+  <h2>Start</h2>
+  <ol>
+    <li>Open this page in its own browser window with no other tabs, and move that window onto the monitor that
+      faces the seat.</li>
+    <li>Press <kbd>Enter</kbd> to start. This monitor turns black.</li>
+    <li>If the page does not fill the whole screen after starting, press <kbd>F11</kbd> (or the browser's
+      full-screen key; on a Mac, <kbd>Control</kbd> + <kbd>Command</kbd> + <kbd>F</kbd>).</li>
+  </ol>
+
+  <h2>Keys during the show</h2>
+  <ul>
+    <li>Next: <kbd>Right arrow</kbd>, <kbd>Page Down</kbd> or <kbd>Space</kbd>.</li>
+    <li>Previous: <kbd>Left arrow</kbd> or <kbd>Page Up</kbd>.</li>
+    <li>Every other key, mouse clicks and the mouse wheel do not change the screen. Escape and the computer's own keys
+      (for example the Windows key, Alt+Tab, Ctrl+W, F11) can take the page out of full screen or away from the
+      screen. Use only the next and previous buttons or keys. Holding a key down counts as one press.</li>
+    <li>A mouse cannot move the show: use the presenter or the keyboard.</li>
+    <li>If the keys do nothing, click once on the screen: a click does not change the screen.</li>
+  </ul>
+
+  <h2>What happens</h2>
+  <ul>
+    <li>The show has ten screens. The first two are plain black. The other eight show the picture.</li>
+    <li>At the cue in the headset, press next three times. The picture appears.</li>
+    <li>When the camera part ends, press previous ten times. The screen is black again.</li>
+    <li>Pressing previous on the first black screen, or next on the last picture screen, does nothing. Pressing next
+      before the cue is not harmless: one early press still leaves the screen black, two early presses put the
+      picture on.</li>
+  </ul>
+
+  <h2>Leaving</h2>
+  <ul>
+    <li>Press <kbd>Escape</kbd> three times within two seconds to come back to this screen. If the page is in full
+      screen, the first press may only leave full screen; then press <kbd>Escape</kbd> three times.</li>
+    <li>Pressing <kbd>Enter</kbd> here starts again from the first black screen.</li>
+  </ul>
+  <p class="small">Picture: darknet-horses.jpg, 773 x 512 pixels. Expected SHA-256:
+    c8f0a677a1356569e2ce71d2fa88c1030c0ae57ecf5e14170e02d9a86a20dcb4</p>
+</div>
+<div id="show"><img id="picture" alt="" draggable="false"></div>
+
+<script id="picture-data" type="application/octet-stream">__PICTURE_BASE64__</script>
+<script>
+(function () {
+  "use strict";
+
+  var PINNED_SHA256 = "c8f0a677a1356569e2ce71d2fa88c1030c0ae57ecf5e14170e02d9a86a20dcb4";
+  var SLIDES = 10;
+  var FIRST_PICTURE_SLIDE = 3;
+  var ESCAPE_COUNT = 3;
+  var ESCAPE_WINDOW_MS = 2000;
+
+  var root = document.documentElement;
+  var statusEl = document.getElementById("status");
+  var picture = document.getElementById("picture");
+
+  var ready = false;     // picture verified and decoded
+  var showing = false;   // the show is on
+  var slide = 1;
+  var escapeTimes = [];
+  var wakeLock = null;
+
+  function setStatus(kind, text) {
+    statusEl.className = kind;
+    statusEl.textContent = text;
+    root.setAttribute("data-check", kind);
+  }
+
+  // ---- SHA-256 -------------------------------------------------------------
+  function toHex(buffer) {
+    var bytes = new Uint8Array(buffer), out = "";
+    for (var i = 0; i < bytes.length; i++) {
+      out += (bytes[i] < 16 ? "0" : "") + bytes[i].toString(16);
+    }
+    return out;
+  }
+
+  // Plain JavaScript SHA-256, used only where WebCrypto is not available.
+  function sha256Fallback(bytes) {
+    var K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var len = bytes.length;
+    var total = ((len + 9 + 63) >> 6) << 6;
+    var msg = new Uint8Array(total);
+    msg.set(bytes);
+    msg[len] = 0x80;
+    var bitsHigh = Math.floor(len / 0x20000000), bitsLow = (len << 3) >>> 0;
+    msg[total - 8] = (bitsHigh >>> 24) & 255; msg[total - 7] = (bitsHigh >>> 16) & 255;
+    msg[total - 6] = (bitsHigh >>> 8) & 255;  msg[total - 5] = bitsHigh & 255;
+    msg[total - 4] = (bitsLow >>> 24) & 255;  msg[total - 3] = (bitsLow >>> 16) & 255;
+    msg[total - 2] = (bitsLow >>> 8) & 255;   msg[total - 1] = bitsLow & 255;
+    var W = new Array(64);
+    for (var off = 0; off < total; off += 64) {
+      for (var t = 0; t < 16; t++) {
+        var j = off + t * 4;
+        W[t] = ((msg[j] << 24) | (msg[j + 1] << 16) | (msg[j + 2] << 8) | msg[j + 3]) | 0;
+      }
+      for (t = 16; t < 64; t++) {
+        var w15 = W[t - 15], w2 = W[t - 2];
+        var s0 = ((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3);
+        var s1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10);
+        W[t] = (W[t - 16] + s0 + W[t - 7] + s1) | 0;
+      }
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (t = 0; t < 64; t++) {
+        var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        var ch = (e & f) ^ (~e & g);
+        var t1 = (h + S1 + ch + K[t] + W[t]) | 0;
+        var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var t2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+      H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+    }
+    var out = new Uint8Array(32);
+    for (var k = 0; k < 8; k++) {
+      out[k * 4] = (H[k] >>> 24) & 255; out[k * 4 + 1] = (H[k] >>> 16) & 255;
+      out[k * 4 + 2] = (H[k] >>> 8) & 255; out[k * 4 + 3] = H[k] & 255;
+    }
+    return out.buffer;
+  }
+
+  function sha256Hex(bytes) {
+    var subtle = window.crypto && window.crypto.subtle;
+    if (subtle && typeof subtle.digest === "function") {
+      return subtle.digest("SHA-256", bytes).then(function (buf) {
+        root.setAttribute("data-hash-method", "webcrypto");
+        return toHex(buf);
+      }, function () {
+        root.setAttribute("data-hash-method", "javascript");
+        return toHex(sha256Fallback(bytes));
+      });
+    }
+    root.setAttribute("data-hash-method", "javascript");
+    return Promise.resolve(toHex(sha256Fallback(bytes)));
+  }
+
+  function decodeBase64(text) {
+    var clean = text.replace(/\s+/g, "");
+    var binary = atob(clean);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  function waitForImage(img) {
+    return new Promise(function (resolve, reject) {
+      if (img.complete && img.naturalWidth > 0) { resolve(); return; }
+      img.onload = function () { resolve(); };
+      img.onerror = function () { reject(new Error("image did not load")); };
+    }).then(function () {
+      if (typeof img.decode === "function") {
+        return img.decode().catch(function () { /* already loaded; decode() is only a hint */ });
+      }
+    });
+  }
+
+  function checkPicture() {
+    var bytes;
+    try {
+      bytes = decodeBase64(document.getElementById("picture-data").textContent);
+    } catch (err) {
+      setStatus("bad", "Warning: the picture inside this page could not be checked. The page will not start. Use a fresh copy of the page.");
+      return;
+    }
+    sha256Hex(bytes).then(function (hex) {
+      root.setAttribute("data-hash", hex);
+      if (hex !== PINNED_SHA256) {
+        setStatus("bad", "Warning: the picture inside this page is not the public picture it should be. The page will not start. Use a fresh copy of the page.");
+        return null;
+      }
+      // Show exactly the bytes that were checked.
+      var url = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+      picture.src = url;
+      return waitForImage(picture).then(function () {
+        if (picture.naturalWidth !== 773 || picture.naturalHeight !== 512) {
+          throw new Error("unexpected picture size");
+        }
+        ready = true;
+        setStatus("ok", "Picture checked: it is the public picture. Press Enter to start.");
+      });
+    }).catch(function () {
+      ready = false;
+      setStatus("bad", "Warning: the picture inside this page could not be checked. The page will not start. Use a fresh copy of the page.");
+    });
+  }
+
+  // ---- Full screen and wake lock (best effort) ---------------------------
+  function requestFullScreen() {
+    try {
+      var fn = root.requestFullscreen || root.webkitRequestFullscreen;
+      if (!fn) return;
+      var result = fn.call(root);
+      if (result && typeof result.catch === "function") result.catch(function () {});
+    } catch (err) { /* refused: the show goes on */ }
+  }
+
+  function leaveFullScreen() {
+    try {
+      var current = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!current) return;
+      var fn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (!fn) return;
+      var result = fn.call(document);
+      if (result && typeof result.catch === "function") result.catch(function () {});
+    } catch (err) { /* ignore */ }
+  }
+
+  function requestWakeLock() {
+    try {
+      if (!navigator.wakeLock || typeof navigator.wakeLock.request !== "function") return;
+      navigator.wakeLock.request("screen").then(function (lock) {
+        if (!showing) { lock.release().catch(function () {}); return; }
+        wakeLock = lock;
+        // The browser drops the lock when the page is hidden; ask again when it is visible.
+        if (typeof lock.addEventListener === "function") {
+          lock.addEventListener("release", function () { if (wakeLock === lock) wakeLock = null; });
+        }
+      },function () { /* refused: the show goes on */ });
+    } catch (err) { /* ignore */ }
+  }
+
+  function releaseWakeLock() {
+    try {
+      if (wakeLock) wakeLock.release().catch(function () {});
+    } catch (err) { /* ignore */ }
+    wakeLock = null;
+  }
+
+  // ---- Show ---------------------------------------------------------------
+  function render() {
+    root.setAttribute("data-slide", showing ? String(slide) : "0");
+    if (showing && slide >= FIRST_PICTURE_SLIDE) root.classList.add("picture-slide");
+    else root.classList.remove("picture-slide");
+  }
+
+  function startShow() {
+    showing = true;
+    slide = 1;
+    escapeTimes = [];
+    root.classList.add("showing");
+    render();
+    try { window.scrollTo(0, 0); } catch (err) { /* ignore */ }
+    requestFullScreen();
+    requestWakeLock();
+  }
+
+  function stopShow() {
+    showing = false;
+    slide = 1;
+    escapeTimes = [];
+    root.classList.remove("showing");
+    render();
+    leaveFullScreen();
+    releaseWakeLock();
+  }
+
+  var NEXT_KEYS = { "ArrowRight": 1, "Right": 1, "PageDown": 1, " ": 1, "Spacebar": 1 };
+  var PREVIOUS_KEYS = { "ArrowLeft": 1, "Left": 1, "PageUp": 1 };
+
+  function onKeyDown(event) {
+    var key = event.key;
+    if (!showing) {
+      if (key === "Enter" && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        event.preventDefault();
+        if (ready) startShow();
+      }
+      return;
+    }
+    // During the show: block the browser's default for every key except the
+    // full-screen key, so that no key scrolls, reloads or moves focus.
+    if (key !== "F11") event.preventDefault();
+    if (event.repeat) return;
+    if (key === "Escape" || key === "Esc") {
+      var now = (window.performance && performance.now) ? performance.now() : Date.now();
+      escapeTimes.push(now);
+      while (escapeTimes.length > ESCAPE_COUNT) escapeTimes.shift();
+      if (escapeTimes.length === ESCAPE_COUNT && now - escapeTimes[0] <= ESCAPE_WINDOW_MS) stopShow();
+      return;
+    }
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (NEXT_KEYS[key]) {
+      if (slide < SLIDES) { slide += 1; render(); }
+    } else if (PREVIOUS_KEYS[key]) {
+      if (slide > 1) { slide -= 1; render(); }
+    }
+  }
+
+  function swallow(event) {
+    if (!showing) return;
+    if (event.cancelable) event.preventDefault();
+    event.stopPropagation();
+  }
+
+  window.addEventListener("keydown", onKeyDown, true);
+  window.addEventListener("keypress", function (e) { if (showing && e.key !== "F11") e.preventDefault(); }, true);
+  window.addEventListener("keyup", function (e) { if (showing && e.key !== "F11") e.preventDefault(); }, true);
+  ["mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "selectstart", "dragstart",
+   "pointerdown", "pointerup", "touchstart", "touchmove", "touchend", "gesturestart"].forEach(function (name) {
+    window.addEventListener(name, swallow, { capture: true, passive: false });
+  });
+  window.addEventListener("wheel", swallow, { capture: true, passive: false });
+  // Nothing scrolls: if anything ever did, put it back.
+  window.addEventListener("scroll", function () {
+    if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
+  });
+  // Visibility, focus, resize and full-screen changes never change the slide.
+  document.addEventListener("visibilitychange", function () {
+    if (showing && document.visibilityState === "visible" && !wakeLock) requestWakeLock();
+  });
+  window.addEventListener("pagehide", releaseWakeLock);
+
+  render();
+  checkPicture();
+})();
+</script>
+</body>
+</html>
