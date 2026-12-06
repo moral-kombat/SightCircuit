@@ -1046,10 +1046,13 @@
       "frames_processed": null,
       "labels_seen": [],
       "inference_ms": {
+        "count": null,
+        "samples": null,
         "p50": null,
         "p95": null,
         "max": null
       },
+      "inference_p95_budget_ms": null,
       "inference_p95_within_budget": null,
       "presence_watch": null,
       "helper_launched": null,
