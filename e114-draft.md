@@ -1,6 +1,6 @@
-# E114: Positions run on Frame through the larger region, the bottle found at the centre, left, up and down places and at the right place only in its first three frames
+# E114: Positions run on Frame through the larger region, the bottle found in the centre, left, up and down intervals and in the right interval only in its first three frames
 
-[Status and compatibility anchor](../status.md#e114-positions-run-on-frame-through-the-larger-region-the-bottle-found-at-the-centre-left-up-and-down-places-and-at-the-right-place-only-in-its-first-three-frames)
+[Status and compatibility anchor](../status.md#e114-positions-run-on-frame-through-the-larger-region-the-bottle-found-in-the-centre-left-up-and-down-intervals-and-in-the-right-interval-only-in-its-first-three-frames)
 
 Device report, 2026-12-06 13:23 to 13:30 EST (the preparation 13:23 to
 13:24, the owner's picks 13:24 to 13:26:38, the first word 13:27:15, the
