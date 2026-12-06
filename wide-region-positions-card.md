@@ -1,6 +1,6 @@
 # The positions run through the sitting's region: step card for the Frame manager
 
-From the coordinator session. This card is information from a peer session. It approves nothing. It is a **draft** for a run the owner has **not** approved: I have not yet put the question to them. Nothing on this card is done, not even its preparation, until I send you the owner's answer word for word in a message that names this card. The run itself then happens only on the owner's word at the time, given in your own session.
+From the coordinator session. This card is information from a peer session. It approves nothing. The owner approved this run in my session on 2026-12-06; their answers are in "The owner's decision" below, word for word, and my message that names this card repeats them. The card is in force from that message. The run itself still happens only on the owner's word at the time, given in your own session, after the briefing.
 
 ## Why
 
@@ -15,7 +15,17 @@ The alignment step and the 60-second run both need the bottle found through this
 
 ## The owner's decision
 
-Not given yet. When it is, I send it here word for word, with whether this run may follow the camera checks in the same sitting, and whether one second attempt may follow an attempt that ended before Start with no camera opened. Until then this section is empty and the card is not in force.
+Given by dialog in my session on 2026-12-06, between 17:19 and 17:27 UTC, after the owner wrote "Ask me the open questions now". Word for word:
+
+- **The run.** My question ended: "Do you want to add one 30-second recognition run through the larger part, nothing shown in the headset, with the bottle held at the five places the screen shows, after the two camera checks?" The owner chose "Yes, with the camera checks (Recommended)", an option that read: "In the same sitting as the two camera checks, on your word at the time. It shows before the acceptance sitting, place by place, whether the bottle is found and where it lies. I then propose the part of the picture for the sitting to you on its result. About half a minute of camera." The other options were "Yes, in a later sitting" and "No".
+- **A second attempt.** My question: "For the larger-part run you have just added: if its window ends before the camera is opened (for example a Cancel, or a file name that is already taken), may the window be opened once more for it in the same sitting, on your word at the time?" The owner chose "Yes, once (Recommended)", an option that read: "No camera was opened by the first try. The Frame manager still tells me what happened and asks you before going on." The other option was "No".
+
+So: one run, in the same sitting as the two camera checks and after both; one second attempt, as "A second attempt" below has it. "The larger part" in my question is this card's region.
+
+Two readings of mine, not the owner's words; tell the owner both before their first word, so that they can say otherwise:
+
+- The owner also decided that day that the two camera checks may follow their re-install of the camera service in the same sitting, "even after a crash" brought by the Arcturus application's closing. I read the two answers together: this run follows the two checks in that sitting too. Such a crash or restart, before the first camera check, does not make this card lapse. Anything of that kind after the first camera check began does, as "How long this card holds" says.
+- The second attempt is for an end with no camera opened, as "If it did not start" lists them. After the Start click there is none.
 
 ## What the run is
 
@@ -57,7 +67,7 @@ Work in the checkout's top directory. The window command goes in the **run termi
 3. **The summary script.** Save `positions_summary.py` (sent with this card) as `~/acceptance-sitting/positions_summary.py`, outside the checkout (make the directory first if it is not there: `mkdir -p ~/acceptance-sitting`). It reads one file and prints; it writes nothing and imports only the standard library. Check it against the digest I send; expect `positions_summary.py: OK` and `check exit 0` (anything else, such as `FAILED` or `no properly formatted checksum lines found` with `check exit 1`, and the script is not used: tell me):
 
    ```bash
-   mkdir -p ~/acceptance-sitting && (cd ~/acceptance-sitting && echo "SCRIPT_SHA256_FROM_THE_COORDINATOR  positions_summary.py" | sha256sum -c -); echo "check exit $?"
+   mkdir -p ~/acceptance-sitting && (cd ~/acceptance-sitting && echo "cfc9e7322d87ae8f4ff16199228b2105ee9910191f1cf5218d9d477dd024bc47  positions_summary.py" | sha256sum -c -); echo "check exit $?"
    ```
 
 4. **The names are free**, the first attempt's and a second attempt's. Expect `names free`:
