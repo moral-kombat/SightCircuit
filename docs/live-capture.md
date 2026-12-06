@@ -4,8 +4,10 @@ The current goal is the camera display: object names, as boxes on the box
 panel in the middle of the view, from the Frame's left camera through the
 Arcturus camera SDK, while preserving normal passthrough (the
 [camera display work order](#camera-display-work-order-adopted-2026-11-16),
-rows G7 to G10). The earlier goal, a fixed edge HUD fed from the Steam Frame
-mirror, is kept below as history; its gates stay closed.
+rows G7 to G10). Since 2026-12-06 that goal has a named end,
+[stable version 1](#stable-version-1), proposed on the owner's instruction
+and waiting for their acceptance. The earlier goal, a fixed edge HUD fed from
+the Steam Frame mirror, is kept below as history; its gates stay closed.
 
 This page owns **what comes next and what must pass**. [Project status](status.md)
 owns verified capabilities and evidence; [POC scope](poc-scope.md) owns scope
@@ -52,6 +54,173 @@ afterwards (a later CI or ARM64 result, a follow-up's outcome that changes no
 assignment) goes into the
 [work-order completion notes](history/work-order-completions.md), not into
 this page.
+
+### Stable version 1
+
+**Status: proposed on 2026-12-06, not yet accepted.** The owner's instruction
+that day, in the coordinator's session: "Make a goal to get to a stable
+version of the application that runs as quickly as possible." The coordinator
+wrote this section from it, after three independent proposals and two
+independent critiques of them. The owner's acceptance of the definition, and
+of each decision listed at the end, is pending. Nothing in this section
+reopens a step, approves a run, accepts a row or changes a rule.
+
+The instruction is read both ways: reach a stable version by the shortest
+route, and have the application itself start and follow quickly.
+
+**The goal.** Stable version 1 is one frozen, tagged build of SightCircuit on
+which the owner has accepted rows G8, G9 and G10 as written, from headset
+runs started from the headset window and recorded as evidence entries, with
+B4's accepted conditions and step L-D4's row met first. In every counted run
+the expired boxes left the wearer's view, SteamVR's compositor and server
+kept running, and passthrough was unchanged through the watch. It is reached
+in the fewest sittings the open results allow, by changing nothing that
+would reopen evidence already gathered, and the application's speed is
+measured and reported in every counted run.
+
+**What stable means**, as what the wearer can rely on:
+
+- A box that has expired, been stopped or lost its object leaves the view, by
+  the wearer's eye (row L27, G9, step L-D4).
+- The panel keeps updating and does not freeze (G8).
+- The box sits on the bottle within G10's limits for a 60-second window
+  started from the headset window (B4, G10).
+- Taking the headset off ends the run and hides the panel (L-D4, G10).
+- Every end leaves SteamVR running and passthrough unchanged: the end of
+  [E109](evidence/e109.md) is not repeated.
+- Nothing is saved beyond counts, labels, boxes, timings and format
+  metadata.
+- It is one named build, accepted on named builds of SteamOS, SteamVR, Mesa
+  and the Arcturus application. After a platform update the two camera
+  checks say whether it still holds there.
+
+**Exit criteria.** The rows are cited, not paraphrased, and none is weakened.
+
+| # | Criterion | Shown by |
+| --- | --- | --- |
+| S1 | Row L27 closed on the wearer's observation, on the bridge the version uses | The pause observation of 2026-12-06 if every pause was seen to clear and the bridge does not change; otherwise the first L-D3 on the changed bridge |
+| S2 | G9 accepted as written (step L-D3) | A headset run, its evidence entry and the owner's acceptance |
+| S3 | G8 accepted as written (step L-D2) | The same |
+| S4 | B4's pass conditions met as the owner accepted them on 2026-12-02, and its alignment used for L-D4 and L-D5 | A headset run and its report |
+| S5 | Step L-D4's row met, with the first presence stop on the displayed path | A headset run and its report |
+| S6 | G10 accepted as written (step L-D5 from the headset window) | A headset run, its evidence entry and the owner's acceptance |
+| S7 | Stricter than the rows: every counted run on one commit and one manifest digest; in each, cleanup ok, the paced retirement complete, and vrserver and vrcompositor the same processes before the run and after its watch | Each run's report and the Frame manager's readings, as in [E110](evidence/e110.md) |
+| S8 | That commit tagged `v1.0.0`, the checks green there on x86_64 and ARM64, and a note naming the platform builds it was accepted on | The cloud |
+| S9 | Speed reported for L-D4 and L-D5, by an extraction from named report fields that is written into the step card before the run | The runs' reports |
+
+**The application's speed.** It is reported in every counted run. G10's
+numbers stay the only pass lines unless the owner decides otherwise:
+capture to display at most 400 ms at the 95th percentile, and inference and
+processing at most 200 ms. E109 measured 179.3 ms capture to display, to the
+bridge's present call and not at the display, at five updates a second; a
+counted run above 250 ms is flagged. The time from the window's Start to the
+first box is reported too; no record holds it yet, so it has no line. The
+paced end, the watches and every bound stay as they are: the bounds cost
+nothing on a good run, the paced end takes about three quarters of a second
+after the panel is hidden, and it is the only end shown to survive on the
+headset. What would make the display feel faster (ten updates a second,
+a shorter display age) changes what G8 and G9 were written for and what the
+compositor is asked to do, so it is the first work after the tag and not
+before it.
+
+**Where it stands on 2026-12-06.**
+
+- **Shown on the headset:** camera input and recognition
+  ([E99](evidence/e099.md) to [E107](evidence/e107.md)); the presence stop
+  without display (G7, [E106](evidence/e106.md)); the box panel
+  ([E108](evidence/e108.md)) and the whole displayed path for 30 s (E109); a
+  clean paced end of a synthetic run (E110).
+- **Not shown:** that a hidden panel leaves the wearer's view (row L27; the
+  observation the owner approved on 2026-12-04 is in progress); an end like
+  E109's on the rebuilt bridge; G8, B4, G9 and G10; a displayed run started
+  from the headset window.
+- **Blocked, the camera half.** By the Frame manager's reports the camera
+  provider's socket, which every camera step needs, has been absent since
+  the Arcturus application's update of 2026-12-01, across four builds of it
+  and one reboot. Without it only L-D3 can run. The project does not control
+  it. The goal is not redefined around it: while it is absent the camera half
+  waits, and the record says so.
+
+**The route.**
+
+1. The sitting of 2026-12-06 is finished as carded (the pause observation,
+   then the two camera checks). Nothing is added to it.
+2. In parallel, in the cloud: the evidence record of that sitting; the step
+   card for the acceptance sitting; and, if the owner wants the lift (below),
+   row L13 prepared on a branch and merged only after acceptance.
+3. The pause observation decides:
+   - every pause seen to clear: L27 closes and the headset's build stays
+     357b45b;
+   - the boxes stayed in any pause, or the run ended itself at a pause: a
+     withdrawal that does not rely on the runtime's hide alone (row L27, its
+     third step), as a reviewed native change; the acceptance sitting then
+     starts with a rebuild, and its L-D3 is both that change's device check
+     and G9's run;
+   - a crash or a change in passthrough: everything stops until the owner
+     reopens it.
+4. The camera checks decide:
+   - both pass: the camera steps can be proposed;
+   - no provider: a read-only look at why, with nothing launched and nothing
+     restarted, then the owner's choice of remedy. Since 2026-12-01 neither a
+     reboot nor wearing the headset has brought the socket back. Opening the
+     Arcturus application restored it once ([E100](evidence/e100.md)), and
+     closing that application was followed by crashes
+     ([E102](evidence/e102.md)), so it is not closed during a sitting.
+5. One set of questions to the owner (below), answered together, with a time
+   named for the sitting.
+6. The acceptance sitting, on one card that is rehearsed in the cloud and
+   independently reviewed once, with the preparation done before the owner
+   sits down: the camera checks if the platform changed; then L-D3, L-D2, B4,
+   L-D4 and L-D5 in that order, each under its own one-run record staged just
+   before it, each on the owner's word in the Frame manager's session, each
+   with its stop point. A break is possible after B4. Without the provider
+   only L-D3 runs, and the camera steps move to a later sitting.
+7. The record of that sitting; the owner's acceptance of G8, G9 and G10; the
+   rows' edit; the tag.
+8. Only if the owner wants it: the lift merged, a rebuild on the headset, and
+   one run on that build.
+
+This order puts L-D3 before L-D2. The order recorded with the owner's
+decision of 2026-11-28 lists the canary first. No dependency forbids the
+change, L-D3 needs no camera, and it settles L27 before any camera result is
+displayed. It is put to the owner as a change of order.
+
+**What is frozen and what waits until the tag.** The headset stays on one
+build: 357b45b, or one rebuild if the bridge changes. The update rate, the
+display age, the retirement's settles, the watches and every bound stay.
+Coder time goes to the withdrawal change, if it is needed, and to the lift.
+Lane R, what is left of lane T, the later items of row L12, items N1 to N3
+and everything on the mirror route wait.
+
+**For the owner to decide.** Each is asked as its own question; none is
+assumed here.
+
+1. This goal, this definition of stable, and criterion S7.
+2. The order L-D3, L-D2, B4, L-D4, L-D5.
+3. Reopening those five steps for one sitting, each run still on the owner's
+   word at the time, any change in passthrough or crash stopping the rest.
+4. If the pause observation shows boxes staying: the withdrawal's design,
+   where G9's 250 ms is then measured from, and that the first L-D3 on the
+   changed bridge serves as both checks.
+5. The remedy for the camera provider, if it is still absent.
+6. Whether stable version 1 includes the lift (row L13). The lift lets
+   `camera_hud` open the left camera and the box panel without a one-run
+   record for each run; runs stay attended, bounded and started by a typed or
+   clicked start. It ends, for that one route, the rule of one record per
+   displayed step (decision 15 of 2026-11-16), which is today the only thing
+   that binds a run's step, bounds, layout, region and build to an approval.
+   It also needs a new build and at least one run on it, since the accepted
+   build cannot be the lifted one.
+7. Whether the speed figures are reported, or become pass lines of their own.
+8. Whether SteamOS and Arcturus updates are held until the tag, where Steam
+   allows it. For the Arcturus application that reverses the choice of
+   2026-11-07.
+
+**What is not done on the way.** The pause observation is not counted as G9.
+L-D4 is not run before B4. No row is accepted in advance, the passthrough
+rule is not narrowed, and no record, watch or test is dropped, unless the
+owner changes that rule. The goal does not wait on a vendor's update, and it
+is not redefined to pass around a missing camera provider.
 
 ### The mirror route (history)
 
