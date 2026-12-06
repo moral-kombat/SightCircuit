@@ -4,7 +4,7 @@ Third revision with the coordinator's final edit, 2026-12-06. Line numbers were 
 final edit (523 lines); after it (524 lines) they are off by at most one below condition 8. Find each place by its
 words.
 Each item below is something the card leaves to you; the card itself only states it as a condition under "Before the
-sitting can start" (lines 19 to 30) or, for the digest, as the one placeholder.
+sitting can start" (lines 19 to 31) or, for the digest, as the one placeholder.
 
 ## What you settle, and where it touches the card
 
@@ -46,8 +46,8 @@ sitting can start" (lines 19 to 30) or, for the digest, as the one placeholder.
    version 1 and assumes the runs stay on 357b45b (decision 9). If the owner chose a newer build, the card is not
    usable as it stands (Part 0's digests, the helper and bridge digests, the manifest).
 10. **Decision 12** (which of the solver's two solutions rows L-D4 and L-D5 name; on main since #179). The card
-    stages L-D4 and L-D5 from the solve's `given` solution. Condition 9 of the card: unless your message says the
-    owner chose that, L-D4 and L-D5 are not staged on this card. After option (b) (the footprint, `clipped`) the
+    stages L-D4 and L-D5 from the solve's `given` solution, and the canary looks through the same region.
+    Condition 9 of the card: unless your message says the owner chose option (a), only L-D3 runs on this card. After option (b) (the footprint, `clipped`) the
     hand-over, the canary's region and the record check all change: a new card, a new rehearsal, a new review.
 11. **The region, on evidence.** Through the provisional region (86% of the frame's width) the bottle is about three
     quarters of its first-light size for the detector (64% then; the crop is shrunk to a fixed size). A 30-second
@@ -61,7 +61,8 @@ sitting can start" (lines 19 to 30) or, for the digest, as the one placeholder.
   guide in #177's last round ("During the run, apart from what the run itself showed, did the passthrough stay as it
   was (no freeze, black, grey, green, colour change or judder)?"; "Did the Arcturus input itself turn green at any
   time (the boxes' green outlines do not count)?"), with what does not count (the boxes, the canary's picture) and
-  "ask again in the same words". BEFORE SENDING: compare all five questions, word for word, with the guide on main
+  "ask again in the same words". BEFORE SENDING: compare all five questions, word for word, and the sentences around them (what does not
+  count, asking again in the same words, question 4 only after the camera steps), with the guide on main
   once #177 is merged (docs/guides/camera-hud.md, "What the Frame manager asks the wearer after Close"); they must
   be identical, or the card says "Card over guide" with the reason.
 - **A box off the bottle at L-D4** (rule (f)): the card now says "noted, not judged; L-D5 is not staged: tell me and
@@ -69,8 +70,8 @@ sitting can start" (lines 19 to 30) or, for the digest, as the one placeholder.
   2026-11-28 stands (the box's place is judged in L-D5), so L-D5 may go ahead on the owner's word; if they accepted
   it, B4 is repeated first under a new approval and a new record.
 - **A retry after a Cancel or a hold that ran out** needs only the owner's two words unless the reason is about the
-  view, the headset, the window or its text (the card says "Card over guide" there: the corrected guide sends every
-  attempt that did not complete to the coordinator).
+  view, the headset, the window or its text, or no reason is given, or the Frame manager cannot tell (the card says
+  "Card over guide" there: the corrected guide sends every attempt that did not complete to the coordinator).
 - **Part 0 waits for the reopening message** (the final edit's ruling): send the reopening words and the card
   together, or the words first.
 - **The journal reading after each watch** (Part 0 step 9, line 94) is described, not given as a command: "as in your
@@ -81,8 +82,10 @@ sitting can start" (lines 19 to 30) or, for the digest, as the one placeholder.
 - The card's L-D4 paragraph on `frame_expired` no longer carries a "Card over guide" mark: #177's rounds corrected
   the guide, and the card's account is the work order's (decision 11 on main since #179). Check once more against
   the merged guide before sending.
-- **A last narrow check of the final edit** (the coordinator's own prose changes; the 34 command blocks are byte
-  for byte the rehearsed ones) ran or is to run before the card is committed as final: see accard3/final-check*.
+- **The final edit was checked** by two independent readers (accard3/final-check-edit.md and
+  final-check-literal.md: 4 must-fix and 17 should-fix, all in the coordinator's own prose) and their findings were
+  applied in a second pass (accard3/final-edit-2.py). The 34 command blocks are byte for byte the rehearsed ones.
+  A last look at the second pass is in accard3/final-check-2*.
 - **Files to send with the card:** `extract_sitting.py` (the digest above), `acceptance-sitting-notice-pages.md`
   (unchanged from the second revision: every page of the third rehearsal is byte-identical to it) and
   `acceptance-sitting-expected-output.md` (regenerated from the third rehearsal; no doctored number in it; the
