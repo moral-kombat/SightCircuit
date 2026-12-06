@@ -272,9 +272,20 @@ the bridge's start, so `--seconds` may be at most 110 under an L-D3 record.
   [recovery procedure](../evidence/e079.md#recovery-procedure-and-rehearsal)
   is at hand. The green-input cause is unknown; any green input aborts the
   run.
-- **No screen in the cameras' view.** No screen showing the Frame's desktop,
-  the replay window or the SteamVR mirror may be in the cameras' view during
-  a run.
+- **No screen showing the Frame's output in the cameras' view.** No screen
+  showing the Frame's desktop, the replay window or the SteamVR mirror may be
+  in the cameras' view during a run. The canary's monitor is allowed at step
+  L-D2: it shows only the canary's public picture, from another device that
+  shows nothing of the Frame, black until the wearer's presses at the
+  window's second cue
+  ([the canary by window](#the-canary-by-window-l-d2-row-g8)). At L-D4 and
+  L-D5 the wearer faces away from screens, the canary's monitor included: in
+  the break after B4 the wearer turns the chair or stands so as to see no
+  screen during those two steps (the owner's answer of 2026-12-06, "Face away
+  from screens (Recommended)", [scope](../poc-scope.md#architecture-decisions-2026-11-07)). The
+  panel draws a named box around everything the camera recognises, and on
+  2026-12-06 the detector named a screen in the room `tvmonitor`
+  ([E114](../evidence/e114.md)).
 - **The LEDs.** The white service LED is expected to be lit while the camera
   reader is active; record whether it was seen. The red LED is a code
   property, not an observation: no software path in this checkout touches it
@@ -1477,22 +1488,90 @@ the examples' values are parameters, not findings.
 ### The canary by window (L-D2, row G8)
 
 Staged as in [the canary's picture](#the-canarys-picture-step-l-d2-nothing-camera-derived-displayed),
-with the seed images fetched. Preparation: print the picture the panel
-shows, `.cache/sightcircuit/evaluation/darknet-horses.jpg` (where the fetch
-puts it, checksum-pinned), and put the print beside the wearer, face down,
-before Start. The wearer is seated. The canary by window takes no `--stops`: frames
+with the seed images fetched. Preparation, by the owner's decisions of
+2026-12-06 ([scope](../poc-scope.md#architecture-decisions-2026-11-07)): the positive
+control is the same picture shown on a fixed monitor, not a print ("Fixed
+monitor"). The owner sets the monitor up; the Frame manager prepares nothing
+on it. A device that shows nothing of the Frame (no mirror, stream, cast or
+remote desktop of it) drives the monitor and shows only a page the
+coordinator gave the owner ("Black until you press (Recommended)"). The page
+holds the picture the panel shows, the same image as
+`.cache/sightcircuit/evaluation/darknet-horses.jpg` (where the fetch puts it,
+checksum-pinned), checks the embedded picture against that checksum itself
+and says so ("Picture checked"), and runs full screen as ten screens, two
+black and then eight of the picture fitted to the screen's height on black,
+moving only on a key: the right-arrow key (or a presenter's "next") one
+screen on, the left-arrow key (or "previous") one screen back; a mouse does
+not move it, and a presenter's start, blank-screen or laser button is
+covered. The step card names the page file's own checksum. The monitor is a
+desk monitor of up to 24 inches ("Desk monitor to 24 inch"), straight ahead
+of the seated wearer, its centre at eye height, with the eyes about 30 to
+40 cm from the screen, so that the picture is about as wide in the cameras'
+view as the headset's picture. That is nearer than any camera run on the headset so far (about half a
+metre or more by the briefings, "About an arm's length" by the owner in
+[E114](../evidence/e114.md); no distance was measured), and nothing of this
+distance is tried on the headset: [the check at the monitor](#the-check-at-the-canarys-monitor)
+settles it before the sitting. Until the window's second cue the monitor is
+black: a lower brightness is not dark (a dimmed picture was still found in
+the cloud). Nothing else is on that screen: notifications, screen saver,
+sleep and lock are off on that device, its own screen, if it has one, is
+closed or turned away from the seat, the brightness is at its usual daytime
+level and not the lowest, nothing glares on the screen, nothing else in
+front of the wearer shows an animal, and no mirror or glass in front
+reflects the monitor. The monitor may stand in view, black, from the start
+of the sitting; for L-D4 and L-D5 the wearer faces away from it
+([before the wearer puts the headset on](#before-the-wearer-puts-the-headset-on)).
+Before L-D2 is staged the wearer takes the keyboard or presenter and presses
+"previous" ten times, which brings the page back to its first black screen,
+and before Start, with the headset on and the picture not yet up, sees
+through passthrough that the monitor is black and straight ahead. The
+wearer is seated. The canary by window takes no `--stops`: frames
 taken in a blank pause would count as frames of the picture alone. The display runs 130 s;
 the camera run beside it 30 s from the picture's first update: about 14 s
-with the panel alone (hands down, looking at the picture), then about 10 s
-with the printed copy held in view, near enough that it covers the
-headset's picture (the positive control). Both steps whole need the run's
+with the panel alone (hands down, looking at the picture; the wearer faces
+the black monitor, which the headset's picture now hides, and does not
+press), then about 10 s with the monitor's picture in view (the positive
+control): at the second cue the wearer presses "next" three times and keeps
+the head still, facing the monitor. With two black screens and three
+presses, one stray press before the cue and one press lost at the cue still
+put the picture on the screen at the cue and not before it; any horse before
+the cue fails "no horse while only the panel shows it". When the screen says
+that the camera run has ended, or if the run stops, the wearer presses
+"previous" ten times, so that the monitor is black again as before the run,
+and waits with the hands down. Both steps whole need the run's
 full 30 s with the camera reader ready within 6 s of the camera's start
-(14 s and 10 s); a reader ready within 10 s still begins the print step,
-which is cut short by the run's end, and a later one leaves the print out
-(`out_of_time`: the step needs 6 s left to begin). The picture then stays up until
+(14 s and 10 s); a reader ready within 10 s still begins the second step,
+which is cut short by the run's end, and a later one leaves it out
+(`out_of_time`: the step needs 6 s left to begin). The wearer presses "next"
+only at the second cue: if it does not come (the screen may say "There is
+not enough time left for the next step. The run ends by itself"), the
+monitor stays black, since every frame then counts as panel-only. The
+picture then stays up until
 the display's bound; the wearer waits, and presses Stop only for a reason
 to stop, because a display cut short does not reach the row's 600
 acknowledged updates.
+
+**The window's words.** The build decides what the window says.
+On the build the acceptance sitting runs on (decision 9 of
+[stable version 1](../live-capture.md#stable-version-1)) the texts that speak
+of a print are to name no kind of copy, by the owner's answer of 2026-12-06
+"Yes, neutral words (Recommended)"
+([scope](../poc-scope.md#architecture-decisions-2026-11-07)): the second cue
+is to read "Now show the cameras the real copy of the picture, straight ahead
+of you, and keep it there" and the question "Did you show the real copy when
+the screen asked?". The other words are worded, reviewed and tested by their
+own change, and this guide quotes them once that change is merged.
+At 357b45b, the build on the headset until the preparation sitting, the old words stand: "then hold the
+printed copy up", "Keep your hands down and look straight ahead at the
+picture. Do not hold up the print yet", "Now hold the printed picture in
+front of you, near enough that it covers the picture in the headset, and
+keep it there", "Did you hold the printed picture up when the screen
+asked?" and "Print held"; on such a build they mean the monitor's picture.
+On either build the second cue means: press "next" three times. The
+question is answered Yes if the wearer pressed "next" three times when the
+screen asked; otherwise No, also when the screen never asked. The report's
+keys keep their names (`frames_print`, `label_frames_print`,
+`print_detected`, `print_held`).
 
 The camera run's region and rotation are the ones the displayed runs use (row
 L-D2). B4 takes the camera steps' region as an input too, which the solver
@@ -1505,12 +1584,16 @@ sitting's camera steps (the canary, B4, L-D4 and L-D5) on the step card, and
 the canary's command takes that one, turned 90. This is the documented
 procedure ([which solution stages L-D4](#which-solution-stages-l-d4)); which
 of the solver's two solutions rows L-D4 and L-D5 name is decision 12 of
-[stable version 1](../live-capture.md#stable-version-1), which the owner
-deferred on 2026-12-06 until the positions run through the larger region has
-been read (that run is [E114](../evidence/e114.md); the decision stays open
-until the owner answers it). The worked example below uses the same value
-as B4, L-D4 and L-D5, `0.07,0.33,0.93,0.97`; like theirs, it is a parameter
-of the example, not a finding:
+[stable version 1](../live-capture.md#stable-version-1). Asked again with
+the positions run through the larger region ([E114](../evidence/e114.md)),
+the owner answered on 2026-12-06 "Test full height first (Recommended)":
+this procedure (decision 12's option (a)), with the region named after one
+more positions run in the preparation sitting, `0.00,0.33,1.00,0.97` (the
+picture's full height) if that run finds the bottle as well as the drafted
+region did in E114, otherwise `0.07,0.33,0.93,0.97`, by the rule stated under
+that decision. The check at the canary's monitor looks through the region so
+named. The worked example below uses `0.07,0.33,0.93,0.97`, as B4, L-D4 and
+L-D5 do; like theirs, it is a parameter of the example, not a finding:
 
 ```bash
 REGION=0.07,0.33,0.93,0.97
@@ -1532,12 +1615,16 @@ touch artifacts/camera-hud/l-d2-window-panel.go
 
 Reading row G8 from the two files: the picture report's `picture` block
 gives the first and last presented times; the camera report's frames
-(`detections`, each with `observed_ns`) and its `in_view` mark (the print
-held up) split the frames into panel-only and print; each frame's `labels`
-(the detector's whole answer; the listed `detections` stop at 20) says
-whether it had a `horse`. "No horse while only the panel shows it" is no
-`horse` among the panel-only frames, and the print is detected when one
-print frame has a `horse`. Two edges of the reading: "Print held" counts the
+(`detections`, each with `observed_ns`) and its `in_view` mark (the second
+cue, after which the wearer shows the monitor's picture) split the frames
+into panel-only and the frames from the cue on (`frames_print`); each
+frame's `labels` (the detector's whole answer; the listed `detections` stop
+at 20) says whether it had a `horse`. "No horse while only the panel shows
+it" is no `horse` among the panel-only frames, from whatever source, the
+monitor included, and the monitor's picture is detected (`print_detected`)
+when one frame from the cue on has a `horse`. Another label on the monitor,
+`tvmonitor` among them, changes no count. Two edges of the reading: "Print
+held" counts the
 frames to the camera run's end, up to about 25 after the screen's "That is
 all"; and frames in the second after the display's last presented update
 count as outside the picture's time, though the picture is still up then. The window's counts
@@ -1584,6 +1671,34 @@ ended on its bound. The display was taken down.", then the camera run's line
 and the canary's counts ("Picture only: … Print held: … Outside the
 picture's time: …"), whatever the update counts were; that is what the
 wearer read.
+
+#### The check at the canary's monitor
+
+By the owner's answer of 2026-12-06 "Yes, check first (Recommended)" ("About
+30 seconds of camera, on your word at the time. Only counts and labels
+kept. If the horses are not found, distance or screen is changed beforehand
+instead of losing the camera steps that day.", [scope](../poc-scope.md#architecture-decisions-2026-11-07)),
+one camera check at the monitor runs before the acceptance sitting; by the
+coordinator's plan it runs in the preparation sitting after the positions run through the picture's full
+height ([stable version 1](../live-capture.md#stable-version-1), route step
+5), on the owner's word at the time. By the coordinator's plan, it is one guided recognition run of
+`camera_guide --script canary --target-label horse` on the Frame's desktop:
+the left camera, at most 30 s, through the region the sitting's camera steps
+will use, turned 90, with nothing displayed in the headset (no picture
+there, no overlay, no bridge). The monitor, the page and the seat are as
+for L-D2 above; the wearer faces the black monitor, presses "next" three
+times at the second cue and "previous" ten times when the run ends. No image
+is saved. The report also holds scores, boxes, timings and format
+metadata, which is more than the "counts and labels" of the owner's option
+text; the coordinator puts that to the owner before the check, and it does
+not run until the owner has answered. By the coordinator's reading on the step card it passes
+if no frame before the `in_view` mark has a `horse` and at least five frames
+from the mark on have one; if it does not, the distance or the screen is
+changed before the acceptance sitting. It counts toward no row and is not
+the canary: it shows whether the camera names the monitor's picture `horse`
+from where the wearer sits, not the aim behind the headset's picture, which
+this run does not show. The window's own words for it speak of a picture in
+the headset; the step card says what they mean in this run.
 
 ### The alignment targets by window (B4)
 
@@ -1781,13 +1896,13 @@ displayed step, with or without the camera, are stopped since 2026-11-28 20:22
 EST (the compositor crash at the end of [E109](../evidence/e109.md)) until the
 owner reopens them. The first run the owner reopened, the teardown check (30 s
 of synthetic boxes, no camera; item L23), ran on 2026-12-03
-([E110](../evidence/e110.md)), and the pause in that run is open as item L27.
+([E110](../evidence/e110.md)), and the pause in that run opened item L27.
 On 2026-12-04 the owner reopened three runs and nothing else, each on their
 word at the time: the two camera checks after the platform updates, and one
 synthetic run with eight pauses to observe item L27
 (`--synthetic-boxes --seconds 110 --stops 8 --stop-seconds 10`); that run took
-place on 2026-12-06 and completed, and item L27 stays open
-([E112](../evidence/e112.md)). That day the camera provider came back when the
+place on 2026-12-06 and completed ([E112](../evidence/e112.md)), and item
+L27 is closed by the owner's word on it ("Every pause was clear"). That day the camera provider came back when the
 owner opened the Arcturus application ([E111](../evidence/e111.md)), the two
 camera checks each ran once ([E113](../evidence/e113.md)), and then one guided
 positions run that displays nothing, which the owner approved that day for the
@@ -1798,7 +1913,11 @@ each under its own one-run record and on their word at the time, the four
 camera steps only once the camera provider is back and the two camera checks
 are done; a change in passthrough during a run or its watch, or a crash, stops
 them again ([stable version 1](../live-capture.md#stable-version-1), decision
-3). Preparation that opens no camera and shows nothing (a pull, a rebuild,
+3). Before that sitting comes a preparation sitting with nothing displayed:
+decision 9's update and rebuild, the two camera checks on the new build, a
+positions run through the picture's full height and the check at the
+canary's monitor, each run on the owner's word at the time (route step 5).
+Preparation that opens no camera and shows nothing (a pull, a rebuild,
 offline tests, a manifest, `--validate`) is not stopped. Each run is still its
 own approval with its own record.
 
