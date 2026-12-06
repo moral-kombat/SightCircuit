@@ -7,7 +7,9 @@ manager's reports of 2026-12-06: the system journal of ten boots, 2026-11-13
 to 2026-12-06, the Frame manager's own dated notes and listings, an
 independent reader's verdicts on five of its claims, and the Frame manager's
 record of the owner's two openings of the Arcturus application on
-2026-12-06. Nothing in this record was verified from the cloud. No run of
+2026-12-06. The Frame manager checked the published entry against its
+records on 2026-12-06; its corrections are marked "corrected after
+publication". Nothing in this record was verified from the cloud. No run of
 SightCircuit is part of it; the camera checks that followed are
 [E113](e113.md), an entry added in the same change. It matters because the
 camera helper connects to the camera provider's socket: with the socket
@@ -35,7 +37,11 @@ As the Frame manager reports it:
   application's state and update lines, the service's start and stop lines,
   crash lines (process, signal and time only), the SteamVR launcher's and
   unit's lines, and the headset's standby lines. The journal held ten boots
-  when it was extracted (03:30 and 11:55 on 2026-12-06). The oldest,
+  when it was extracted (03:30 and 11:52:58 on 2026-12-06; the second
+  extract's own header gives the journal's last entry as 11:52:56;
+  corrected after publication, by the Frame manager's check of
+  the published entry: the entry had "11:55", the Frame manager's earlier
+  figure). The oldest,
   4109c91c, rotated out of the journal at about noon that day, so its lines
   now exist only in the Frame manager's extract; one checker read it just
   before it went.
@@ -76,7 +82,7 @@ Dates are given where a time is not on the boot's first day.
 
 | Boot | Started; last entry | Grants and releases (process, generation, the release's cause as the journal shows it) | Stretches with no lease | Notes |
 | --- | --- | --- | --- | --- |
-| 4109c91c | 11-13 16:01:46; 11-15 10:13:50 (how it ended was not read before it rotated out) | Grant 16:01:57, service 2534, generation 1; release 16:02:37: the application was started (running 16:02:35 to 16:02:46). Grant 16:02:47, service 2534, generation 2; release 20:39:32: the SteamVR session was being stopped. Grant 20:39:59, a new service process 61281, generation 1; no release line in that boot | none given beyond the seconds between release and grant | Corrected: the 20:39:32 release came as the session was being stopped, not crashing: "Received Quit Event from SteamVR" 20:39:31.65, steamvr.service's control process exited 20:39:31.95; the service unit failed 20:39:44 and the session's process was killed 20:39:55 after its stop timed out. No "terminated abnormally" line on 11-13. Who asked for the stop was not found |
+| 4109c91c | 11-13 16:01:46; 11-15 10:13:50 (how it ended was not read before it rotated out) | Grant 16:01:57, service 2534, generation 1; release 16:02:37: the application was started (running 16:02:35 to 16:02:46). Grant 16:02:47, service 2534, generation 2; release 20:39:32: the SteamVR session was being stopped. Grant 20:39:59, a new service process 61281, generation 1; no release line in that boot | none given beyond the seconds between release and grant | Corrected: the 20:39:32 release came as the session was being stopped, not crashing: "Received Quit Event from SteamVR" 20:39:31.65, steamvr.service's control process exited 20:39:31.95; steamvr.service failed 20:39:44 and gamescope-session's process was killed 20:39:55 after its stop timed out (corrected after publication, by the Frame manager's check of the published entry: the entry had "the service unit failed" and "the session's process"; the unit that failed is steamvr.service, not the camera service this record calls "service"). No "terminated abnormally" line on 11-13. Who asked for the stop was not found |
 | 48ff458c | 11-15 10:13:54; 10:25:09 | No grant | the whole boot | XRService aborted repeatedly (signal 6, 10:14:06 to 10:14:26 and 10:24:16 to 10:24:36); the application ran 10:21:29 to 10:21:55; vrcompositor ended with signal 24 at 10:24:02 and signal 11 at 10:25:05 |
 | d350d1e4 | 11-15 10:25:25; 11-19 19:59:41 | Grant 10:25:40, service 2573, generation 1; release 10:33:17: the application was started (10:33:15). Grant 10:33:19, the application, generation 1; no release line. Grant 10:41:24, service 2573, generation 2; release 11-17 05:18:41: an application update finished at 05:18:40 (build 26721582). Grant 11-18 19:32:03, the application (started 19:32:00), generation 1; release 19:33:54 (see the timeline of 2026-11-18). Grant 11-18 19:34:02, a new service process 441701, generation 1; release 11-19 19:03:45: the application was started (19:03:43, running to 19:03:51). Grant 11-19 19:03:52, service 441701, generation 2; no release line | 11-17 05:18:41 to 11-18 19:32:03 | Corrected: Steam put the application into "Terminating" at 10:41:20.7; its process (AVCameraMainThr, pid 7680) ended with signal 11 at 10:41:22.1 while being closed; state back to installed 10:41:23.1. Corrected: the journal does not show a reboot at the boot's end. It stops at 19:59:41 with no shutdown line, while a SteamOS update download was at 9 % and the provider was still logging; the next boot starts 52 s later. An abrupt end; the cause is not in the journal |
 | b161e342 | 11-19 20:00:33; 20:04:17 | No grant | the whole boot | XRService aborted repeatedly (signal 6, 20:00:46 to 20:01:06 and 20:03:25 to 20:03:45); vrcompositor ended with signal 11 at 20:04:14 |
@@ -112,8 +118,13 @@ steps that end with no new build. By the later checkers, these queued update
 steps, here, in the two timelines below and in the record of the first opening,
 are Steam's shader-cache jobs ("Shader Swarm download job"), and the
 application's build did not change (corrected later). One ran 3 to 4 s before
-the application started on 11-18 (19:31:56 to 19:31:57) and on 11-24 (from
-18:47:15), and one at the first start on 12-06 (12:25:05.0 to 12:25:06.2); the
+the application started on 11-18 (19:31:56.447 to 19:31:57.620, running
+19:32:00.721). On 11-24 the step and the start are in the same second
+("Update Queued" 18:47:15.088, running 18:47:15.839, 0.75 s later), as at the
+first start on 12-06 (12:25:05.046, running
+12:25:06.171) (corrected after publication, by the Frame manager's check of
+the published entry: its earlier report, and this entry after it, had the
+step 3 to 4 s before the start on 11-24 too); the
 second start of 12-06, 13:12:48.4, has none: Steam logged only "App Running"
 and, at 13:12:55.9, installed (corrected: the Frame manager had first written
 that one ran at each start that day). The record of the first opening also
@@ -310,14 +321,23 @@ manager gave them to it:
    bundle carries another version": **holds with caveats.** Why it stayed
    idle is not in the logs; the two version ids differ but carry no order.
    Corrected wording: the service logged no line of its own and no provider
-   or lease line; two lines of 12-03 19:14:16 from other identifiers name its
-   pid, and its SteamVR client log has lines in this boot.
+   or lease line; five lines name its pid 3390 in the second 12-03 19:14:16:
+   vrclient_CameraSwitch "startup with PID=3390" (19:14:16.458), three of
+   vrserver (.472, .476, .476) and vrcompositor's "External connection from …
+   CameraControl 3390" (.742); none after that until the stop of 12-06
+   12:25:09 (corrected after publication, by the Frame manager's check of the
+   published entry: the entry had "two lines of 12-03 19:14:16 from other
+   identifiers name its pid", the Frame manager's earlier wording); and its
+   SteamVR client log has lines in this boot.
 
 ## The state before the owner's opening on 2026-12-06
 
 As read that morning, and how:
 
-- The service: pid 3390, started 12-03 19:14:14 (the process table). No line
+- The service: pid 3390, started 12-03 19:14:14 (the process table; the
+  journal's own "Started Camera Control" is 19:14:16.36; corrected after
+  publication, by the Frame manager's check of the published entry: two
+  sources, not an error). No line
   under its own identifier or pid since the boot (journal text search and a
   query by pid).
 - The provider library was not mapped in that process (a count of matching
@@ -353,7 +373,7 @@ opening: the pause run ended 12:16:12, its watch 12:16:42.
 
 | Item | Before (12:24:52 to 12:24:56) | After (reading 12:35:00 to 12:35:21; owner's answers to 12:40:43) |
 | --- | --- | --- |
-| Processes | boot ca8b1f76; vrserver 2273 (started 12-03 19:14:09), vrcompositor 2394 (12-03 19:14:10), service 3390 (12-03 19:14:14) | the same boot, vrserver 2273 and vrcompositor 2394; service 238694 (started 12:25:09) |
+| Processes | boot ca8b1f76; vrserver 2273 (started 12-03 19:14:09), vrcompositor 2394 (12-03 19:14:10), service 3390 (12-03 19:14:14); these three start times are the process table's, and the journal's own lines for the same three are about two seconds later: vrserver "startup" 19:14:11.15, vrcompositor 19:14:11.72, "Started Camera Control" 19:14:16.36 (corrected after publication, by the Frame manager's check of the published entry: two sources, not an error) | the same boot, vrserver 2273 and vrcompositor 2394; service 238694 (started 12:25:09) |
 | Service version | installed b70c3ebb… (install folder dated 11-24 18:47); the bundle f8011c83… | f8011c83… (the bundle's version file); the unit file not rewritten, but its path now a symbolic link into the application's own bundle, created 12:25:09.19, so the service now starts from the bundle; the old install folder (b70c3ebb…) no longer exists |
 | Socket and lease | socket absent; no lease line since boot | socket present, listener CameraControl, pid 238694; lease held, no release line since the grant |
 | Counts (stable over 15 s) | IPE 5, colour 1/0, ownership 0, iova faults 0, ICP IRQ 0, suspend exits 0, failed recoveries 0 | at 12:35:17 (in the sitting's log) and again at 12:40:43 (from the Frame manager's shell, not in the sitting's log; corrected later), the same both times: IPE 5, colour connects 1 / disconnects 1 (was 1/0), ownership requests 1 (was 0), iova faults 0, ICP IRQ 0, suspend exits 0, failed recoveries 0 |
@@ -393,7 +413,12 @@ The journal for the opening:
 | 12:26:05.500 to 12:26:07.154 | the application's state back to installed (two update runs in between, Steam's shader-cache jobs by the checkers); about 59 s in all |
 
 No crash line, no SteamVR launcher or session line and no core file from
-12:25:00 (checked to 12:40:43); no reboot. The journal names no installer; that
+12:25:00 (checked to the reading of 12:35:17 to 12:35:21, the one in the
+sitting's log; corrected after publication, by the Frame manager's check of
+the published entry: the entry had "checked to 12:40:43", a reading from the
+Frame manager's shell that is not in the sitting's log); no reboot. The
+journal itself has no crash, launcher or session line from 12:25:00 to
+13:35:00. The journal names no installer; that
 the service was re-installed is inferred by the Frame manager from the stop,
 the unit's path made a symbolic link and the new process (corrected later: the
 Frame manager had written that the unit file was rewritten and had not named
@@ -420,7 +445,23 @@ ASSERT lines at 12:25:15.97 ("Somebody locked a non-leaf shared memory …");
 and at 12:26:04.8 "Process called VR_Shutdown … but still has 1
 reference(s) … Behavior is undefined". By the Frame manager, none is a crash
 line; the journal does not show who caused the preset line, and the owner
-said they pressed nothing.
+said they pressed nothing. The journal has three more lines of the same
+kinds, which neither the Frame manager's reports nor this entry gave
+(corrected after publication, by the Frame manager's check of the published
+entry: added): a third ASSERT with the same text at 12:25:06.259
+(vrclient_vrwebhelper_keyboard); "Process called VR_Init or xrCreateInstance
+2 times without a matching VR_Shutdown or xrDestroyInstance. Behavior is
+undefined." at 12:25:10.268; and "Applying appearance preset 9 (Experimental
+ANR - Balanced (single-pass TF + sharpening)) at 2464x2464" at 12:25:13.065,
+before the preset 12 line of 12:25:57.400. By the Frame manager's answer of
+the same day, none of these three is a crash line either: they are log
+messages only, an ASSERT text from a client library
+(vrclient_vrwebhelper_keyboard), a "Behavior is undefined" warning
+(xrclient_ArcturusVisionCamera) and an information line about an appearance
+preset (the camera service); it checked the journal again then: from 12:25:00
+to 12:26:10 it has no "terminated abnormally", no core-dump line, no "Main
+process exited" and no "Failed with result" line, and no core file is listed
+for this boot.
 
 **The owner's words**, by dialog in the Frame manager's session (labels they
 picked; a free answer was possible):

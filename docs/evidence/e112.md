@@ -3,13 +3,18 @@
 [Status and compatibility anchor](../status.md#e112-pause-observation-on-frame-eight-hides-confirmed-by-the-runtime-and-the-wearer-reported-the-boxes-going-with-no-number-standing-still-but-picked-four-to-seven-disappearances-from-offered-ranges)
 
 Device report, 2026-12-06 12:14:21 to 12:16:12 EST (the run), with the
-wearer's answers given until 12:24:34 and the last reading at 12:24:52, and
+wearer's answers given until 12:24:34 and the "after" baseline from 12:24:52
+to 12:24:56 (the process reading 12:24:53, the last lines 12:24:56; corrected
+after publication, by the Frame manager's check of the published entry: this
+paragraph had "the last reading at 12:24:52"), and
 its preparation on 2026-12-03, ending by about 23:11 EST, recorded by the
 coordinator from six reports of the Frame project manager: two on the
 preparation, received 2026-12-04 04:03 and 04:11 UTC (2026-12-03 23:03 and
 23:11 EST); two on 2026-12-06 before the run (the state at 01:41 to 01:50 EST,
 and the sitting put on hold at 03:26 EST); and two that day after it (the full
-report of the run, and a heads-up at 12:29 for what followed). Nothing in this
+report of the run, and a heads-up at 12:29 for what followed). The Frame
+manager checked the published entry against its records on 2026-12-06; its
+corrections are marked "corrected after publication". Nothing in this
 record was verified from the cloud: what the software reported is the run's
 report and logs as the Frame manager relayed them, what the wearer said is
 their answers as the Frame manager wrote them down, and the reading at the end
