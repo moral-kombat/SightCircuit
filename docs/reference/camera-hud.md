@@ -127,7 +127,7 @@ pipeline's only sink. For each frame the pipeline processes:
 | --- | --- |
 | A result whose observation is one maximum display age old is never sent | The pipeline skips it before any sink; `submit` checks again and counts `results_too_old`; the client's writer checks a third time before the write |
 | Every newer result with rows is sent | Nothing is held back as unchanged. The bridge renews a deadline only for a newer observation, so the same rows from a newer frame are what keeps a label up. (The work-order row's "submit on change, refresh within 500 ms" predates L7's rule and would let a steady label lapse) |
-| A result with no rows takes the tile down within one processing period | `take_down()` when the result arrives; no frame is sent for it. The next result with rows is sent and followed by the show request |
+| A result with no rows takes the tile down within one processing period | `take_down()` when the result arrives; no frame is sent for it. The next result with rows is sent and followed by the show request. The bridge's deadline for the last tile still runs, so unless a newer result with rows arrives first, a `frame_expired` line for the hidden tile (`already_not_visible` true) follows up to a second after that tile's frame ([E109](../evidence/e109.md)) |
 | With nothing to show, the bridge stays connected | The client's keepalive, on its own writer thread, whatever the detector is doing |
 | A slow or stopped detector lets the tile expire by itself | Nothing is sent, and the bridge clears the tile at its deadline and writes `frame_expired` |
 | Any end of the run takes the tile down and closes the bridge | A watcher thread calls the client's `end()` the moment `stop` is set, without waiting for a detector call in flight: nothing is accepted afterwards and the hide is written, behind at most the frame already being written (the in-band limit above). The pipeline then clears and closes its sink, and `run` closes the client again in case the sinks were never opened |
@@ -402,6 +402,12 @@ dirty the checkout. What the run may show is named, not defaulted:
 | `--region X0,Y0,X1,Y1`, `--rotation DEGREES` | camera steps | the whole frame, unturned, stated in the record; the synthetic step refuses both |
 | `--alignment SX,SY,OX,OY,TURN` | camera steps on a panel layout | refused there (the neutral alignment is `1,1,0,0,0`), and refused everywhere else when given |
 | `--presence-watch required` | camera steps | refused for a camera step: it has no default, so the requirement is stated by whoever stages the step. `none` is refused for a camera step by name (`scope_presence_watch_required`); the synthetic step refuses `required` |
+
+The example below is the strip's L-D3 record (`fixed-edge-hud-v1`), kept for
+its shape; a run on the strip does not count for row G9 (the owner,
+2026-12-02). The box panel's staging commands, the ones the displayed steps
+use, are in the guide's [same steps on the box
+panel](../guides/camera-hud.md#the-same-steps-on-the-box-panel).
 
 ```bash
 .venv-replay/bin/python scripts/stage_scope_record.py --step L-D3 \

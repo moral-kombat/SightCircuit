@@ -93,8 +93,9 @@ All of this is preparation. None of it opens the camera or shows anything.
 
 1. Check out the approved revision with a clean tree.
 2. Rebuild the helper, the bridge and the presence watcher on the Frame from
-   that revision. The helper speaks camera export v3, and the bridge on the
-   Frame predates `--fixed-hud`, so both must be rebuilt; the watcher is
+   that revision. All three are rebuilt from the approved revision whenever
+   it changes (the build of 2026-12-03 already has the bridge's
+   `--fixed-hud` and the helper's camera export v3); the watcher is
    pinned by the manifest of step 4 since its schema version 4, and every
    camera run launches it. **A helper built before 2026-11-25 must be
    rebuilt before its next use**, for any command: one clause of the
@@ -141,9 +142,10 @@ All of this is preparation. None of it opens the camera or shows anything.
    ```
 
    Then confirm the helper just built before the manifest is written. Its
-   `--describe` record must name the approved revision as `build_commit`
-   and state this checkout's contract digest as `contract_digest`; the
-   checkout's digest is `kContractDigest` in the generated protocol header:
+   `--describe` record must name the approved revision as `build_commit`,
+   say `build_dirty: false` (built from a clean tree), and state this
+   checkout's contract digest as `contract_digest`; the checkout's digest is
+   `kContractDigest` in the generated protocol header:
 
    ```bash
    artifacts/camera-helper/sightcircuit-camera-helper --describe
@@ -151,11 +153,14 @@ All of this is preparation. None of it opens the camera or shows anything.
    grep kContractDigest tools/camera_export_protocol.hpp
    ```
 
-   A `build_commit` that is not `git rev-parse HEAD`, or a
-   `contract_digest` that differs from `kContractDigest` (or is missing),
+   A `build_commit` that is not `git rev-parse HEAD`, a `build_dirty` that
+   is not `false`, or a `contract_digest` that differs from
+   `kContractDigest` (or is missing),
    means the helper is not this checkout's build: rebuild it, and write no
-   manifest until it matches. Every camera run refuses such a helper by
-   name before its export (`contract_digest_mismatch`).
+   manifest until it matches. Of these, every camera run refuses only a
+   differing contract digest, by name, before its export
+   (`contract_digest_mismatch`); `build_commit` and `build_dirty` are checked
+   here by the Frame manager alone.
 
 3. If SteamOS, SteamVR, Mesa or the camera software (Arcturus) changed since
    the last step, the Frame manager first re-runs the helper's `--describe`,
@@ -164,6 +169,10 @@ All of this is preparation. None of it opens the camera or shows anything.
    coordinator's rule after Arcturus went from 26826366 to 27049788 on
    2026-12-01; the checks are the probe and the
    [10 s recognition check](camera-recognize.md#the-10-second-camera-check)).
+   A SteamOS update also makes an existing manifest read `differs` on
+   `--verify` (exit 1, the field `platform.os_release.build_id`), because the
+   manifest records the OS build; so a new manifest is written after it
+   (step 4), with the earlier one moved aside.
 4. Write the checkpoint manifest after the builds. It pins the commit, the
    bridge, the helper, the presence watcher, the models, every module and
    this command's scripts, and records the digest of each fixed layout:
@@ -314,7 +323,11 @@ after a clean run of a step, later runs of it take 10 seconds
 image itself counts: a freeze, black, grey, green, a colour change, judder,
 or the loss of "Colour, stable". The tile appearing, updating or expiring is
 not a passthrough change. During a planned headset removal the watch resumes
-when the headset is back on, and its seconds count from then.
+when the headset is back on, and its seconds count from then. What the
+window does not ask (passthrough during the run, tracking, green input, the
+white service LED, anything left in view after the run) the Frame manager
+asks right after the window's Close (at the terminal, right after the watch;
+[the questions](#the-questions-after-close)).
 
 At any passthrough change, any green input, or when the wearer asks, the
 operator presses Ctrl-C. The command takes the tile down, stops the helper
@@ -337,7 +350,9 @@ still a cancelled run with a clean bridge (`end.bridge_left_on_signal`), not
 a failure. Then follow the recovery procedure if it is needed. A cancelled
 run is recorded as it happened; it is not a pass.
 
-## Step L-D3: synthetic rows (row G9)
+<a id="step-l-d3-synthetic-rows-row-g9"></a>
+
+## Step L-D3 on the strip: synthetic rows
 
 **The strip: not the acceptance procedure since B6.** Rows G9 and G10 are stated for the box panel since 2026-11-26, and a run on the strip does not count for G9 or G10 (the owner, 2026-12-02); L-D3 is [the synthetic boxes on the panel](#the-synthetic-step-l-d3-no-camera),
 by window [below](#the-headset-window-item-l20-part-1). The strip's rows
@@ -526,6 +541,16 @@ found before the record is consulted (`presence_watcher_not_found`), and
 one that is not the file the manifest hashes is refused with the record
 unspent; neither costs a record.
 
+The same order holds for the bridge, in every displayed step, the synthetic
+ones (L-D2, L-D3 and B4) included: the record is spent before the bridge is
+launched, so a bridge that cannot connect (SteamVR not running, for example)
+ends a run whose record is already spent, and a re-run is a new approval with
+a new record ([which refusals spend the
+record](../reference/camera-hud.md#the-one-run-scope-record)). Start any
+displayed step only with SteamVR running. If SteamVR is not running, stage
+nothing more, release no Start, and tell the coordinator; do not start or
+restart SteamVR yourself.
+
 A preflight that costs no record: `camera_recognize`, the
 [run without display](camera-recognize.md#the-presence-stop---presence-watcher),
 arms the same watcher the same way and asks for no scope record. Run just
@@ -551,17 +576,24 @@ will be: the headset must stay worn and awake until the displayed run.
 
 At the end of L-D4 the wearer removes the headset while the run is still
 going, so the presence stop is seen on the displayed path. The operator
-presses Enter for the `remove` mark once the headset is off, not before.
-Two things can end the run on removal, and whichever comes first does: the
+presses Enter for the `remove` mark once the headset is off, not before. Two
+things can end the run on removal, and whichever comes first does: the
 helper's own end (`reason: headset_removed` or `standby`) or the presence
-watch's standby signal (`reason: standby`, `presence_watch.ended_run:
-true`). The stage takes the tile down, and the report's `end` block gives
-when the hide was written and when the bridge's hide returned; when the
-watch ended the run, `presence_watch` also gives both times from the
-signal. No mark is recorded after the watch's signal. Which of the two ends
-a run on the Frame, and how long after the removal, is not known from the
-cloud. The run is never resumed or retried. The wearer puts the
-headset back on, confirms that no tile is shown, and the passthrough watch
+watch's standby signal (`reason: standby`, `presence_watch.ended_run: true`).
+The stage takes the tile down, and the report's `end` block gives when the
+hide was written and when the bridge's hide returned; when the watch ended the
+run, `presence_watch` also gives both times from the signal. Which field to
+read for the hide's time: when the watch's signal came first,
+`presence_watch.bridge_hide_after_signal_ms` (from the signal); when the
+helper's own end came first, that field is null and the time is
+`end.bridge_hide_after_end_ms` (from the run's end, which the helper's end
+packet set). Both fields are null, and `end.tile_already_down` is true, when a
+result with no rows had already taken the tile down at the end: no final hide
+was needed, whichever end came first. After a bridge expiry alone, the final
+hide is still written and timed. No mark is recorded after the watch's signal.
+Which of the two ends a run on the Frame, and how long after the removal, is
+not known from the cloud. The run is never resumed or retried. The wearer puts
+the headset back on, confirms that no tile is shown, and the passthrough watch
 resumes from then for its 10 seconds (30 on a first run).
 
 ## The same steps on the box panel
@@ -611,17 +643,28 @@ top left; whether the room is visible between and inside the boxes; whether
 the centre box's counter went up after the first pause; and whether the
 panel went blank in each pause.
 
-The schedule, the stops and their bounds are the synthetic rows'
-([step L-D3](#step-l-d3-synthetic-rows-row-g9)): 405 updates in four
+The schedule, the stops and their bounds are the synthetic rows' ([step L-D3
+on the strip](#step-l-d3-on-the-strip-synthetic-rows)): 405 updates in four
 segments, each stop observed as the bridge's own expiry. The run ends by
 itself at its bound and on Ctrl-C exactly as `--synthetic-rows` does, and in
 both cases the panel is taken down and the overlay retired. It holds no
 presence watch, because nothing it shows came from a camera; the camera is
-never opened and no detector is loaded. Expect
-`report_kind: camera_hud_synthetic_boxes`, `status: completed`,
-`complete: true` and exit 0. A record that names the strip does not run it,
-nor does the panel's record run `--synthetic-rows`
-(`scope_layout_mismatch`, the record unspent).
+never opened and no detector is loaded. Expect `report_kind:
+camera_hud_synthetic_boxes`, `status: completed`, `complete: true` and exit 0.
+A record that names the strip does not run it, nor does the panel's record run
+`--synthetic-rows` (`scope_layout_mismatch`, the record unspent).
+
+Row G9's "nothing displayed past its deadline" is read, for this step, from
+two places in the report. Each entry of `stops.events` (one per pause) has the
+verdicts for the expiry of the last update before the pause:
+`hide_called_within_poll`, `hide_returned_within_allowance` and
+`settled_within_allowance`, which the command computes from the bridge's
+expiry times, and `hide_ok`, the bridge's own; `stops.within_bound` is true
+when every pause's verdicts are true. And `updates.expired_before_send` counts
+updates whose deadline had already passed when the sender reached them: they
+were dropped, not shown late. These are the runtime's times on the host;
+whether the panel was seen to go blank is the wearer's answer
+(`blank_in_each_pause`).
 
 ### A camera step (L-D4)
 
@@ -881,7 +924,11 @@ places (centre, left, right, up, down), with on required at the centre. A
 box off at the centre, or off at two or more places, means the alignment
 does not hold: B4 is repeated (a new approval and a new record) before the
 step is run again. A box touching rather than on is what the expected
-estimate allows at the edge and is not by itself a reason to repeat B4.
+estimate allows at the edge and is not by itself a reason to repeat B4. At
+L-D4 itself the row only notes where the box sits (the judging is L-D5's);
+whether an off box at L-D4 holds L-D5 back is proposed in route step 6 of
+[stable version 1](../live-capture.md#stable-version-1) and not yet accepted
+by the owner.
 
 The display run need not be `complete`. A run that ended on its schedule
 (`completed`) or on a stop (`stopped`) is solved from its intact segments:
@@ -908,15 +955,17 @@ holding before its last times.
 It reads both inputs as files from a device: a camera run that is not
 `recognized`, a report of a validation run (unless
 `--accept-validation-reports`, for tests and rehearsals; the solution says
-`validation_only` either way, and such a solve's status is
-`rehearsal_solved` with `for_scope_record: false`), a segment whose box is
-not the target's own, whose target is not the plan's for its index (the
-cycle's order), whose index or times are malformed or out of order, and two
-reports whose clock anchors (a monotonic time with the
-wall-clock time read with it) differ in offset by more than 2 s, so not
-from one boot, are each refused by name. The solution names both input
-files by SHA-256 and size, so the numbers that go into a scope record name
-the reports they came from. It writes nothing but the report it prints (and
+`validation_only` either way, and such a solve's status is `rehearsal_solved`
+with `for_scope_record: false`), a segment whose box is not the target's own,
+whose target is not the plan's for its index (the cycle's order), whose index
+or times are malformed or out of order, and two reports whose clock anchors (a
+monotonic time with the wall-clock time read with it) differ in offset by more
+than 2 s, so not from one boot, are each refused by name. The solution names
+both input files by SHA-256 and size. A scope record does not: it holds only
+the numbers (the region, the rotation and the alignment), and the staging tool
+takes any alignment (an L-D5 record stages with no B4 run at all), so the link
+between a record and B4's solve is held by the procedure and by the owner's
+approval, not by the record. It writes nothing but the report it prints (and
 `--report`).
 
 #### Which solution stages L-D4
@@ -1262,6 +1311,52 @@ That a shown box is taken down one second after the frame it came from is
 the row's expiry clause, decided by `frame_expired` and "nothing displayed
 past its deadline", not by this number.
 
+**What a turn away leaves in the report.** Rows L-D4 and G10 name
+`frame_expired` for the box going when the bottle leaves view. Whether a turn
+away writes it depends on what the camera sees next. A result with other rows
+replaces the tile, and that frame's own deadline then applies. A result with
+no rows takes the tile down at once: a hide request goes to the bridge, and no
+frame is sent for it ([the stage's
+rules](../reference/camera-hud.md#the-stage)). The last tile's deadline still
+runs, so up to one second after that tile's frame the bridge writes
+`frame_expired` (outcome `hidden`, `already_not_visible` true) for a tile that
+is already down, unless a newer result with rows reached it first.
+[E109](../evidence/e109.md) recorded six such expiries on the Frame, each 650
+to 670 ms after a take-down. `frame_expired` is also written while frames are
+still arriving, when a deadline passes during a frame's upload (outcome
+`replaced` for the old tile, with no hide, or `expired_before_show` for the
+new frame), and when frames stop reaching the bridge (a stalled detector or
+helper). Its count therefore neither shows nor rules out that the box went at
+a turn. In the fourth review's runs on the fake runtime, whose scene sent a
+result with rows within a second after every take-down, `frame_expired.count`
+was 0: 15 take-downs in the rehearsal's L-D4, 51 in its L-D5, and 14 in the
+gap check's own L-D4 run by window. What the run does leave:
+
+- `labels.rows`, the row whose `label` is the target's: its `intervals`, each
+  `start_ms` and `end_ms` from `labels.run_start_ns`, when the bridge
+  presented the label and when it stopped (a take-down's hide returned, a
+  frame without it presented, or an expiry; [what was on
+  display](../reference/camera-hud.md#what-was-on-display));
+- `marks.recorded`: the run's `out_of_view` and `in_view` marks, each with its
+  `monotonic_ns`, on the same host clock. In a run by window they are the
+  window's cues (`source` `cue`): the times the screen told the wearer to turn
+  away, or to take the bottle out of view, and back, so the 2 s includes the
+  wearer's own turn. At the terminal, `--cue` gives cues too, and
+  `--mark-labels` gives the operator's Enter presses (`source` `key`).
+
+The reading: for each `out_of_view` mark (or cue), its time from the run's
+start is (`monotonic_ns` − `labels.run_start_ns`) / 10⁶ ms. If the bottle left
+view at or after that cue, no interval of the target overlapping the span from
+that time plus 2,000 ms to the next `in_view` mark (every interval that
+started before that span ended by its start, and none starts inside it) shows
+that the bridge took the box down within about 2 s of the cue. These are the
+times the bridge's calls returned, not what the headset showed (row L27), and
+an interval that ends later does not by itself show that the box was late.
+This describes what each record shows; it does not judge the row. Which record
+the rows name for this clause is put to the owner as decision 11 of [stable
+version 1](../live-capture.md#stable-version-1), and the rows' wording stays
+as it is until the owner rules.
+
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
 
@@ -1387,14 +1482,24 @@ the display's bound; the wearer waits, and presses Stop only for a reason
 to stop, because a display cut short does not reach the row's 600
 acknowledged updates.
 
-The camera run's region and rotation are the ones the displayed runs use
-(row L-D2). Until B4 has set the camera steps' region, that is the
-first-light region, `0.19,0.33,0.83,0.97`, turned 90 ([E107](../evidence/e107.md)
-to [E109](../evidence/e109.md)); once B4's solve names a region, the canary
-takes that one:
+The camera run's region and rotation are the ones the displayed runs use (row
+L-D2). B4 takes the camera steps' region as an input too, which the solver
+echoes in its `given` solution (`given.region`), the one the documented
+procedure stages from; the solver also measures the panel's footprint in the
+camera's picture and gives a `clipped` solution for it (`footprint`,
+`clipped`), which the procedure uses only for reading where the panel lies (a
+refusal of it refuses the whole solve). The coordinator names one region for a
+sitting's camera steps (the canary, B4, L-D4 and L-D5) on the step card, and
+the canary's command takes that one, turned 90. This is the documented
+procedure ([which solution stages L-D4](#which-solution-stages-l-d4)); which
+of the solver's two solutions rows L-D4 and L-D5 name is put to the owner as
+decision 12 of [stable version 1](../live-capture.md#stable-version-1). The
+worked example below uses the same value as B4, L-D4 and L-D5,
+`0.07,0.33,0.93,0.97`; like theirs, it is a parameter of the example, not a
+finding:
 
 ```bash
-REGION=0.19,0.33,0.83,0.97
+REGION=0.07,0.33,0.93,0.97
 .venv-replay/bin/python scripts/camera_hud.py --synthetic-picture --allow-hud-output \
   --scope-record artifacts/camera-hud/scope-L-D2-panel.json \
   --manifest artifacts/camera-hud/checkpoint-manifest.json \
@@ -1494,7 +1599,7 @@ camera run's own region and rotation, and shows its staging line and
 caution. The Frame manager stages L-D4 as at the terminal: the solution
 `--solve-alignment` prints from the two saved files names both by SHA-256
 and size, and the L-D4 record is staged from that solution's `given` values
-([which solution stages L-D4](#the-alignment-targets-step-b4-nothing-camera-derived-displayed)):
+([which solution stages L-D4](#which-solution-stages-l-d4)):
 
 ```bash
 REGION=0.07,0.33,0.93,0.97
@@ -1512,8 +1617,10 @@ no gate changes), and what decides each:
    `complete` true (with its `stops.within_bound` and `cleanup.bridge_ok`).
 2. The camera run beside it ended recognized with a clean helper end and the
    headset-off watch never lost: the camera report's `status` `recognized`
-   and `cleanup_ok` true, and its `presence_watch` block armed, with no
-   `refusal`, `cleanup_ok` true and `state_known` true.
+   and `cleanup_ok` true, and its `presence_watch` block with `armed` true,
+   `refusal` null, `cleanup_ok` true, `lost` null and no `state_known: false`
+   (a watch that ran has no `state_known` key at all; only a block written
+   when the watch's state could not be known carries it, and then as `false`).
 3. The wearer answered Yes to "Did you hold the bottle inside each box,
    filling it from top to bottom?": the window's answer `held_in_each_box`.
 4. Passthrough unchanged through the watch: the window's `watch` block,
@@ -1540,22 +1647,107 @@ terminal:
   its `reason` names why; nothing was shown and, unless the report says the
   bridge or the helper was launched, nothing ran. The record's state is in
   `scope_record`: `consumed: false` means the record is unspent and may be
-  used once the cause is fixed (it is still bound to its revision, manifest,
-  deadline and view); `consumed: true` means it is spent, and a re-run is a
-  new approval with a new record. Where the report has `command.remedy`
-  (for example `rebuild_camera_helper`), do that first. A headset window that
-  refuses before it opens (a usage error, exit 2) has spent nothing.
+  used once the cause is fixed (on the owner's word, as below; it is still
+  bound to its revision, manifest, deadline and view), with one exception: a
+  run under a record that was already spent reports `refused`,
+  `scope_run_id_used` and `consumed: false`, because this run did not spend
+  it; that record cannot be used again. `consumed: true` means it is spent,
+  and a re-run is a new approval with a new record. Where the report has
+  `command.remedy` (for example `rebuild_camera_helper`), do that first. A
+  headset window that refuses before it opens (a usage error, exit 2) has
+  spent nothing.
+- **A retry after an attempt that left the record unspent** (a refusal by
+  name, a Cancel on a notice page, a Start hold that ran out). It uses the
+  same record, and it runs only on the owner's word at the time, as any run
+  does. At the terminal, a refusal once the record was consulted has written
+  its `--report` file; a run by window writes its report however the window
+  ended. A report is never overwritten ("already exists", exit 2), and in a
+  run by window a `--hold-start` release file that is already there is refused
+  by the command before the window opens ("remove what an earlier run left
+  there", exit 2). Both refuse with nothing launched. So a retry takes new
+  names for the files the run writes and for its release file, and for nothing
+  else: add `-2` before the suffix of `--report`, of `--camera-report` (a run
+  with a camera half) and of `--hold-start` (`-3` for a third attempt). For
+  example `l-d2-window-panel-2.json`, `l-d2-window-camera-2.json` and
+  `l-d2-window-panel-2.go`, released with `touch
+  artifacts/camera-hud/l-d2-window-panel-2.go`. The record (`--scope-record`)
+  and the manifest keep their names. For B4, `--solve-alignment` then names
+  the two `-2` reports. Every attempt's reports that were written are kept and
+  sent back.
 - **A passthrough change.** Stop at once (Stop in the window, Ctrl-C at the
   terminal), let the run end and keep the report. Under the passthrough rule
   any change to the passthrough image during a displayed step or the watch
   after it stops the camera track and every displayed step until the owner
   reopens them in the coordinator's session.
+- **After Close, an answer that is not the expected one** ([the
+  questions](#the-questions-after-close)). Stage nothing more and tell the
+  coordinator at once; restart nothing yourself. A No to the first question,
+  or a Yes to the third (green is one of the changes the passthrough rule
+  names, and any green input aborts a run), is a passthrough change, as in the
+  bullet above. A No to the second (tracking) is recorded as given and
+  reported; tracking is a condition of rows G9 and G10 (steps L-D3 and L-D5),
+  and whether a row is met is the owner's to accept. If the passthrough or the
+  tracking is still not normal, the owner follows the [G2 recovery
+  procedure](../evidence/e079.md#recovery-procedure-and-rehearsal) within the
+  approved run scope (E79's steps only, with no SteamVR restart and no
+  reboot), each step recorded with its time; recovery does not make the run a
+  pass. A Yes to the fifth (something left in view after the run) is recorded
+  and reported in the same way; tell the coordinator what was seen and whether
+  it is still there.
 - **SteamVR or its compositor crashing** (the view goes black, the session
   restarts). Stop; restart nothing yourself and run nothing more. Send the
   journal's timeline of the crash, from the run's last frame to the session
   being up again, with the processes' own lines and the times, as in
   [E109](../evidence/e109.md), together with the run's report; leave
   SteamVR's cores and minidumps unopened.
+
+**Before the next step is staged.** The window's result page and the exit code
+do not show a wearer's No or a passthrough change. A run whose wearer answered
+No to a question of the row still ends `completed`, exit 0, `complete` true,
+with the result page "The run ended on its bound. The display was taken
+down."; the No is only in the report's `window.final_answers`. A watch
+answered "Something changed" and then "Yes, it changed" leaves
+`window.watch.answer` `changed`, and nothing else in the report or on the page
+says so. So before the next step is staged, the Frame manager reads, in the
+run's report, `window.final_answers`, `window.watch.answer` and the step's own
+conditions: the canary's counts (row G8), B4's solve
+(`window.paired.alignment.status` `solved` and its conditions), and the
+conditions the step card lists for the step. This reading is for stopping
+only; whether a row is met is the owner's to accept, afterwards.
+
+These rules stand:
+
+- a passthrough change during a run or its watch (a `changed` watch answer,
+  a Stop for a change, or after Close a No to the first question or a Yes to
+  the third), or a crash, ends the sitting: under the passthrough rule the
+  camera track and every displayed step stop until the owner reopens them;
+  preparation that opens no camera and shows nothing (a pull, a rebuild,
+  offline tests, a manifest, `--validate`) is not stopped by this rule, but
+  no scope record for a displayed step is staged;
+- repeating a step needs a new approval, under a new record; an attempt that
+  left its record unspent is retried under that record, on the owner's word
+  at the time (the retry above).
+
+These are proposed in route step 6 of
+[stable version 1](../live-capture.md#stable-version-1) and not yet accepted
+by the owner:
+
+- L-D2, B4, L-D4 and L-D5 follow only if that sitting's L-D3 showed the
+  wearer the panel go blank at every stop: a No to `blank_in_each_pause` ends
+  the sitting after L-D3;
+- if a step fails (a No to another question of the row, a refused solve, a
+  failed condition on the step card), the steps that depend on it do not run
+  in that sitting: B4 needs L-D2; L-D4 needs L-D3, L-D2 and B4; L-D5 needs
+  L-D4 and B4;
+- if the wearer says at L-D4 that the box is off the bottle, B4 is repeated
+  under a new approval and a new record before L-D4 is run again, and L-D5
+  waits (row L-D4 itself says where the box sits is noted, not judged).
+
+Until the owner accepts them, after a No, a box off the bottle, a refused
+solve, a failed condition, or an attempt that did not complete (a refusal, a
+Cancel, a Start hold that ran out), the Frame manager stages nothing more and
+asks the coordinator. When in doubt, the Frame manager stages nothing and
+asks the coordinator.
 
 **The present state.** Under the passthrough rule, camera runs and every
 displayed step, with or without the camera, are stopped since 2026-11-28
@@ -1580,7 +1772,10 @@ cost a run, and nothing is ever overwritten. The rule for what is written:
 a run that was declined, or refused before its record was consulted (a
 missing helper or bridge, an unusable lock directory, a site's
 preconditions), writes no file and leaves the named path free for the real
-run; its report is on the terminal. Once the record has been consulted,
+run; its report is on the terminal. A run by window is the exception: once
+its window has opened it saves the report it ends with, a Cancel on a notice
+page included, so a later attempt takes a new report name
+([a retry](#when-something-goes-wrong)). Once the record has been consulted,
 whether it was granted or refused by its own content, the report is written
 to the named path. It holds counts, labels, timings and format metadata and is checked
 against a schema that refuses anything else. It never holds a pixel, a
@@ -1592,7 +1787,7 @@ labels, boxes, timings and format metadata.
 | Block | What it holds |
 | --- | --- |
 | the stage's blocks | Everything in the [stage report](../reference/camera-hud.md#the-report): the helper's ready and end records, every `frame_expired` record with its hide times, per-label intervals, the timings with their timebases, the cleanup verdicts |
-| `command` | The mode, the exit code, `confirmation` (`operator_terminal`), the requested bounds, the detector, `refusal`, whether the report was saved |
+| `command` | The mode, the exit code, `confirmation` (`operator_terminal` at the terminal, `operator_window` for a run by window), the requested bounds, the detector, `refusal`, whether the report was saved |
 | `scope_record` | Identifiers and format metadata only: the step, the source, the run id, the revision, the manifest digest, the deadline, the bound, the approval reference, whether it was granted and consumed, and the refusal; and what the record binds since its schema version 2: the layout the run asked for (`requested_layout`), the record's layout id and digest, the region as `{x0, y0, x1, y1}`, the rotation, the alignment's five numbers and whether the presence watch is required |
 | `presence_watch` | A camera run's [presence watch](#the-presence-watch): whether it was armed, the watcher's refusal if not, whether its signal or its loss ended the run, the hide's two times from the signal, and whether the watcher was cleaned up. Identifiers, counts and times only |
 | `marks`, `timebase` | The cues and key marks with monotonic and UTC times (the first 32; the count covers all) |
@@ -1608,6 +1803,90 @@ name went within about 2 seconds of each turn away, the tile cleared on
 removal, passthrough and tracking stayed normal during and for the watch
 after (10 s, 30 s on the first run of each displayed step), any green input, and whether the white service LED was seen. Software
 counts and human observations stay in separate fields.
+
+**What to send back, per step** (by window, with the worked file names;
+a second attempt's files carry `-2`, as in
+[when something goes wrong](#when-something-goes-wrong)), together with a
+filled-in copy of the device report template for each step (for L-D2 and
+B4, the display run's block and `paired_camera_run` in the same copy; as its
+`how_to_use` says, only that step's blocks are filled and the others stay
+null) and, for any crash, the journal's timeline:
+
+| Step | Files |
+| --- | --- |
+| L-D3, the synthetic boxes | the display report, `artifacts/camera-hud/l-d3-window-panel.json` |
+| L-D2, the canary | two reports: the picture report, `artifacts/camera-hud/l-d2-window-panel.json`, and its camera run's, `artifacts/camera-hud/l-d2-window-camera.json` |
+| B4, the alignment targets | two reports, the targets report `artifacts/camera-hud/b4-window-panel.json` and its camera run's `artifacts/camera-hud/b4-window-camera.json`, and the solver's output: what `--solve-alignment` printed for the two files |
+| L-D4, the first boxes | the display report, `artifacts/camera-hud/l-d4-window-panel.json` |
+| L-D5, the acceptance run | the display report, `artifacts/camera-hud/l-d5-window-panel.json` |
+
+**What a clean presence end leaves in the report** (row G10's "clean
+shutdown with truthful helper, supervisor, worker, watcher and bridge
+reports"). On a correct end by the watch's standby signal the top level
+reads `status` `presence_ended`, `reason` `standby`, and `cleanup.ok` true
+with `source_ok`, `bridge_ok` and `sinks_ok`. The five reports, and the values
+such an end gives (the values were read from runs on the fake runtime ended
+by the watch's standby signal, with the stand-in and with the built watcher):
+
+| Report | Fields | A clean end by the watch's signal | Why |
+| --- | --- | --- | --- |
+| The helper | `source.status`, `source.reason`, `source.end_reason`, `source.presence_ended`, `source.helper_exit_code`, `source.helper_exit_ok`, `source.cleanup_ok` | `stopped`, `stop_requested`, `stop_signal`, false, 130, null, true | The watch's signal set the run's stop; the helper took the stop signal, wrote its end packet with reason `stop_signal` and exited 130, its exit code for a stop (`kExitCancelled`). The helper itself saw no presence end, so `presence_ended` is false; `helper_exit_ok` is judged only after a presence end the helper reported (`CameraHelperSource._conclude`) and stays null |
+| The supervisor | `source.export.supervision`: `status`, `exit_code`, `cleanup_ok`, `worker_reaped`, `worker_tree_reaped`, `worker_forced_termination` | `stopped`, 1, true, true, true, false | The supervisor ended its worker on the caller's stop; for a stop it did not receive as a signal it reports exit code 1 by convention (`supervise_owned`: 128 + the signal only for a signal it received). `cleanup_ok` true, everything reaped and nothing forced is its clean verdict |
+| The worker (the helper's process under the supervisor) | `source.export.supervision.worker_exit_code`, `source.export.helper_exit_code` | 130, 130 | The helper's own exit code for a stop, as above |
+| The watcher | `presence_watch`: `armed`, `ended_run`, `run_end_reason`, `lost`, `exit_code`, `forced_kill`, `cleanup_ok` | true, true, `standby`, null, 0, false, true | The watcher ends with exit 0 on the SIGTERM the stage sends at the end (`presence_watcher.cpp`); no kill was needed |
+| The bridge | `bridge`: `worker_reaped`, `worker_exit_code`, `forced_termination`, `transport_threads_stopped`, `cleanup_confirmed`; `bridge.final_report`: `status`, `exit_code`, `cleanup_ok`, `retirement_hide_confirmed` | true, 0, false, true, true; in real output `closed`, 0, true, true | The bridge was reaped with exit 0 and nothing forced; in real output the paced retirement ran in full and its hide was confirmed ([E110](../evidence/e110.md) recorded `closed`, exit 0 and `cleanup_ok` true on the Frame). A run on the validation bridge reports `validated` there, with no retirement (`retirement_hide_confirmed` null) |
+
+In a run with a headset window, the window's display worker is a separate
+process; its `window.ended_by` is `run` for an end the run reached itself.
+When the helper's own presence end came first instead, the helper's block
+reads `source.status` `presence_ended`, `source.presence_ended` true and
+`source.helper_exit_ok` true when the helper exited 0 (the helper exits
+non-zero after a presence end exactly when its own cleanup failed).
+
+<a id="the-questions-after-close"></a>
+
+**What the Frame manager asks the wearer after Close.** The window asks
+the step's own questions and, in its watch, whether the view is the same as
+before the run; it does not ask about passthrough during the run, tracking,
+green input, the white service LED, or anything left in view after the
+run. Rows G9 and G10 require "passthrough and tracking normal", so right
+after the wearer closes the window, before the next step is staged, the
+Frame manager asks these, in these words, and records each answer in the
+field named for it in the `wearer_observations.every_step` block of that
+step's copy of the template, a Yes as `true`, except the fifth, where a No
+is `true`:
+
+| Question | Field |
+| --- | --- |
+| "During the run, apart from what the run itself showed, did the passthrough stay as it was (no freeze, black, grey, green, colour change or judder)?" | `passthrough_unchanged_during_the_run` |
+| "During the run and the watch after it, did tracking stay normal?" | `tracking_normal_during_and_after` |
+| "Did the Arcturus input itself turn green at any time (the boxes' green outlines do not count)?" | `green_input` |
+| "Did you see the white service light on the headset?" | `white_service_led_seen` |
+| "After the run ended, did anything the run showed stay in view?" | `nothing_seen_after_the_run_ended` (a No is recorded as `true`) |
+
+Each can be answered yes or no. The first and the third are about the
+passthrough picture itself. What the run shows does not count: the boxes,
+whose outlines are green, and at L-D2 the canary's picture, which covers the
+middle of the view. If an answer is about those only, the Frame manager says
+so, asks the question again in the same words and records the answer to
+that. The fourth is asked only after L-D2, B4, L-D4
+and L-D5 (the steps with a camera run); after L-D3 its field stays null. Its
+answer is recorded, not acted on (the light is expected lit
+only while the camera reader is active, and a wearer may not be able to see
+it with the headset on). A No to the first or the second question, or a Yes
+to the third or the fifth, is handled as in
+[when something goes wrong](#when-something-goes-wrong) ("After Close")
+before anything else is staged. `starting_state`, `watch_seconds` and
+`passthrough_unchanged_for_the_watch` in the same block are copied from the
+report's window block: `window.starting_state`, `window.watch.seconds`, and
+`window.watch.answer` (`unchanged` as true, `changed` as false, null when the
+watch has no answer).
+
+**Before the next step is staged,** the Frame manager also reads the run's
+`window.final_answers`, `window.watch.answer` and the step's own conditions,
+as in [when something goes wrong](#when-something-goes-wrong): neither the
+result page nor the exit code shows a wearer's No or a passthrough change.
+What follows from them is listed there.
 
 ## Reading the result
 
