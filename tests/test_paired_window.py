@@ -88,8 +88,8 @@ class NoticeAndModelTests(unittest.TestCase):
                           "alignment_targets": ("B4", "--synthetic-targets", "targets", "bottle")})
         self.assertEqual(flows.WINDOW_SCHEMA_VERSION, 3)
         self.assertEqual(flows.WINDOW_KEYS[-2:], ("paired", "watch"))
-        # The canary's camera side: the panel alone (no print in view), then the print held, inside a 30 s run whose
-        # reader is ready within 4 s; its marks are the vocabulary's.
+        # The canary's camera side: the panel alone (no real copy in view), then the real copy shown, inside a 30 s
+        # run whose reader is ready within 4 s; its marks are the vocabulary's.
         steps = guidance.SCRIPTS[guidance.SCRIPT_CANARY]
         self.assertEqual([(step.label, step.advance, step.record_ms) for step in steps],
                          [("out_of_view", guidance.ADVANCE_CLOCK, 14000), ("in_view", guidance.ADVANCE_CLOCK, 10000)])
@@ -100,6 +100,20 @@ class NoticeAndModelTests(unittest.TestCase):
         made = guide.advance(T0 + 4000 * MS) + guide.advance(T0 + 18_100 * MS)
         self.assertEqual([label for label, _ in made], ["out_of_view", "in_view"])
         self.assertEqual(guide.view(T0 + 19_000 * MS).instruction, guidance.CANARY_PRINT_TEXT)
+        # The words name no kind of copy, a print or a screen (the owner's answer of 2026-12-06, "Yes, neutral words
+        # (Recommended)", whose example the cue and the question follow exactly); the report keys keep their names.
+        self.assertEqual(guidance.CANARY_PRINT_TEXT,
+                         "Now show the cameras the real copy of the picture, straight ahead of you, and keep it there")
+        self.assertEqual(guidance.CANARY_PANEL_TEXT,
+                         "Keep your hands down and look straight ahead at the picture. Do not show the real copy yet")
+        self.assertEqual([(name, text) for name, text, _, _ in flows.FLOW_QUESTIONS[flows.FLOW_CANARY]],
+                         [("picture_solid", "Was the picture of horses solid, hiding the room behind it?"),
+                          ("print_held", "Did you show the real copy when the screen asked?")])
+        canary_words = " ".join((*guidance.PLANS["canary"], guidance.START_REMINDERS["canary"],
+                                 *flows.PLANS[flows.FLOW_CANARY], guidance.CANARY_PANEL_TEXT,
+                                 guidance.CANARY_PRINT_TEXT,
+                                 *(text for _, text, _, _ in flows.FLOW_QUESTIONS[flows.FLOW_CANARY])))
+        self.assertNotRegex(canary_words.lower(), r"\bprint|face down|hold")
 
     def test_the_canarys_counts_split_the_frames_at_the_print_inside_the_pictures_time(self):
         display = {"picture": {"first_presented_ns": 100, "last_presented_ns": 1000}}
@@ -312,7 +326,8 @@ class PairedWindowTests(unittest.TestCase):
         self.assertEqual((camera.spec["presence_watcher"], camera.spec["helper"], camera.spec["target"],
                           camera.spec["limits"]["max_seconds"], camera.spec["validation"], camera.spec["rotation"]),
                          ("/pinned/watcher", "/pinned/helper", "horse", 30, False, 90))
-        # The run screen shows the camera half's script, timed from the reader's ready: the panel alone, then the print.
+        # The run screen shows the camera half's script, timed from the reader's ready: the panel alone, then the
+        # real copy.
         camera.on_event(("ready", self.now))
         self.advance(200)
         self.assertEqual(window.big.text(), guidance.CANARY_PANEL_TEXT)
@@ -598,6 +613,8 @@ class PairedWindowTests(unittest.TestCase):
                          (True, "label_counts_from_the_camera_reports_frames", 2, 0, 1))
         for line in flows.paired_lines(paired):
             self.assertIn(line, window.body.text())
+        self.assertIn("frames had a horse. Real copy shown: 1 of ", window.body.text())
+        self.assertNotIn("Print held", window.body.text())
         statement = self.saved_camera()["camera_data"]["statement"]
         self.assertIn("names with --camera-report", statement)
         self.assertNotIn("names with --report", statement)
@@ -959,12 +976,12 @@ PICTURE_PAGE = [
     "no scope record."]
 PICTURE_TAIL = (
     "\n\nStay seated. The headset shows a picture of horses over the middle of your view; a camera run without display "
-    "starts once the picture is up. The screen says what to do: first hands down, looking at the picture; then hold "
-    "the printed copy up. The camera run ends after about 30 seconds and the picture stays until the run ends. Two "
-    "questions follow the run. Press Stop at any passthrough change, any green input, or if you want to stop. Stop "
-    "ends both runs.\n\nBounds of this run: 130 seconds, 5 updates a second, picture darknet-horses, 0 scheduled "
-    "pauses. Bounds of the camera run beside it, without display: 150 frames, 30 seconds, 5 frames a second, cameras "
-    "0.")
+    "starts once the picture is up. The screen says what to do: first hands down, looking at the picture; then show "
+    "the cameras the real copy of the picture. The camera run ends after about 30 seconds and the picture stays "
+    "until the run ends. Two questions follow the run. Press Stop at any passthrough change, any green input, or "
+    "if you want to stop. Stop ends both runs.\n\nBounds of this run: 130 seconds, 5 updates a second, picture "
+    "darknet-horses, 0 scheduled pauses. Bounds of the camera run beside it, without display: 150 frames, 30 "
+    "seconds, 5 frames a second, cameras 0.")
 TARGETS_PAGE = [
     "camera_hud --synthetic-targets: shows one target box at a time on a transparent panel in the middle of the view "
     "in the headset, for the bounds shown below: centre, left, right, up, down, a few seconds each, then again after "

@@ -1459,14 +1459,14 @@ applies; what part 2 adds:
   passed, as in `camera_guide`'s window. The camera report's `guide` block
   takes the window's watch (10 or 30 s) and the seconds it counted.
 - **What the window shows.** During the run: the camera half's script as
-  text (the panel alone, then the print; or hold the bottle in the box),
+  text (the panel alone, then the real copy; or hold the bottle in the box),
   which is a function of the script, the camera reader's ready time and the
   clock, and Stop; once the camera run has ended, one line saying so (the
   picture or the boxes go on until the run ends). Nothing the camera run
   detects is shown or saved by the window before both runs have ended. Afterwards
   the result page gives the camera run's end and, for the canary, the
   counts: camera frames taken while only the picture was shown and how many
-  had a horse, the same while the print was held, and frames outside the
+  had a horse, the same once the real copy was asked for, and frames outside the
   picture's time; for the targets, the solver's staging line and caution,
   and for a solve that is for a scope record the values that stage L-D4.
 - **The display report's `window.paired` block.** The camera script and
@@ -1554,13 +1554,22 @@ acknowledged updates.
 **The window's words.** The build decides what the window says.
 On the build the acceptance sitting runs on (decision 9 of
 [stable version 1](../live-capture.md#stable-version-1)) the texts that speak
-of a print are to name no kind of copy, by the owner's answer of 2026-12-06
-"Yes, neutral words (Recommended)"
-([scope](../poc-scope.md#architecture-decisions-2026-11-07)): the second cue
-is to read "Now show the cameras the real copy of the picture, straight ahead
-of you, and keep it there" and the question "Did you show the real copy when
-the screen asked?". The other words are worded, reviewed and tested by their
-own change, and this guide quotes them once that change is merged.
+of a print name no kind of copy, so that a print and a screen read the same,
+by the owner's answers of 2026-12-06 "Yes, neutral words (Recommended)" and,
+for the plan before Start and the result line, "Yes, the same rebuild
+(Recommended)" ([scope](../poc-scope.md#architecture-decisions-2026-11-07)).
+The source carries them since row L29 of the
+[work order](../live-capture.md#current-work-order), and they reach the
+headset with that build's rebuild. Before Start: "The screen says what to do:
+first hands down, looking at the picture; then show the cameras the real copy
+of the picture.". On the run screen: "Keep
+your hands down and look straight ahead at the picture. Do not show the real
+copy yet", then the second cue, the owner's example word for word, "Now show
+the cameras the real copy of the picture, straight ahead of you, and keep it
+there". After the run, the second question, also the example's word for
+word: "Did you show the real copy when the screen asked?" (saved as
+`final_answers.print_held`). The result page says "Real copy shown: N of M"
+for the frames from the second cue on.
 At 357b45b, the build on the headset until the preparation sitting, the old words stand: "then hold the
 printed copy up", "Keep your hands down and look straight ahead at the
 picture. Do not hold up the print yet", "Now hold the printed picture in
@@ -1623,8 +1632,9 @@ at 20) says whether it had a `horse`. "No horse while only the panel shows
 it" is no `horse` among the panel-only frames, from whatever source, the
 monitor included, and the monitor's picture is detected (`print_detected`)
 when one frame from the cue on has a `horse`. Another label on the monitor,
-`tvmonitor` among them, changes no count. Two edges of the reading: "Print
-held" counts the
+`tvmonitor` among them, changes no count. Two edges of the reading: "Real
+copy shown" ("Print held" at 357b45b; the result page's name for the frames
+counted in `frames_print` and `label_frames_print`) counts the
 frames to the camera run's end, up to about 25 after the screen's "That is
 all"; and frames in the second after the display's last presented update
 count as outside the picture's time, though the picture is still up then. The window's counts
@@ -1668,8 +1678,9 @@ the canary by window takes no stops, so no stop can make it false. The
 headset window's result page does not read `complete`: for a run that
 reached its bound with the bridge's cleanup confirmed it says "The run
 ended on its bound. The display was taken down.", then the camera run's line
-and the canary's counts ("Picture only: … Print held: … Outside the
-picture's time: …"), whatever the update counts were; that is what the
+and the canary's counts ("Picture only: … Real copy shown: … Outside the
+picture's time: …", with "Print held" for "Real copy shown" at 357b45b),
+whatever the update counts were; that is what the
 wearer read.
 
 #### The check at the canary's monitor
@@ -1699,7 +1710,17 @@ changed before the acceptance sitting. It counts toward no row and is not
 the canary: it shows whether the camera names the monitor's picture `horse`
 from where the wearer sits, not the aim behind the headset's picture, which
 this run does not show. The window's own words for it speak of a picture in
-the headset; the step card says what they mean in this run.
+the headset; the step card says what they mean in this run. On the build of
+decision 9 they name no kind of copy (row L29 of the
+[work order](../live-capture.md#current-work-order)): the plan's last line
+"When the screen says so, show the cameras the real copy of the picture,
+straight ahead of you, for about 10 seconds. Keep the headset on.", the start
+reminder "Keep the real copy of the picture out of the cameras' view when you
+click Start." and the two cues of the headset window above. At 357b45b they
+read "When the screen says so, hold the printed copy of the picture in front
+of you, near enough that it covers the picture in the headset, for about 10
+seconds. Keep the headset on." and "Have the printed picture beside you, face
+down, when you click Start.", with the old cues.
 
 ### The alignment targets by window (B4)
 

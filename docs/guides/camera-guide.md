@@ -231,12 +231,19 @@ box moves, move the bottle with it"; see
 [the targets](#the-targets-the-box-panels-alignment-item-b4) below.
 
 `--script canary` (items L21 and L20 part 2) is two clock steps, no click:
-"Keep your hands down and look straight ahead at the picture. Do not hold up
-the print yet" for about 14 s, marked `out_of_view` when the reader is ready,
-then "Now hold the printed picture in front of you, near enough that it
-covers the picture in the headset, and keep it there" for about 10 s, marked
-`in_view`. It is the camera side of step L-D2: `camera_hud
---synthetic-picture --window` runs it beside the picture under one Start
+"Keep your hands down and look straight ahead at the picture. Do not show
+the real copy yet" for about 14 s, marked `out_of_view` when the reader is
+ready, then "Now show the cameras the real copy of the picture, straight ahead
+of you, and keep it there" for about 10 s, marked `in_view`. The words name
+no kind of copy, so that a print and a screen read the same; the second
+cue follows the owner's example word for word (the owner's answer of
+2026-12-06, "Yes, neutral words (Recommended)",
+[scope](../poc-scope.md#architecture-decisions-2026-11-07)). Before Start the
+window reminds the wearer: "Keep the real copy of the picture out of the
+cameras' view when you click Start." The report's keys keep their names
+(`frames_print`, `label_frames_print`, `print_detected`, `print_held`). It is
+the camera side of step L-D2: `camera_hud --synthetic-picture --window` runs
+it beside the picture under one Start
 ([the canary by window](camera-hud.md#the-canary-by-window-l-d2-row-g8)).
 
 Marks are from the [closed vocabulary](camera-recognize.md#times-marks-and-the-target-summary)

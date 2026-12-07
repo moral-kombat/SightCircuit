@@ -16,9 +16,11 @@
 // protocol stream.
 //
 // It never writes a control, never asks for exclusive access and writes no
-// file. The metadata modes never touch a buffer descriptor; the export mode
-// reads buffers only through the pixel paths (camera_pixels.hpp) and a pixel
-// leaves the process only through the pipe to its parent. C++17: it includes
+// file except one empty lock file (the runtime-directory lock); it tells the
+// graphics driver to keep no shader cache (main(), the owner's answer of
+// 2026-12-07). The metadata modes never touch a buffer descriptor; the export
+// mode reads buffers only through the pixel paths (camera_pixels.hpp) and a
+// pixel leaves the process only through the pipe to its parent. C++17: it includes
 // overlay_lifecycle.hpp for stdout isolation and the SIGALRM watchdog.
 #include <algorithm>
 #include <cerrno>
@@ -463,7 +465,8 @@ Options parse_arguments(int argc, char** argv) {
 }
 
 const char* usage_text() {
-    return "sightcircuit-camera-helper: Arcturus camera SDK metadata probe and frame export; writes no file.\n"
+    return "sightcircuit-camera-helper: Arcturus camera SDK metadata probe and frame export; writes no file except "
+           "one empty lock file.\n"
            "  --describe                                  build, backend and SDK release facts; no connect\n"
            "  --query-gpu                                 what the Vulkan driver answers for the gpu_convert pixel path's\n"
            "                                              formats, modifiers and import strategies; no connect, no camera\n"
@@ -617,7 +620,8 @@ void emit(const JsonObject& object, bool final = false) {
 // loses the rest (its write fails with EAGAIN), and the summary note says the pipe was
 // full. Text written outside the window (a driver thread later, a teardown message) is
 // not captured and still reaches stderr as written; the helper changes no environment
-// variable to silence anything.
+// variable to silence anything (the only ones it sets turn the driver's shader cache off;
+// see main()).
 constexpr std::size_t kCapturedLines = 32;           // note records per window, before the summary
 constexpr std::size_t kCapturedMessageBytes = 1024;  // of one line; json_quote keeps any cut valid JSON
 
@@ -1727,24 +1731,24 @@ std::string notice_for(const Options& options) {
                "cameras and delivers converted BGR images of " + cameras + " to the parent process over stdout, at most " +
                std::to_string(options.fps) + " per second, for at most " + std::to_string(options.max_seconds) +
                " seconds or " + std::to_string(options.max_frames) + " frames. This helper saves nothing and writes no "
-               "file; what the parent does with the images, and anything you redirect, falls under the owner's consent "
-               "decision (licence section 3.2). Export stops when frames stop (the headset removed) or the camera "
-               "service reports standby. The red LED is left untouched and no exclusive control is requested. Watch "
-               "passthrough during the run and for at least 10 seconds afterwards, 30 seconds on the first run of a "
-               "displayed step.";
+               "file except one empty lock file; what the parent does with the images, and anything you redirect, "
+               "falls under the owner's consent decision (licence section 3.2). Export stops when frames stop (the "
+               "headset removed) or the camera service reports standby. The red LED is left untouched and no "
+               "exclusive control is requested. Watch passthrough during the run and for at least 10 seconds "
+               "afterwards, 30 seconds on the first run of a displayed step.";
     }
     if (options.mode == Options::hello) {
         return "sightcircuit-camera-helper --hello: connects to the camera service; the reader stays off; no frames "
                "are read; watch passthrough during the run and for at least 10 seconds afterwards; this helper writes "
-               "no file.";
+               "no file except one empty lock file.";
     }
     return "sightcircuit-camera-helper --probe-frames: activates this client's frame reader for both passthrough "
            "cameras (avCam0 and avCam1) and reads the metadata of up to " + std::to_string(options.frame_sets) +
            " frame sets within " + std::to_string(options.max_seconds) + " seconds, one pass every " +
            std::to_string(options.interval_ms) + " ms. Metadata only; no images are read; this helper writes no "
-           "file; anything you redirect or publish falls under the owner's consent decision (licence section 3.2); "
-           "if you remove the headset during the run, metadata reading continues until the time bound. Watch "
-           "passthrough during the run and for at least 10 seconds afterwards.";
+           "file except one empty lock file; anything you redirect or publish falls under the owner's consent "
+           "decision (licence section 3.2); if you remove the headset during the run, metadata reading continues "
+           "until the time bound. Watch passthrough during the run and for at least 10 seconds afterwards.";
 }
 
 // The lock keeps one helper per runtime directory; never /tmp. The directory must be what a
@@ -1829,9 +1833,32 @@ bool confirm(const std::string& notice, std::string& reason) {
     return true;
 }
 
+// The graphics driver keeps no shader cache: the owner's answer of 2026-12-07, "Turn the cache off
+// (Recommended)", so that the notices' "writes no file except one empty lock file" is exact. A Mesa Vulkan
+// driver (lavapipe in the cloud, Turnip on the Frame) otherwise writes compiled shaders to its on-disk cache,
+// in $MESA_SHADER_CACHE_DIR, else $XDG_CACHE_HOME/mesa_shader_cache, else ~/.cache/mesa_shader_cache, whenever
+// the GPU path opens (gpu_convert, or auto when it picks the GPU) or --query-gpu asks the driver. With Mesa
+// 25.2's lavapipe, MESA_SHADER_CACHE_DISABLE=true leaves every storage format empty (the multi-file default,
+// MESA_DISK_CACHE_SINGLE_FILE and MESA_DISK_CACHE_DATABASE) and wins over MESA_SHADER_CACHE_DIR;
+// MESA_GLSL_CACHE_DISABLE is its older name, which Mesa reads only when the new one is unset (for a driver
+// older than the rename); __GL_SHADER_DISK_CACHE=0 is what NVIDIA documents for its own driver, not tested here.
+// The cache's path variables are left alone: with the cache off no path is used. All three are set,
+// overwriting any value, first thing in main(), before anything can open the Vulkan loader (the GPU code
+// opens it at run time, in the GPU path's open() and in --query-gpu, never earlier); setenv changes only this
+// process's environment, never its parent's. The driver then compiles its shader on every run (the measured
+// cost: docs/reference/camera-helper.md, "Import strategies and the GPU query").
+bool disable_driver_shader_caches() {
+    return ::setenv("MESA_SHADER_CACHE_DISABLE", "true", 1) == 0 &&
+           ::setenv("MESA_GLSL_CACHE_DISABLE", "true", 1) == 0 && ::setenv("__GL_SHADER_DISK_CACHE", "0", 1) == 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (!disable_driver_shader_caches()) {
+        note("sightcircuit-camera-helper: cannot turn the graphics driver's shader cache off");
+        return 1;
+    }
     if (!lifecycle::isolate_stdout()) {
         note("sightcircuit-camera-helper: cannot isolate stdout for the protocol stream");
         return 1;

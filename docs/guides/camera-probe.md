@@ -39,12 +39,13 @@ typed `yes` on the terminal. The lock is a file: before its notice the helper
 creates `sightcircuit-camera-helper.lock` in `$XDG_RUNTIME_DIR` (mode 0600)
 (or opens it, if an earlier run left it there), and holds a lock on it. The
 file stays empty, holds no camera data and is left in place after the run.
-The helper's notices quoted below say "this helper writes no file", which is
-not exact for that reason; by the owner's answer of 2026-12-06 ("Guide now,
-notice later (Recommended)",
-[scope](../poc-scope.md#architecture-decisions-2026-11-07)) the notices'
-sentence is corrected at the next rebuild of the helper, its new wording put
-to the owner first.
+The helper's notices quoted below say "this helper writes no file except one
+empty lock file": by the owner's answer of 2026-12-06 ("Guide now, notice
+later (Recommended)") the sentence is corrected at the next rebuild of the
+helper, and the wording is the owner's answer of the same day ("Names the
+lock file (Recommended)", [scope](../poc-scope.md#architecture-decisions-2026-11-07)).
+A helper built before that change still ends its notices with "this helper
+writes no file", which is not exact for the reason above.
 
 What it does not do, by construction and checked by its tests: it reads no
 pixel and maps no buffer (no `cameraFd`, no import), writes no camera control
@@ -352,7 +353,8 @@ The helper prints its notice and `Type yes to continue:` on the terminal:
 
 > sightcircuit-camera-helper --hello: connects to the camera service; the
 > reader stays off; no frames are read; watch passthrough during the run and
-> for at least 10 seconds afterwards; this helper writes no file.
+> for at least 10 seconds afterwards; this helper writes no file except one
+> empty lock file.
 
 Type `yes` exactly (anything else, including `y` or `YES`, is
 `confirmation_declined`, exit 5, with no SDK call made). The helper then
@@ -410,11 +412,11 @@ The notice for this mode names the bounds it was given:
 > sightcircuit-camera-helper --probe-frames: activates this client's frame
 > reader for both passthrough cameras (avCam0 and avCam1) and reads the
 > metadata of up to 10 frame sets within 10 seconds, one pass every 200 ms.
-> Metadata only; no images are read; this helper writes no file; anything you
-> redirect or publish falls under the owner's consent decision (licence
-> section 3.2); if you remove the headset during the run, metadata reading
-> continues until the time bound. Watch passthrough during the run and for at
-> least 10 seconds afterwards.
+> Metadata only; no images are read; this helper writes no file except one
+> empty lock file; anything you redirect or publish falls under the owner's
+> consent decision (licence section 3.2); if you remove the headset during the
+> run, metadata reading continues until the time bound. Watch passthrough
+> during the run and for at least 10 seconds afterwards.
 
 What the command passes, and why:
 

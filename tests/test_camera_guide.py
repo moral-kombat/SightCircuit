@@ -165,7 +165,8 @@ class BoundaryTests(unittest.TestCase):
                 parser.parse_args(arguments)
 
     def test_each_script_fits_the_time_it_asks_for_and_uses_only_the_vocabulary(self):
-        # The canary (items L21 and L20 part 2): the panel alone, then the print, beside camera_hud --synthetic-picture.
+        # The canary (items L21 and L20 part 2): the panel alone, then the real copy, beside
+        # camera_hud --synthetic-picture.
         self.assertEqual(tuple(guidance.SCRIPTS), ("removal", "positions", "scan", "targets", "canary"))
         # The targets (item B4) are one instruction for the whole run, as the scan, marked in view: the headset
         # moves the box, the window only says to follow it.

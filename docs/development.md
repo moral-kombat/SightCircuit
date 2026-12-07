@@ -298,8 +298,13 @@ and P010 frames with known content, so the export tests prove both paths pixel
 for pixel; the GPU path's tests (the export, each import strategy against the
 CPU path, the query's schema) run only where a software Vulkan driver
 (`mesa-vulkan-drivers`, lavapipe) is installed, as it is in CI, and is skipped
-elsewhere. The mode writes no file: stdout must be a pipe or socket, and a
-pixel leaves the process only through it. Some capture-fixture tests skip unless their corresponding
+elsewhere. The mode writes no file but its one empty lock file, on the GPU
+path too, because the helper turns the Vulkan driver's shader cache off (the
+owner's answer of 2026-12-07; the driver then compiles its shader on every
+run, about 80 ms more per run on lavapipe; see the
+[helper reference](reference/camera-helper.md#import-strategies-and-the-gpu-query)):
+stdout must be a pipe or socket, and a pixel leaves the process only through
+it. Some capture-fixture tests skip unless their corresponding
 `build_capture_reference.sh --<mode>-fixes` build exists. Missing downloaded
 assets also produce explicit skips. Read the output: a passing suite with skips
 is not the same as CI's required suites passing without skips. CI builds each

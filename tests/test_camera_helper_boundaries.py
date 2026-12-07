@@ -162,6 +162,29 @@ class IncludeAndTextBoundaries(unittest.TestCase):
         self.assertEqual(text.count("confirm(notice_for(options), reason)"), 1)
         self.assertEqual(text.count("options.parent_confirmed)"), 2)  # the parse check and the one branch in main
 
+    def test_the_driver_shader_cache_is_turned_off_before_anything_else(self):
+        """The owner's answer of 2026-12-07, "Turn the cache off (Recommended)": three variables, set first in main.
+
+        The behaviour (nothing written under HOME or XDG_CACHE_HOME on the GPU path) is test_camera_export's; this
+        pins, on every machine, that nothing in main runs before the cache is turned off and nothing else is set.
+        """
+        text = (ROOT / "tools/camera_helper.cpp").read_text()
+        self.assertEqual(re.findall(r'setenv\("([A-Z_]+)", "([a-z0-9]+)", 1\)', text),
+                         [("MESA_SHADER_CACHE_DISABLE", "true"), ("MESA_GLSL_CACHE_DISABLE", "true"),
+                          ("__GL_SHADER_DISK_CACHE", "0")])
+        main = text[text.index("int main(int argc, char** argv) {\n"):]
+        self.assertEqual(main.split("\n", 2)[1].strip(), "if (!disable_driver_shader_caches()) {")
+        self.assertEqual(text.count("disable_driver_shader_caches()"), 2)  # its definition and the one call
+        for path in sorted((ROOT / "tools").glob("camera_*.[ch]pp")):
+            relative = path.relative_to(ROOT).as_posix()
+            source = path.read_text()
+            with self.subTest(file=relative):
+                self.assertNotIn("putenv", source)
+                self.assertNotIn("unsetenv", source)
+                self.assertNotIn("clearenv", source)
+                if relative != "tools/camera_helper.cpp":
+                    self.assertNotIn("setenv", source)
+
     def test_the_export_flag_ranges_are_the_generated_contracts(self):
         """Camera export v2 and v3 (items L4 and L25): the helper's ranges come from the generated header, and its usage states them."""
         from sightcircuit.camera import contract
