@@ -31,7 +31,15 @@ What the helper is and is not:
   Every mode writes no camera control, never requests exclusive control (the
   reader's `recording` flag is always false), never touches the red LED,
   saves no image and copies no calibration or auxiliary JSON (only their
-  sizes and, for the calibration, a SHA-256). The helper writes no file.
+  sizes and, for the calibration, a SHA-256). The helper writes no file
+  except one empty lock file ([below](#modes-records-and-exit-codes)). Its
+  notices and its usage line say so in those words, "writes no file except
+  one empty lock file" (the owner's answer of 2026-12-06, "Names the lock file
+  (Recommended)", [scope](../poc-scope.md#architecture-decisions-2026-11-07));
+  a helper built before that change says "writes no file". For the GPU path
+  and `--query-gpu` those words hold because the helper tells the graphics
+  driver to keep no shader cache
+  ([below](#import-strategies-and-the-gpu-query)).
 - **The gates stay closed.** `sightcircuit/gates.py` is unchanged and nothing
   feeds the live pipeline or the HUD. The owner classified the no-pixel probe
   modes as uses outside the live-input gate in the E48 pattern
@@ -156,8 +164,10 @@ the real standard output and nothing else there; every record and note the
 helper would otherwise print becomes a JSON line on standard error. Standard
 output must be a pipe or a socket (a file or a terminal is refused, exit 5,
 `stdout_not_a_pipe`), so a pixel can leave the process only through the pipe
-to its parent; the helper writes no file. A packet is the magic `SCCF`, then
-three little-endian `u32` fields (protocol version 3, `header_bytes`,
+to its parent; the helper writes no file except its one empty lock file
+(on the GPU path too: it turns the driver's shader cache off,
+[below](#import-strategies-and-the-gpu-query)). A packet is the magic `SCCF`,
+then three little-endian `u32` fields (protocol version 3, `header_bytes`,
 `payload_bytes`), then `header_bytes` of UTF-8 JSON (one object, at most
 16384 bytes) and `payload_bytes` of payload (at most 33554432). The header's
 `kind` is `ready`, `frame` or `end`; only `frame` carries a payload. Each
@@ -484,6 +494,61 @@ Still unverified on the device: P010 with UBWC (the Turnip releases read have
 no P010 format, so every strategy is expected to be refused for it), whether
 the SDK's descriptors answer the DMA-BUF sync ioctl, and how removal and
 standby manifest through `acquireFrameSet`.
+
+The driver's shader cache is off. By default a Mesa Vulkan driver keeps an
+on-disk cache of compiled shaders, under `$MESA_SHADER_CACHE_DIR`, else
+`$XDG_CACHE_HOME`, else `~/.cache` (`mesa_shader_cache`; `camera_guide` sets
+`XDG_CACHE_HOME` to the checkout's `.cache` when it is unset). In the cloud on
+2026-12-06, with the fake helper on lavapipe and an empty home directory each
+time, an export on `gpu_convert` left 11 files there and `--query-gpu` 8 (an
+export on `cpu_linear` none): compiled shaders, not camera data. That made
+the notices' "writes no file except one empty lock file" untrue on the GPU
+path, and the owner chose "Turn the cache off (Recommended)" on 2026-12-07
+("The helper tells the driver not to keep a cache, so the sentence you chose
+is exact. The driver then recompiles on each run; I measure what that costs
+before merging, and the preparation sitting shows it on the headset.",
+[scope](../poc-scope.md#architecture-decisions-2026-11-07)). So the first
+thing the helper does, in every mode and before anything can open the Vulkan
+loader, is set `MESA_SHADER_CACHE_DISABLE=true` (the variable Mesa reads),
+`MESA_GLSL_CACHE_DISABLE=true` (its older name, which Mesa reads only when the
+new one is unset) and `__GL_SHADER_DISK_CACHE=0` (what NVIDIA documents for
+its own driver; not tested here), overwriting any value, in its own
+environment only, never its parent's. On Mesa 25.2's lavapipe the cache then
+writes nothing in any storage format (the default, `MESA_DISK_CACHE_SINGLE_FILE`
+and `MESA_DISK_CACHE_DATABASE`), even with `MESA_SHADER_CACHE_DIR` set. The
+cache's path variables are left alone. Other vendors' own drivers (AMDVLK,
+for one) may keep caches these variables are not known to reach; the Frame's
+driver is not one of them. An implicit Vulkan layer (Steam's Fossilize layer,
+when Steam enables it for a process it starts, for one) could write files of
+its own; that was not looked at, in the cloud or on the Frame. The Frame's
+driver, Turnip, is a Mesa driver, so the same variable applies; what Turnip
+writes has not been looked at on the device, and the preparation sitting is
+where the cost shows there. `tests/test_camera_export.py` runs a `gpu_convert`
+export, an `auto` export that picks the GPU and `--query-gpu` with `HOME` and
+`XDG_CACHE_HOME` pointed at empty temporary directories and the cache
+variables removed, and checks that nothing appears in either, in the working
+directory or in `TMPDIR`, and that the runtime directory holds only the empty
+lock file (nothing for the query); `tests/test_camera_helper_boundaries.py`
+pins the three variables as the first thing in `main()`. Both run the fake
+backend; whether the camera SDK's Client Library, linked into the real helper,
+writes any file has not been looked at. Without the change the first of those
+tests fails at its first run.
+
+The cost: the driver compiles its shader on every run, as it did on a first
+run before. Measured in the cloud on 2026-12-07 (x86_64, 4 vCPU, load
+average below 0.5, fake helper on lavapipe, Mesa 25.2, five runs each, two
+batches; `gpu_convert` export of one frame of camera 0, `export_nv12`): the
+first frame arrived after a median of 58 ms with a warm cache (both batches)
+and 133 and 138 ms with the cache off, the same as a first run with an empty
+cache (132 and 139 ms); the whole run took 63 ms warm and 144 and 146 ms
+off; `--query-gpu` took 53 and 57 ms warm and 76 and 89 ms off. So on this
+machine turning the cache off adds about 65 to 80 ms to the GPU path's open,
+once per run, and about 20 to 30 ms to the query (a review's three further
+batches on 2026-12-07 found 65 to 75 and 19 to 24); nothing per frame changes.
+That says nothing about the Frame beyond the direction: lavapipe compiles
+through LLVM on the CPU, Turnip compiles for the Adreno GPU on the headset's
+CPU cores, and neither the compile time nor how much of the first-frame wait
+it is was measured there. The preparation sitting shows it on the headset.
 
 ## The pipeline source (L5)
 
@@ -839,8 +904,11 @@ constants and the Q16 coefficients against their headers, every pixel of NV12
 and P010 frames in the three encodings against an independent rendering of the
 fake's content, the framing byte for byte, pacing and the dropped counts, every
 end reason, the parent's confirmation, the unread pipe (`consumer_stalled`),
-the refusals, the argument bounds, that no file is written (the
-working directory, `TMPDIR` and the runtime directory are checked), and the
+the refusals, the argument bounds, that no file is written but the one
+empty lock file on the CPU path (the working directory and `TMPDIR` are
+checked empty, the runtime directory holds only the empty lock file) and on
+the GPU path and in `--query-gpu`, where `HOME` and `XDG_CACHE_HOME` stay
+empty as well (the driver's shader cache is off), and the
 GPU path through the same Vulkan import on the fake's memfd buffers with exact
 pixels and byte identity with the CPU path, each import strategy against the
 CPU path byte for byte over NV12 and P010 in the three encodings

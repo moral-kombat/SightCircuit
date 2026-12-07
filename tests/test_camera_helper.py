@@ -260,6 +260,9 @@ class CameraHelperTests(unittest.TestCase):
                                    10 ** 17)
                 self.assertIn("avCam0", err)
                 self.assertIn("no images are read", err)
+                # The one file it writes is named (the owner's answer of 2026-12-06, "Names the lock file").
+                self.assertIn("no images are read; this helper writes no file except one empty lock file; anything you "
+                              "redirect", err)
                 # The metadata probe shows nothing: the watch after it is the rule's 10 s (owner, 2026-11-30).
                 self.assertIn("metadata reading continues until the time bound. Watch passthrough during the run and "
                               "for at least 10 seconds afterwards.\n", err)
@@ -287,7 +290,7 @@ class CameraHelperTests(unittest.TestCase):
         self.assertIn("the reader stays off", err)
         # The connect check shows nothing: the watch after it is the rule's 10 s (owner, 2026-11-30).
         self.assertIn("no frames are read; watch passthrough during the run and for at least 10 seconds afterwards; "
-                      "this helper writes no file.\n", err)
+                      "this helper writes no file except one empty lock file.\n", err)
         self.assertNotIn("30 seconds", err)
 
     # -- terminal outcomes -------------------------------------------------------

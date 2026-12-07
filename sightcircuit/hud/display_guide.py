@@ -25,11 +25,11 @@ The flows of part 1, each one driver under one record:
 Part 2 adds the two flows whose display needs a camera run without display
 beside it, both under one Start (``PAIRED``): ``canary_picture``, step L-D2's
 picture with the camera half's ``canary`` script (the panel alone, then the
-print held in view), and ``alignment_targets``, step B4's targets with its
-``targets`` script. Their questions come after the run; the ``paired`` block
-of the window's report says how the two halves started and ended, with the
-canary's counts (``canary_counts``) or the solver's result in numbers
-(``alignment_summary``) once both have ended.
+real copy of the picture shown to the cameras), and ``alignment_targets``,
+step B4's targets with its ``targets`` script. Their questions come after
+the run; the ``paired`` block of the window's report says how the two halves
+started and ended, with the canary's counts (``canary_counts``) or the
+solver's result in numbers (``alignment_summary``) once both have ended.
 
 Answers belong to a place. Each cue that asks starts a new place with its
 own state, unanswered until the wearer presses; the buttons say which place
@@ -91,7 +91,7 @@ FLOW_QUESTIONS = {
                 ("panel_gone_after_removal", "When you put the headset back on, was the panel blank?", (YES, NO),
                  False)),
     FLOW_CANARY: (("picture_solid", "Was the picture of horses solid, hiding the room behind it?", (YES, NO), False),
-                  ("print_held", "Did you hold the printed picture up when the screen asked?", (YES, NO), False)),
+                  ("print_held", "Did you show the real copy when the screen asked?", (YES, NO), False)),
     FLOW_TARGETS: (("held_in_each_box", "Did you hold the bottle inside each box, filling it from top to bottom?",
                     (YES, NO), False),),
 }
@@ -172,9 +172,9 @@ PLANS = {
                 "Press Stop at any passthrough change, any green input, or if you want to stop."),
     FLOW_CANARY: ("Stay seated. The headset shows a picture of horses over the middle of your view; a camera run "
                   "without display starts once the picture is up.",
-                  "The screen says what to do: first hands down, looking at the picture; then hold the printed copy "
-                  "up. The camera run ends after about 30 seconds and the picture stays until the run ends. Two "
-                  "questions follow the run.",
+                  "The screen says what to do: first hands down, looking at the picture; then show the cameras the "
+                  "real copy of the picture. The camera run ends after about 30 seconds and the picture stays until "
+                  "the run ends. Two questions follow the run.",
                   "Press Stop at any passthrough change, any green input, or if you want to stop. Stop ends both "
                   "runs."),
     FLOW_TARGETS: ("The headset shows a box at five places in turn; a camera run without display starts once the "
@@ -453,7 +453,7 @@ ALIGNMENT_KEYS = ("status", "for_scope_record", "refusals", "staging", "caution"
 def canary_counts(display, camera, label="horse"):
     """Row G8's reading as counts, from the two finished reports: the camera frames acquired while the panel showed
     the picture (between the bridge's first and last presented update, ``picture``), split at the camera half's
-    ``in_view`` mark (the print held up); in each part how many frames had ``label`` among the frame's ``labels``
+    ``in_view`` mark (the real copy shown); in each part how many frames had ``label`` among the frame's ``labels``
     (the detector's whole answer; the listed ``detections`` are cut at 20). ``None`` when either report lacks what the
     join needs, a frame without its ``labels`` list, with labels that are not all names, or whose detector failed
     (``run_detector_failed``) included: such a frame is not a frame without the label. It decides nothing about the row: ``no_label_while_panel_only`` and
@@ -545,7 +545,7 @@ def paired_lines(paired, solution=None):
     canary = paired.get("canary")
     if isinstance(canary, dict):
         lines.append(f"Picture only: {canary['label_frames_panel_only']} of {canary['frames_panel_only']} camera "
-                     f"frames had a {canary['label']}. Print held: {canary['label_frames_print']} of "
+                     f"frames had a {canary['label']}. Real copy shown: {canary['label_frames_print']} of "
                      f"{canary['frames_print']}. Outside the picture's time: {canary['frames_outside_picture']}.")
     if isinstance(paired.get("alignment"), dict):
         lines += alignment_lines(solution)

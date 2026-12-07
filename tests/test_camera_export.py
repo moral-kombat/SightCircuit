@@ -6,11 +6,14 @@ same content independently in Python, with the fixed-point conversion that
 ``tools/camera_ycbcr.hpp`` defines, and compares every delivered pixel. It also
 pins the protocol constants, the packet framing byte for byte, pacing and the
 dropped counts, every end reason the fake can provoke, the refusals, and that
-the mode writes no file. The GPU path runs when a software Vulkan driver
-(lavapipe) is installed and is skipped otherwise; on the runner CI installs it:
-the export through it, each of its import strategies against the CPU path byte
-for byte (``tests/fixtures/camera_gpu_strategy_fixture.cpp``), and the read-only
-``--query-gpu`` mode, whose record's schema is pinned here.
+the mode writes no file but its one empty lock file (on the CPU path, and on
+the GPU path, where the helper turns the driver's shader cache off: nothing
+under ``HOME`` or ``XDG_CACHE_HOME`` either). The GPU path runs when a software
+Vulkan driver (lavapipe) is installed and is skipped otherwise; on the runner
+CI installs it: the export through it, each of its import strategies against
+the CPU path byte for byte (``tests/fixtures/camera_gpu_strategy_fixture.cpp``),
+and the read-only ``--query-gpu`` mode, whose record's schema is pinned here
+and which writes no file either.
 No test touches a camera, the SDK headers or the Client Library.
 """
 import glob
@@ -960,6 +963,9 @@ class CameraExportTests(unittest.TestCase):
             " Watch passthrough during the run and for at least 10 seconds afterwards, 30 seconds on the first run of a "
             "displayed step. Confirmation given by the parent process (--parent-confirmed).") for message in notices), notices)
         self.assertFalse([message for message in notices if "for 30 seconds afterwards" in message])
+        # The one file it writes is named (the owner's answer of 2026-12-06, "Names the lock file").
+        self.assertTrue(any("This helper saves nothing and writes no file except one empty lock file; what the parent "
+                            "does with the images" in message for message in notices), notices)
         self.assertEqual(final["fake_calls"][:3], ["connect", "control_state", "set_reader:true"])
         # Nowhere else: every other mode refuses the flag before any prompt or connect.
         for args in (["--hello", "--parent-confirmed"], ["--probe-frames", 1, "--max-seconds", 2, "--parent-confirmed"],
@@ -1097,7 +1103,7 @@ class CameraExportTests(unittest.TestCase):
                 record = json.loads(result.stdout.decode().splitlines()[0])
                 self.assertEqual(record["reason"], "invalid_arguments")
 
-    def test_the_mode_writes_no_file_anywhere(self):
+    def test_the_mode_writes_no_file_but_its_empty_lock(self):
         code, packets, _ = self.export("export_nv12", "--cameras", "0,1", "--pixel-path", "cpu_linear", max_frames=6)
         self.assertEqual(code, 0)
         self.assertEqual(len(packets), 8)
@@ -1119,6 +1125,54 @@ class CameraExportTests(unittest.TestCase):
         code, out, records = self.finish(process)
         self.assertEqual((code, out), (0, b""))
         self.assertTrue(any(record["event"] == "note" and "--parent-confirmed" in record["message"] for record in records))
+        # The usage line names the one file the helper writes (the owner's answer of 2026-12-06).
+        self.assertTrue(any(record["event"] == "note" and "frame export; writes no file except one empty lock file.\n"
+                            in record["message"] for record in records), records)
+
+    # Variables that would turn the driver's cache off or move it, removed so that only the helper decides.
+    DRIVER_CACHE_VARIABLES = ("MESA_SHADER_CACHE_DISABLE", "MESA_GLSL_CACHE_DISABLE", "MESA_SHADER_CACHE_DIR",
+                              "MESA_GLSL_CACHE_DIR", "__GL_SHADER_DISK_CACHE", "__GL_SHADER_DISK_CACHE_PATH")
+
+    @unittest.skipUnless(software_vulkan_present(), "a software Vulkan driver (lavapipe) is required")
+    def test_the_gpu_path_and_the_query_write_no_file_but_the_lock(self):
+        """The owner's answer of 2026-12-07, "Turn the cache off (Recommended)": the driver keeps no shader cache.
+
+        Without it, a Mesa driver writes compiled shaders under $XDG_CACHE_HOME (else ~/.cache)/mesa_shader_cache
+        whenever the GPU path opens or the query asks it (lavapipe: 11 and 8 files). Every run here starts with
+        an empty HOME and an empty XDG_CACHE_HOME, and nothing may appear in either, in the working directory or
+        in TMPDIR; the runtime directory holds only the empty lock file (and nothing for the query).
+        """
+        home, cache = tempfile.TemporaryDirectory(), tempfile.TemporaryDirectory()
+        for directory in (home, cache):
+            self.addCleanup(directory.cleanup)
+        env = {key: value for key, value in self.env.items() if key not in self.DRIVER_CACHE_VARIABLES}
+        # The other XDG base directories point at the empty HOME too, so that "nothing anywhere" is literal.
+        env.update(HOME=home.name, XDG_CACHE_HOME=cache.name, XDG_CONFIG_HOME=home.name, XDG_DATA_HOME=home.name,
+                   XDG_STATE_HOME=home.name)
+
+        def left_behind():
+            return {name: sorted(os.path.relpath(os.path.join(root, entry), directory.name)
+                                 for root, dirs, files in os.walk(directory.name) for entry in dirs + files)
+                    for name, directory in (("HOME", home), ("XDG_CACHE_HOME", cache), ("cwd", self.cwd),
+                                            ("TMPDIR", self.tmp))}
+
+        nothing = {"HOME": [], "XDG_CACHE_HOME": [], "cwd": [], "TMPDIR": []}
+        code, record = self.query_gpu(env=env)  # first: it also checks that the runtime directory stays empty
+        self.assertEqual((code, record["opened"]), (0, True))
+        self.assertEqual(left_behind(), nothing)
+        code, packets, records = self.export("export_nv12", "--cameras", "0,1", "--pixel-path", "gpu_convert",
+                                             max_frames=2, env=env)
+        self.assertEqual(code, 0, self.run_summary(records))
+        self.assertEqual(self.final(records)["pixel_path"], "gpu_convert")
+        self.assertEqual(len(packets), 4)  # the ready, two frames and the end
+        self.assertEqual(left_behind(), nothing)
+        self.assertEqual(os.listdir(self.runtime.name), ["sightcircuit-camera-helper.lock"])
+        self.assertEqual((Path(self.runtime.name) / "sightcircuit-camera-helper.lock").stat().st_size, 0)
+        # auto picks the GPU path for the fake's tiled (UBWC) buffer, wherever the driver then stops it.
+        _, _, records = self.export("export_ubwc", "--cameras", "0", "--pixel-path", "auto", max_frames=1, env=env)
+        self.assertEqual(self.final(records)["pixel_path"], "gpu_convert", self.run_summary(records))
+        self.assertEqual(left_behind(), nothing)
+        self.assertEqual(os.listdir(self.runtime.name), ["sightcircuit-camera-helper.lock"])
 
     def test_a_long_run_keeps_the_final_record_within_its_line_bound(self):
         """At camera rate the fake's call log grows two entries a set; the final record must still fit 8 KiB."""

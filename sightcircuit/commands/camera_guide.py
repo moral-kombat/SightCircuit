@@ -72,7 +72,7 @@ instruction for the whole run, the target held inside the box the headset shows,
 when the box moves (``camera_hud --synthetic-targets``, run beside it); the report's per-frame target records
 and acquire times are what ``camera_hud --solve-alignment`` joins with the display's report. ``canary`` (item L21): the
 panel's picture of horses alone for about 14 seconds, the wearer's hands down,
-then its printed copy held in view for about 10 seconds; ``camera_hud``'s
+then its real copy shown to the cameras for about 10 seconds; ``camera_hud``'s
 headset window runs it beside ``--synthetic-picture`` under one Start
 (item L20, part 2). ``--region`` and
 ``--rotation`` give the other scripts one fixed region (``sightcircuit.camera.region``).
@@ -1516,8 +1516,8 @@ def build_parser():
                              "no click; scan: the target held still straight ahead while a fixed schedule of regions "
                              "and rotations of the image is tried, no click; targets: the target held so that it "
                              "fills the box the headset shows (camera_hud --synthetic-targets), no click; canary: the "
-                             "panel's picture alone, then its print held in view (camera_hud --synthetic-picture, "
-                             "item L21), no click")
+                             "panel's picture alone, then its real copy shown to the cameras "
+                             "(camera_hud --synthetic-picture, item L21), no click")
     parser.add_argument("--region", metavar="X0,Y0,X1,Y1",
                         help="removal, positions and targets: look only at this rectangle of the frame, given as fractions "
                              "(origin top left), cropped before the resize; boxes are reported over the whole frame")

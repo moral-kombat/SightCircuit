@@ -172,13 +172,14 @@ def targets_steps(max_seconds):
 
 TARGETS_STEPS = targets_steps(30)
 # The canary's camera side (items L21 and L20 part 2, step L-D2): the headset shows the public picture of horses
-# (``camera_hud --synthetic-picture``, in the same window); first the panel alone, the wearer's hands down, then a
-# printed copy of the same picture held in view, near enough that it covers the headset's picture, for the run's last
-# ten seconds (row G8's positive control). The panel-alone span is marked ``out_of_view`` (no print in view) when the
-# reader is ready, the print ``in_view``; a 30 s run whose reader is ready within 4 s fits both (14 s and 10 s).
-CANARY_PANEL_TEXT = "Keep your hands down and look straight ahead at the picture. Do not hold up the print yet"
-CANARY_PRINT_TEXT = ("Now hold the printed picture in front of you, near enough that it covers the picture in the "
-                     "headset, and keep it there")
+# (``camera_hud --synthetic-picture``, in the same window); first the panel alone, the wearer's hands down, then the
+# real copy of the same picture (a print or a screen) shown to the cameras straight ahead, for the run's last ten
+# seconds (row G8's positive control). The words name no kind of copy (the owner's answer of 2026-12-06, "Yes, neutral
+# words (Recommended)"); the report keys keep their names (``frames_print`` and the rest). The panel-alone span is
+# marked ``out_of_view`` (no real copy in view) when the reader is ready, the real copy ``in_view``; a 30 s run whose
+# reader is ready within 4 s fits both (14 s and 10 s).
+CANARY_PANEL_TEXT = "Keep your hands down and look straight ahead at the picture. Do not show the real copy yet"
+CANARY_PRINT_TEXT = "Now show the cameras the real copy of the picture, straight ahead of you, and keep it there"
 CANARY_STEPS = (
     Step("out_of_view", CANARY_PANEL_TEXT, "out_of_view", ADVANCE_CLOCK, 14000, 1000, "", CANARY_PANEL_TEXT),
     Step("in_view", CANARY_PRINT_TEXT, "centre", ADVANCE_CLOCK, 10000, 6000, "", CANARY_PRINT_TEXT),
@@ -218,8 +219,8 @@ PLANS = {
     SCRIPT_CANARY: (
         "This run takes about 30 seconds. No click is needed after Start.",
         "The headset shows a picture of horses. First keep your hands down and look at it, about 14 seconds.",
-        "When the screen says so, hold the printed copy of the picture in front of you, near enough that it covers "
-        "the picture in the headset, for about 10 seconds. Keep the headset on."),
+        "When the screen says so, show the cameras the real copy of the picture, straight ahead of you, for about 10 "
+        "seconds. Keep the headset on."),
 }
 START_REMINDERS = {
     SCRIPT_REMOVAL: "Hold the {target} about half a metre in front of you, and keep holding it when you click Start.",
@@ -227,7 +228,7 @@ START_REMINDERS = {
     SCRIPT_SCAN: "Hold the {target} upright, straight ahead of you, about half a metre away, and keep it there when "
                  "you click Start.",
     SCRIPT_TARGETS: "Have the {target} in your hand when you click Start, ready to hold it inside the box.",
-    SCRIPT_CANARY: "Have the printed picture beside you, face down, when you click Start.",
+    SCRIPT_CANARY: "Keep the real copy of the picture out of the cameras' view when you click Start.",
 }
 
 
