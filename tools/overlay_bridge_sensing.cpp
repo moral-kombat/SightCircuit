@@ -257,8 +257,8 @@ bool read_exact(std::uint8_t* data, std::size_t size, bool eof_allowed, Overlay&
         overlay.events();
         if (Clock::now() >= deadline) throw std::runtime_error("stdin_timeout");
         pollfd input{STDIN_FILENO,POLLIN,0};
-        // A withdrawal awaiting its settling is looked at every 2 ms, so its times are recorded finely; input is
-        // read as before in between, and nothing waits on it.
+        // A withdrawal awaiting its settling is looked at every 10 ms (kWithdrawalPollMs), so its times are
+        // recorded finely; input is read as before in between, and nothing waits on it.
         const auto available = overlay.withdrawal_pending ? poll(&input,1,kWithdrawalPollMs) : poll(&input,1,20);
         if (available < 0) {
             if (errno == EINTR) continue;
@@ -294,7 +294,7 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
     // visible, ends the run once the line is written, and cleanup then retires the overlay.
     // A withdrawal whose hide returned OK waits here, with its line, until it settles (or the bound passes, or the
     // next frame is presented): the frame_expired line is written then, with the instant reading and what settled
-    // it. Input keeps being read meanwhile; a frame arriving is presented as after a completed hide.
+    // it. Input keeps being read meanwhile; a frame arriving is shown once the hide is answered or the bound nears.
     ExpiryRecord pending_record;
     Withdrawal pending;
     const auto conclude = [&](bool superseded) {
@@ -369,6 +369,35 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
             throw std::runtime_error(refusal);
         std::vector<std::uint8_t> payload(size);
         if (size) read_exact(payload.data(),size,false,overlay,expire);
+        // No show over a hide still unanswered (a take-down, a no-image hide, a withdrawal): a frame on a panel
+        // set visible, or a show request with an image, first awaits that hide's answer, at most the bound, and the
+        // deadlines are judged again after the wait, so nothing is shown past its deadline after the wait. A pending
+        // withdrawal's wait ends 25 ms before its own bound, more than a look was seen to run late on a loaded host
+        // (up to 7 ms): a frame arriving within that bound still ends it as superseded when its hide is unanswered,
+        // as before. The tile up keeps its deadline during the wait, a signal ends it, and a hide still unanswered
+        // when a wait reaches its limit is marked waited out and not waited for again: the record fails closed on it
+        // as before.
+        const auto shows = [&] {
+            if (validate || kind == contract::kOpcodeStop || kind == contract::kOpcodeSettings) return false;
+            if (kind != contract::kOpcodeVisibility) return overlay.config.visible;
+            return read_u32(payload.data()+contract::kVisibilityVisibleOffset) == 1 && overlay.has_image;
+        };
+        if (shows() && overlay.hide_outstanding()) {
+            const auto until = monotonic_ns() + contract::kVisibilityEventBoundNs;
+            for (;;) {
+                overlay.read_visible();  // The reading first, then the events, as settle_withdrawal looks.
+                overlay.poll_overlay_events_quietly();  // events() still reports them.
+                if (!overlay.hide_outstanding()) break;
+                if (stopping) throw Stopped{};  // A signal is not held back by the wait, and nothing is shown after it.
+                const auto limit = overlay.withdrawal_pending ? std::min<std::uint64_t>(until,
+                    pending.hide_returned_ns + contract::kVisibilityEventBoundNs - 25000000ULL) : until;
+                if (monotonic_ns() >= limit) { overlay.hides_waited_out(); break; }
+                expire();  // The tile up keeps its own deadline while the show waits: its hide is never held back.
+                if (!shows()) break;  // Its expiry took the picture away: no show follows, nothing to wait for.
+                // 1 ms, not kWithdrawalPollMs: a show waits behind it.
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        }
         expire();
         if (kind == contract::kOpcodeStop) break;
         if (kind == contract::kOpcodeSettings) {

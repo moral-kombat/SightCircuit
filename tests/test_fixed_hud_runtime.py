@@ -318,9 +318,10 @@ class FixedHudRuntimeTests(unittest.TestCase):
                 self.assertEqual((code, report["expired_frames"]), (0, 1))
                 self.assert_retired(run, report)
 
-    def test_a_frame_arriving_while_a_hide_settles_is_presented_at_once_and_ends_the_wait(self):
-        # The hide takes effect 300 ms late; a new frame 50 ms after the expiry is shown as after a completed hide,
-        # not after the wait, and the old tile's line says its pixels were replaced before anything settled.
+    def test_a_frame_arriving_while_a_hide_settles_ends_the_wait_and_is_shown_by_the_bound(self):
+        # The hide takes effect 300 ms late; a new frame 50 ms after the expiry ends the withdrawal's wait (its line
+        # says its pixels were replaced before anything settled), and is shown once that hide is answered or, as
+        # here, the 250 ms bound has passed: never a show over a hide still unanswered within the bound.
         run = Run(self, FAKE_VR_HIDE_LAG_MS="300")
         run.send(tile(1, time.monotonic_ns(), 200 * MS, mark=1))
         run.wait("frame_submitted")
@@ -333,12 +334,227 @@ class FixedHudRuntimeTests(unittest.TestCase):
         self.assertEqual((expired["frame_id"], expired["withdrawal_settled"], expired["settled_by"]),
                          (1, False, "next_frame"))
         self.assertEqual(presented["frame_id"], 2)
-        self.assertLess(presented["presented_ns"] - sent, 100 * MS)
+        self.assertLess(presented["presented_ns"] - sent, 250 * MS + MARGIN_NS)
+        # Its show waited out the withdrawal's bound (less the 25 ms in which a frame still supersedes the wait).
+        shows = [call for call in run.calls("ShowOverlay") if call["start_ns"] > expired["hide_returned_ns"]]
+        self.assertGreaterEqual(shows[0]["start_ns"] - expired["hide_returned_ns"], 225 * MS)
         self.assertLess(run.line_received_ns(expired), run.line_received_ns(presented))  # The lines stay in order.
         # The retirement's own hide also takes effect 300 ms late, past the 250 ms bound: unconfirmed, so the
         # cleanup is not called clean (L23 native review, finding 2), though every step still ran, paced.
         self.assertEqual(code, 1)
         self.assert_paced(fake_vrclient.calls(run.log), report, confirmed=False)
+
+    # The runtime models of a hide that a show follows before the hide has taken effect (the fake's knobs): the
+    # show cancels the hide still due, with an event for every call (the fake's default), or events only on a
+    # change (the header's literal reading), or hidden events only on a change; every hide answered in call order
+    # before the show; the hidden event first and the reading 650 ms later; events 30 ms late, in order; every call
+    # applied in order, nothing cancelled.
+    OVERTAKE_MODELS = (("cancel", {}), ("cancel_events_on_change", {"FAKE_VR_EVENTS_ON_CHANGE_ONLY": "1"}),
+                       ("cancel_hidden_on_change", {"FAKE_VR_HIDDEN_ON_CHANGE_ONLY": "1"}),
+                       ("hides_answered_first", {"FAKE_VR_SHOW_FLUSHES_HIDES": "1"}),
+                       ("hidden_event_first", {"FAKE_VR_HIDE_EVENT_ONLY": "650"}),
+                       ("late_events", {"FAKE_VR_EVENT_DELAY_MS": "30"}))
+
+    def assert_clean_and_confirmed(self, run, code, report):
+        self.assertEqual((code, report["status"], report.get("cleanup_failure_reason"),
+                          report["retirement_hide_confirmed"]), (0, "closed", None, True), report)
+        self.assert_retired(run, report)
+        self.assertIn(report["retirement_times"]["hide_confirmed_by"], ("api_reading", "hidden_event"))
+
+    def test_a_show_right_after_a_take_down_never_leaves_the_retirements_hide_unconfirmed(self):
+        # A take-down, then the next frame and a show request at once, while the take-down's hide is still to take
+        # effect (10 ms late, as the Frame showed in E110): the show waits for that hide's answer, so no runtime
+        # can drop the hide unanswered, and the retirement's own hide is confirmed by its own answer.
+        for name, model in self.OVERTAKE_MODELS + (("ordered", {"FAKE_VR_ORDERED_LAG_MS": "10"}),):
+            with self.subTest(model=name):
+                lag = {} if "FAKE_VR_ORDERED_LAG_MS" in model else {"FAKE_VR_HIDE_LAG_MS": "10"}
+                run = Run(self, **lag, **model)
+                run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
+                run.wait("frame_presented")
+                run.send(visibility_packet(1, False))
+                run.wait("hide_returned")
+                run.send(tile(2, time.monotonic_ns(), 900 * MS, mark=2) + visibility_packet(2, True))
+                shown = run.wait("show_returned")
+                code, report = run.finish()
+                self.assertEqual(shown["call"], "ShowOverlay")
+                calls = run.calls("ShowOverlay", "HideOverlay")
+                self.assertEqual([call["call"] for call in calls][-3:], ["HideOverlay", "ShowOverlay", "HideOverlay"])
+                self.assert_clean_and_confirmed(run, code, report)
+
+    def test_a_frame_right_after_an_expirys_hide_never_leaves_the_retirements_hide_unconfirmed(self):
+        # A shown tile expires and its withdrawal's hide takes effect 60 ms late; the next frame arrives 25 ms after
+        # the deadline, inside that lag: it waits for the hide's answer, which settles the withdrawal, and is then
+        # shown, so the record of outstanding calls never keeps a hide that nothing will answer (no
+        # overlay_visible_after_hide later, and the retirement confirmed).
+        for name, model in self.OVERTAKE_MODELS:
+            with self.subTest(model=name):
+                run = Run(self, FAKE_VR_HIDE_LAG_MS="60", **model)
+                start = time.monotonic_ns()
+                run.send(tile(1, start, 200 * MS, mark=1))
+                run.wait("frame_presented")
+                time.sleep(max(0, start + 225 * MS - time.monotonic_ns()) / 1e9)
+                run.send(tile(2, time.monotonic_ns(), 200 * MS, mark=2))
+                expired = run.wait("frame_expired")
+                run.wait("frame_presented", 2)
+                time.sleep(0.5)  # the second tile expires, and nothing presents over its withdrawal: it must settle
+                code, report = run.finish()
+                self.assert_clean_and_confirmed(run, code, report)
+                self.assertEqual((expired["frame_id"], expired["withdrawal_settled"]), (1, True))
+                self.assertIn(expired["settled_by"], ("api_reading", "hidden_event"))
+                self.assertEqual(run.named("frame_expired")[1]["withdrawal_settled"], True)
+
+    def test_a_show_that_waited_for_a_hide_never_shows_a_tile_past_its_deadline(self):
+        # A take-down, then a frame with 30 ms to live and a show request at once, while the take-down's hide takes
+        # effect 60 ms late: the show waits for that hide, the deadline passes meanwhile, and the tile is withdrawn,
+        # not shown: no ShowOverlay starts at or after the tile's deadline, and the run ends clean. (A show made
+        # just before ShowOverlay, after the deadlines were judged, would show it about 30 ms late. The test guards the
+        # wait's place before the deadlines are judged; the bridge before L28 fails it only on the main defect.)
+        run = Run(self, FAKE_VR_HIDE_LAG_MS="60")
+        run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
+        run.wait("frame_presented")
+        run.send(visibility_packet(1, False))
+        run.wait("hide_returned")
+        observed = time.monotonic_ns()
+        run.send(tile(2, observed, 30 * MS, mark=2) + visibility_packet(2, True))
+        self.assertEqual(run.wait("frame_presented", 2)["frame_id"], 2)  # Its pixels are up, on a hidden panel.
+        run.wait("show_returned")
+        time.sleep(0.3)
+        code, report = run.finish()
+        late_shows = [call for call in run.calls("ShowOverlay") if call["start_ns"] >= observed + 30 * MS]
+        self.assertEqual(late_shows, [])
+        self.assert_clean_and_confirmed(run, code, report)
+
+    def test_a_hide_never_answered_still_ends_the_run_unclean_and_the_show_waits_only_the_bound(self):
+        # The overlay never answers hidden: the show after the take-down waits the 250 ms bound, no longer, and is
+        # made; the retirement's hide is still unconfirmed, the run ends unclean, every step still ran, paced.
+        run = Run(self, FAKE_VR_STICKY_VISIBLE="1")
+        run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
+        run.wait("frame_presented")
+        run.send(visibility_packet(1, False))
+        run.wait("hide_returned")
+        sent = time.monotonic_ns()
+        run.send(visibility_packet(2, True))
+        shown = run.wait("show_returned")
+        code, report = run.finish()
+        waited = shown["returned_ns"] - sent  # The wait comes before the request's lines.
+        self.assertGreaterEqual(waited, 250 * MS)
+        self.assertLess(waited, 250 * MS + MARGIN_NS)
+        self.assertEqual((code, report["status"], report["cleanup_failure_reason"]),
+                         (1, "cleanup_failure", "retirement_hide_unconfirmed"), report)
+        self.assert_paced(fake_vrclient.calls(run.log), report, confirmed=False)
+
+    def test_a_hide_waited_out_once_holds_no_later_show(self):
+        # The overlay never answers hidden: the show after the take-down waits the bound once and is made. That hide
+        # is marked waited out and not waited for again: the next two frames are shown at once, not each after
+        # another 250 ms wait (on the first version of the wait, frame 2 was refused expired_on_arrival).
+        run = Run(self, FAKE_VR_STICKY_VISIBLE="1")
+        run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
+        run.wait("frame_presented")
+        run.send(visibility_packet(1, False))
+        run.wait("hide_returned")
+        run.send(visibility_packet(2, True))
+        run.wait("show_returned")
+        start = time.monotonic_ns()
+        run.send(tile(2, start, 100 * MS, mark=2))
+        second = run.wait("frame_presented", 2)
+        time.sleep(max(0, start + 90 * MS - time.monotonic_ns()) / 1e9)
+        sent = time.monotonic_ns()
+        run.send(tile(3, sent, 900 * MS, mark=3))
+        presented = run.wait("frame_presented", 3)
+        run.finish()
+        self.assertLess(second["presented_ns"] - start, MARGIN_NS)
+        self.assertLess(presented["presented_ns"] - sent, MARGIN_NS)
+
+    def test_after_a_hide_unanswered_past_the_bound_frames_are_shown_at_once_and_no_tile_outlives_its_deadline(self):
+        # The take-down's hide takes effect 300 ms late and the show request after it waits the 250 ms bound and is
+        # then made, so the runtime drops that hide and the record keeps it for good. No later packet waits for it
+        # again: a frame sent 150 ms before the shown tile's deadline replaces it before that deadline, every later
+        # frame is presented at once, and the run still ends unconfirmed, as before.
+        run = Run(self, FAKE_VR_HIDE_LAG_MS="300")
+        start = time.monotonic_ns()
+        run.send(tile(1, start, 600 * MS, mark=1))
+        run.wait("frame_presented")
+        run.send(visibility_packet(1, False))
+        run.wait("hide_returned")
+        time.sleep(0.02)
+        run.send(visibility_packet(2, True))
+        self.assertEqual(run.wait("show_returned")["call"], "ShowOverlay")
+        time.sleep(max(0, start + 450 * MS - time.monotonic_ns()) / 1e9)
+        sent = []
+        for frame_id in range(2, 6):
+            sent.append(time.monotonic_ns())
+            run.send(tile(frame_id, sent[-1], 900 * MS, mark=frame_id))
+            time.sleep(0.06)
+        presented = [run.wait("frame_presented", count) for count in range(2, 6)]
+        code, report = run.finish()
+        replacing = [call for call in run.calls("SetOverlayRaw", "HideOverlay") if call["start_ns"] > sent[0]][0]
+        self.assertLess(replacing["start_ns"], start + 600 * MS)
+        for at, line in zip(sent, presented):
+            self.assertLess(line["presented_ns"] - at, MARGIN_NS)
+        self.assertEqual((code, report["cleanup_failure_reason"]), (1, "retirement_hide_unconfirmed"), report)
+
+    def test_a_signal_during_a_shows_wait_ends_the_run_with_no_show_after_it(self):
+        # A take-down whose hide takes effect 200 ms late, then a show request: while the show waits, SIGTERM comes.
+        # The run ends at once, as a signal does at any other time, and no ShowOverlay is called after it.
+        run = Run(self, FAKE_VR_HIDE_LAG_MS="200")
+        run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
+        run.wait("frame_presented")
+        run.send(visibility_packet(1, False))
+        run.wait("hide_returned")
+        run.send(visibility_packet(2, True))
+        time.sleep(0.02)
+        signalled = time.monotonic_ns()
+        run.process.send_signal(signal.SIGTERM)
+        code, report = run.finish(stop=False)
+        self.assertEqual([call for call in run.calls("ShowOverlay") if call["start_ns"] > signalled], [])
+        self.assertLess(report["retirement_times"]["hide_called_ns"] - signalled, POLL_NS + MARGIN_NS)
+
+    def test_a_tile_whose_deadline_passes_while_a_show_waits_is_withdrawn_at_its_deadline(self):
+        # A take-down whose hide takes effect 300 ms late, then a show request at once: while the show waits, the
+        # hidden tile's deadline passes. Its withdrawal is called at the deadline, not when the wait ends, and the
+        # show request then finds no picture: no ShowOverlay.
+        run = Run(self, FAKE_VR_HIDE_LAG_MS="300")
+        start = time.monotonic_ns()
+        run.send(tile(1, start, 100 * MS, mark=1))
+        run.wait("frame_presented")
+        run.send(visibility_packet(1, False))
+        run.wait("hide_returned")
+        run.send(visibility_packet(2, True))
+        expired = run.wait("frame_expired")
+        shown = run.wait("show_returned")
+        run.finish()
+        self.assertLess(expired["observed_ns"] - expired["deadline_ns"], 50 * MS)
+        self.assertEqual((shown["call"], shown.get("reason")), ("HideOverlay", "no_image"))
+        self.assertEqual([c for c in run.calls("ShowOverlay") if c["start_ns"] > expired["deadline_ns"]], [])
+
+    def test_a_frame_on_a_panel_set_hidden_is_uploaded_without_waiting_for_the_take_downs_hide(self):
+        # A take-down whose hide takes effect 200 ms late, then the next frame and a show request at once: the
+        # frame comes first, on a panel set hidden, so its upload does not wait for that hide; the show does.
+        run = Run(self, FAKE_VR_HIDE_LAG_MS="200")
+        run.send(tile(1, time.monotonic_ns(), 900 * MS, mark=1))
+        run.wait("frame_presented")
+        run.send(visibility_packet(1, False))
+        run.wait("hide_returned")
+        run.send(tile(2, time.monotonic_ns(), 900 * MS, mark=2) + visibility_packet(2, True))
+        shown = run.wait("show_returned")
+        run.finish()
+        self.assertEqual(shown["call"], "ShowOverlay")
+        self.assertLess(run.calls("SetOverlayRaw")[-1]["start_ns"] - run.calls("HideOverlay")[1]["end_ns"], 100 * MS)
+
+    def test_a_stale_answer_after_a_later_hide_never_settles_it(self):
+        # Every call takes effect 400 ms after it returns, in order: tile 2 waits for tile 1's hide only until 25 ms
+        # before its bound, so tile 1's hide takes effect after tile 2's own hide was called. That answer belongs to
+        # tile 1 and must not settle tile 2's withdrawal, whose own answer comes after its bound (L23, finding 1).
+        run = Run(self, FAKE_VR_ORDERED_LAG_MS="400")
+        run.send(tile(1, time.monotonic_ns(), 100 * MS, mark=1))
+        time.sleep(0.12)
+        run.send(tile(2, time.monotonic_ns(), 300 * MS, mark=2))
+        second = run.wait("frame_expired", 2)
+        code, report = run.finish()
+        self.assertEqual((second["frame_id"], second["withdrawal_settled"], second["settled_by"],
+                          second["api_hidden_after_hide_ms"], second["hidden_event_after_hide_ms"]),
+                         (2, False, None, None, None), second)
+        self.assertEqual((code, report["status"]), (1, "error"), report)
 
     def assert_paced(self, calls, report, confirmed=True):
         """The paced retirement: hide, its confirmation, 250 ms, clear, 250 ms, destroy, 250 ms, shutdown."""
@@ -444,15 +660,17 @@ class FixedHudRuntimeTests(unittest.TestCase):
                     self.assertGreaterEqual(expired[name], 130, name)
             self.assertEqual(code, 0, report)
         with self.subTest(case="two_withdrawals"):
-            # The first tile's hidden event arrives after the second tile's hide: it belongs to the first and must
+            # The second tile arrives while the first tile's hide is still to take effect (180 ms after it returns):
+            # it is shown only after that hide's answer, which settles the first withdrawal, and that answer must
             # not settle the second, whose own hide takes effect 180 ms after it returns.
             run = Run(self, FAKE_VR_ORDERED_LAG_MS="180")
             run.send(tile(1, time.monotonic_ns(), 100 * MS, mark=1))
             time.sleep(0.12)  # Tile 1's hide was called; its effect and event are 180 ms away.
-            run.send(tile(2, time.monotonic_ns(), 50 * MS, mark=2))
+            run.send(tile(2, time.monotonic_ns(), 400 * MS, mark=2))
             first, second = run.wait("frame_expired"), run.wait("frame_expired", 2)
             code, report = run.finish()
-            self.assertEqual((first["frame_id"], first["settled_by"]), (1, "next_frame"), first)
+            self.assertEqual((first["frame_id"], first["withdrawal_settled"]), (1, True), first)
+            self.assertLess(run.line_received_ns(first), run.line_received_ns(run.wait("frame_presented", 2)))
             self.assertEqual((second["frame_id"], second["withdrawal_settled"]), (2, True), second)
             self.assertIn(second["settled_by"], ("api_reading", "hidden_event"))
             for name in ("api_hidden_after_hide_ms", "hidden_event_after_hide_ms"):

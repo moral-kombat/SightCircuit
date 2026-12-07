@@ -15,6 +15,7 @@
 #include "hud_contract.hpp"
 #include "overlay_frame.hpp"
 #include "overlay_lifecycle.hpp"
+#include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
@@ -126,11 +127,15 @@ public:
     bool overlay_shown_event_seen = false, overlay_hidden_event_seen = false;
     // What the runtime has answered, so that a reading or an event is counted only for the call it belongs to (L23
     // native review). Every show and hide is outstanding, in call order, until answered: a true reading answers
-    // the shows at the front, a false reading the hides at the front, an event the first outstanding call of its
-    // kind (a call before it that had no event of its own is taken as passed). A reading that answers a call
-    // leaves that call's event still to come: it is owed, and consumed when it arrives, never counted for a later
-    // call. known_visible is the last answered state. The latest hide's own answers, by reading and by event,
-    // are kept with their times; the other one is still recorded after the first while nothing is outstanding.
+    // the shows at the front, a false reading the hides at the front, an event the calls of its kind at the front
+    // only when the front is of its kind (otherwise it answers no call: nothing is taken as passed). So a hide that
+    // nothing answers stays at the front for good, and the stream never calls a show over a hide still unanswered
+    // (the stream's wait, overlay_bridge_sensing.cpp) before the wait's limit: one still unanswered when a wait
+    // reaches its limit is marked waited out (hides_waited_out_through) and not waited for again; a runtime may
+    // drop a hide that a show overtakes. A reading that answers a call leaves that call's event still to come: it
+    // is owed, and consumed when it arrives, never counted for a later call. known_visible is the last answered
+    // state. The latest hide's own answers, by reading and by event, are kept with their times; the other one is
+    // still recorded after the first while nothing is outstanding.
     struct Call { bool show; std::uint64_t seq; };
     std::deque<Call> outstanding;
     std::uint64_t next_call_seq = 1, latest_hide_seq = 0, latest_hide_api_ns = 0, latest_hide_event_ns = 0;
@@ -144,6 +149,17 @@ public:
     bool readings_caught_up = true;
     unsigned owed_shown_events = 0, owed_hidden_events = 0;
     bool nothing_outstanding_and_hidden() const noexcept { return outstanding.empty() && !known_visible; }
+    // A hide still outstanding that no show's wait has yet reached its limit for. One that has (unanswered at the
+    // limit, and the show then made over it) is not waited for again: the record already fails closed on it, and
+    // waiting before every later show would only hold frames, stops and take-downs back.
+    std::uint64_t hides_waited_out_through = 0;
+    bool hide_outstanding() const noexcept {
+        for (const auto& call : outstanding) if (!call.show && call.seq > hides_waited_out_through) return true;
+        return false;
+    }
+    void hides_waited_out() noexcept {
+        for (const auto& call : outstanding) if (!call.show) hides_waited_out_through = std::max(hides_waited_out_through, call.seq);
+    }
     std::vector<vr::VREvent_t> deferred_events;  // Read for the bookkeeping, before events() reports them.
     bool withdrawal_pending = false;    // The input loop polls faster while a withdrawal awaits its settling.
     std::uint64_t calibration_show_deadline_ns = 0;

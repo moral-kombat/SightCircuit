@@ -74,6 +74,10 @@ call started 0.4 ms after the end. With every upload stalled 600 ms it was
 written 247 to 584 ms after the end and the bridge's hide returned 847 to
 1,184 ms after it (two runs on this host, not a Frame measurement). The
 report's `end` block carries both times so a device run measures them.
+When the bridge is waiting, before a show, for an earlier hide's answer,
+the end's hide is read only when that wait ends: up to the earlier hide's
+lag, at most 250 ms for each wait it is queued behind
+([overlay reference](overlay.md#expiry), row L28).
 
 **It reads** the ready line (which must announce observed frames, and
 `fixed_hud` exactly when real output was started), the first-frame line
