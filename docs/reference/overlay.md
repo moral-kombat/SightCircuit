@@ -312,17 +312,71 @@ what the bridge would; `ObservedFrameClient` (L8) is its only sender.
   (250 ms) after the hide returned. That is the bound the visibility path
   already gives the hidden event, and the allowance row G9 gives the hide
   after the deadline; no Frame measurement of the delay exists yet, and the
-  first run's lines will give one. The input loop looks every 10 ms while it
-  waits and keeps reading. A frame that arrives meanwhile is presented at
-  once, as after a completed hide, and ends the wait (`settled_by`
-  `next_frame`). That value can also mean the next frame was uploaded but
-  expired before it was shown. Both readings are watched for the whole
-  bound, so one run records each.
+  first run's lines will give one. The input loop looks every 10 ms while
+  it waits and keeps reading, except while a frame waits for the hide's
+  answer (below). A frame that arrives meanwhile is not shown over the
+  hide still unanswered: the bridge first awaits that hide's answer, until
+  25 ms before the withdrawal's bound, so the withdrawal usually settles
+  by its own answer. Only when the hide is still unanswered then does the
+  frame end the wait (`settled_by` `next_frame`) and get shown; if the
+  bridge's look at that point comes more than 25 ms late, the bound passes
+  first and the run ends `overlay_visible_after_hide`, as for any
+  withdrawal still unsettled at its bound. `next_frame` can also mean the
+  next frame was uploaded but expired before it was shown. Both readings
+  are watched for the whole bound, so one run records each.
+- **No show over a hide still unanswered.** Before any packet that leads
+  to a `ShowOverlay` (a frame while the panel is wanted visible, or a show
+  request with a picture; never in validation, which calls nothing, nor
+  for a settings packet, which the fixed HUD refuses), the bridge awaits
+  the answer of every hide it called that is still outstanding: a
+  take-down, a no-image hide, a withdrawal. It looks every 1 ms, in one
+  wait of at most `kVisibilityEventBoundNs` (250 ms), or until 25 ms
+  before a pending withdrawal's bound if that is earlier. At each look it
+  also withdraws a shown tile whose deadline has passed and ends the run
+  on a signal, with no show after it. The deadlines are judged again when
+  the wait ends. So a show that follows a hide is made after that hide's
+  answer, or after the bound, and a frame whose life ends during the wait
+  is refused (`expired_on_arrival`) or withdrawn, never shown late. No
+  hide the bridge decides on waits for an answer. Input is not read while
+  a show waits, so a take-down, a stop packet, the client's final hide or
+  a settings packet that arrives then is acted on when the wait ends:
+  after the earlier hide's answer, within about 10 ms on the Frame (an
+  upper bound: the bridge's next look, [E110](../evidence/e110.md),
+  [E112](../evidence/e112.md)), and at most 250 ms for each wait it is
+  queued behind when that hide stays unanswered (on the fake runtime about
+  180 ms with a 200 ms hide lag and about 231 ms with a hide never
+  answered, the packet sent 20 ms into the wait). Packets that each lead
+  to a show wait one after another: on the fake runtime a take-down queued
+  behind a show request and a frame that each waited for a hide never
+  answered was acted on about 425 ms after it was sent, and with
+  take-downs and show requests alternating every 5 ms at a 60 ms hide lag
+  packets were held up to about 830 ms. A signal ends the wait at once
+  (within about 2 ms on the fake runtime). The overlay's quit, closed and
+  image-failed events polled during the wait are acted on when it ends. A
+  take-down's hidden event polled during the wait is not reported as
+  `overlay_hidden`: the show request then reports the take-down
+  `visibility_event_missing`, as before the change. The reason for the
+  wait: the OpenVR header promises no event for a hide that a show
+  overtakes before it takes effect, and the fake runtime drops such a hide
+  unanswered; the record below would then keep that hide at its front for
+  good and never credit a later hide, and the run would end unconfirmed
+  although the panel went (row L28). A hide still unanswered when a wait
+  reaches its limit is marked waited out and not waited for again: the
+  show is made as before, later frames are not held by it, each tile is
+  withdrawn at its deadline, and the record still fails closed on that
+  hide as before. A hide called after it is awaited in its own right;
+  while the record stays stuck on the earlier hide, that wait runs the
+  full bound even when the later hide was answered (about 250 ms for each
+  later take-down or withdrawal followed by a show, on the fake runtime),
+  and the run ends unconfirmed.
 - **Only an answer that belongs to the hide settles it.** The bridge keeps
   every show and hide it called, in order, until the runtime answers it. A
   true reading answers the shows at the front of that record, a false
-  reading the hides at the front, and an event the first outstanding call
-  of its kind. A reading that answers a call leaves that call's event owed,
+  reading the hides at the front, and an event the calls of its kind at
+  the front, only when the front is of its kind (otherwise it answers no
+  call). So no show is called over a hide still unanswered (above): a hide
+  that nothing answers would stay at the front and starve every later
+  answer. A reading that answers a call leaves that call's event owed,
   and the owed event is consumed when it comes, never counted for a later
   call. So a reading or an event left over from an earlier show or hide
   cannot settle a later hide. A reading that answers no call changes no
