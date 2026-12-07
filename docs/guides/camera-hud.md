@@ -1689,9 +1689,10 @@ there, no overlay, no bridge). The monitor, the page and the seat are as
 for L-D2 above; the wearer faces the black monitor, presses "next" three
 times at the second cue and "previous" ten times when the run ends. No image
 is saved. The report also holds scores, boxes, timings and format
-metadata, which is more than the "counts and labels" of the owner's option
-text; the coordinator puts that to the owner before the check, and it does
-not run until the owner has answered. By the coordinator's reading on the step card it passes
+metadata, like every camera run; asked about it after the option's "Only
+counts and labels kept", the owner answered "Yes, as for other runs
+(Recommended)" on 2026-12-06 [scope](../poc-scope.md#architecture-decisions-2026-11-07).
+By the coordinator's reading on the step card it passes
 if no frame before the `in_view` mark has a `horse` and at least five frames
 from the mark on have one; if it does not, the distance or the screen is
 changed before the acceptance sitting. It counts toward no row and is not

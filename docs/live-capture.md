@@ -452,7 +452,9 @@ is asked to do, so it is the first work after the tag and not before it.
      with the rule stated there);
    - one camera check at the canary's monitor (`camera_guide --script canary
      --target-label horse`, at most 30 s, nothing displayed in the headset,
-     only counts and labels kept), through the region the positions run gave,
+     counts, labels, scores, boxes, timings and format metadata kept as in
+     every camera run, no pixels, by the owner's answer "Yes, as for other
+     runs (Recommended)"), through the region the positions run gave,
      so that the distance or the screen is changed before the acceptance
      sitting if the horses are not found
      ([the canary by window](guides/camera-hud.md#the-canary-by-window-l-d2-row-g8)).
