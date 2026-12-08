@@ -68,8 +68,8 @@ each run on the owner's clicked word, nothing displayed
 ([E115](evidence/e115.md)): the headset took 779f0e7 with every binary
 rebuilt, the two camera checks on it ended as expected, the full-height
 positions run named the drafted region by the rule, and the check at the
-canary's monitor found the horses at 0.50 m in a run that a pointer click on
-Stop ended from a source not yet known. Every other camera run and every other
+canary's monitor found the horses at 0.50 m in a run that a click on Stop (no key can
+produce it) ended from a source not yet known. Every other camera run and every other
 displayed step stays stopped.
 For the watch after a run, the coordinator does not count E110 as a clean run of
 the synthetic boxes (the rule is the owner's; this is the cautious reading),
@@ -481,8 +481,8 @@ is asked to do, so it is the first work after the tag and not before it.
    20 centre, 12 of 20 up and 8 of 21 down frames, so by the rule under
    decision 12 the drafted region; and the check at the canary's monitor,
    through the drafted region at 0.50 m, with no horse in 71 frames before the
-   mark and a horse in 44 of 62 from it, in a run ended at 26.57 s by a pointer
-   click on Stop that the owner did not make by the trigger (unexplained). The
+   mark and a horse in 44 of 62 from it, in a run ended at 26.57 s by a click on Stop (no key can produce it) from a source not yet known (by the
+   owner's typed answer, not the trigger). The
    application's update to build 27221160 was pending at the sitting's end.
 6. The acceptance sitting, on one card, once a review under row L12 finds the
    steps on it ready as documented at the pinned build (its fourth review, of
@@ -559,8 +559,8 @@ is asked to do, so it is the first work after the tag and not before it.
    that build under the criteria decided with decision 6. The `stable-1` tag
    stays on the accepted build.
 
-At best this is the preparation sitting (route step 5) and then one
-acceptance sitting after the sitting of 2026-12-06: the camera provider stays
+The preparation sitting ran ([E115](evidence/e115.md)); at best one
+acceptance sitting remains after the sitting of 2026-12-06: the camera provider stays
 back and every step passes. Each of these adds at least one
 sitting: the provider still absent, a failed step that needs a code change,
 or a SteamOS, kernel or SteamVR update between counted runs (SV7). A
