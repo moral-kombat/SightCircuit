@@ -174,8 +174,8 @@ on the owner's word, a row's wording may be edited by a reviewed edit: to
 name the record that shows a condition, the condition staying as it is
 (decision 11, so edited in rows L-D4 and G10 by the owner's decision of
 2026-12-06), to say which solution of B4's step a run uses (decision 12,
-answered on 2026-12-06 with its way (a); rows L-D4 and L-D5 take that
-wording by a reviewed edit before the runs they apply to), or to name what
+answered on 2026-12-06 with its way (a); rows L-D4 and L-D5 took that
+wording by a reviewed edit on 2026-12-08, before the runs they apply to), or to name what
 shows the canary's positive control (rows L-D2 and G8: the same picture
 shown on a fixed monitor in place of a printed copy held in view, the
 condition staying as it is; [scope](poc-scope.md#architecture-decisions-2026-11-07)).
@@ -536,7 +536,7 @@ is asked to do, so it is the first work after the tag and not before it.
    a change in passthrough, it does not run that day. The last two, the crash
    and the change in passthrough, follow from the rules as accepted (the sitting
    ends; the passthrough rule stops every displayed step) and are not a new
-   rule. Without the provider only L-D3 and then the Stop run run, and the camera steps move to a
+   rule. Without the provider only L-D3 runs, followed by the run ended by Stop (rule 6), and the camera steps move to a
    later sitting, for which the owner is asked again (decision 3). On 2026-12-06
    the owner accepted the six rules of what follows what in this step, as the
    question put them ("Yes, those rules (Recommended)",
