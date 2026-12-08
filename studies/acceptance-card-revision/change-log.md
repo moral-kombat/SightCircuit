@@ -305,3 +305,49 @@ manager's answer of 20:20 UTC, item 1 ("should never have one open while a windo
 - S-S2's "send both and stop" (worded as "wait for my answer", which is what stop means in Part 0).
 - Notes needing no card change (L-N10; S-N3, N4, N6, N7, N9, N11) and items that are not card text (L-N14; S-N1, N5,
   N8): they are in before-sending.md.
+
+## 10. The pass of 2026-12-08: the owner's answers, E115, row L30, the amendments, the rehearsal
+
+- **The owner's answers.** All applied, and every mark removed. The answers that were not the recommended option
+  changed the card:
+  - "Every pause was clear": condition 2 now says row L27 is closed on E112; Step 1's sentence that the run settles
+    L27 is deleted. Rule 1 of route step 6 stays.
+  - "Clicks only": only a clicked label is a word or an answer, and after a typed message the dialog goes up again.
+    A typed message about passthrough, green input, tracking or a stop still stops staging; the clicked Stop question
+    decides which rule applies. The Stop run's five-label question is now four labels and a follow-up.
+  - The recommended answers kept their text.
+  - The bottle, the screen and the distance are filled in.
+  - The appendix for monitor options C and T is deleted.
+- **Decision 12.** Condition 7 reads the owner's answer through the work order's decision 12 (option (a)). It carries
+  `<ROW_EDIT_A_REF>` until the rows' edit is merged.
+- **E115.** Filled in:
+  - the build `779f0e7` with its digests, its manifest and schema 9;
+  - the state values, the region `0.07,0.33,0.93,0.97` with its basis, and the monitor at 0.50 m with W 0.44 m;
+  - the Arcturus application's update setting and the pending update.
+  The two camera checks do not run again unless condition 4 finds a change; the condition states the values to read.
+- **Row L30** ("Card steps only (Recommended)"):
+  - Part 0 step 10, the input reading, on the owner's click;
+  - the line in Dialog 0 and every Dialog A;
+  - the unmeant-input question in Dialog C;
+  - the mismatch rule (rule (e));
+  - the reading of a run ended by Stop;
+  - a note in the L-D2 table at "That is all".
+- **From the preparation card's amendments:**
+  - the power rule, at 50 % on the charger;
+  - the journal and the application read before each release;
+  - a dialog asked again every five minutes, at most four times;
+  - labels never shortened;
+  - the reader `pgrep` after each camera step;
+  - thumbsticks and audio in the briefings;
+  - the monitor-off line in the text of the first dialog after L-D2;
+  - no wait where nothing calls for one;
+  - set-up and the input reading done with the headset off, before the sitting.
+- **The placeholder table** became "Where the filled values come from".
+- **The rehearsal** (`rehearsal.md`): every block ran as written at main 6268a6f. It changed the card in four ways:
+  - the input listing's block was rewritten so that its exit lines say something;
+  - B4's refusals (they vary on fake frames);
+  - the solve's region as printed for the drafted region;
+  - the L-D4, L-D5 and Stop run values of the second rehearsal.
+- **Regenerated:** the notice pages file, in which only L-D2's second page changed (the neutral words), and the
+  expected-output file. The patched extraction script is in this folder.
+- **Rewritten:** `answers-for-frame-manager.md`.

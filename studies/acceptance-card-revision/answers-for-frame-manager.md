@@ -1,10 +1,10 @@
 # Your fourteen points on the acceptance sitting's draft card: how the card now answers them
 
 From the coordinator session, sent with the card. This is information from a peer session; it approves nothing, and
-every run still starts only on the owner's word at the time, in your session. Line numbers are those of the card as
-drafted (878 lines); when the card is issued its two head paragraphs marked DRAFT and the appendix are removed, so
-find each place by its section and words. Where the card is written for an answer the owner has not yet given, the
-issued card carries that answer; I say which below.
+every run still starts only on the owner's clicked word at the time, in your session. Find each place by its section
+and words: the numbers in brackets after "Where" are the lines of the first draft (878 lines) and no longer hold. The
+card now carries the owner's answers of 2026-12-06 to 2026-12-08 (its head, "The owner's answers this card carries");
+where an answer changed what a point below first said, the point says so.
 
 Two of your answers of 2026-12-06 (20:20 UTC) override what I first planned, and the card follows them throughout:
 (1) the wearer's signal is the standby stage (`entering standby`, `onEnterStandby`), about five seconds after
@@ -24,16 +24,17 @@ no answer from me when nothing is wrong. Dialog D's "The headset is off; I canno
 once `onLeaveStandby` shows). Where: "How the wearer reaches you" (line 49), Dialog 0 (159), Dialog D (189), "The
 order of a step" items 2 and 7 (202, 207), "A removal during a step" (773 to 785).
 
-**Point 2. The owner's words and answers by dialog.** A picked label is the owner's word or answer as its text reads,
-and typed words that plainly say the same count the same: this is the answer I recommend to the owner (Q9); the
-issued card carries the owner's answer. Size: at most four questions, two to four labels, text beside a label; a time
-after every dialog with every label offered and the one picked. Dialogs 0, A to E, the Stop question and the repeat
-question are written out with their labels and consequences; a third label ("Only what the run showed ...") leads to
-a second asking with two labels, and both answers are written down. One exception to "no dialog while a window can be
-running" remains: Dialog B, open while the window holds Start off. I am asking you separately whether you accept it;
-the card is issued only with your answer (placeholder `<FM_DIALOG_B_CONFIRMED>`), and if you do not, Dialog B becomes
-the owner's typed release words during your look-only wait. Where: "Words and answers by dialog" (150 to 197), "The
-order of a step" items 1 and 5 (201, 205).
+**Point 2. The owner's words and answers by dialog.** The owner answered "Clicks only" (2026-12-06, by 23:02 UTC):
+only a clicked label is the owner's word or answer; after a typed message you put the same dialog up again with its
+labels and write down both. A typed message that asks to stop or names a passthrough change, green input or
+tracking still stops staging (and a Ctrl-C if a window's process runs), and the clicked answer to the Stop question
+decides which rule applies. Size: at most four questions, two to four labels, text beside a label; never shorten a
+label (split the text instead); a time after every dialog with every label offered and the one clicked; a dialog put
+up again every five minutes, at most four times, where the owner is to write that they are ready. The one exception to
+"no dialog while a window can be running" stays: Dialog B, open while the window holds Start off, which you accepted
+on 2026-12-06 (about 22:39 UTC) for the preparation sitting's release dialog; tell me before Part 0 if you do not
+accept it for this card. The Stop run's question on the centre box now has four labels and a follow-up, so no answer
+has to be typed. Where: "Words and answers by dialog", "The order of a step" items 1 and 5, the Stop run's dialog.
 
 **Point 3. The 600 s hold.** Confirmed from the code: the 600 s count from the window's opening but are applied only
 while the last notice page is up; reaching the last page after 600 s without a release ends the window at once,
@@ -44,9 +45,9 @@ and a retry with the `-2` names on the owner's two words. Where: Dialog A questi
 (204), L-D5's briefing (562).
 
 **Point 4. Heat and power.** Before each first word you read the hottest CPU zone, the load, the charger and the
-battery and show them in Dialog A, where the owner chooses whether to wait ("Wait: ask me in five minutes"). Charger
-not online and battery under 30 %: stage nothing, tell the owner and me, and put Dialog A up again once the charger
-reads online. Readings again at the release (in your shell) and after the watch; the fan controller's warnings from
+battery and show them in Dialog A, where the owner chooses whether to wait ("Wait: ask me in five minutes"). Your
+stricter rule of 2026-12-07 now holds for every step and the validation: only on the charger with the battery at 50 %
+or more; otherwise stage nothing, tell the owner and me, and put Dialog A up again once both hold. Readings again at the release (in your shell) and after the watch; the fan controller's warnings from
 the first word to the end of the watch. All only reported (rule (d)); once the first word is given nobody waits for
 cooling. Where: "Heat and power" (50), Dialog A (161 to 166), rule (d) (240).
 
@@ -59,18 +60,21 @@ compared, and Dialog A's question 3, "Does passthrough look as it did before you
 
 **Point 6. The owner opening the Arcturus application.** During a displayed step or its watch: the passthrough rule,
 rule (b). In a window before Start: release nothing, Ctrl-C once (record unspent). Between steps: stage nothing,
-record what changed as on 2026-12-06, ask the owner by dialog, send it to me and wait; then, under the answer I
-recommend to the owner (Q10), the next step waits at least five minutes after the application closed and until the
+record what changed as on 2026-12-06, ask the owner by dialog, send it to me and wait; then, by the owner's answer
+"Go on after five minutes (Recommended)", the next step waits at least five minutes after the application closed and until the
 owner says the view looks normal. Dialog 0 tells the owner this once. Nothing on the card asks about Developer camera
-access. Where: the passthrough rule (15), condition 3 (31), Dialog 0 (159), "If the owner opens the Arcturus
-application" (793 to 800).
+access. Dialog 0 now also asks the owner not to open the application today: an update is waiting, and opening it
+would install it (condition 4). Where: the passthrough rule (15), condition 3 (31), Dialog 0 (159), "If the owner
+opens the Arcturus application" (793 to 800).
 
 **Point 7. The platform and the camera service's identity.** Condition 4 adds the camera service's version id, read
 by hand. Before every first word you read the boot id, the camera service's process id and start time, and vrserver's
 and vrcompositor's process ids: a new boot is a restart (rule (b)); a new camera service process in the same boot is
 rule (e). The provider check (socket, listener CameraControl with the service's process id, the last lease line, no
-process of the application) is spelled out. The expected values are filled from the last reading before issue (the
-preparation sitting's end, if the owner chooses the rebuild). The process and journal commands are marked as not
+process of the application) is spelled out. The expected values are filled from the preparation sitting's end state
+(E115) and your read-only check of 2026-12-08 at 07:18 EST, with the application's manifest values (installed build,
+`StateFlags`, `ScheduledAutoUpdate`) read in Part 0 and before the first first word; a changed build or version id
+means the two camera checks first, on the preparation card's Part B. The process and journal commands are marked as not
 rehearsed. Where: conditions 3 and 4 (31, 32), Part 0 step 1 (60), Part 0 step 9 (112 to 127), rule (e) (242).
 
 **Point 8. The scheduled read-only check.** If it arrives between a step's first word and the end of that step's
@@ -87,8 +91,8 @@ the passthrough picture changed. Where: Part 0 step 9 (2) and (3) (120 to 127), 
 
 **Point 10. Other objects get their own box at L-D4 and L-D5.** The briefing in Dialog A says only the box named
 bottle counts, for every question in the window and after it. After Close two questions ask whether other boxes were
-seen and whether the answers were about the bottle's box; they change nothing in the reading. Under the answer I
-recommend to the owner (Q8), the wearer faces away from screens in the break; if no direction both avoids every
+seen and whether the answers were about the bottle's box; they change nothing in the reading. By the owner's answer
+"Face away from screens (Recommended)", the wearer faces away from screens in the break; if no direction both avoids every
 screen and lets them read the window, readability wins, and Dialog B at L-D4 and L-D5 asks "Facing the way you will
 face for this step, can you read the window's text and see its Stop button?" before you release. The question after
 Close on where the box sat now has labels ("On the bottle" / "Touching it" / "Off it" / "I saw no box"). Where:
@@ -113,9 +117,21 @@ after the boxes appear, then one about every 23 seconds, all boxes gone for abou
 window asks whether the panel went blank in each of the three. Nothing tells the wearer how to answer. Where: Step 1
 (248, 250), the blank answer (285).
 
-**Point 14. Facts for Part 0.** Your facts stand: manifest `62ca127f…8025` of 2026-12-03, nothing under
-`artifacts/camera-hud/acceptance/`, the pause run at the terminal (so L-D3 is still the first `camera_hud --window`),
-and `--validate` opening no camera (run it before the headset goes on). If the owner chooses the rebuild (Q1), the
-commit, the three binary digests, the manifest and the report schema are those of the preparation sitting's Part A,
-filled at issue; 357b45b's values stay in the card's table for the other answer. Where: "Pinned revision" (40), Part 0
+**Point 14. Facts for Part 0.** Nothing under `artifacts/camera-hud/acceptance/`, the pause run at the terminal (so
+L-D3 is still the first `camera_hud --window`), and `--validate` opening no camera (run it before the headset goes
+on). By the owner's answer "Fix first, one rebuild (Recommended)" the commit is `779f0e7`, with the three binary
+digests, the manifest `ed4521f0…822a` and the report schema 9 of the preparation sitting's Part A (E115). Where: "Pinned revision" (40), Part 0
 steps 3, 4, 6 and 8 (67, 75, 94, 106).
+
+**Added since the first draft (row L30 and the preparation sitting).** In E115 a click on the window's Stop ended the
+check at the canary's monitor, and its source is not known. By the owner's answer "Card steps only (Recommended)"
+(2026-12-08, 12:40 UTC), the card adds no rebuild but four things: Part 0 step 10, a read-only reading of what can
+click the window (the owner's click first); a line in Dialog 0 and in every Dialog A (the controller pointed at the
+window only to answer it or press Stop; "That is all" is not the end; no thumbsticks; nothing is ever audio); a
+question after Close on unmeant input, with a rule for a report and an answer that do not match on Stop (rule (e));
+and a reading of a run ended by Stop (the lists hold as written; for the record a Stop after the last cue's recording
+is read on its counts). From the preparation sitting's amendments: the power rule (Point 4), the journal and the
+application read before each release, a dialog asked again every five minutes at most four times, labels never
+shortened, the reader check `pgrep -af -- '[-]-export-frames'` after each camera step, the monitor-off line in the
+text of the first dialog after L-D2, and no waiting for me where nothing calls for it. The region is the drafted one,
+`0.07,0.33,0.93,0.97`, and the canary's monitor stays at 0.50 m with W 0.44 m (E115).

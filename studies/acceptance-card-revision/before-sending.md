@@ -1,5 +1,7 @@
 # Before the acceptance sitting's card is issued (for the coordinator; not part of the card)
 
+**Superseded on 2026-12-08 by `issue-notes.md`.** Kept for the history of the first draft.
+
 For `accard5/acceptance-sitting-card.md`, final text version, 878 lines, 2026-12-06. Line numbers are that file's;
 find each place by its words if lines move. This replaces `tcc/acceptance-sitting-before-sending.md` (its items 2, 3,
 4, 5, 7, 8 and 10 are overtaken by the owner's answers of 2026-12-06 and the Stop run; item 11 became Q2 and Part C).
