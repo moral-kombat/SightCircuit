@@ -543,6 +543,10 @@ provenance and original uncertainty.
 
 [Full evidence](evidence/e114.md). Device report.
 
+### E115: Preparation sitting on Frame at 779f0e7, the two camera checks as expected, the full-height positions run naming the drafted region, and the monitor check finding the horses in a run ended by Stop
+
+[Full evidence](evidence/e115.md). Device report.
+
 ## Maintaining the evidence
 
 The coordinator checks pending allocations before assigning an evidence ID and adds its record
