@@ -37,6 +37,9 @@ rehearsal on a fake OpenVR runtime, not a measurement on the Frame. tests/test_f
 - **Unchanged after the card's last edit:** every block text in the card is the same as the text that ran (checked by
   comparing the split blocks).
 
+- **Still valid at main ad66112** (2026-12-08): `git diff --name-only 779f0e7 ad66112` lists documents only (README,
+  docs/), so the card's code references and this rehearsal hold there.
+
 ## Block by block
 
 | Card block | Result here | Matches the card? |

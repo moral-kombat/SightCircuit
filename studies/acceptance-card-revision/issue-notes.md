@@ -7,11 +7,9 @@ the preparation card's amendments where they carry over. It was rehearsed in the
 
 ## Left before issue
 
-1. **Rows L-D4 and L-D5, decision 12, option (a).** The card is not issued while this edit is pending: decision 12 says
-   the rows are edited before the runs they apply to. The edit is in the pull request that also records the owner's
-   "Stop click" answer. Once it is merged, fill `<ROW_EDIT_A_REF>` in condition 7 with its merge commit and date, delete
-   the paragraph "DRAFT: what is left before issue" and the word DRAFT in the title, and take the card's SHA-256 again.
-2. **An independent review of this revision**, against the sources (the owner's answers, E115, the L30 study, the
+1. **Rows L-D4 and L-D5, decision 12, option (a).** Done: #194, merged 2026-12-08 (main ad66112); condition 7 cites it, and
+   the DRAFT paragraph and title word are removed. Main ad66112 changes no code since 779f0e7 (documents only).
+2. **An independent review of this revision** (done 2026-12-08; its fixes are in c5fc931), against the sources (the owner's answers, E115, the L30 study, the
    amendments) and against the rehearsal record.
 3. **The Frame manager's acceptance of Dialog B for this card.** It accepted Dialog B on 2026-12-06 (about 22:39 UTC)
    for the preparation sitting's release dialog. The card says so and asks it to object before Part 0 if it does not
