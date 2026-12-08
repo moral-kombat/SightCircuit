@@ -16,9 +16,12 @@ the preparation card's amendments where they carry over. It was rehearsed in the
 3. **The Frame manager's acceptance of Dialog B for this card.** It accepted Dialog B on 2026-12-06 (about 22:39 UTC)
    for the preparation sitting's release dialog. The card says so and asks it to object before Part 0 if it does not
    accept it here. Ask it when the card is sent.
-4. **The state just before the sitting.** If the Frame manager's next read-only check (06:48 and 18:48 EST) finds a
-   change in the application's build or the camera service, the two camera checks come first, on the preparation
-   card's Part B (condition 4). Nothing in the card changes for that.
+4. **The state just before the sitting.** If a read-only check (the Frame manager's at 06:48 and 18:48 EST, or
+   condition 4's before Part 0 and the first first word) finds a change in the platform, the application's build or
+   the camera service, the two camera checks come first, each on the owner's word, as the preparation sitting's Part B
+   with its amendments 1 to 3; if both are as expected the sitting goes on with L-D3 to L-D5 as on the card (route step
+   6), otherwise only L-D3 and then the run ended by Stop run, and a later sitting for the camera steps is reopened only
+   by the owner (decision 3). Nothing in the card changes for that.
 
 ## Sent with the card
 
