@@ -26,8 +26,18 @@ coordinator's session (clicked; times UTC; the scope row "The acceptance sitting
   the header "L-D3 rule"; the owner answered "I don't understand", which decided nothing, and it was asked again in
   these plainer words.)
 
-The first answer is also the owner's answer to decision 3's "asked again" for camera steps that move to a later
-sitting. The second changes rule 1 of route step 6 for this split only.
+- Header "Camera day", answered about 23:34: **"Yes, in sitting 2"**, the option that read "The four camera tests
+  are reopened for the second sitting, on the same conditions as before: each run on your click, and a passthrough
+  change or crash stops everything until you reopen it." This is decision 3's asking-again for camera steps that
+  move to a later sitting, answered (the scope row "The camera steps in the second sitting, and the window's place
+  (2026-12-11)").
+- Header "Stop in view", same dialog: **"Compare on both days (Recommended)"**, the option that read "Sitting 1: put
+  the monitor in its place and the chair 50 cm away (a few minutes, headset off; no page or presenter). After the
+  boxes test you say where the window sits relative to the monitor's frame. In sitting 2 you answer the same
+  question, and the test starts only if the answers match." The options not chosen were "Stop run first in sitting
+  2" and "Answer from memory".
+
+The second answer changes rule 1 of route step 6 for this split only.
 
 ## 1. What runs when
 
@@ -35,7 +45,7 @@ sitting. The second changes rule 1 of route step 6 for this split only.
 | --- | --- | --- |
 | Steps, in order | Step 1 (L-D3), then Step 6 (the Stop run) | Step 2 (L-D2), Step 3 (B4), the break, Step 4 (L-D4), Step 5 (L-D5) |
 | Camera | none opened | the four camera steps |
-| The canary's monitor (Part 0 step 5) | not set up | set up before the headset goes on |
+| The canary's monitor (Part 0 step 5) | its place and the chair's distance only (item 2); no page, presenter or dry run | set up in full before the headset goes on |
 | The bottle | not needed | needed for B4, L-D4, L-D5 |
 | The Stop run | last, after L-D3 | does not run (item 7) |
 
@@ -55,16 +65,25 @@ step 10 and step 5 had not been done. On the day of each sitting, before the own
 - Step 4 (`--validate`): the card asks for it "in this boot". It ran in boot `ca8b1f76` on 2026-12-08 (107 s,
   `validated`, 13 of 13). If the boot is still `ca8b1f76`, it need not run again; in a new boot, run it again, on
   the charger with the battery at 50 % or more.
-- Step 5: only its `sha256sum` line (read on 2026-12-08; read it again or not, as you like). **No set-up at the
-  canary's monitor, no page, no presenter, no measuring.**
+- Step 5: its `sha256sum` line (read on 2026-12-08; read it again or not, as you like), and of the set-up **only
+  the bullet "Place and distance"**, done by the owner with the headset off, a few minutes: the monitor at its
+  place straight ahead of the seat, its centre at eye height, the eyes 0.50 m from the screen. No page, no
+  presenter, no dry run, and the picture's width is not measured that day; the monitor may stay off. Its dialog
+  (new), before the headset goes on: "Before the headset goes on today, please put the monitor you will use for
+  the horses check at its place: straight ahead of your seat, its centre at eye height, and the chair so that your
+  eyes are 0.50 m from the screen (measure it). Mark the chair's place, for example with tape on the floor. The
+  monitor can stay off: no page, no presenter and no dry run today." - "Done, as written" / "Not yet" ("Not yet" is
+  asked again every five minutes, at most four times; then tell me). L-D3's Dialog A waits for "Done, as written".
 - Step 10 (what can click the window): its dialog and reading as written, with the headset off, before Dialog A of
   L-D3.
-- Conditions 3 and 4 are read and reported as written. For sitting 1 they stop nothing by themselves, since no
-  camera step runs: a missing provider, or a changed Arcturus build or camera service, is reported and decides
-  about sitting 2 (item 5). A change of SteamOS, the SteamVR package or Mesa, a tree not clean at the pin, a
-  manifest that does not verify or a binary's digest that differs: stop and tell me, as the card says.
+- Conditions 3 and 4 are read and reported as written. A changed Arcturus build or camera-service version id:
+  stage nothing, tell me and wait (the checks after a platform change come first). Only a missing provider or a
+  new camera-service process is reported and decides about sitting 2 (item 5), since no camera step runs in
+  sitting 1. A change of SteamOS, the SteamVR package or Mesa, a tree not clean at the pin, a manifest that does
+  not verify or a binary's digest that differs: stop and tell me, as the card says.
 - Condition 8 is not read for sitting 1.
-- Order: these readings; Dialog 0 (sitting 1's text, item 3); step 10; the Part 0 report; then L-D3's Dialog A.
+- Order: these readings; Dialog 0 (sitting 1's text, item 3); step 10; the place-and-distance dialog; the Part 0
+  report; then L-D3's Dialog A.
 
 **Sitting 2.**
 - Read again steps 1, 2, 3, 7, 8 and 9, and step 5's `sha256sum` line.
@@ -72,9 +91,10 @@ step 10 and step 5 had not been done. On the day of each sitting, before the own
 - Step 6: the folder now holds sitting 1's files and nothing else. Expect the listing to print exactly the files
   sitting 1 wrote (you list them in sitting 1's closing report); any other name, or a missing one: stop and tell
   me. Nothing is removed.
-- Step 5's set-up at the canary's monitor, by its dialog as I answered your point (3) on 2026-12-08: the text is
-  step 5's bullets as written, the labels "Done, as written" / "Not yet", "Not yet" asked again every five minutes
-  at most four times. At least 20 minutes with the headset off.
+- Step 5's set-up at the canary's monitor in full, by its dialog as I answered your point (3) on 2026-12-08: the
+  text is step 5's bullets as written, the labels "Done, as written" / "Not yet", "Not yet" asked again every five
+  minutes at most four times. At least 20 minutes with the headset off. The chair goes on the place marked at
+  sitting 1.
 - Step 10: its dialog and reading again, as written.
 - Conditions 3, 4, 5, 7 and 8 as written, and the check of item 5 below.
 - Order: these readings and item 5's check; Dialog 0 (sitting 2's text, item 3); step 10; step 5's set-up; the
@@ -88,9 +108,10 @@ are not measurements. A text past about 30 lines is split beside the two labels,
 unchanged.
 
 **Sitting 1:** "This is the first of two sittings. It has one step, five named boxes for 90 seconds with no camera,
-and then a short run you end with Stop; plan on about 25 to 30 minutes with the headset on (an estimate). The
-camera steps come in a second sitting on another day. For the first step, sit on the chair you will use for the
-horses check, facing that monitor as on 7 December; the monitor stays off and nothing is set up on it today. During
+and then a short run you end with Stop; plan on a few minutes of set-up with the headset off (the monitor's
+place and the chair's distance) and then about 25 to 30 minutes with the headset on (an estimate). The camera steps
+come in a second sitting on another day. For the first step, sit on the chair you will use for the horses check,
+0.50 m from that monitor and facing it; the monitor can stay off, and no page or presenter is set up today. During
 a step you have two ways to reach me: the window's Stop button, and taking the headset off. Take the headset off
 during a step only if you cannot press Stop, or if something the run showed is still in view after the run. I see
 it about five seconds later, when the headset goes to standby, and stop the step. Do not use the window's button
@@ -104,8 +125,9 @@ camera checks again. If you want to open it all the same, please tell me first: 
 or the half minute after it ends the sitting; between steps, I record what changed, the coordinator answers, and
 the next step waits at least five minutes after the app closed and until you say the view looks normal. Today's
 boxes step counts for the second sitting only if nothing changes on the headset until then: no restart or shutdown
-of the headset or of SteamVR, and no update. If one of these happens, the second sitting starts with the boxes
-step again."
+of the headset or of SteamVR, and no update; please keep it on the charger, and leave the chair and the monitor
+where they are, if you can. If the headset restarts or updates, the second sitting starts with the boxes step
+again."
 
 **Sitting 2:** "This is the second of two sittings. It has four camera steps; plan on about 50 to 65 minutes with
 the headset on (an estimate), and a break is possible after the second step. During a step you have two ways to
@@ -130,17 +152,37 @@ the headset on (an estimate), and a break is possible after the third step." in 
 ## 4. Sitting 1
 
 - **Step 1 (L-D3)** as written, the briefing and "The window's place for L-D2" included: the wearer sits on the
-  chair they will use for the canary, facing that monitor's place; the monitor is off and nothing is set up on it.
-  The window-place question after Close is asked and written down as on the card.
-- **The reference reading.** After L-D3's watch, with the process reading and the journal reading of Part 0 step
-  9, write down and send me with the step's report, under the name "the reference of sitting 1's L-D3":
+  chair they will use for the canary, 0.50 m from that monitor and facing it; the monitor may be off.
+  The card's window-place question after Close is asked and written down as on the card.
+- **Where the window sits against the monitor's frame** (new; the owner's answer "Compare on both days
+  (Recommended)"). In sitting 1, L-D3's briefing in Dialog A adds, after the card's window-place sentences: "While
+  you look, with your head pointed at the middle of the monitor, also note where the window's text and its Stop
+  button are relative to the monitor's frame: wholly left of it, wholly right of it, wholly above or below it, or
+  over or touching it." After Close, in the dialog with the card's window-place question and beside it, ask: "With
+  your head pointed at the middle of the monitor, where are the window's text and its Stop button relative to the
+  monitor's frame?" - "Wholly left of it" / "Wholly right of it" / "Wholly above or below it" / "Over or touching
+  it". Write the label down with its time (`operator_observations.window_against_the_monitor_frame`, noted; it
+  does not count for L-D3 and no rule of sitting 1 reads it) and send it with the step. It is compared at L-D2 in
+  sitting 2 (item 6).
+- **The reference reading.** After the watch of L-D3 (of the attempt whose list held), with the process reading and
+  the journal reading of Part 0 step 9, write down and send me with the step's report, under the name "the
+  reference of sitting 1's L-D3":
   1. the boot id;
   2. vrserver's and vrcompositor's process ids and start times (as read before the run and after the watch; they
      must be the same);
   3. the SteamOS build, the SteamVR package and Mesa;
   4. the Arcturus application's installed build;
   5. the tree's commit and that it is clean (Part 0 step 2);
-  6. the manifest's verification status and SHA-256 and the three binaries' digests (Part 0 step 3).
+  6. the manifest's verification status and SHA-256 and the three binaries' digests (Part 0 step 3);
+  7. the process id and start time of XRService, of steamwebhelper and of the desktop session's compositor for
+     `DISPLAY=:0` (name the process as you find it);
+  8. the time of this reading (the journal is read from it at sitting 2, item 5);
+  9. reported only: the SHA-256 and modification time of the SteamVR settings file, and the display mode and
+     refresh rate, as far as you can read them without opening a settings page; name what you could not read.
+
+  Take the same reading again after the Stop run's watch and send it with that step. Points 1 to 7 must then equal
+  the first reading; if one differs, tell me (within a run with no planned standby a changed vrserver or
+  vrcompositor is rule (b) already).
 - **Then Step 6 (the Stop run)** as written, on the owner's two words: by rule 6 it comes after L-D3 on a day
   without camera steps. It does not run after a sitting ended under rule (b), and it waits while you wait for me
   under rule (e) or (f), as the card says.
@@ -152,12 +194,15 @@ the headset on (an estimate), and a break is possible after the third step." in 
   - any other failed line, or rule (e): tell me and wait; sitting 2 is not called until I have answered;
   - the window-place answer No or "I cannot tell": as on the card, L-D2 is not staged on this card; tell me; the
     Stop run still runs last.
+  A noted answer "Over or touching it" with the card's answer Yes: tell me with sitting 1's report; by item 6
+  L-D2 could not be released on it.
   A case of rule (b) at the Stop run (a passthrough change, a crash, the owner asking to stop) ends sitting 1 and
   stops every displayed step until the owner reopens them, sitting 2 included.
 - **The closing dialog of sitting 1** (new; after the last reading by the rule, before "After the sitting"): "The
-  first sitting is done. Until the second sitting, please leave the headset as it is: no restart or shutdown of
-  the headset or of SteamVR, no update, and the Arcturus app not opened. If one of these happens all the same,
-  please tell me: the second sitting then starts with the boxes step again." - "Understood" / "A question first"
+  first sitting is done. Until the second sitting, please leave the headset as it is and keep it on the charger:
+  no restart or shutdown of the headset or of SteamVR, no update, and the Arcturus app not opened. Leave the chair
+  and the monitor where they are, if you can. If the headset restarts or updates all the same, please tell me: the
+  second sitting then starts with the boxes step again." - "Understood" / "A question first"
   (answer from this amendment, or ask me).
 - **After the sitting**, as the card's section of that name, for sitting 1's attempts, with the folder's listing
   (`ls -A artifacts/camera-hud/acceptance`) and the reference reading. Its extraction line for sitting 1 (the Stop
@@ -173,45 +218,60 @@ the headset on (an estimate), and a break is possible after the third step." in 
 ## 5. Before sitting 2: is sitting 1's L-D3 still good
 
 Sitting 2 is called only after my message "Sitting 2 of the acceptance sitting may be called", which I send once
-I have read sitting 1's reports. Then, in sitting 2's Part 0 and again just before the first first word, read the
-six points of the reference reading again and compare each with the reference of sitting 1's L-D3. (A standby
-between the sittings is not a change. The camera service's process, version id, socket and lease are condition
-3's and 4's, as on the card, and are read as written; they are not part of this comparison.)
+I have read sitting 1's reports. Then, in sitting 2's Part 0 and again just before the first first word, read
+points 1 to 7 and 9 of the reference reading again and compare each with the reference of sitting 1's L-D3, and
+for point 8 read the journal, read only, from the reference's time to now for the lines of Part 0 step 9 (1) and
+(3). A difference found at the second reading, just before the first first word, is treated exactly as one found
+in Part 0. (A standby between the sittings is not a change. The camera service's process, version id, socket and
+lease are condition 3's and 4's, as on the card, and are read as written; they are not part of this comparison.)
 
-- **All six the same:** sitting 2 starts with L-D2. Rule 1 and the dependency "L-D4 needs L-D3" (rule (c)) read on
-  sitting 1's L-D3.
-- **Only the boot id and/or vrserver's or vrcompositor's process (a restart of the headset or of the SteamVR
-  session), everything in points 3 to 6 the same and the manifest `verified`:** sitting 1's L-D3 no longer counts
-  for sitting 2. Tell me in the Part 0 report; you need not wait for my answer. Run `--validate` in the new boot
-  (Part 0 step 4), read conditions 3 and 4 again (a new boot brings new process ids), and sitting 2 starts with
+- **First case: points 1 to 7 the same, and the journal shows none of point 8's lines:** sitting 2 starts with
+  L-D2. Rule 1 and the dependency "L-D4 needs L-D3" (rule (c)) read on sitting 1's L-D3.
+- **Second case: only the boot id, vrserver's or vrcompositor's process, or a process of point 7 differs, or the
+  journal shows an exit, crash or restart line of steamwebhelper, XRService or the session (a restart of the
+  headset or of the SteamVR or desktop session), with everything in points 3 to 6 the same and the manifest
+  `verified`:** sitting 1's L-D3 no longer counts
+  for sitting 2. Tell me in the Part 0 report; you need not wait for my answer. If the boot is new, run `--validate` in it
+  (Part 0 step 4) and read conditions 3 and 4 again (a new boot brings new process ids), and sitting 2 starts with
   L-D3 again: put up the card's dialog "Do you approve a repeat of L-D3 under a new record?" - "Yes, I approve a
   repeat of L-D3" / "No repeat today" (on "No repeat today" no camera step runs that day; tell me), then Dialogs A
   and B. It takes the next names not yet used, after sitting 1 normally `-2`: `scope-L-D3-2.json`, `l-d3-2.json`,
   `l-d3-2.go`, `--approval acceptance-sitting-L-D3-2`, in the staging block, the window block, the release and the
   extraction line. Step 1 then holds as written for that run, the window-place question included; rule 1 and the
   dependencies read on it, and item 6's added question is not asked.
-- **Anything in points 3 to 6 differs** (SteamOS, SteamVR, Mesa, the Arcturus build, the commit, a dirty tree, a
-  manifest that does not verify, a binary's digest): stage nothing, tell me and wait. Condition 4 and the work
-  order's checks after a platform change come first, and criterion SV7 decides what is repeated.
+- **Third case: anything in points 3 to 6 differs** (SteamOS, SteamVR, Mesa, the Arcturus build, the commit, a
+  dirty tree, a manifest that does not verify, a binary's digest): stage nothing, tell me and wait. Condition 4
+  and the work order's checks after a platform change come first, and criterion SV7 decides what is repeated; a
+  change of our build or a manifest that does not verify stops the sitting.
+- **Tell me and wait, whichever case the rest gives:** a journal line "Color passthrough cameras disconnected" or
+  "Game process added" since the reference's time (the second is the Arcturus application opened: condition 4 and
+  "If the owner opens the Arcturus application"); an exit, crash or restart line of the camera service (condition
+  4); a difference in point 9 (the SteamVR settings file, the display mode or the refresh rate), or a point you
+  could read at sitting 1 and cannot read now.
 
 ## 6. Sitting 2
 
 - **The steps:** Step 2 (L-D2) with its dialog before the first word, Step 3 (B4) with the solver, the extraction
   and the hand-over, the break as the card has it (Dialog A before L-D4 offers "Break first"), Step 4 (L-D4), Step
-  5 (L-D5). Step 2's opening words "after L-D3 and its questions" read "after Part 0 and Dialog 0".
+  5 (L-D5). Step 2's opening words "after L-D3 and its questions" read "after Part 0 and Dialog 0", unless
+  sitting 2 starts with L-D3 again. In Step 2's question 3 ("What to do") the last sentence reads, in sitting 2,
+  "Stay seated, and keep facing the monitor as you did when you checked the window at the boxes in the first
+  sitting."; if sitting 2 starts with L-D3 again, the card's words stand.
 - **File names:** as in "The sitting's file names". Sitting 2's first attempts take the names without a number
   (`scope-L-D2.json`, `l-d2.json`, …), which sitting 1 did not use; nothing of sitting 1 is overwritten or removed.
-- **The window's place, asked again at L-D2** (new; only when sitting 2 does not start with L-D3 again). Sitting
-  1's window-place answer was given on another day, and the chair may have moved since. So L-D2's Dialog B carries
-  one more question, header "Window place": "At the first sitting you answered that, with your head pointed at the
-  monitor, the window's text and its Stop button were outside the square of the four corner boxes. Sitting now as
-  you sat then, with your head pointed at the monitor: are the window's text and its Stop button in the same place
-  in your view as at the first sitting?" - "Yes, in the same place" / "No, or I am not sure". The release is typed
-  only with "Yes, in the same place" (beside Step 2's answers). On "No, or I am not sure": release nothing, press
-  Ctrl-C once (the record is unspent), tell me and wait for my answer. With this question L-D2's Dialog B has
-  four questions.
-- **The Stop run does not run in sitting 2** (item 7). The card's sentence "the Stop run follows it" under "Read
-  by the rule (L-D5)" does not apply: after L-D5's reading nothing more is staged.
+- **The window against the monitor's frame, asked again at L-D2** (new; the owner's answer "Compare on both days
+  (Recommended)"; only when sitting 2 does not start with L-D3 again). L-D2's Dialog B, put up while the window
+  holds Start off, carries one more question, header "Window place", in the words of sitting 1 and with no mention
+  of the earlier answer: "With your head pointed at the middle of the monitor, where are the window's text and its
+  Stop button relative to the monitor's frame?" - "Wholly left of it" / "Wholly right of it" / "Wholly above or
+  below it" / "Over or touching it". Write the label down with its time. The release is typed only if all three
+  hold (beside Step 2's answers): the label is the one clicked in sitting 1; sitting 1's answer to the card's
+  window-place question was Yes; and the label is not "Over or touching it". Otherwise release nothing, press
+  Ctrl-C once (the record is unspent), tell me both labels and wait for my answer; do not tell the wearer which
+  label was expected. With this question L-D2's Dialog B has four questions.
+- **The Stop run does not run in sitting 2** (item 7). Every sentence of the card that has the Stop run follow a
+  step of sitting 2 does not apply ("the Stop run follows it" under "Read by the rule (L-D5)", "the Stop run
+  still runs last" and the like): after L-D5's reading nothing more is staged.
 - **A sitting 2 that ends early.** If the provider is absent, condition 8's or Step 2's set-up answers are not the
   first choices, or a step fails: as the card says for the camera steps (they wait; a later sitting for them is
   reopened only by the owner). Where the card then says "only L-D3 and then the Stop run run", nothing runs
@@ -224,9 +284,11 @@ between the sittings is not a change. The camera service's process, version id, 
 
 Decision 10 added one short run ended by Stop, and rule 6 puts it "after L-D5, or after L-D3 on a day without
 camera steps". Sitting 1 is such a day, and the option the owner chose described sitting 2 as "the four camera
-steps". So it runs once, in sitting 1, and not again after L-D5. This is my reading, not a question the owner
+steps"; under "Stop in view" the owner did not choose the option that would have moved it to the start of
+sitting 2. So it runs once, in sitting 1, and not again after L-D5. This is my reading, not a question the owner
 answered. If it does not run in sitting 1, or does not end by the window's Stop there, tell me: where it goes is
-put to the owner, and it does not hold up sitting 2.
+put to the owner. A Stop run that did not run, or ended on its schedule, does not by itself hold up sitting 2. A
+case of rule (b) at it stops sitting 2 until the owner reopens it, and a case of rule (e) until I have answered.
 
 ## 8. Records
 
@@ -257,12 +319,13 @@ runtime, offscreen window pressed by a script). Not a measurement on the Frame.
 - Not rehearsed: every dialog; the reference reading and its comparison (no SteamVR, journal or Steam in the
   cloud); step 6's listing in sitting 2.
 
-## 10. Points where the split meets the card, for you to object to before sitting 1
+## 10. Points for you to object to before sitting 1
 
-1. Sitting 1's L-D3 asks the wearer to sit "as you will sit for the canary, facing its monitor" although the
-   monitor is not set up that day. This amendment reads it as the seat and the monitor's place only (item 4).
-2. The window-place answer of sitting 1 is re-asked at L-D2 in different words (item 6), because the square of
-   the corner boxes is not on show in sitting 2. If you see a better way to check it without a display, say so.
-3. The comparison of item 5 needs the same boot and the same SteamVR session across days. If you know the headset
+1. The question on the monitor's frame is answered after Close in sitting 1, from what the wearer saw during
+   L-D3, and in sitting 2 while the window is open on its hold. If the window is not in the wearer's view after
+   L-D3's third blank in the way the briefing supposes, say so.
+2. The comparison of item 5 needs the same boot and the same SteamVR session across days. If you know the headset
    will not keep them (a planned shutdown, a scheduled update), tell me before sitting 1: the owner may then
    prefer one sitting.
+3. Point 7's compositor and point 9's settings file, display mode and refresh rate: tell me before sitting 1 which
+   of them you can read, and how, without opening a settings page.
