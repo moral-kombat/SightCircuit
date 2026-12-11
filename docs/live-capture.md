@@ -103,7 +103,12 @@ waited for results named under them and were answered later that day, and
 decision 4 was not put and is not needed (route step 3). Nothing in this
 section opens a gate, accepts a row or approves a run; what the owner reopened
 is for one acceptance sitting, each run under its own one-run record and on
-the owner's word at the time.
+the owner's word at the time. On 2026-12-11 the owner split that sitting in
+two ("Two shorter sittings (Recommended)", [scope](poc-scope.md#architecture-decisions-2026-11-07)):
+L-D3 and the run ended by Stop in a first sitting, with no camera, and L-D2,
+B4, L-D4 and L-D5 in a second on a later day, resting on the first sitting's
+L-D3 if nothing changed since ("Count it if nothing changed (Recommended)";
+route step 6 has the conditions).
 
 The instruction is read both ways: reach a stable version by the shortest
 route, and have the application itself start and follow quickly. As accepted,
@@ -551,6 +556,47 @@ is asked to do, so it is the first work after the tag and not before it.
    application closed and until the owner says the view looks normal ("Go on
    after five minutes (Recommended)"). The rest of this step is the
    coordinator's procedure and was not put.
+
+   **Two sittings (the owner's answers of 2026-12-11,
+   [scope](poc-scope.md#architecture-decisions-2026-11-07)).** Told that
+   the sitting is about 75 to 95 minutes worn after at least 20 minutes of
+   set-up, the owner chose "Two shorter sittings (Recommended)", and for the
+   rule on L-D3 "Count it if nothing changed (Recommended)". So the acceptance
+   sitting runs in two parts, on the same card with an amendment:
+   - **Sitting 1:** L-D3, then the run ended by Stop (the sixth rule's "after
+     L-D3 on a day without camera steps"). No camera is opened and the
+     canary's monitor is not set up.
+   - **Sitting 2, on a later day:** L-D2, B4, the break, L-D4 and L-D5. This
+     is decision 3's "asked again" for camera steps that move to a later
+     sitting, answered; the provider present, the two camera checks and the
+     platform unchanged since them are read again before it, as before any
+     sitting with camera steps.
+   - **The first rule, as the owner changed it for this split:** sitting 2's
+     camera steps rest on sitting 1's L-D3 if that run passed with the wearer
+     seeing the panel go blank at every stop and nothing changed since. The
+     question's words were "no update and no SteamVR restart since, and our
+     software is the same"; the coordinator reads them as: the build of ours
+     on the headset (779f0e7, its pinned digests), SteamOS, the SteamVR
+     package, Mesa, the Arcturus application's installed build, the boot, and
+     the SteamVR session (the vrserver and vrcompositor processes of sitting
+     1's L-D3) all as they were at that run. If any of them changed, or
+     sitting 1's L-D3 did not pass, sitting 2 starts with L-D3 again, under a
+     new one-run record and on the owner's word, and the first rule then reads
+     on that run. Within a sitting the rule is unchanged.
+   - **The run ended by Stop runs once,** in sitting 1, and not again at the
+     end of sitting 2. This is the coordinator's reading, not put to the
+     owner as a question of its own: decision 10 added one such run, the
+     sixth rule places it last "so that it cannot hold up a counted run", and
+     the option the owner chose described sitting 2 as "the four camera
+     steps". If it does not run or does not complete in sitting 1, where it
+     goes is put to the owner.
+   - What else holds is unchanged: every run under its own one-run record and
+     on the owner's clicked word at the time; the dependencies between steps
+     (L-D4 needs L-D3, L-D2 and B4, with L-D3 now the one the first rule
+     names); a crash or a change in passthrough stops the camera track and
+     every displayed step until the owner reopens them; and SV7, under which a
+     platform update between the two sittings means repeating L-D3, a counted
+     run, on the new platform. The answers approve no run and open no gate.
 7. The record of that sitting; the owner's acceptance of G8, G9 and G10; the
    rows' edit (their state in the acceptance table; no gate opens and
    `gates.py` is unchanged until row L13); the tag.
@@ -561,8 +607,9 @@ is asked to do, so it is the first work after the tag and not before it.
    that build under the criteria decided with decision 6. The `stable-1` tag
    stays on the accepted build.
 
-The preparation sitting ran ([E115](evidence/e115.md)); at best one
-acceptance sitting remains after the sitting of 2026-12-06: the camera provider stays
+The preparation sitting ran ([E115](evidence/e115.md)); at best the
+acceptance sitting's two parts remain (split by the owner on 2026-12-11,
+route step 6): the camera provider stays
 back and every step passes. Each of these adds at least one
 sitting: the provider still absent, a failed step that needs a code change,
 or a SteamOS, kernel or SteamVR update between counted runs (SV7). A
@@ -629,7 +676,10 @@ later on 2026-12-06.
    time, the four camera steps only once the camera provider is back and the
    two camera checks are done; a change in passthrough during a run or its
    watch, or a crash, stops them again; if the camera steps move to a later
-   sitting, the owner is asked again. The sitting's card goes to the Frame
+   sitting, the owner is asked again. Asked on 2026-12-11, the owner moved
+   the four camera steps to a second sitting ("Two shorter sittings
+   (Recommended)"), with L-D3 and the run ended by Stop in the first (route
+   step 6, "Two sittings"). The sitting's card goes to the Frame
    manager only once decision 9 is settled and the camera checks are in. No gate
    opens. The checks after a platform change named in this item were not part of
    the question the owner answered; they stand as a rule of this work order
