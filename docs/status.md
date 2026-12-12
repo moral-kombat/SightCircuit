@@ -547,6 +547,10 @@ provenance and original uncertainty.
 
 [Full evidence](evidence/e115.md). Device report.
 
+### E116: Acceptance sitting 1 on Frame at 779f0e7, the synthetic boxes with every line of their list holding and the run ended by Stop in its designed case, then two exits of the tracking service after the last run
+
+[Full evidence](evidence/e116.md). Device report.
+
 ## Maintaining the evidence
 
 The coordinator checks pending allocations before assigning an evidence ID and adds its record
