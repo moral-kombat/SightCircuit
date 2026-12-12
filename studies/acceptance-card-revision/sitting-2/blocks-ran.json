@@ -1,0 +1,190 @@
+[
+ {
+  "line": 78,
+  "text": "test -z \"$(git status --porcelain)\" && git rev-parse HEAD"
+ },
+ {
+  "line": 84,
+  "text": ".venv-replay/bin/python scripts/checkpoint_manifest.py --verify artifacts/camera-hud/checkpoint-manifest.json\nsha256sum artifacts/camera-hud/checkpoint-manifest.json\nsha256sum artifacts/camera-helper/sightcircuit-camera-helper artifacts/overlay-bridge/sightcircuit-overlay-bridge artifacts/presence-watcher/sightcircuit-presence-watcher"
+ },
+ {
+  "line": 92,
+  "text": ".venv-replay/bin/python scripts/camera_hud.py --validate"
+ },
+ {
+  "line": 105,
+  "text": "sha256sum .cache/sightcircuit/evaluation/darknet-horses.jpg"
+ },
+ {
+  "line": 111,
+  "text": "mkdir -p artifacts/camera-hud/acceptance && ls -A artifacts/camera-hud/acceptance"
+ },
+ {
+  "line": 117,
+  "text": "(cd ~/acceptance-sitting && echo \"302e79366fcfe1aaae3b644fd38b0a2ac9042e97e1403df2284eb66c2b6da6c8  extract_sitting.py\" | sha256sum -c -); echo \"check exit $?\""
+ },
+ {
+  "line": 123,
+  "text": "echo \"DISPLAY=$DISPLAY XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR\"; test -d \"$XDG_RUNTIME_DIR\" && stat -c '%a %U' \"$XDG_RUNTIME_DIR\""
+ },
+ {
+  "line": 129,
+  "text": "ps -o pid=,lstart=,comm= -C vrserver,vrcompositor,CameraControl"
+ },
+ {
+  "line": 135,
+  "text": "p=\"$(pgrep -f '^XRService ' | head -1)\"; if [ -n \"$p\" ]; then echo \"XRService $(ps -o pid=,lstart= -p \"$p\")\"; else echo \"XRService: not found\"; fi"
+ },
+ {
+  "line": 141,
+  "text": "found=0; for w in $(pgrep -x steamwebhelper); do pp=\"$(ps -o ppid= -p \"$w\" 2>/dev/null | tr -d ' ')\"; if [ -n \"$pp\" ] && [ \"$(ps -o comm= -p \"$pp\" 2>/dev/null)\" = steam ]; then echo \"main steamwebhelper $(ps -o pid=,lstart= -p \"$w\") (child of steam $pp)\"; found=1; fi; done; [ \"$found\" = 1 ] || echo \"main steamwebhelper: not found\""
+ },
+ {
+  "line": 147,
+  "text": "ps -o pid=,lstart=,comm=,args= -C gamescope-wl,Xwayland | cut -c1-110"
+ },
+ {
+  "line": 158,
+  "text": "SINCE=\"YYYY-MM-DD HH:MM:SS\"; journalctl --no-pager -o short-iso --since \"$SINCE\" | grep -E 'SIGXCPU handler called on thread|\\[XRServiceManager\\] Process exited|Clearing application system\\.generated\\.xrservice PID because|Attempting an XRService process restart|XRService [0-9.]+ startup with PID='"
+ },
+ {
+  "line": 167,
+  "text": "SINCE=\"YYYY-MM-DD HH:MM:SS\"; journalctl --no-pager -o short-iso --since \"$SINCE\" | grep -E 'Color passthrough cameras disconnected|Color passthrough requested: 0|Passthrough cameras paused|Restarting cameras|Large shown VIO jump|Game process added'"
+ },
+ {
+  "line": 180,
+  "text": "grep -E '^N: Name=' /proc/bus/input/devices; echo \"input devices exit $?\"\nif command -v bluetoothctl >/dev/null; then bluetoothctl devices Paired | cut -d' ' -f3-; echo \"paired exit $?\"; else echo \"bluetoothctl not found\"; fi"
+ },
+ {
+  "line": 191,
+  "text": "if command -v bluetoothctl >/dev/null; then bluetoothctl devices Connected | cut -d' ' -f3-; echo \"connected exit $?\"; else echo \"bluetoothctl not found\"; fi"
+ },
+ {
+  "line": 199,
+  "text": "top -b -n 2 -d 3 -o %CPU -w 160 | awk '/^top - /{n++} n==2' | awk 'NR>7 && NR<=12 {print $9 \" % \" $12}'"
+ },
+ {
+  "line": 203,
+  "text": "journalctl --no-pager --since \"-10min\" | grep -c 'temperature [0-9.]* greater than max'\njournalctl --no-pager --since \"-2min\" | grep -c 'temperature [0-9.]* greater than max'"
+ },
+ {
+  "line": 314,
+  "text": "SINCE=\"YYYY-MM-DD HH:MM:SS\"; journalctl --no-pager -o short-iso --since \"$SINCE\" | grep -E 'Usercal click (accepted|rejected)|New Connect message from .*sightcircuit-overlay-bridge|Clearing application system\\.generated\\.sightcircuit-overlay-bridge'"
+ },
+ {
+  "line": 352,
+  "text": "test -z \"$(git status --porcelain)\" && git rev-parse HEAD; sha256sum artifacts/camera-helper/sightcircuit-camera-helper"
+ },
+ {
+  "line": 378,
+  "text": "(\n  set -e\n  cd \"$HOME/sightcircuit\"\n  test -z \"$(git status --porcelain)\"\n  test -x artifacts/camera-helper/sightcircuit-camera-helper\n  test -d \"$XDG_RUNTIME_DIR\"\n  mkdir -p artifacts/camera-probe\n  run=\"$(mktemp -d \"$PWD/artifacts/camera-probe/phase-b-XXXXXX\")\"\n  git rev-parse HEAD > \"$run/revision.txt\"\n  cp artifacts/camera-helper/build-report.json \"$run/\"\n  artifacts/camera-helper/sightcircuit-camera-helper --describe > \"$run/describe.json\"\n  date -u +%Y-%m-%dT%H:%M:%S.%NZ > \"$run/started.txt\"\n  set +e\n  artifacts/camera-helper/sightcircuit-camera-helper \\\n    --probe-frames 10 --max-seconds 10 > \"$run/probe.ndjson\"\n  echo \"$?\" > \"$run/exit-code.txt\"\n  date -u +%Y-%m-%dT%H:%M:%S.%NZ > \"$run/ended.txt\"\n  echo \"Saved $run\"\n)"
+ },
+ {
+  "line": 432,
+  "text": "mkdir -p artifacts/camera\ntest ! -e artifacts/camera/sitting-2-check-01.json &&\n.venv-replay/bin/python scripts/camera_recognize.py --allow-camera-input \\\n  --helper artifacts/camera-helper/sightcircuit-camera-helper \\\n  --seconds 10 --max-frames 50 --fps 5 --cameras 0 \\\n  --region 0.19,0.33,0.83,0.97 --rotation 90 --target-label bottle \\\n  --report artifacts/camera/sitting-2-check-01.json; echo \"check exit $?\""
+ },
+ {
+  "line": 470,
+  "text": ".venv-replay/bin/python scripts/checkpoint_manifest.py \\\n  --verify artifacts/camera-hud/checkpoint-manifest.json &&\n.venv-replay/bin/python scripts/stage_scope_record.py --step L-D3 \\\n  --layout head-fixed-box-panel-v1 \\\n  --approval acceptance-sitting-L-D3-2 --valid-minutes 60 \\\n  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --out artifacts/camera-hud/acceptance/scope-L-D3-2.json"
+ },
+ {
+  "line": 482,
+  "text": ".venv-replay/bin/python scripts/camera_hud.py --synthetic-boxes --allow-hud-output \\\n  --scope-record artifacts/camera-hud/acceptance/scope-L-D3-2.json \\\n  --manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --seconds 90 --stops 3 --stop-seconds 3 \\\n  --window --watch-seconds 30 --hold-start artifacts/camera-hud/acceptance/l-d3-2.go \\\n  --report artifacts/camera-hud/acceptance/l-d3-2.json"
+ },
+ {
+  "line": 493,
+  "text": "touch artifacts/camera-hud/acceptance/l-d3-2.go"
+ },
+ {
+  "line": 505,
+  "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/l-d3-2.json"
+ },
+ {
+  "line": 547,
+  "text": ".venv-replay/bin/python scripts/checkpoint_manifest.py \\\n  --verify artifacts/camera-hud/checkpoint-manifest.json &&\n.venv-replay/bin/python scripts/stage_scope_record.py --step L-D2 \\\n  --layout head-fixed-box-panel-v1 \\\n  --approval acceptance-sitting-L-D2 --valid-minutes 60 \\\n  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --out artifacts/camera-hud/acceptance/scope-L-D2.json"
+ },
+ {
+  "line": 559,
+  "text": "REGION=0.07,0.33,0.93,0.97\n.venv-replay/bin/python scripts/camera_hud.py --synthetic-picture --allow-hud-output \\\n  --scope-record artifacts/camera-hud/acceptance/scope-L-D2.json \\\n  --manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --seconds 130 \\\n  --window --watch-seconds 30 --hold-start artifacts/camera-hud/acceptance/l-d2.go \\\n  --report artifacts/camera-hud/acceptance/l-d2.json \\\n  --allow-camera-input --camera-report artifacts/camera-hud/acceptance/l-d2-camera.json \\\n  --camera-region \"$REGION\" --camera-rotation 90"
+ },
+ {
+  "line": 573,
+  "text": "touch artifacts/camera-hud/acceptance/l-d2.go"
+ },
+ {
+  "line": 603,
+  "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/l-d2.json artifacts/camera-hud/acceptance/l-d2-camera.json"
+ },
+ {
+  "line": 623,
+  "text": ".venv-replay/bin/python scripts/checkpoint_manifest.py \\\n  --verify artifacts/camera-hud/checkpoint-manifest.json &&\n.venv-replay/bin/python scripts/stage_scope_record.py --step B4 \\\n  --layout head-fixed-box-panel-v1 \\\n  --approval acceptance-sitting-B4 --valid-minutes 60 \\\n  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --out artifacts/camera-hud/acceptance/scope-B4.json"
+ },
+ {
+  "line": 635,
+  "text": "REGION=0.07,0.33,0.93,0.97\n.venv-replay/bin/python scripts/camera_hud.py --synthetic-targets --allow-hud-output \\\n  --scope-record artifacts/camera-hud/acceptance/scope-B4.json \\\n  --manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --seconds 110 --dwell-seconds 4 --stop-seconds 3 \\\n  --window --watch-seconds 30 --hold-start artifacts/camera-hud/acceptance/b4.go \\\n  --report artifacts/camera-hud/acceptance/b4.json \\\n  --allow-camera-input --camera-report artifacts/camera-hud/acceptance/b4-camera.json \\\n  --camera-region \"$REGION\" --camera-rotation 90"
+ },
+ {
+  "line": 649,
+  "text": "touch artifacts/camera-hud/acceptance/b4.go"
+ },
+ {
+  "line": 661,
+  "text": "REGION=0.07,0.33,0.93,0.97\nSOLVE=artifacts/camera-hud/acceptance/b4-solve.json\nif test -e \"$SOLVE\"; then echo \"exists, the solver did not run: $SOLVE\"; else\n  (set -o noclobber; .venv-replay/bin/python scripts/camera_hud.py --solve-alignment \\\n    artifacts/camera-hud/acceptance/b4.json artifacts/camera-hud/acceptance/b4-camera.json \\\n    --region \"$REGION\" --rotation 90 > \"$SOLVE\"); echo \"solver exit $?\"\nfi"
+ },
+ {
+  "line": 675,
+  "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/b4.json artifacts/camera-hud/acceptance/b4-camera.json artifacts/camera-hud/acceptance/b4-solve.json"
+ },
+ {
+  "line": 689,
+  "text": "SOLVE=artifacts/camera-hud/acceptance/b4-solve.json\nREGION=0.07,0.33,0.93,0.97\nALIGNMENT=$(.venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py --given alignment \"$SOLVE\") &&\nSOLVE_REGION=$(.venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py --given region \"$SOLVE\") &&\n.venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py --same-region \"$SOLVE\" \"$REGION\" &&\necho \"hand-over set\" || { ALIGNMENT=; SOLVE_REGION=; echo \"hand-over NOT set: stage nothing, ask the coordinator\"; }"
+ },
+ {
+  "line": 700,
+  "text": "printf 'SOLVE=%s region_numbers=%s alignment_numbers=%s check=%s\\n' \"$SOLVE\" \"$(printf '%s' \"$SOLVE_REGION\" | tr ',' '\\n' | grep -c .)\" \"$(printf '%s' \"$ALIGNMENT\" | tr ',' '\\n' | grep -c .)\" \"$(printf '%s|%s' \"$SOLVE_REGION\" \"$ALIGNMENT\" | sha256sum | cut -c1-16)\""
+ },
+ {
+  "line": 716,
+  "text": "test -n \"$SOLVE_REGION\" && test -n \"$ALIGNMENT\" &&\n.venv-replay/bin/python scripts/checkpoint_manifest.py \\\n  --verify artifacts/camera-hud/checkpoint-manifest.json &&\n.venv-replay/bin/python scripts/stage_scope_record.py --step L-D4 \\\n  --layout head-fixed-box-panel-v1 --presence-watch required \\\n  --region \"$SOLVE_REGION\" --rotation 90 --alignment \"$ALIGNMENT\" \\\n  --approval acceptance-sitting-L-D4 --valid-minutes 60 \\\n  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --out artifacts/camera-hud/acceptance/scope-L-D4.json"
+ },
+ {
+  "line": 730,
+  "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/b4.json artifacts/camera-hud/acceptance/b4-camera.json \"$SOLVE\" artifacts/camera-hud/acceptance/scope-L-D4.json"
+ },
+ {
+  "line": 738,
+  "text": "test -n \"$SOLVE_REGION\" && test -n \"$ALIGNMENT\" &&\n.venv-replay/bin/python scripts/camera_hud.py --camera \\\n  --allow-camera-input --allow-hud-output \\\n  --scope-record artifacts/camera-hud/acceptance/scope-L-D4.json \\\n  --manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --step L-D4 --seconds 40 --fps 5 \\\n  --layout head-fixed-box-panel-v1 \\\n  --region \"$SOLVE_REGION\" --rotation 90 --alignment \"$ALIGNMENT\" \\\n  --target-label bottle \\\n  --window --watch-seconds 30 --hold-start artifacts/camera-hud/acceptance/l-d4.go \\\n  --report artifacts/camera-hud/acceptance/l-d4.json"
+ },
+ {
+  "line": 754,
+  "text": "touch artifacts/camera-hud/acceptance/l-d4.go"
+ },
+ {
+  "line": 766,
+  "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/l-d4.json"
+ },
+ {
+  "line": 784,
+  "text": "test -n \"$SOLVE_REGION\" && test -n \"$ALIGNMENT\" &&\n.venv-replay/bin/python scripts/checkpoint_manifest.py \\\n  --verify artifacts/camera-hud/checkpoint-manifest.json &&\n.venv-replay/bin/python scripts/stage_scope_record.py --step L-D5 \\\n  --layout head-fixed-box-panel-v1 --presence-watch required \\\n  --region \"$SOLVE_REGION\" --rotation 90 --alignment \"$ALIGNMENT\" \\\n  --approval acceptance-sitting-L-D5 --valid-minutes 60 \\\n  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --out artifacts/camera-hud/acceptance/scope-L-D5.json"
+ },
+ {
+  "line": 798,
+  "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/b4.json artifacts/camera-hud/acceptance/b4-camera.json \"$SOLVE\" artifacts/camera-hud/acceptance/scope-L-D5.json"
+ },
+ {
+  "line": 804,
+  "text": "test -n \"$SOLVE_REGION\" && test -n \"$ALIGNMENT\" &&\n.venv-replay/bin/python scripts/camera_hud.py --camera \\\n  --allow-camera-input --allow-hud-output \\\n  --scope-record artifacts/camera-hud/acceptance/scope-L-D5.json \\\n  --manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --step L-D5 --seconds 100 --fps 5 \\\n  --layout head-fixed-box-panel-v1 \\\n  --region \"$SOLVE_REGION\" --rotation 90 --alignment \"$ALIGNMENT\" \\\n  --target-label bottle \\\n  --window --watch-seconds 30 --hold-start artifacts/camera-hud/acceptance/l-d5.go \\\n  --report artifacts/camera-hud/acceptance/l-d5.json"
+ },
+ {
+  "line": 820,
+  "text": "touch artifacts/camera-hud/acceptance/l-d5.go"
+ },
+ {
+  "line": 830,
+  "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/l-d5.json"
+ },
+ {
+  "line": 900,
+  "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/l-d3.json artifacts/camera-hud/acceptance/l-d3-2.json artifacts/camera-hud/acceptance/l-d2.json artifacts/camera-hud/acceptance/b4.json artifacts/camera-hud/acceptance/l-d4.json artifacts/camera-hud/acceptance/l-d5.json artifacts/camera-hud/acceptance/scope-L-D3.json artifacts/camera-hud/acceptance/scope-L-D3-2.json artifacts/camera-hud/acceptance/scope-L-D2.json artifacts/camera-hud/acceptance/scope-B4.json artifacts/camera-hud/acceptance/scope-L-D4.json artifacts/camera-hud/acceptance/scope-L-D5.json"
+ }
+]
