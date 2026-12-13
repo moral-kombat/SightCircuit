@@ -334,3 +334,8 @@ nothing was rehearsed again. `<E116_REF>` stays.
 
 The re-check's finding 7 named two texts and L-D2's Dialog A; the third "(keep the headset on)" is my reading of the
 coordinator's "all three": Dialog B's "Monitor dark" No text, the other place where the owner puts the monitor right.
+
+## At issue (2026-12-13, the coordinator)
+
+`<E116_REF>` filled with "#196 (merged 2026-12-13, main d83a137e7aca4d7b269854f328eacd3be4dee92c)". Main changed only
+documents since 779f0e7, so the card's code references and its rehearsal still hold. No other change.
