@@ -12,7 +12,9 @@ the owner's clicked answer a change follows from.
 
 ## The command blocks
 
-The card has 47 bash blocks (`blocks-ran.json`). All 47 ran in the cloud rehearsal of 2026-12-12 (`rehearsal.md`).
+The card had 47 bash blocks on 2026-12-12; all 47 ran in the cloud rehearsal of that day (`rehearsal.md`). The
+corrections of 2026-12-13 (at the end of this file) added three, run on 2026-12-13: 50 in all (`blocks-ran.json`,
+at the corrected card's lines). The list below is of the 47.
 
 - **31 are identical** to blocks of the issued card, which also ran on 2026-12-08: Part 0 steps 2 to 8, the first
   process reading, the passthrough lines, the input listing, and every block of L-D2, B4, the hand-over, L-D4 and
@@ -112,8 +114,9 @@ rehearsal to the next and are no Frame expectation.
 
 ## Decisions 27 and 28: precautions from row L31
 
-Both follow from the tracking service's exits of 2026-12-12 and stand **pending the cloud study of row L31**; if that
-study changes them, the coordinator says so.
+Both follow from the tracking service's exits of 2026-12-12. They stood pending the cloud study of row L31; that study
+is done (`studies/row-l31-tracking-exit/study.md`), and the coordinator's decisions of 2026-12-13 on it changed them
+("Corrections of 2026-12-13" below). What follows is the form of 2026-12-12.
 
 - **Decision 28 (a):** "How the wearer reaches you" and "A crash or a restart at any point" tell the Frame manager
   to press Ctrl-C once, at once, if a line of the fixed search appears between a release and the run's end, and then
@@ -216,11 +219,11 @@ is off" / "End the sitting here"; and "(about 20 inches)" in the 10-second check
    by amendment 1 item 6, nothing does: L-D3 alone would repeat sitting 1.
 2. **"Skip the camera parts today" is not offered** in the camera checks' first-word dialogs. On the preparation
    card it left Part A to run; on this card it would mean the same as "End the sitting here".
-3. **A device connected before a release:** release nothing, Ctrl-C once, then a new dialog "A paired device, <its
+3. **(Superseded on 2026-12-13 by the coordinator's decision on D2-3.)** **A device connected before a release:** release nothing, Ctrl-C once, then a new dialog "A paired device, <its
    name>, is connected to the headset. Please switch it off." with "Done: it is off" / "End the sitting here"; no wait
    for the coordinator if it was one of the three known devices; any other device waits (rule (e)). The
    coordinator's message said only "do not release; tell the owner and me".
-4. **The counts at Part 0.** The last reading the reports give is "IPE 5, colour 2/2, ownership 2, the rest 0", in
+4. **(Superseded on 2026-12-13, D2-7.)** **The counts at Part 0.** The last reading the reports give is "IPE 5, colour 2/2, ownership 2, the rest 0", in
    the Frame manager's report of about 11:56 EST on 2026-12-12; the report does not say whether it was taken before
    or after the second restart's own lines (11:55:22 to 11:55:28). The card says a rise of colour or ownership by
    those restarts is not a difference and takes the Part 0 reading as the baseline. If the Frame manager's check of
@@ -229,9 +232,9 @@ is off" / "End the sitting here"; and "(about 20 inches)" in the 10-second check
    decision 22.
 6. **A break or a pause is not timed** by the five-minute rule of "Asking again": the option the owner chose read
    "for as long as you like".
-7. **After a pause before L-D2** the dialog before the owner's first word (the monitor, the distance, what to do) is
+7. **(Withdrawn on 2026-12-13, D2-1: no pause before L-D2.)** **After a pause before L-D2** the dialog before the owner's first word (the monitor, the distance, what to do) is
    put up again.
-8. **Headers for the planned parts:** "The sitting" and "During a step" (Dialog 0), "Page and device" and "Place,
+8. **(Headers shortened on 2026-12-13, D2-13.)** **Headers for the planned parts:** "The sitting" and "During a step" (Dialog 0), "Page and device" and "Place,
    keys, dry run" (the set-up), "What to do" and "What counts" (Step 2's question 3). Labels and words are unchanged.
 9. **The click lines' gaze figures are not sent:** times, accepted or rejected, and a rejection's reason in words.
 10. **The probe's expected end is strict:** by decision 3 a different controls digest, LED value, calibration or
@@ -242,7 +245,7 @@ is off" / "End the sitting here"; and "(about 20 inches)" in the 10-second check
     here, since no report quotes the text used that day.
 13. **The set-up dialog's times** are written down, and answers sooner than 15 minutes after the text was shown are
     sent, not judged (E115's early clicks).
-14. **A new boot at Part 0** goes on as on the issued card (validation again, condition 3 read again); only an exit
+14. **(Withdrawn on 2026-12-13, D2-6: a new boot waits too.)** **A new boot at Part 0** goes on as on the issued card (validation again, condition 3 read again); only an exit
     or restart in the same boot waits for the coordinator before Dialog 0.
 15. **"The `-2` names" at L-D3.** The issued card's sentences on a later attempt say "the `-2` names" (Dialog B,
     Dialog E, "The order of a step", "A removal during a step", "A retry with the record unspent"). They are kept
@@ -250,3 +253,60 @@ is off" / "End the sitting here"; and "(about 20 inches)" in the 10-second check
     read `-3`.
 16. **The power rule before each camera check** is written into the first-word paragraph (the preparation
     sitting's amendment 1 item 5 had "every camera run only on the charger with the battery at 50 % or more").
+
+## Corrections of 2026-12-13 (the independent review and row L31's study)
+
+Made by the coordinator's message of 2026-12-13: every confirmed finding of the review (D2-1 to D2-17, N1 to N11) in
+the reviewer's corrected form, with the coordinator's decisions where the reviewer left the call, and row L31's study
+(`studies/row-l31-tracking-exit/study.md`, SHA-256 `29a6afb0…1bea`, added to this branch unchanged; its Q2 and Q3)
+folded into the tracking-exit rule (decision 28). The build adds one edit module to those of 2026-12-12. The
+placeholder `<E116_REF>` stays.
+
+| Finding | Where in the card | What was done | From |
+| --- | --- | --- | --- |
+| D2-1 | "The three blocks", "The break", Dialog A ("Pause first", "Wait", the fan-limit sentence), Dialog 0 question 1, Step 1's window-place paragraph, Step 2 question 2 | The stricter form. No "Pause first" before L-D2; it is offered before L-D3 instead (L-D3's Dialog A: Go / Wait / Pause first / End). From L-D3's Close to L-D2's release the headset stays on, also while the files are read; "Wait" there is with the headset on, and at L-D2 the fan-limit sentence is followed by "(wait with the headset on)". A standby (the standby test) in that span: L-D2 is not staged, Ctrl-C if a window runs, tell me and wait; a repeat of L-D3 may follow under rule (f). "with the headset off if you need to" deleted from "Something was moved". No memory question. Dialog 0 tells the owner | coordinator's decision |
+| D2-2 | Dialog B's release label; "Before you paste" at the camera checks | Before a release or a paste: the fixed search, block (3) since the first word, and XRService's and the main steamwebhelper's lines again; a line of the search, a "Color passthrough cameras disconnected" line or a changed process: release nothing (paste nothing), Ctrl-C once, rule (b) | the review |
+| D2-3 | Part 0 step 10 (the connected reading), rule (e) | Release nothing, Ctrl-C once, tell me at once, the dialog "Done: it is off" / "End the sitting here" ("End" is rule (b)). My answer in advance: a known paired device, then no name listed: go on without waiting. Any other name, or a name still listed after a second showing: tell me and wait. The Part 0 sentence brought into line | coordinator's decision |
+| D2-4 | standing rules (the scheduled check), "Before the sitting can start", condition 4, rule (c), the Arcturus section | "stage nothing" in place of "stage no camera step"; nothing runs without the camera conditions "by my ruling for this sitting", and the work order's "Without the provider only L-D3 runs" is named as not used; rule (c)'s camera-checks sentence attributed to the coordinator | the review |
+| D2-5 | Part 0 step 9 (1), rule (b), "A crash or a restart" | Only the main steamwebhelper (the direct child of steam) is rule (b); a child's line is reported only | the review |
+| D2-6 | condition 4, Part 0 step 1, the fixed search | A new boot waits for my answer before Dialog 0 too, with the new values and the fixed search since 2026-12-12 11:55:22 | the review (decision 4) |
+| D2-7 | Part 0 step 1 | `record.sh` "baseline unchanged" as printed at 12:36 EST, after both restarts; only a rise of colour or ownership is not by itself a difference; any other count or a changed `record.sh` line waits | the review |
+| D2-8 | "Before you paste" | A standby before the paste: the first-word dialog again once `onLeaveStandby` shows; the application: as between steps | the review |
+| D2-9 | "You fill these at the sitting" | `SINCE` also "the time a block names"; `<its name>` and `<The fan-limit sentence, when it applies.>` named | the review |
+| D2-10 | "The Part 0 report, then the headset on", Dialog A, the camera checks' first-word paragraph | The standby test in place of "the last headset line is on"; a failed check after "The headset is on" counts as "Not yet" | the review |
+| D2-11 | "Size" | Where both labels already carry a part, the rest goes into a further question with the same labels | the review |
+| D2-12 | the planning paragraph | "where amendment 1 had planned 25 to 30" | the review |
+| D2-13 | Dialog 0, the set-up dialog, Step 2 | Headers of 12 characters or fewer. New: "In a step" (was "During a step"), "Page, device" (was "Page and device"), "Place, keys" (was "Place, keys, dry run"), "Canary" (was "Canary monitor"), and the new "Arcturus app", "View now", "Close" | coordinator's decision |
+| D2-14 | L-D5's briefing and question | "within one metre (about 39 inches), about arm's length" in both | the review |
+| D2-15 | Dialog 0 (now question 3) | "after which nothing more can run today: the checks after an update come first" | the review |
+| D2-16 | "The break" | After a break or a pause, the installed build, the last lease line and "Game process added" read again | the review (optional, applied) |
+| D2-17 | "An expired record" | At L-D3: `scope-L-D3-3.json` with the same `--approval acceptance-sitting-L-D3-2` | the review |
+| N1 | new section "The sitting's close" | The coordinator's two questions of 2026-12-12, put up once nothing more will be staged today; "No, it changed": restart nothing, tell me | the review |
+| N2 | condition 4 | A vrserver or vrcompositor change over only the planned standby of L-D4 or L-D5 is rule (e), as rule (e) says | the review |
+| N3 | "How the wearer reaches you", "A removal during a step" | The standby block (new); only XRService's `onEnterStandby` is acted on; vrserver's device-0 line is written down beside it. Tried on sample lines with `2 - entering standby` and `10 - entering standby` (neither taken) | coordinator's decision |
+| N4 | Part 0 step 10 | The connected block run once in Part 0: if it prints the paired names, the filter is not applied; read as on 2026-12-12 for the rest of the sitting | the review |
+| N5 | L-D5, the Arcturus section, B4's monitor question, Dialog B's "Facing" | Labels "Yes" / "No" for L-D5's two questions; a dialog with text and labels for the Arcturus opening, for the monitor switched off, and for turning to read the window | the review |
+| N6 | "What the wearer reads" | Between steps a typed wish to stop puts Dialog A up again; its "End the sitting here" decides | the review |
+| N7 | "How the wearer reaches you", "A crash or a restart" | The run's end named (the bridge's last "Clearing application …" line; at a check, the prompt); if unsure, Ctrl-C | the review |
+| N8 | Dialog 0, "The break" | "During a pause please keep the browser and videos closed."; the busiest processes read again after a pause, reported only | the review |
+| N9 | Dialog 0 | The coordinator's corrected sentence: "A pause with the headset off and on its charger lets it cool: on 12 December it read 87 °C after about five minutes off, and 92 to 96 °C during the runs." | coordinator's decision |
+| N10 | the set-up dialog | Not changed: the limit stays as the owner's answer of 2026-12-08 set it | coordinator's decision |
+| N11 | the 10-second check's expected end | 45 to 49 frames only "with the bottle found in at least one frame" | the review |
+| Row L31 | "A crash or a restart at any point" (**During a run**), Steps 4 and 5, Dialog 0 question 2, "Where the filled values come from" | Ctrl-C once in the run terminal, no other signal, never `kill -9`, restart nothing, do not wait for the step to end by itself; expect exit 130, and if the window's process has not exited 60 s after the Ctrl-C, tell me and do nothing more; the panel and the view asked by dialog (the panel question with Dialog D's question); the run not counted, reports and journal kept, XRService's pid and start time written down. At L-D4 and L-D5 a `presence_ended` end is the planned removal only after the removal cue, read by a new block (one per step); otherwise L-D4 or L-D5 failed, and rule (b) on an outage. Dialog 0: the coordinator's wearer sentence in place of decision 28 (b)'s | the study, Q2 and Q3; coordinator's decisions |
+
+**Dialog 0** is now three questions: "The sitting" (two parts, 608 and 711 characters), "In a step" (two parts, 837
+and 422) and "Arcturus app" (one text, 492): the two Arcturus sentences moved to a question of their own so that the
+pause sentences fit. The wearer's sentence on the black view is the coordinator's text word for word, "the Frame
+manager" included, although Dialog 0 is otherwise in the Frame manager's first person.
+
+**Blocks.** Three new: the standby block, and the removal-cue block at L-D4 and at L-D5. The 47 earlier blocks are
+unchanged in text. Re-rehearsal: `rehearsal.md` (its last section) and the expected output (its last section).
+
+**New dialogs written for this correction** (no source text): the Facing request ("Please turn the chair, or stand,
+until you can read the window's text and see its Stop button, away from screens if a direction allows both." -
+"Done: I can read it and see Stop" / "End the sitting here"); the monitor request at B4 ("Please switch the canary's
+monitor off with its power button." - "Done: it is off" / "End the sitting here", the reviewer's text); the Arcturus
+opening (two questions, "You opened the Arcturus app. What did you do in it?" and "When it closed, did the view
+through the headset change?", with labels of mine); and the panel question after a tracking-service exit ("Is the
+panel from the run gone from the headset?" - "Yes, it is gone" / "No, it is still there" / "The headset is off; I
+cannot tell"). The sitting's close uses the coordinator's two questions of 2026-12-12 with headers of mine.

@@ -1836,3 +1836,69 @@ hand-over set
     manifest_sha256 = d2e9d25605369aacee7c267b02b91b3e84cdd4d8ee396a115dd9c85572cbf13d
 (exit 0)
 ```
+
+## Corrections of 2026-12-13: the three new blocks (the same checkout and folder; only these three were run again)
+
+### "How the wearer reaches you", the standby block, the letters still in place
+
+```text
+Failed to parse timestamp: YYYY-MM-DD HH:MM:SS
+exit 1
+```
+
+### The standby block, with a time filled in (the cloud has no journal)
+
+```text
+No journal files were found.
+exit 1
+```
+
+### The standby block's pattern, tried on sample lines written from the Frame manager's quotations (a stand-in text, **not a journal**)
+
+```text
+## the sample lines
+2026-12-12T11:23:48-0500 frame eyetracking[1234]: HMD off, stopping eye tracking
+2026-12-12T11:23:53-0500 frame XRService[2392]: [UserPresence] Received onEnterStandby
+2026-12-12T11:23:53-0500 frame vrserver[2273]: 0 - entering standby
+2026-12-12T11:28:28-0500 frame XRService[2392]: [UserPresence] Received onLeaveStandby
+2026-12-12T11:28:28-0500 frame eyetracking[1234]: HMD on, starting eye tracking
+2026-12-12T11:29:02-0500 frame vrserver[2273]: 2 - entering standby
+2026-12-12T11:29:05-0500 frame vrserver[2273]: 10 - entering standby
+2026-12-12T11:29:06-0500 frame vrserver[2273]: New Connect message from /stand/in/artifacts/overlay-bridge/sightcircuit-overlay-bridge (VRApplication_Overlay) 802178
+
+## taken by the pattern
+2026-12-12T11:23:48-0500 frame eyetracking[1234]: HMD off, stopping eye tracking
+2026-12-12T11:23:53-0500 frame XRService[2392]: [UserPresence] Received onEnterStandby
+2026-12-12T11:23:53-0500 frame vrserver[2273]: 0 - entering standby
+2026-12-12T11:28:28-0500 frame XRService[2392]: [UserPresence] Received onLeaveStandby
+2026-12-12T11:28:28-0500 frame eyetracking[1234]: HMD on, starting eye tracking
+grep exit 0
+
+## not taken
+2026-12-12T11:29:02-0500 frame vrserver[2273]: 2 - entering standby
+2026-12-12T11:29:05-0500 frame vrserver[2273]: 10 - entering standby
+2026-12-12T11:29:06-0500 frame vrserver[2273]: New Connect message from /stand/in/artifacts/overlay-bridge/sightcircuit-overlay-bridge (VRApplication_Overlay) 802178
+```
+
+The pattern takes XRService's two standby lines, vrserver's `0 - entering standby` and the `HMD off` and `HMD on` lines; it does not take `2 - entering standby`, `10 - entering standby` or a bridge line. Only XRService's `onEnterStandby` is acted on.
+
+### Step 4, L-D4, the removal cue, on this rehearsal's `l-d4.json`
+
+```text
+status presence_ended standby ; remove cue shown = True ; remove cue not reached = False
+exit 0
+```
+
+On a copy of that report rewritten in the cloud so that the run ended after its third cue (`l-d4-EARLY-END-DOCTORED.json`, outside the sitting's folder; **not device data**), and on `l-d3-2.json`, which has no cues:
+
+```text
+status presence_ended standby ; remove cue shown = False ; remove cue not reached = True
+status completed schedule ; remove cue shown = False ; remove cue not reached = False
+```
+
+### Step 5, L-D5, the removal cue, on this rehearsal's `l-d5.json`
+
+```text
+status presence_ended standby ; remove cue shown = True ; remove cue not reached = False
+exit 0
+```

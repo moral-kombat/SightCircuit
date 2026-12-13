@@ -8,13 +8,21 @@ answers to your points are written into it, and nothing of those texts is used i
 **Two things I ask of you before Part 0.**
 
 1. **Dialog B.** Tell me whether you accept Dialog B for this card too. It is the issued card's Dialog B, open only
-   while the window holds Start off, with two additions when it returns: the standby is read by the standby test,
-   and the connected Bluetooth devices are read before the release. If you do not accept it, I revise the card.
+   while the window holds Start off, with three additions when it returns: the standby is read by the standby test;
+   the connected Bluetooth devices are read before the release; and the fixed search, the passthrough lines since
+   the first word and XRService's and the main steamwebhelper's lines are read again (a line of the search, a
+   "Color passthrough cameras disconnected" line or a changed process: release nothing, Ctrl-C once, rule (b)). If
+   you do not accept it, I revise the card.
 2. **The process blocks of Part 0 step 9.** The XRService block is your command of 2026-12-12 with the empty result
    guarded. It and the two blocks beside it (the main steamwebhelper, the session) could be rehearsed in the cloud
    only with stand-in processes. Read them, and tell me before Part 0 if one of them would not find on the Frame
    what your own command found on 2026-12-12. The card says what to do if that shows only on the day: say so, give
    the reading as you made it then, and use your command for the rest of the sitting.
+
+3. **Headers.** Every header on the card now has 12 characters or fewer ("The sitting", "In a step", "Arcturus
+   app", "Page, device", "Place, keys", "Canary", "Distance", "What to do", "What counts", "Monitor dark",
+   "Presenter", "Facing", "View now", "Close"). If your dialog takes longer ones, nothing changes; if it takes
+   fewer characters, tell me.
 
 ## Your eleven points of 2026-12-12 after sitting 1
 
@@ -22,8 +30,10 @@ answers to your points are written into it, and nothing of those texts is used i
 you", and every place that reads a standby uses it: the headset going to standby is XRService's line
 `[UserPresence] Received onEnterStandby`; vrserver's line counts only as `0 - entering standby`; a line
 `N - entering standby` with another number is a controller and is not acted on (your `2 - entering standby` of
-11:29:02 is named); the headset back on is XRService's `onLeaveStandby`. The `HMD off` line alone is written down
-and not acted on, as before. Where: "How the wearer reaches you", "The break", Dialog A (the check before it),
+11:29:02 is named); the headset back on is XRService's `onLeaveStandby`. Only XRService's `onEnterStandby` line is acted on; vrserver's
+`0 - entering standby` is written down beside it. A fixed block reads them (its pattern does not take
+`10 - entering standby` or `2 - entering standby`; tried on sample lines only). The `HMD off` line alone is written
+down and not acted on, as before. Where: "How the wearer reaches you", "The break", Dialog A (the check before it),
 Dialog B, Dialog D, "The two camera checks", "A removal during a step".
 
 **Point 2. XRService in the process reading.** Part 0 step 9 has three new blocks. XRService is found by its command
@@ -63,28 +73,34 @@ anything else to lower the load: the steamwebhelper child at about 45 % is repor
 heat. Every Dialog A shows the reading and the number of warnings of the last two minutes; at 95 °C or more, or
 after a warning, it adds the fixed sentence "The headset is at its fan limit; waiting or a pause is recommended."
 After "Wait: ask me in five minutes" at such a dialog, the next Dialog A goes up when the hottest zone reads under
-93 °C or after five minutes, whichever comes first. Dialog 0 tells the owner that a pause of ten minutes or more
-with the headset off and on its charger lets it cool, with your readings of 2026-12-12. Where: "Heat and power",
+93 °C or after five minutes, whichever comes first. Dialog 0 tells the owner that a pause with the headset off and on
+its charger lets it cool (87 °C after about five minutes off on 2026-12-12, and 92 to 96 °C during the runs), and asks
+that the browser and videos stay closed during a pause. Where: "Heat and power",
 Part 0 step 11, Dialog 0, Dialog A, rule (d).
 
 **Point 6. Time.** Your 14 minutes for two runs and their dialogs is the basis: about 50 to 60 minutes with the
 headset on, in three blocks, after at least 20 minutes of set-up. Block 1 is the two camera checks, L-D3 and L-D2;
-block 2 is B4; then the break; block 3 is L-D4 and L-D5. Dialog A offers "Pause first" before L-D2, B4 and L-D5 and
+block 2 is B4; then the break; block 3 is L-D4 and L-D5. Dialog A offers "Pause first" before L-D3, B4 and L-D5 and
 "Break first" before L-D4; a pause or a break lasts as long as the owner likes and is not asked again every five
-minutes. Where: the planning paragraph, "The three blocks", "The break", Dialog 0.
+minutes. **Between L-D3's Close and L-D2's release no pause is offered and the headset stays on**, also while you read
+L-D3's files ("Wait" there is with the headset on): L-D2 rests on the window's place as the wearer saw it at L-D3. A
+standby of the headset in that span means L-D2 is not staged: Ctrl-C if a window runs, tell me and wait. After a
+pause you read again the busiest processes (reported only), the application's build, the lease line and "Game
+process added". Where: the planning paragraph, "The three blocks", "The break", Dialog 0.
 
 **Point 7. Inches.** Lengths in a dialog's text carry their inches: "0.50 m (19¾ inches)" and "0.44 m (17½
 inches)". The width is 17½ and not 17⅓: the owner's own measurement of 2026-12-07 was 17.5 inches, which the
 reports wrote as 0.44 m. Where: Part 0 step 5's bullet "Place and distance", Step 2's question 2, and the 10-second
 check's "about half a metre (about 20 inches)".
 
-**Point 8. Dialog length.** Every split is planned on the card, with the labels and words unchanged: Dialog 0 (two
-questions, each in two parts); Dialog A at L-D3, L-D4 and L-D5 (the briefing beside the first label, the rest beside
+**Point 8. Dialog length.** Every split is planned on the card, with the labels and words unchanged: Dialog 0 (three
+questions, the first two in two parts each); Dialog A at L-D3, L-D4 and L-D5 (the briefing beside the first label, the rest beside
 the second); the set-up's dialog (two questions, each in two parts); and the dialog before the owner's first word
 for L-D2, which goes up as two dialogs (questions 1 and 2; then question 3 as two questions, each in two parts).
 Where the card shows no parts, the text fits beside one label: the longest such text is Step 2's question 1, about
 1,100 characters, and the longest planned part about 950, where L-D3's Dialog A of 2026-12-12 had some 1,600. If a
-part still does not fit on the day, split it once more at a sentence's end and tell me.
+part still does not fit on the day, split it once more at a sentence's end; where both labels already carry a part,
+put the rest in a further question with the same labels, and tell me.
 
 **Point 9. The camera checks.** The bottle is in "What the wearer needs ready", within reach from the start of block
 1. Part B of the preparation sitting's card is written out in full, with its amendments 1 to 3, in "The two camera
@@ -102,21 +118,31 @@ window-place question after L-D3, asked on the day, decides L-D2 as on the issue
 
 **Point 11. Bluetooth.** The notice goes up again (Part 0 step 10), and the connected devices are read before each
 release, before each camera check's `yes`, and once more after each run. A name before a release: release nothing,
-Ctrl-C once (the record is unspent), one dialog asking the owner to switch the device off ("Done: it is off" /
-"End the sitting here"), read again, and the retry on the owner's two words. You tell me with the step's report and
-need not wait for my answer if it was one of the three paired devices; any other device waits (rule (e)).
+Ctrl-C once (the record is unspent), tell me at once, and one dialog asking the owner to switch the device off
+("Done: it is off" / "End the sitting here"; "End" is rule (b)); read again. My answer in advance: for one of the
+three paired devices, once its name is no longer listed, go on without waiting for me (the retry on the owner's two
+words). Any other device name, or a name still listed after the dialog's second showing: tell me and wait (rule
+(e)). In Part 0 run the connected block once: if it prints the paired names, the filter is not applied, and you read
+the connected devices as on 2026-12-12 for the rest of the sitting.
 
 ## Your read-only answers of 2026-12-12 (for E116 and row L30)
 
 - **Both exits were kills.** The fact from vrserver.txt ("killed by signal 9", about 0.2 s after each SIGXCPU line)
   is in Part 0 step 9 (1) and in "A crash or a restart at any point"; the journal's word "gracefully" is named as
   not right.
-- **A tracking-service exit during a run** (a precaution from row L31, until that row's study is done). If a line
-  of the fixed search appears between your release and the run's end, press Ctrl-C once at once, as for an unplanned
-  standby, write down the time, then Dialog D and Dialog C, and rule (b). Rule (b) governs over rule (e) here: a
-  helper, watcher or bridge that ends with an error is rule (e) only while the tracking service has not ended as
-  well. Dialog 0 tells the owner what to do if the whole view goes black: Stop if they can still point at it,
-  otherwise the headset off.
+- **A tracking-service exit during a run** (row L31; its study is on the branch as
+  `studies/row-l31-tracking-exit/study.md`, Q2 and Q3). If a line of the fixed search appears between your release
+  and the run's end (the bridge's last "Clearing application …" line; at a check, the prompt; if unsure, press
+  Ctrl-C), press Ctrl-C once in the run terminal at once and write down the time. No other signal, never `kill -9`,
+  restart nothing, and do not wait for the step to end by itself: in L-D3, and in L-D2 and B4 after their camera
+  run, nothing of ours notices the tracking service. Expect exit 130; if the window's process has not exited 60 s
+  after the Ctrl-C, tell me and do nothing more. The window then asks nothing, so ask the wearer by dialog whether
+  the panel is gone and whether the view is normal (the panel question with Dialog D's question), then Dialog C.
+  The run is not counted; keep its reports and the journal, and write down XRService's pid and start time. Rule (b)
+  governs over rule (e) here. At L-D4 and L-D5 a `presence_ended` end is the planned removal only if the removal cue
+  was shown first: a new block reads it from the report. Dialog 0 tells the owner: "If the view goes black, turns
+  black and white, jumps, or the panel stops changing, press Stop in the window if the pointer works, or take the
+  headset off; both are always allowed. Then tell the Frame manager what you saw; the sitting ends there."
 - **The Start click without a line.** "The click lines" says the Start click is the line before the first connect
   "when there is one", and that not every click writes a line.
 - **The headset during Part 0.** Nothing in Part 0 needs the headset off, and the card no longer says "with the
@@ -171,3 +197,14 @@ need not wait for my answer if it was one of the three paired devices; any other
   rehearsal of 2026-12-12), and this file. The notice pages are those of the issued card
   (`acceptance-sitting-notice-pages.md`, SHA-256 `bc786d81…fa45`): no page's words change, and its Stop run page is
   not used.
+
+## Corrected on 2026-12-13, after an independent review
+
+Besides the places above: a new boot at Part 0 waits for my answer before Dialog 0, as a same-boot restart does;
+`record.sh` must still say "baseline unchanged" (it did at 12:36 EST on 2026-12-12, after both restarts), and only a
+rise of colour or ownership is not by itself a difference; only the main steamwebhelper's lines are rule (b), its
+children's are reported only; "The sitting's close" is a new closing dialog once nothing more runs today; a typed wish
+to stop between steps puts Dialog A up again; the Facing, the monitor at B4 and the Arcturus opening have dialogs with
+written labels; the 10-second check's 45 to 49 frames count as expected only with the bottle found in at least one
+frame; a later L-D3 record after expiry is `scope-L-D3-3.json` with `--approval acceptance-sitting-L-D3-2`. Every
+change is listed in `changes-from-issued-card.md`, at its end.

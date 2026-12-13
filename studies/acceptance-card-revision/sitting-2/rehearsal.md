@@ -6,7 +6,8 @@ run. This is a rehearsal on a fake OpenVR runtime with a fake-backend camera hel
 
 ## What ran, and on what
 
-- **The card.** `acceptance-sitting-2-card.md` in this folder. Every bash block of it was split out verbatim (47
+- **The card.** `acceptance-sitting-2-card.md` in this folder, as it stood on 2026-12-12 (the corrections of
+  2026-12-13 and their re-rehearsal are at the end). Every bash block of it was split out verbatim (47
   blocks, by the card line of its opening fence; `blocks-ran.json` in this folder) and run with `bash` in the
   checkout, in the card's order. After the rehearsal only prose changed in the card: the split of the final card gives
   the same 47 block texts at the same lines.
@@ -46,43 +47,43 @@ run. This is a rehearsal on a fake OpenVR runtime with a fake-backend camera hel
 
 ## Block by block
 
-Lines are those of `acceptance-sitting-2-card.md`. "Identical" means the block's text is the same as a block of the
+Lines are those of `acceptance-sitting-2-card.md` as corrected on 2026-12-13 (the same block texts stood 6 to 31 lines higher in the card of 2026-12-12). "Identical" means the block's text is the same as a block of the
 issued card that ran on 2026-12-08 (compared with that rehearsal's block list): 31 of the 47 are; all 47 ran again
 here.
 
 | Card block (line) | Result here | Matches the card? |
 | --- | --- | --- |
-| Part 0 step 2, the tree (78; identical) | `6268a6ff…` (the Frame: `779f0e7…`) | yes in form |
-| step 3, the manifest and binaries (84; identical) | `verified`, `differences []`, `exit_code 0`; four digests (the cloud's) | yes in form |
-| step 4, `--validate` (92; identical) | exit 0 in 111.3 s, `validated`, schema 9, 13 parts ok, `camera_opened`, `images_saved`, `pixels_in_report` false | yes. On the Frame it is not run again in boot `ca8b1f76` |
-| step 5, the seed picture (105; identical) | `c8f0a677…dcb4` | yes |
-| step 6, the folder (111; identical block, new expectation) | the six names `l-d3.go`, `l-d3.json`, `scope-L-D3.json`, `scope-stop-run.json`, `stop-run.go`, `stop-run.json` | yes |
-| step 7, the script's digest (117; identical) | `extract_sitting.py: OK`, `check exit 0` | yes |
-| step 8, the environment (123; identical) | `DISPLAY= XDG_RUNTIME_DIR=<scratch>`, `700 root` | yes in form |
-| step 9, the process reading, first block (129; identical) | nothing printed, exit 1 | as the card says for the cloud |
-| step 9, XRService by command line (135; new) | nothing running: `XRService: not found`. With the stand-in: `XRService <pid> <start time>` | yes |
-| step 9, the main steamwebhelper (141; new) | nothing running: `main steamwebhelper: not found`. With the stand-ins: one line, the direct child of `steam`, with steam's pid; neither the child's child nor the orphan was printed | yes |
-| step 9, the session (147; new) | nothing running: nothing printed. With the stand-ins: three lines, `gamescope-wl`, `Xwayland … :0 -rootless -terminate`, `Xwayland … :1` | yes. After the stand-ins were killed the container kept them as `<defunct>` entries, which `ps -C` still lists; an ended process shows that word |
-| step 9 (1), the fixed search (158; new) | letters in place: "Failed to parse timestamp" (exit 1); with a time: "No journal files were found." (exit 1) | the journal itself is not rehearsable. Its pattern, tried on sample lines written from the Frame manager's quotations of 2026-12-12, matched the five tracking-service lines and none of the overlay bridge's connect and disconnect lines |
-| step 9 (3), the passthrough lines (167; identical) | as above | as on 2026-12-08 |
-| step 10, the input listing (180; identical) | `input devices exit 1`, `bluetoothctl not found`; with a stand-in `bluetoothctl`: the two names only, `paired exit 0` | yes |
-| step 10, the connected reading (191; new) | `bluetoothctl not found`; with the stand-in: the two names only, `connected exit 0` | yes in form. The Frame's `bluetoothctl` must accept `devices Connected`; the card gives the fallback |
-| step 11, the busiest processes (199; new) | five lines "share % name" after a 3 s sample (the container's own processes) | yes in form |
-| step 11, the fan controller's warnings (203; new) | `0` and `0` (no journal; "No journal files were found." on standard error) | yes in form. Its pattern matched the sample line "C3 temperature 96.20 greater than max 95.00" |
-| "The order of a step", the click lines (314; new) | letters: "Failed to parse timestamp"; with a time: no journal | not rehearsable. Its pattern matched the sample click lines and the bridge's marker lines, and not the "Checking input type" line |
-| The camera checks: tree and helper (352; new) | the commit and the stand-in's digest | yes in form |
-| The probe's block (378; the guide's block at `779f0e7`, byte for byte) | on a terminal, `yes` typed: the notice exactly as the card quotes it, `Saved …/artifacts/camera-probe/phase-b-KK9QMg`, 2.1 s; `exit-code.txt` 0; 1 hello, 2 controls, 10 frame sets, final `ok`, `passes` 10, reader activated and deactivated, the four "false" claims false. With no terminal: refused, exit code 5, no pass (its own run directory `phase-b-FENovc`) | yes. The format, digests and calibration are the fake's |
-| The 10-second check's block (432; the preparation card's block with the new report name) | on a terminal: the notice and the bounds line exactly as the card quotes them; after `yes`, 10.5 s, the report printed, `check exit 0`; `sitting-2-check-01.json` written: `recognized`, 50 of 50, `max_frames`, helper exit 0, schema 5, `prime_ms` 0.934, contract digest `947f2ce1…083b` on both sides, `cpu_linear`/`fake`. Typed again: only `check exit 1`. The reader check: nothing, `pgrep exit 1` | yes |
-| Step 1, L-D3 again: staging, window, release, extraction (470, 482, 493, 505; the issued blocks with the `-2` names) | `written`, `L-D3`, `max_seconds` 120, `approval` `acceptance-sitting-L-D3-2`; the window exit 0 in 143.5 s; `completed`/`schedule`, `complete` true, 405 requested and presented, 3 stops within bound, `frame_expired.count` 3, the four answers `yes`, watch `held`/`unchanged`, `cleanup.ok` true; the result page "The run ended on its bound. The display was taken down." Sitting 1's three L-D3 files untouched | yes |
-| Step 2, L-D2: staging, window, release, extraction (547, 559, 573, 603; identical) | `written`, `L-D2`, 180; the window exit 0 in 183.5 s; `completed`/`schedule`, 650 presented, 0 refused, 0 unacknowledged; the camera report `recognized`, 150 of 150, `max_frames`; canary 0 of 71 panel-only and 0 of 79 from the cue (no horse in synthetic frames); "Picture only: 0 of 71 camera frames had a horse. Real copy shown: 0 of 79. Outside the picture's time: 0."; reader check empty | yes |
-| Step 3, B4: staging, window, release, solver, solver again, extraction (623, 635, 649, 661, 675; identical) | the window exit 0 in 161.7 s; `completed`, 480 presented, 4 stops within bound; the camera report `recognized`, presence watch armed; `solver exit 1`, refused (`target_right_too_few_frames`, `target_down_too_few_frames`); then `exists, the solver did not run: …b4-solve.json`; the extraction's lines true | yes. Which targets lack frames varies on fake frames, as the card says |
-| The hand-over on the refused solve (689, 700, 716; identical) | `hand-over NOT set: stage nothing, ask the coordinator`; printf `region_numbers=0 alignment_numbers=0`; the guarded L-D4 staging printed nothing, exit 1 | yes |
-| printf in a shell without the hand-over (700) | `SOLVE= region_numbers=0 alignment_numbers=0` | yes |
-| The hand-over on the doctored solve (not device data) (689, 700, 716) | `REGION equals given.region = true; given.rotation is 90 = true`, `hand-over set`; printf 4 and 5; L-D4 staging `written`, `max_seconds` 40, `presence_watch` true, `rotation` 90 | yes |
-| Step 4, L-D4: the record against the solve (730; identical) | seven lines true and one false, `inputs.recognition is among the files given = false` (the doctored copy); SV7 true | yes, as the card explains |
-| L-D4: window, release, extraction (738, 754, 766; identical) | the window exit 0 in 80.8 s; `presence_ended`/`standby`, armed, `ended_run` true, `bridge_hide_after_signal_ms` 0.761, `tile_already_down` false; the three answers `yes`, the place `on`; watch `held`/`unchanged`, `started_after` `headset_back_on`; inference and processing p95 35.8 and 38.5 ms; `cleanup.ok` true | yes |
-| Step 5, L-D5: staging, record check, window, release, extraction (784, 798, 804, 820, 830; identical) | staging `written`, 100, `presence_watch` true; the record check as at L-D4; the window exit 0 in 145.0 s; `presence_ended`/`standby`; five place answers `on`; four answers `yes`; `target.found` false (fake frames), window 60.0 s; `frames.written_past_deadline` 0, `frame_expired.count` 0; `end.tile_already_down` true with `bridge_hide_after_signal_ms` null (the list reads either); capture to display p95 123.3 ms; input age max 102.6 ms; `cleanup.ok` true | yes |
-| After the sitting, the closing line (900; the issued line with `l-d3-2.json` and `scope-L-D3-2.json` added) | "all 12 files given were read = true"; "SV7 one commit and one manifest digest in all 12 reports and records that name them = true" (the cloud's commit and manifest digest) | yes: the SV7 line reads across both sittings |
+| Part 0 step 2, the tree (84; identical) | `6268a6ff…` (the Frame: `779f0e7…`) | yes in form |
+| step 3, the manifest and binaries (90; identical) | `verified`, `differences []`, `exit_code 0`; four digests (the cloud's) | yes in form |
+| step 4, `--validate` (98; identical) | exit 0 in 111.3 s, `validated`, schema 9, 13 parts ok, `camera_opened`, `images_saved`, `pixels_in_report` false | yes. On the Frame it is not run again in boot `ca8b1f76` |
+| step 5, the seed picture (111; identical) | `c8f0a677…dcb4` | yes |
+| step 6, the folder (117; identical block, new expectation) | the six names `l-d3.go`, `l-d3.json`, `scope-L-D3.json`, `scope-stop-run.json`, `stop-run.go`, `stop-run.json` | yes |
+| step 7, the script's digest (123; identical) | `extract_sitting.py: OK`, `check exit 0` | yes |
+| step 8, the environment (129; identical) | `DISPLAY= XDG_RUNTIME_DIR=<scratch>`, `700 root` | yes in form |
+| step 9, the process reading, first block (135; identical) | nothing printed, exit 1 | as the card says for the cloud |
+| step 9, XRService by command line (141; new) | nothing running: `XRService: not found`. With the stand-in: `XRService <pid> <start time>` | yes |
+| step 9, the main steamwebhelper (147; new) | nothing running: `main steamwebhelper: not found`. With the stand-ins: one line, the direct child of `steam`, with steam's pid; neither the child's child nor the orphan was printed | yes |
+| step 9, the session (153; new) | nothing running: nothing printed. With the stand-ins: three lines, `gamescope-wl`, `Xwayland … :0 -rootless -terminate`, `Xwayland … :1` | yes. After the stand-ins were killed the container kept them as `<defunct>` entries, which `ps -C` still lists; an ended process shows that word |
+| step 9 (1), the fixed search (164; new) | letters in place: "Failed to parse timestamp" (exit 1); with a time: "No journal files were found." (exit 1) | the journal itself is not rehearsable. Its pattern, tried on sample lines written from the Frame manager's quotations of 2026-12-12, matched the five tracking-service lines and none of the overlay bridge's connect and disconnect lines |
+| step 9 (3), the passthrough lines (173; identical) | as above | as on 2026-12-08 |
+| step 10, the input listing (186; identical) | `input devices exit 1`, `bluetoothctl not found`; with a stand-in `bluetoothctl`: the two names only, `paired exit 0` | yes |
+| step 10, the connected reading (197; new) | `bluetoothctl not found`; with the stand-in: the two names only, `connected exit 0` | yes in form. The Frame's `bluetoothctl` must accept `devices Connected`; the card gives the fallback |
+| step 11, the busiest processes (205; new) | five lines "share % name" after a 3 s sample (the container's own processes) | yes in form |
+| step 11, the fan controller's warnings (209; new) | `0` and `0` (no journal; "No journal files were found." on standard error) | yes in form. Its pattern matched the sample line "C3 temperature 96.20 greater than max 95.00" |
+| "The order of a step", the click lines (321; new) | letters: "Failed to parse timestamp"; with a time: no journal | not rehearsable. Its pattern matched the sample click lines and the bridge's marker lines, and not the "Checking input type" line |
+| The camera checks: tree and helper (359; new) | the commit and the stand-in's digest | yes in form |
+| The probe's block (385; the guide's block at `779f0e7`, byte for byte) | on a terminal, `yes` typed: the notice exactly as the card quotes it, `Saved …/artifacts/camera-probe/phase-b-KK9QMg`, 2.1 s; `exit-code.txt` 0; 1 hello, 2 controls, 10 frame sets, final `ok`, `passes` 10, reader activated and deactivated, the four "false" claims false. With no terminal: refused, exit code 5, no pass (its own run directory `phase-b-FENovc`) | yes. The format, digests and calibration are the fake's |
+| The 10-second check's block (439; the preparation card's block with the new report name) | on a terminal: the notice and the bounds line exactly as the card quotes them; after `yes`, 10.5 s, the report printed, `check exit 0`; `sitting-2-check-01.json` written: `recognized`, 50 of 50, `max_frames`, helper exit 0, schema 5, `prime_ms` 0.934, contract digest `947f2ce1…083b` on both sides, `cpu_linear`/`fake`. Typed again: only `check exit 1`. The reader check: nothing, `pgrep exit 1` | yes |
+| Step 1, L-D3 again: staging, window, release, extraction (477, 489, 500, 512; the issued blocks with the `-2` names) | `written`, `L-D3`, `max_seconds` 120, `approval` `acceptance-sitting-L-D3-2`; the window exit 0 in 143.5 s; `completed`/`schedule`, `complete` true, 405 requested and presented, 3 stops within bound, `frame_expired.count` 3, the four answers `yes`, watch `held`/`unchanged`, `cleanup.ok` true; the result page "The run ended on its bound. The display was taken down." Sitting 1's three L-D3 files untouched | yes |
+| Step 2, L-D2: staging, window, release, extraction (554, 566, 580, 610; identical) | `written`, `L-D2`, 180; the window exit 0 in 183.5 s; `completed`/`schedule`, 650 presented, 0 refused, 0 unacknowledged; the camera report `recognized`, 150 of 150, `max_frames`; canary 0 of 71 panel-only and 0 of 79 from the cue (no horse in synthetic frames); "Picture only: 0 of 71 camera frames had a horse. Real copy shown: 0 of 79. Outside the picture's time: 0."; reader check empty | yes |
+| Step 3, B4: staging, window, release, solver, solver again, extraction (630, 642, 656, 668, 682; identical) | the window exit 0 in 161.7 s; `completed`, 480 presented, 4 stops within bound; the camera report `recognized`, presence watch armed; `solver exit 1`, refused (`target_right_too_few_frames`, `target_down_too_few_frames`); then `exists, the solver did not run: …b4-solve.json`; the extraction's lines true | yes. Which targets lack frames varies on fake frames, as the card says |
+| The hand-over on the refused solve (696, 707, 723; identical) | `hand-over NOT set: stage nothing, ask the coordinator`; printf `region_numbers=0 alignment_numbers=0`; the guarded L-D4 staging printed nothing, exit 1 | yes |
+| printf in a shell without the hand-over (707) | `SOLVE= region_numbers=0 alignment_numbers=0` | yes |
+| The hand-over on the doctored solve (not device data) (696, 707, 723) | `REGION equals given.region = true; given.rotation is 90 = true`, `hand-over set`; printf 4 and 5; L-D4 staging `written`, `max_seconds` 40, `presence_watch` true, `rotation` 90 | yes |
+| Step 4, L-D4: the record against the solve (737; identical) | seven lines true and one false, `inputs.recognition is among the files given = false` (the doctored copy); SV7 true | yes, as the card explains |
+| L-D4: window, release, extraction (745, 761, 773; identical) | the window exit 0 in 80.8 s; `presence_ended`/`standby`, armed, `ended_run` true, `bridge_hide_after_signal_ms` 0.761, `tile_already_down` false; the three answers `yes`, the place `on`; watch `held`/`unchanged`, `started_after` `headset_back_on`; inference and processing p95 35.8 and 38.5 ms; `cleanup.ok` true | yes |
+| Step 5, L-D5: staging, record check, window, release, extraction (799, 813, 819, 835, 845; identical) | staging `written`, 100, `presence_watch` true; the record check as at L-D4; the window exit 0 in 145.0 s; `presence_ended`/`standby`; five place answers `on`; four answers `yes`; `target.found` false (fake frames), window 60.0 s; `frames.written_past_deadline` 0, `frame_expired.count` 0; `end.tile_already_down` true with `bridge_hide_after_signal_ms` null (the list reads either); capture to display p95 123.3 ms; input age max 102.6 ms; `cleanup.ok` true | yes |
+| After the sitting, the closing line (931; the issued line with `l-d3-2.json` and `scope-L-D3-2.json` added) | "all 12 files given were read = true"; "SV7 one commit and one manifest digest in all 12 reports and records that name them = true" (the cloud's commit and manifest digest) | yes: the SV7 line reads across both sittings |
 
 ## What the rehearsal changed in the card
 
@@ -111,3 +112,20 @@ here.
 - A tracking-service exit during a run (the card's precaution from row L31): the Ctrl-C it asks for is the one
   rehearsed on 2026-12-08 at L-D4 (a later attempt under a new record, one Ctrl-C about 12 s after the release: exit
   130, `cancelled`/`signal`, the record spent, `cleanup.ok` true).
+
+## Re-rehearsal of 2026-12-13 (the corrections from the review and from row L31's study)
+
+Cloud only, 2026-12-13, the same checkout (main `6268a6f`) and the same folder of 2026-12-12; nothing touched the
+headset. The corrections changed prose and added three blocks; the 47 earlier blocks are unchanged in text (they now
+stand 6 to 31 lines lower, as the table above gives them). `blocks-ran.json` lists all 50 at their new lines. Only
+the three new blocks were run:
+
+| Card block (line) | Result here | Matches the card? |
+| --- | --- | --- |
+| "How the wearer reaches you", the standby block (64; new) | letters in place: "Failed to parse timestamp" (exit 1); with a time: "No journal files were found." (exit 1) | the journal itself is not rehearsable. Its pattern, tried on eight sample lines: it took XRService's `onEnterStandby` and `onLeaveStandby`, vrserver's `0 - entering standby` and the `HMD off` and `HMD on` lines, and not `2 - entering standby`, `10 - entering standby` or a bridge connect line |
+| Step 4, L-D4, the removal cue (781; new) | on this rehearsal's `l-d4.json`: `status presence_ended standby ; remove cue shown = True ; remove cue not reached = False`, exit 0 | yes. On a copy of that report rewritten in the cloud so that the run ends after the third cue (**not device data**): `remove cue shown = False ; remove cue not reached = True`. On `l-d3-2.json` (no cues): both False |
+| Step 5, L-D5, the removal cue (853; new) | on this rehearsal's `l-d5.json`: `status presence_ended standby ; remove cue shown = True ; remove cue not reached = False`, exit 0 | yes |
+
+Not rehearsable here, as before: the dialogs (the new ones included: the sitting's close, the connected device, the
+panel question after a tracking-service exit, the Facing, monitor and Arcturus dialogs), the journal, a real
+tracking-service exit, and the window's place after a standby.
