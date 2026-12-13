@@ -21,7 +21,8 @@ answers to your points are written into it, and nothing of those texts is used i
 
 3. **Headers.** Every header on the card now has 12 characters or fewer ("The sitting", "In a step", "Arcturus
    app", "Page, device", "Place, keys", "Canary", "Distance", "What to do", "What counts", "Monitor dark",
-   "Presenter", "Facing", "View now", "Close"). If your dialog takes longer ones, nothing changes; if it takes
+   "Presenter", "Facing", "View now", "Close", and on the new short dialogs "Device on", "Turn", "Monitor off",
+   "Arcturus", "View after", "After exit"). If your dialog takes longer ones, nothing changes; if it takes
    fewer characters, tell me.
 
 ## Your eleven points of 2026-12-12 after sitting 1
@@ -140,9 +141,11 @@ the connected devices as on 2026-12-12 for the rest of the sitting.
   the panel is gone and whether the view is normal (the panel question with Dialog D's question), then Dialog C.
   The run is not counted; keep its reports and the journal, and write down XRService's pid and start time. Rule (b)
   governs over rule (e) here. At L-D4 and L-D5 a `presence_ended` end is the planned removal only if the removal cue
-  was shown first: a new block reads it from the report. Dialog 0 tells the owner: "If the view goes black, turns
-  black and white, jumps, or the panel stops changing, press Stop in the window if the pointer works, or take the
-  headset off; both are always allowed. Then tell the Frame manager what you saw; the sitting ends there."
+  was shown first: a new block reads it from the report. At a camera check the dialog after the Ctrl-C asks only Dialog D's
+  question. Dialog 0 tells the owner: "If the view goes black, turns black and white, jumps, or the boxes freeze when
+  they should move (the picture of horses at the monitor step never moves), press Stop in the window if the pointer
+  works, or take the headset off; both are always allowed. Then tell me what you saw, by answering my next questions;
+  the sitting ends there."
 - **The Start click without a line.** "The click lines" says the Start click is the line before the first connect
   "when there is one", and that not every click writes a line.
 - **The headset during Part 0.** Nothing in Part 0 needs the headset off, and the card no longer says "with the
@@ -201,10 +204,19 @@ the connected devices as on 2026-12-12 for the rest of the sitting.
 ## Corrected on 2026-12-13, after an independent review
 
 Besides the places above: a new boot at Part 0 waits for my answer before Dialog 0, as a same-boot restart does;
-`record.sh` must still say "baseline unchanged" (it did at 12:36 EST on 2026-12-12, after both restarts), and only a
-rise of colour or ownership is not by itself a difference; only the main steamwebhelper's lines are rule (b), its
+the counts' baseline is your reading of 2026-12-12 19:41:18 EST (IPE 5, colour 3/3, ownership 3, the rest 0) and
+`record.sh` must still say "baseline unchanged" (it did at 12:36 EST, after both restarts): a difference from either
+waits for me; only the main steamwebhelper's lines are rule (b), its
 children's are reported only; "The sitting's close" is a new closing dialog once nothing more runs today; a typed wish
 to stop between steps puts Dialog A up again; the Facing, the monitor at B4 and the Arcturus opening have dialogs with
 written labels; the 10-second check's 45 to 49 frames count as expected only with the bottle found in at least one
 frame; a later L-D3 record after expiry is `scope-L-D3-3.json` with `--approval acceptance-sitting-L-D3-2`. Every
 change is listed in `changes-from-issued-card.md`, at its end.
+
+**Second round (2026-12-13, after a re-check).** At L-D2 a standby before the release is governed by "The break"
+(tell me and wait, no retry without my answer); a known paired device switched off needs no answer from me in "A
+retry with the record unspent" either; the connected-device dialog reads "A Bluetooth device, <its name>, …"; in
+Part 0 a connected device gets the dialog and then you go on to the next Part 0 step; L-D2's Dialog A carries "Please
+keep the headset on until this step has run.", and Step 2's "Not yet", "Something was moved" and Dialog B's "Monitor
+dark" No say "(keep the headset on)"; "the wearer's account" is now the wearer's clicked answers; a standby you do
+nothing for at L-D4 and L-D5 is judged afterwards by the removal cue. Dialog 0's questions are in the order 1, 2, 3.

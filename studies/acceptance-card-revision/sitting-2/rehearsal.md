@@ -129,3 +129,6 @@ the three new blocks were run:
 Not rehearsable here, as before: the dialogs (the new ones included: the sitting's close, the connected device, the
 panel question after a tracking-service exit, the Facing, monitor and Arcturus dialogs), the journal, a real
 tracking-service exit, and the window's place after a standby.
+
+Second round of 2026-12-13 (the re-check of 871fbd3): prose only; the 50 blocks are unchanged in text and line, so
+nothing was run again.

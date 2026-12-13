@@ -210,7 +210,8 @@ least 20 minutes, because the presenter must lie untouched for 15 of them; you n
 blocks: …", "A pause is possible before any step, with the headset off for as long as you like: …", "I show you the
 reading before every step, and you choose whether to wait." and "The two camera checks have no window: there, taking
 the headset off is the way to stop."; the set-up dialog's two question texts; the dialog "Please have the headset on
-now, …"; the dialog "A paired device, <its name>, is connected to the headset. Please switch it off." with "Done: it
+now, …"; the dialog "A paired device, <its name>, is connected to the headset. Please switch it off." (on 2026-12-13 "A
+Bluetooth device, <its name>, …") with "Done: it
 is off" / "End the sitting here"; and "(about 20 inches)" in the 10-second check's briefing.
 
 ## Judgement calls (for the coordinator to confirm or change)
@@ -296,8 +297,7 @@ placeholder `<E116_REF>` stays.
 
 **Dialog 0** is now three questions: "The sitting" (two parts, 608 and 711 characters), "In a step" (two parts, 837
 and 422) and "Arcturus app" (one text, 492): the two Arcturus sentences moved to a question of their own so that the
-pause sentences fit. The wearer's sentence on the black view is the coordinator's text word for word, "the Frame
-manager" included, although Dialog 0 is otherwise in the Frame manager's first person.
+pause sentences fit. The wearer's sentence on the black view is the coordinator's text, as corrected in the second round below.
 
 **Blocks.** Three new: the standby block, and the removal-cue block at L-D4 and at L-D5. The 47 earlier blocks are
 unchanged in text. Re-rehearsal: `rehearsal.md` (its last section) and the expected output (its last section).
@@ -310,3 +310,27 @@ opening (two questions, "You opened the Arcturus app. What did you do in it?" an
 through the headset change?", with labels of mine); and the panel question after a tracking-service exit ("Is the
 panel from the run gone from the headset?" - "Yes, it is gone" / "No, it is still there" / "The headset is off; I
 cannot tell"). The sitting's close uses the coordinator's two questions of 2026-12-12 with headers of mine.
+
+## Second round of 2026-12-13 (the re-check of 871fbd3)
+
+The re-check's findings 1 to 11 with its corrections and the coordinator's decisions, and the counts the Frame
+manager read on 2026-12-12 at 19:41:18 EST. No block changed (50 blocks, the same texts at the same lines), so
+nothing was rehearsed again. `<E116_REF>` stays.
+
+| Item | Where | What was done | From |
+| --- | --- | --- | --- |
+| Counts | Part 0 step 1 | The baseline is the Frame manager's reading of 2026-12-12 19:41:18 EST in boot `ca8b1f76`: IPE_FRAME_PROCESS failures 5, colour connects 3 and disconnects 3 (the third pair at 11:55:24 and 11:55:28), ownership requests 3 (the third at 11:55:27), the other four 0, unchanged since 11:55:28 and the same at 19:18. A count that differs, or a changed `record.sh` line, is a difference: wait. D2-7's sentence on a rise of colour or ownership is gone | coordinator |
+| 1 | Dialog B's release label, "A removal during a step" (before Start), Dialog A question 3 | At L-D2 "The break" governs a standby before the release: Ctrl-C, the dialog for the record, tell me and wait; no retry of L-D2 without my answer; question 3 cannot come up at L-D2 | re-check |
+| 2 | "A retry with the record unspent" | A known paired device switched off is among the Ctrl-Cs that need no answer (my answer in advance) | re-check |
+| 3 | Dialog 0 question 2 | "Take the headset off during a step if you cannot press Stop, if the view goes wrong (below), or if …"; "or the boxes freeze when they should move (the picture of horses at the monitor step never moves)" in place of "or the panel stops changing"; "Then tell me what you saw, by answering my next questions; the sitting ends there." Part (1 of 2) is now 951 characters | re-check; coordinator |
+| 4 | "A crash or a restart at any point" | At a camera check: Dialog D's question only, then that check's questions | re-check |
+| 5 | Steps 4 and 5, the removal cue | "the wearer's clicked answers (Dialog D, Dialog C, the Stop question)" in place of "the wearer's account" | re-check |
+| 6 | "A removal during a step" | The planned standby is judged afterwards by the removal cue | re-check |
+| 7 | Step 2 ("Not yet", "Something was moved"), Dialog B at L-D2 ("Monitor dark" No), Dialog A at L-D2 | "(keep the headset on)" in the three owner texts; L-D2's briefing slot holds "Please keep the headset on until this step has run." | re-check; coordinator |
+| 8 | Part 0 step 10 | "A Bluetooth device, <its name>, is connected …" | re-check |
+| 9 | Dialog 0 | Questions listed in the order 1, 2, 3 | re-check |
+| 10 | the new dialogs | Headers "Device on", "Turn", "Monitor off", "Arcturus" and "View after", "After exit" and "View now" | re-check; coordinator |
+| 11 | Part 0 step 10 | In Part 0 a connected device: the dialog, then the next Part 0 step | re-check |
+
+The re-check's finding 7 named two texts and L-D2's Dialog A; the third "(keep the headset on)" is my reading of the
+coordinator's "all three": Dialog B's "Monitor dark" No text, the other place where the owner puts the monitor right.
