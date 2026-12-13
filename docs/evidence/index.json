@@ -805,6 +805,13 @@
       "file": "e115.md",
       "kind": "device_report",
       "reconstructed": false
+    },
+    {
+      "id": "E116",
+      "title": "Acceptance sitting 1 on Frame at 779f0e7, the synthetic boxes with every line of their list holding and the run ended by Stop in its designed case, then the tracking service killed and restarted twice after the last run",
+      "file": "e116.md",
+      "kind": "device_report",
+      "reconstructed": false
     }
   ]
 }
