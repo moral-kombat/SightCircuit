@@ -1521,12 +1521,12 @@ SightCircuit PRs [#2](https://github.com/moral-kombat/SightCircuit/pull/2)
 (agent runner, guard and installer follow-ups) and
 [#3](https://github.com/moral-kombat/SightCircuit/pull/3) (package O3, the
 observer scene precondition) merged on 2026-11-07. Their code is cloud-checked
-only; none of it has run on the Frame. The native tracking reporter remains on
-`work/native-tracking-reporter-unintegrated`, awaiting integration and review as
-detailed in the
+only; none of it has run on the Frame. The native tracking reporter is absent
+from this checkout: it remains on `work/native-tracking-reporter-unintegrated`,
+awaiting integration and review as detailed in the
 [November 7 handoff](history/coder-handoff-2026-11-07.md#item-3-the-native-tracking-reporter-carried-over-unfinished).
 
-The native tracking reporter remains absent from this checkout. Observer
+Observer
 budget changes still require the scene evidence described in the
 [observation reference](reference/hud-observation.md#observer-scene-precondition-2026-11-04).
 These existing follow-ups do not change the acceptance order.
@@ -1546,7 +1546,7 @@ preserve exact findings and limits; [E84](evidence/e084.md) records what merged.
    cleanup with the pending scene-precondition work; a new device attempt needs
    the reviewed change and a new approval.
 4. Agent runner: consolidate the signal hold/start/resume protocol through its
-   own review. The former #27 is now open SightCircuit PR #2, not merged code.
+   own review. The former #27 merged as SightCircuit PR #2 on 2026-11-07.
 5. CI: investigate the load-dependent cancellation test failure; do not suppress
    it as a substitute for fixing the race.
 

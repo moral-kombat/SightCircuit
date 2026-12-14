@@ -35,6 +35,7 @@ SIGHTCIRCUIT_PYTHON=python3.12 bash scripts/setup_window.sh   # .venv-replay: re
 bash scripts/setup.sh                                        # .venv: smoke check (needs uv)
 bash scripts/build_overlay_bridge.sh && bash scripts/build_shm_reader.sh
 bash scripts/build_capture_supervisor.sh && bash scripts/build_capture_gpu_check.sh
+bash scripts/build_camera_helper.sh --fake   # the camera helper on its fake backend; never touches a camera
 bash scripts/build_presence_watcher.sh   # the presence stop's watcher; tests against a fake OpenVR runtime
 ```
 
@@ -45,10 +46,15 @@ has been run; CI builds all of them.
 
 ## Checks before pushing
 
+The same list as [development checks](docs/development.md#run-the-development-checks),
+which owns it, plus the smoke check:
+
 ```bash
 QT_QPA_PLATFORM=offscreen .venv-replay/bin/python -m unittest discover -s tests
 python3 scripts/check_docs.py
 python3 scripts/generate_status.py --check
+python3 scripts/hud_contract_header.py --check
+python3 scripts/camera_contract_header.py --check
 uvx ruff@0.14.2 check .
 git ls-files -z '*.sh' | xargs -0 -n1 bash -c 'bash -n "$1" || { echo "bash -n failed: $1" >&2; exit 255; }' check-shell-syntax
 .venv/bin/python scripts/smoke_check.py
@@ -73,7 +79,6 @@ what is next for the item; notes learned after a merge go into the
 [completion notes](docs/history/work-order-completions.md) (documentation-only
 route), not into the work order.
 Historical reviews and archived handoffs explain earlier decisions, not current
-assignments. Evidence E79–E84 from the former Framejacker PR #23 is now merged
-through SightCircuit PR #1. Use the current evidence catalog and check pending
-allocations before assigning an ID; historical handoffs are not allocation authority.
+assignments. Use the current evidence catalog and check pending allocations
+before assigning an ID; historical handoffs are not allocation authority.
 See [documentation ownership](docs/documentation-plan.md) before moving content.
