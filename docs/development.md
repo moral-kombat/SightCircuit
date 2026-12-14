@@ -264,47 +264,18 @@ git diff --check
 
 The fake camera-helper build drives the Arcturus camera helper from a scenario
 table and never touches a camera; the helper tests build it again into a
-temporary directory. Besides the metadata modes, the helper has
-`--export-frames`, which delivers BGR3 frames of the cameras named by
-`--cameras 0|1|0,1` to its parent process over stdout as packets of the camera
-export protocol (version 3; `tools/camera_export_protocol.hpp` is the header
-the S7 camera contract generates, taken as is and pinned by
-`tests/test_camera_export.py`),
-paced at 1 to 10 frames a second by dropping frame sets, for at most 100 seconds
-or 1000 frames (version 3's bounds, work-order item L25; version 2 had 90 and 900, version 1 60 and 600), and ends on its own when frames stop (the headset removed, by
-inference from a two-second gap), when the camera service reports not ready or
-unavailable (standby), or when the parent stops reading the pipe for two
-seconds (`consumer_stalled`; the writes are non-blocking and deadline-aware).
-The typed confirmation may be given by the parent process with
-`--parent-confirmed`, in this mode only. Every run that passes the
-confirmation writes one `ready` packet first and one `end` packet last, and
-frames only after a `ready` that names the pixel path. Two pixel paths sit behind one interface
-(`tools/camera_pixels.hpp`): `cpu_linear` maps a linear DMA-BUF and converts
-on the CPU with the fixed-point formula in `tools/camera_ycbcr.hpp`;
-`gpu_convert` imports the buffer into Vulkan by its DRM format modifier, with
-the first of three [import strategies](reference/camera-helper.md#import-strategies-and-the-gpu-query)
-the driver accepts, and
-converts with the compute shader `tools/camera_convert.comp`, whose SPIR-V
-(one module a strategy) is
-embedded in the generated `tools/camera_convert_spirv.hpp` (regenerate with
-`bash scripts/build_camera_helper.sh --shader`, which needs `glslang-tools`).
-`--query-gpu` prints what the driver answers for those strategies and touches
-no camera.
-The fake build therefore needs the Vulkan headers (`libvulkan-dev`, or the
+temporary directory. It needs the Vulkan headers (`libvulkan-dev`, or the
 pinned checkout `scripts/build_capture_gpu_check.sh` leaves in
-`.cache/vulkan-headers`); the loader itself is opened at run time, never
-linked. The fake backend's `export_*` scenarios serve memfd-backed linear NV12
-and P010 frames with known content, so the export tests prove both paths pixel
-for pixel; the GPU path's tests (the export, each import strategy against the
-CPU path, the query's schema) run only where a software Vulkan driver
-(`mesa-vulkan-drivers`, lavapipe) is installed, as it is in CI, and is skipped
-elsewhere. The mode writes no file but its one empty lock file, on the GPU
-path too, because the helper turns the Vulkan driver's shader cache off (the
-owner's answer of 2026-12-07; the driver then compiles its shader on every
-run, about 80 ms more per run on lavapipe; see the
-[helper reference](reference/camera-helper.md#import-strategies-and-the-gpu-query)):
-stdout must be a pipe or socket, and a pixel leaves the process only through
-it. Some capture-fixture tests skip unless their corresponding
+`.cache/vulkan-headers`); the loader is opened at run time, never linked.
+Its GPU-path tests run only where a software Vulkan driver
+(`mesa-vulkan-drivers`, lavapipe) is installed, as in CI, and are skipped
+elsewhere. Regenerating the embedded shader (`bash scripts/build_camera_helper.sh --shader`)
+needs `glslang-tools`. The [camera helper reference](reference/camera-helper.md)
+owns the export mode, its protocol and bounds, the two pixel paths, the
+[import strategies and the shader-cache decision](reference/camera-helper.md#import-strategies-and-the-gpu-query)
+and the tests that pin them.
+
+Some capture-fixture tests skip unless their corresponding
 `build_capture_reference.sh --<mode>-fixes` build exists. Missing downloaded
 assets also produce explicit skips. Read the output: a passing suite with skips
 is not the same as CI's required suites passing without skips. CI builds each

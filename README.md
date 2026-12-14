@@ -11,12 +11,11 @@ leaves counts, labels, boxes and timings, nothing else.
 
 > **Where things stand.** The headset can already recognise objects from its
 > own camera: that has run on a real Steam Frame. Drawing the results in your
-> view is the part being built now: boxes have been shown on the device
-> twice, synthetic ones and then boxes from the camera, outside the steps that
-> would accept them. The second run ended with SteamVR's compositor crashing,
-> and camera and display runs are stopped until the project's owner reopens
-> them. The [current account](#current-account) below says plainly which
-> result comes from where, so you always know what is real today.
+> view is the part being finished now: boxes have been shown on the device in
+> several bounded runs, and the acceptance steps of a first stable version are
+> under way, each run approved separately by the project's owner. The
+> [current account](#current-account) below says plainly which result comes
+> from where, so you always know what is real today.
 
 Curious, sceptical or keen to help? You are welcome here. You can run the
 whole camera-to-display path on your own Linux machine in a few minutes, no
@@ -119,29 +118,15 @@ stated only where a device report in the [evidence catalog](docs/evidence/README
 | Recognise objects from the headset camera, bounded, nothing displayed | **On a Steam Frame** (reported by the wearer) | 100 of 100 frames in a 20-second run, detection in about 39 ms at the 95th percentile, passthrough undisturbed. It missed a small bottle at a distance and reported one unlikely `car`; accuracy is not yet measured. [E99](docs/evidence/e099.md) |
 | Replay a recording with labels, in a window and on a VR panel | **On a Steam Frame** | A 400-frame panel run updated to the end and shut down cleanly; label accuracy unevaluated. [E47](docs/evidence/e047.md), [E81](docs/evidence/e081.md) |
 | Recognise objects in a short capture of the SteamVR mirror | **On a Steam Frame** | An earlier route, kept as a diagnostic. [E48](docs/evidence/e048.md), [E81](docs/evidence/e081.md) |
-| Show what was recognised, in the headset: boxes and names on the box panel (`camera_hud`) | **Cloud tests and CI**; **on a Steam Frame four times**, outside the acceptance steps (reported by the Frame project manager) | In the cloud and CI the whole path runs against stand-ins, including boxes expiring on a simulated VR runtime. On the device, synthetic boxes showed upright and see-through, and the run ended in error after 14.5 s, at its first pause, on the bridge's own hide check ([E108](docs/evidence/e108.md)); then in a 30-second run of camera boxes the bottle was boxed for about 17 seconds (17.253 s in 22 spells), the box overlapping it and offset upward by the wearer's account, and SteamVR's compositor crashed as the bridge disconnected at the end ([E109](docs/evidence/e109.md)); then, with the bridge's ending rebuilt, 30 seconds of synthetic boxes ran to the end and SteamVR survived it, while at the run's pause the runtime reported the panel hidden and the wearer saw no blank ([E110](docs/evidence/e110.md)); then 110 seconds of synthetic boxes with eight pauses ran to the end, the runtime reporting each hide, and the wearer, asked afterwards, picked "4 to 7 times" for how often the boxes disappeared, so whether every pause cleared is still open ([E112](docs/evidence/e112.md)). None counts toward an acceptance row. [Guide](docs/guides/camera-hud.md) |
+| Show what was recognised, in the headset: boxes and names on the box panel (`camera_hud`) | **Cloud tests and CI**; **on a Steam Frame in six runs** (reported by the Frame project manager) | In the cloud and CI the whole path runs against stand-ins, including boxes expiring on a simulated VR runtime. On the device: synthetic boxes showed upright and see-through, and the run ended in error at its first pause ([E108](docs/evidence/e108.md)); a 30-second run of camera boxes boxed the bottle for about 17 seconds, offset upward by the wearer's account, and SteamVR's compositor crashed as the bridge disconnected ([E109](docs/evidence/e109.md)); with the bridge's ending rebuilt, 30 seconds of synthetic boxes ran to the end and SteamVR survived ([E110](docs/evidence/e110.md)); 110 seconds with eight pauses ran to the end, and the owner's word on it closed the question of whether each pause cleared ([E112](docs/evidence/e112.md)); on 2026-12-12, step L-D3 (synthetic boxes) ran to its bound under its own one-run record and a short run ended by the window's Stop as designed ([E116](docs/evidence/e116.md)). Whether L-D3 meets its row is the owner's to accept; no other run counts toward an acceptance row. [Guide](docs/guides/camera-hud.md) |
 | **The goal:** boxes drawn over the objects themselves, in your view | **Cloud tests only** | The matching from the camera's picture to the panel (the alignment targets step) is built and tested in the cloud and has not run on the device. Depth and splats come later still |
 
-**What comes next** is a short series of headset sessions, each approved
-separately by the project's owner. The one run the owner had reopened, the
-teardown check (30 seconds of synthetic boxes with no camera), ran on
-2026-12-03: SteamVR survived the bridge's rebuilt ending, which does not yet
-show that the earlier crash is prevented, and the pause in it left an open
-question about whether a hidden panel really leaves the wearer's view
-([E110](docs/evidence/e110.md)). On 2026-12-04 the owner reopened three runs to
-follow it: the two camera checks after the headset's software updates (nothing
-displayed), and a longer synthetic run with eight pauses to settle that
-question by the wearer's eye. By the Frame project manager's reports, the
-synthetic run took place on 2026-12-06; by the coordinator's reading it left
-the question open ([E112](docs/evidence/e112.md)); that day the camera link
-came back ([E111](docs/evidence/e111.md)), the two checks ran
-([E113](docs/evidence/e113.md)), and one recognition run looked through a
-larger part of the picture ([E114](docs/evidence/e114.md)). The owner has
-reopened, on conditions the work order gives, one acceptance sitting for the
-steps below; everything else stays stopped until the owner reopens it. The
-steps: confirm the camera cannot see what the headset itself displays, confirm
-boxes expire on the real display, match the camera's picture to the panel, then
-show the first boxes from the camera and keep them on screen for 60 seconds.
+**What comes next** is the second acceptance sitting of stable version 1,
+each run on the owner's word at the time: the two short camera checks, then
+the synthetic boxes again, then confirming the camera cannot see what the
+headset itself displays, matching the camera's picture to the panel, and
+showing the first boxes from the camera and keeping them on screen for 60
+seconds. Everything else stays stopped until the owner reopens it.
 [Current work and acceptance](docs/live-capture.md) has the steps, their pass
 marks and what is approved now; [capabilities and evidence](docs/status.md) has
 the full record, including what failed.

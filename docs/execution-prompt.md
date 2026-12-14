@@ -19,22 +19,20 @@ approvals must not be replayed as a current work order.
 ## What the old handoffs no longer describe
 
 The November 1 packages A–H, mirror session tokens and neutral fill, and
-observer token recording are implemented. PRs #22, #24 and #25 are also merged.
-Their old “wait for merge” and implementation instructions are obsolete.
+observer token recording are implemented. PRs #22, #24 and #25 are merged, and
+so are [SightCircuit PR #1](https://github.com/moral-kombat/SightCircuit/pull/1)
+(E79–E84), PR #2 (the agent-runner and guard follow-ups, the former #27) and
+PR #3 (package O3), all by 2026-11-07. Their old “wait for merge” and
+implementation instructions are obsolete. G2 is closed by the owner-rehearsed
+recovery procedure; the green-input cause stays unknown. The original E61 still
+was verified and re-run, five WP2 stills support the owner’s chair choice, and
+G3 stopped at the scene precondition before marker output. These records do
+not close G3–G6 or enable production.
 
-The native tracking reporter and other remaining follow-ups are described by
-[current work](live-capture.md#implementation-and-evidence-reconciliation).
-[SightCircuit PR #1](https://github.com/moral-kombat/SightCircuit/pull/1) merged
-E79–E84. G2 is closed by the owner-rehearsed recovery procedure; the green-input
-cause stays unknown. The original E61 still was verified and re-run, five WP2
-stills support the owner’s chair choice, and G3 stopped at the scene precondition
-before marker output. These records do not close G3–G6 or enable production.
-
-The agent-runner/guard follow-ups (SightCircuit PR #2) and SightCircuit PR #3
-remain open. The native tracking reporter is carried on
-`work/native-tracking-reporter-unintegrated`, awaiting integration and review.
-See the [current review follow-ups](live-capture.md#offline-review-follow-ups)
-and the source handoff below; do not infer a merge from former-repository status.
+The native tracking reporter is still unintegrated, on
+`work/native-tracking-reporter-unintegrated`; see
+[current work](live-capture.md#implementation-and-evidence-reconciliation)
+and the source handoff below before picking it up.
 
 ## Copy-ready prompt
 
@@ -61,7 +59,7 @@ records merged changes and validation limits.
 
 The [full November 7 handoff](history/coder-handoff-2026-11-07.md#coder-handoff-2026-11-07-agent-runner-coder-session-closed-after-the-move)
 preserves the unfinished reporter integration, source pins, completed work
-and open review findings. Its former #27 is open SightCircuit PR #2.
+and open review findings. Its former #27 merged as SightCircuit PR #2 on 2026-11-07.
 
 ### Item 3: the native tracking reporter, carried over unfinished
 

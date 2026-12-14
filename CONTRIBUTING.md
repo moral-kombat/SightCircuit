@@ -7,31 +7,21 @@ The [development guide](docs/development.md) owns prerequisites and setup/build 
 
 ## Development checks
 
-Follow the [Linux prerequisites](docs/development.md) before setup.
-Use the existing checkout. Codex cloud tasks already have an isolated workspace;
-a separate Git worktree is only needed if explicitly requested.
+Follow the [Linux prerequisites](docs/development.md#prerequisites), then run
+the smoke check from the existing checkout:
 
 ```bash
 bash scripts/setup.sh
 .venv/bin/python scripts/smoke_check.py
-uvx ruff@0.14.2 check .
-git diff --check
 ```
 
 The smoke check exercises decoding, CPU inference and offscreen rendering using
-generated sample video. To run the recording, replay-window and native overlay
-tests, install the window dependencies and build the bridge:
-
-```bash
-bash scripts/setup_window.sh
-bash scripts/build_overlay_bridge.sh
-bash scripts/build_shm_reader.sh
-QT_QPA_PLATFORM=offscreen .venv-replay/bin/python -m unittest discover -s tests -v
-```
-
+generated sample video. Before a pull request, run the
+[full development checks](docs/development.md#run-the-development-checks); that
+list covers the replay environment, native builds, the unittest suite, ruff,
+shell syntax, the detector seed pin and the generated-document checks.
 These tests run without a camera or SteamVR. Native transport tests use the
-bridge's validation-only mode; they do not validate headset rendering. See the
-[development guide](docs/development.md) for coverage and dependency limits.
+bridge's validation-only mode; they do not validate headset rendering.
 Add behavioral tests with new application components and keep claims about
 passing checks tied to what actually executed.
 
@@ -73,21 +63,12 @@ Full validation evidence belongs in a [per-entry record](docs/evidence/README.md
 Include execution date, platform/runtime, revision, procedure, result, and limits;
 mark unavailable fields unknown. The coordinator allocates IDs after checking
 pending records, adds the entry to the evidence index, and updates reviewed
-capabilities in `docs/status-data.json`. Check the current index and pending allocations before choosing an ID.
-E79–E84 are now merged through SightCircuit PR #1; old handoffs are not
-authority to reuse an ID.
+capabilities in `docs/status-data.json`. Check the current index and pending
+allocations before choosing an ID; old handoffs are not authority to reuse one.
 
 Regenerate the status page, architecture summary, and evidence catalog, then
-validate them:
-
-```bash
-python3 scripts/generate_status.py
-python3 scripts/generate_status.py --check
-python3 scripts/check_docs.py
-python3 -m unittest discover -s tests -p 'test_generate_status.py'
-python3 -m unittest discover -s tests -p 'test_check_docs.py'
-git diff --check
-```
+validate them with the
+[documentation checks](docs/documentation-plan.md#verification-and-continuing-maintenance).
 
 Keep cloud checks, CI, device reports, and upstream claims distinct. Updating a
 document or a review date supplies no new headset evidence. Preserve historical
