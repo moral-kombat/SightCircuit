@@ -43,3 +43,28 @@ answer and the card differ, the answer holds.
     the 10-second check; a block's full set reads from the last reading; per-step counts follow line 306; "break"
     means the turn after B4; "What stayed in view?" is asked in a dialog of its own after Dialog C's third label;
     camera lines are sent at the sitting's end.
+
+## Answer 11, given on 2026-12-20: the new monitor
+
+The owner typed in the Frame manager's session (about 17:20 EST) that the canary's monitor and the chair's place of
+2026-12-12 are not available and that there is a new, bigger monitor. Asked by dialog in the coordinator's session,
+the owner clicked:
+- header "Monitor": "Sit at 0.50 m anyway" (the option read: "Keep 0.50 m. The picture is then bigger in your view than
+  on 7 December and may run past the camera's region, so the result is less comparable and may fail."; the other
+  options were "Same view size, farther (Recommended)" and "Camera steps another day");
+- header "Its device": "A separate computer" (the option read: "A computer or laptop that is not the headset and shows
+  only the horses page on that monitor.").
+
+So, for this sitting:
+1. The canary's monitor is the new monitor, driven by a separate computer that shows nothing of the Frame. Every other
+   requirement of Part 0 step 5 stands (the page and its green "Picture checked" box, the device's settings, the keys,
+   the full dry run with 15 minutes untouched), except the size: the card's "a desk monitor of up to 24 inches" no
+   longer applies.
+2. Place and distance: the monitor straight ahead of the new seat, its centre at eye height, the eyes 0.50 m (19¾
+   inches) from the screen; the new seat's place marked. The owner measures the horses picture's width W on the dry
+   run's horses screen and gives it in Step 2's question 2 as before. The width is reported, not judged; that it
+   differs from 0.44 m is expected.
+3. The repeat at L-D2 keeps the card's rule, nearer at D2 = 0.8 × W, only if D2 is under 0.50 m and at least 0.30 m;
+   otherwise no repeat is offered (nearer would not be nearer, or too near).
+4. The window's place is checked on the day by L-D3's question, at the new seat, as the card says.
+5. In every dialog text that names the old monitor's size or width, read "the new monitor" and its measured width.
