@@ -31,221 +31,226 @@
  },
  {
   "line": 134,
+  "text": "sha256sum artifacts/camera/prep-check-01.json",
+  "status": "new or changed"
+ },
+ {
+  "line": 140,
   "text": "(cd ~/acceptance-sitting && echo \"302e79366fcfe1aaae3b644fd38b0a2ac9042e97e1403df2284eb66c2b6da6c8  extract_sitting.py\" | sha256sum -c -); echo \"check exit $?\"",
   "status": "unchanged"
  },
  {
-  "line": 140,
+  "line": 146,
   "text": "echo \"DISPLAY=$DISPLAY XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR\"; test -d \"$XDG_RUNTIME_DIR\" && stat -c '%a %U' \"$XDG_RUNTIME_DIR\"",
   "status": "unchanged"
  },
  {
-  "line": 146,
+  "line": 152,
   "text": "ps -o pid=,lstart=,comm= -C vrserver,vrcompositor,CameraControl",
   "status": "unchanged"
  },
  {
-  "line": 152,
+  "line": 158,
   "text": "p=\"$(pgrep -f '^XRService ' | head -1)\"; if [ -n \"$p\" ]; then echo \"XRService $(ps -o pid=,lstart= -p \"$p\")\"; else echo \"XRService: not found\"; fi",
   "status": "unchanged"
  },
  {
-  "line": 158,
+  "line": 164,
   "text": "found=0; for w in $(pgrep -x steamwebhelper); do pp=\"$(ps -o ppid= -p \"$w\" 2>/dev/null | tr -d ' ')\"; if [ -n \"$pp\" ] && [ \"$(ps -o comm= -p \"$pp\" 2>/dev/null)\" = steam ]; then echo \"main steamwebhelper $(ps -o pid=,lstart= -p \"$w\") (child of steam $pp)\"; found=1; fi; done; [ \"$found\" = 1 ] || echo \"main steamwebhelper: not found\"",
   "status": "unchanged"
  },
  {
-  "line": 164,
+  "line": 170,
   "text": "ps -o pid=,lstart=,comm=,args= -C gamescope-wl,Xwayland | cut -c1-110",
   "status": "unchanged"
  },
  {
-  "line": 175,
+  "line": 181,
   "text": "SINCE=\"YYYY-MM-DD HH:MM:SS\"; journalctl --no-pager -o short-iso --since \"$SINCE\" | grep -E 'SIGXCPU handler called on thread|\\[XRServiceManager\\] Process exited|Clearing application system\\.generated\\.xrservice PID because|Attempting an XRService process restart|XRService [0-9.]+ startup with PID='",
   "status": "unchanged"
  },
  {
-  "line": 184,
+  "line": 190,
   "text": "SINCE=\"YYYY-MM-DD HH:MM:SS\"; journalctl --no-pager -o short-iso --since \"$SINCE\" | grep -E 'Color passthrough cameras disconnected|Color passthrough requested: 0|Passthrough cameras paused|Restarting cameras|Large shown VIO jump|Game process added'",
   "status": "unchanged"
  },
  {
-  "line": 197,
+  "line": 203,
   "text": "grep -E '^N: Name=' /proc/bus/input/devices; echo \"input devices exit $?\"\nif command -v bluetoothctl >/dev/null; then bluetoothctl devices Paired | cut -d' ' -f3-; echo \"paired exit $?\"; else echo \"bluetoothctl not found\"; fi",
   "status": "unchanged"
  },
  {
-  "line": 208,
+  "line": 214,
   "text": "if command -v bluetoothctl >/dev/null; then bluetoothctl devices Connected | cut -d' ' -f3-; echo \"connected exit $?\"; else echo \"bluetoothctl not found\"; fi",
   "status": "unchanged"
  },
  {
-  "line": 216,
+  "line": 222,
   "text": "top -b -n 2 -d 3 -o %CPU -w 160 | awk '/^top - /{n++} n==2' | awk 'NR>7 && NR<=12 {print $9 \" % \" $12}'",
   "status": "unchanged"
  },
  {
-  "line": 220,
+  "line": 226,
   "text": "journalctl --no-pager --since \"-10min\" | grep -cE 'temperature (of )?[0-9.]+ greater than max'\njournalctl --no-pager --since \"-2min\" | grep -cE 'temperature (of )?[0-9.]+ greater than max'",
   "status": "new or changed"
  },
  {
-  "line": 327,
+  "line": 333,
   "text": "SINCE=\"YYYY-MM-DD HH:MM:SS\"; journalctl --no-pager -o short-iso --since \"$SINCE\" | grep -E 'Usercal click (accepted|rejected)|New Connect message from .*sightcircuit-overlay-bridge|Clearing application system\\.generated\\.sightcircuit-overlay-bridge'",
   "status": "unchanged"
  },
  {
-  "line": 365,
+  "line": 371,
   "text": "test -z \"$(git status --porcelain)\" && git rev-parse HEAD; sha256sum artifacts/camera-helper/sightcircuit-camera-helper",
   "status": "unchanged"
  },
  {
-  "line": 388,
+  "line": 394,
   "text": "mkdir -p artifacts/camera\ntest ! -e artifacts/camera/sitting-2-check-01.json &&\n.venv-replay/bin/python scripts/camera_recognize.py --allow-camera-input \\\n  --helper artifacts/camera-helper/sightcircuit-camera-helper \\\n  --seconds 10 --max-frames 50 --fps 5 --cameras 0 \\\n  --region 0.19,0.33,0.83,0.97 --rotation 90 --target-label bottle \\\n  --report artifacts/camera/sitting-2-check-01.json; echo \"check exit $?\"",
   "status": "unchanged"
  },
  {
-  "line": 409,
+  "line": 415,
   "text": ".venv-replay/bin/python -I -c 'import json,sys\nfor f in sys.argv[1:]:\n    r=json.load(open(f)); s=(r.get(\"capture\") or {}).get(\"stream\") or {}; b=(s.get(\"ready\") or {}).get(\"build\") or {}; d=(s.get(\"end\") or {}).get(\"digests\") or {}\n    print(f.split(\"/\")[-1], \"cameras\", b.get(\"hello_camera_count\"), \"controls\", d.get(\"controls_start\"), d.get(\"controls_end\"), \"calibration\", d.get(\"offline_cal\"))' artifacts/camera/prep-check-01.json artifacts/camera/sitting-2-check-01.json",
   "status": "new or changed"
  },
  {
-  "line": 435,
+  "line": 441,
   "text": ".venv-replay/bin/python scripts/checkpoint_manifest.py \\\n  --verify artifacts/camera-hud/checkpoint-manifest.json &&\n.venv-replay/bin/python scripts/stage_scope_record.py --step L-D3 \\\n  --layout head-fixed-box-panel-v1 \\\n  --approval acceptance-sitting-L-D3-2 --valid-minutes 60 \\\n  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --out artifacts/camera-hud/acceptance/scope-L-D3-2.json",
   "status": "unchanged"
  },
  {
-  "line": 447,
+  "line": 453,
   "text": ".venv-replay/bin/python scripts/camera_hud.py --synthetic-boxes --allow-hud-output \\\n  --scope-record artifacts/camera-hud/acceptance/scope-L-D3-2.json \\\n  --manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --seconds 90 --stops 3 --stop-seconds 3 \\\n  --window --watch-seconds 30 --hold-start artifacts/camera-hud/acceptance/l-d3-2.go \\\n  --report artifacts/camera-hud/acceptance/l-d3-2.json",
   "status": "unchanged"
  },
  {
-  "line": 458,
+  "line": 464,
   "text": "touch artifacts/camera-hud/acceptance/l-d3-2.go",
   "status": "unchanged"
  },
  {
-  "line": 470,
+  "line": 476,
   "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/l-d3-2.json",
   "status": "unchanged"
  },
  {
-  "line": 512,
+  "line": 518,
   "text": ".venv-replay/bin/python scripts/checkpoint_manifest.py \\\n  --verify artifacts/camera-hud/checkpoint-manifest.json &&\n.venv-replay/bin/python scripts/stage_scope_record.py --step L-D2 \\\n  --layout head-fixed-box-panel-v1 \\\n  --approval acceptance-sitting-L-D2 --valid-minutes 60 \\\n  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --out artifacts/camera-hud/acceptance/scope-L-D2.json",
   "status": "unchanged"
  },
  {
-  "line": 524,
+  "line": 530,
   "text": "REGION=0.07,0.33,0.93,0.97\n.venv-replay/bin/python scripts/camera_hud.py --synthetic-picture --allow-hud-output \\\n  --scope-record artifacts/camera-hud/acceptance/scope-L-D2.json \\\n  --manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --seconds 130 \\\n  --window --watch-seconds 30 --hold-start artifacts/camera-hud/acceptance/l-d2.go \\\n  --report artifacts/camera-hud/acceptance/l-d2.json \\\n  --allow-camera-input --camera-report artifacts/camera-hud/acceptance/l-d2-camera.json \\\n  --camera-region \"$REGION\" --camera-rotation 90",
   "status": "unchanged"
  },
  {
-  "line": 538,
+  "line": 544,
   "text": "touch artifacts/camera-hud/acceptance/l-d2.go",
   "status": "unchanged"
  },
  {
-  "line": 564,
+  "line": 570,
   "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/l-d2.json artifacts/camera-hud/acceptance/l-d2-camera.json",
   "status": "unchanged"
  },
  {
-  "line": 584,
+  "line": 590,
   "text": ".venv-replay/bin/python scripts/checkpoint_manifest.py \\\n  --verify artifacts/camera-hud/checkpoint-manifest.json &&\n.venv-replay/bin/python scripts/stage_scope_record.py --step B4 \\\n  --layout head-fixed-box-panel-v1 \\\n  --approval acceptance-sitting-B4 --valid-minutes 60 \\\n  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --out artifacts/camera-hud/acceptance/scope-B4.json",
   "status": "unchanged"
  },
  {
-  "line": 596,
+  "line": 602,
   "text": "REGION=0.07,0.33,0.93,0.97\n.venv-replay/bin/python scripts/camera_hud.py --synthetic-targets --allow-hud-output \\\n  --scope-record artifacts/camera-hud/acceptance/scope-B4.json \\\n  --manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --seconds 110 --dwell-seconds 4 --stop-seconds 3 \\\n  --window --watch-seconds 30 --hold-start artifacts/camera-hud/acceptance/b4.go \\\n  --report artifacts/camera-hud/acceptance/b4.json \\\n  --allow-camera-input --camera-report artifacts/camera-hud/acceptance/b4-camera.json \\\n  --camera-region \"$REGION\" --camera-rotation 90",
   "status": "unchanged"
  },
  {
-  "line": 610,
+  "line": 616,
   "text": "touch artifacts/camera-hud/acceptance/b4.go",
   "status": "unchanged"
  },
  {
-  "line": 622,
+  "line": 628,
   "text": "REGION=0.07,0.33,0.93,0.97\nSOLVE=artifacts/camera-hud/acceptance/b4-solve.json\nif test -e \"$SOLVE\"; then echo \"exists, the solver did not run: $SOLVE\"; else\n  (set -o noclobber; .venv-replay/bin/python scripts/camera_hud.py --solve-alignment \\\n    artifacts/camera-hud/acceptance/b4.json artifacts/camera-hud/acceptance/b4-camera.json \\\n    --region \"$REGION\" --rotation 90 > \"$SOLVE\"); echo \"solver exit $?\"\nfi",
   "status": "unchanged"
  },
  {
-  "line": 636,
+  "line": 642,
   "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/b4.json artifacts/camera-hud/acceptance/b4-camera.json artifacts/camera-hud/acceptance/b4-solve.json",
   "status": "unchanged"
  },
  {
-  "line": 650,
+  "line": 656,
   "text": "SOLVE=artifacts/camera-hud/acceptance/b4-solve.json\nREGION=0.07,0.33,0.93,0.97\nALIGNMENT=$(.venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py --given alignment \"$SOLVE\") &&\nSOLVE_REGION=$(.venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py --given region \"$SOLVE\") &&\n.venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py --same-region \"$SOLVE\" \"$REGION\" &&\necho \"hand-over set\" || { ALIGNMENT=; SOLVE_REGION=; echo \"hand-over NOT set: stage nothing, ask the coordinator\"; }",
   "status": "unchanged"
  },
  {
-  "line": 661,
+  "line": 667,
   "text": "printf 'SOLVE=%s region_numbers=%s alignment_numbers=%s check=%s\\n' \"$SOLVE\" \"$(printf '%s' \"$SOLVE_REGION\" | tr ',' '\\n' | grep -c .)\" \"$(printf '%s' \"$ALIGNMENT\" | tr ',' '\\n' | grep -c .)\" \"$(printf '%s|%s' \"$SOLVE_REGION\" \"$ALIGNMENT\" | sha256sum | cut -c1-16)\"",
   "status": "unchanged"
  },
  {
-  "line": 679,
+  "line": 685,
   "text": "test -n \"$SOLVE_REGION\" && test -n \"$ALIGNMENT\" &&\n.venv-replay/bin/python scripts/checkpoint_manifest.py \\\n  --verify artifacts/camera-hud/checkpoint-manifest.json &&\n.venv-replay/bin/python scripts/stage_scope_record.py --step L-D4 \\\n  --layout head-fixed-box-panel-v1 --presence-watch required \\\n  --region \"$SOLVE_REGION\" --rotation 90 --alignment \"$ALIGNMENT\" \\\n  --approval acceptance-sitting-L-D4 --valid-minutes 60 \\\n  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --out artifacts/camera-hud/acceptance/scope-L-D4.json",
   "status": "unchanged"
  },
  {
-  "line": 693,
+  "line": 699,
   "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/b4.json artifacts/camera-hud/acceptance/b4-camera.json \"$SOLVE\" artifacts/camera-hud/acceptance/scope-L-D4.json",
   "status": "unchanged"
  },
  {
-  "line": 701,
+  "line": 707,
   "text": "test -n \"$SOLVE_REGION\" && test -n \"$ALIGNMENT\" &&\n.venv-replay/bin/python scripts/camera_hud.py --camera \\\n  --allow-camera-input --allow-hud-output \\\n  --scope-record artifacts/camera-hud/acceptance/scope-L-D4.json \\\n  --manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --step L-D4 --seconds 40 --fps 5 \\\n  --layout head-fixed-box-panel-v1 \\\n  --region \"$SOLVE_REGION\" --rotation 90 --alignment \"$ALIGNMENT\" \\\n  --target-label bottle \\\n  --window --watch-seconds 30 --hold-start artifacts/camera-hud/acceptance/l-d4.go \\\n  --report artifacts/camera-hud/acceptance/l-d4.json",
   "status": "unchanged"
  },
  {
-  "line": 717,
+  "line": 723,
   "text": "touch artifacts/camera-hud/acceptance/l-d4.go",
   "status": "unchanged"
  },
  {
-  "line": 729,
+  "line": 735,
   "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/l-d4.json",
   "status": "unchanged"
  },
  {
-  "line": 737,
+  "line": 743,
   "text": ".venv-replay/bin/python -I -c 'import json,sys; r=json.load(open(sys.argv[1])); s=[c.get(\"label\") for c in (r.get(\"window\") or {}).get(\"cues_shown\") or []]; n=[c.get(\"label\") for c in (r.get(\"marks\") or {}).get(\"cues_not_reached\") or []]; print(\"status\", r.get(\"status\"), r.get(\"reason\"), \"; remove cue shown =\", \"remove\" in s, \"; remove cue not reached =\", \"remove\" in n)' artifacts/camera-hud/acceptance/l-d4.json",
   "status": "unchanged"
  },
  {
-  "line": 755,
+  "line": 761,
   "text": "test -n \"$SOLVE_REGION\" && test -n \"$ALIGNMENT\" &&\n.venv-replay/bin/python scripts/checkpoint_manifest.py \\\n  --verify artifacts/camera-hud/checkpoint-manifest.json &&\n.venv-replay/bin/python scripts/stage_scope_record.py --step L-D5 \\\n  --layout head-fixed-box-panel-v1 --presence-watch required \\\n  --region \"$SOLVE_REGION\" --rotation 90 --alignment \"$ALIGNMENT\" \\\n  --approval acceptance-sitting-L-D5 --valid-minutes 60 \\\n  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --out artifacts/camera-hud/acceptance/scope-L-D5.json",
   "status": "unchanged"
  },
  {
-  "line": 769,
+  "line": 775,
   "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/b4.json artifacts/camera-hud/acceptance/b4-camera.json \"$SOLVE\" artifacts/camera-hud/acceptance/scope-L-D5.json",
   "status": "unchanged"
  },
  {
-  "line": 775,
+  "line": 781,
   "text": "test -n \"$SOLVE_REGION\" && test -n \"$ALIGNMENT\" &&\n.venv-replay/bin/python scripts/camera_hud.py --camera \\\n  --allow-camera-input --allow-hud-output \\\n  --scope-record artifacts/camera-hud/acceptance/scope-L-D5.json \\\n  --manifest artifacts/camera-hud/checkpoint-manifest.json \\\n  --step L-D5 --seconds 100 --fps 5 \\\n  --layout head-fixed-box-panel-v1 \\\n  --region \"$SOLVE_REGION\" --rotation 90 --alignment \"$ALIGNMENT\" \\\n  --target-label bottle \\\n  --window --watch-seconds 30 --hold-start artifacts/camera-hud/acceptance/l-d5.go \\\n  --report artifacts/camera-hud/acceptance/l-d5.json",
   "status": "unchanged"
  },
  {
-  "line": 791,
+  "line": 797,
   "text": "touch artifacts/camera-hud/acceptance/l-d5.go",
   "status": "unchanged"
  },
  {
-  "line": 801,
+  "line": 807,
   "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/l-d5.json",
   "status": "unchanged"
  },
  {
-  "line": 809,
+  "line": 815,
   "text": ".venv-replay/bin/python -I -c 'import json,sys; r=json.load(open(sys.argv[1])); s=[c.get(\"label\") for c in (r.get(\"window\") or {}).get(\"cues_shown\") or []]; n=[c.get(\"label\") for c in (r.get(\"marks\") or {}).get(\"cues_not_reached\") or []]; print(\"status\", r.get(\"status\"), r.get(\"reason\"), \"; remove cue shown =\", \"remove\" in s, \"; remove cue not reached =\", \"remove\" in n)' artifacts/camera-hud/acceptance/l-d5.json",
   "status": "unchanged"
  },
  {
-  "line": 887,
+  "line": 893,
   "text": ".venv-replay/bin/python -I ~/acceptance-sitting/extract_sitting.py artifacts/camera-hud/acceptance/l-d3.json artifacts/camera-hud/acceptance/l-d3-2.json artifacts/camera-hud/acceptance/l-d2.json artifacts/camera-hud/acceptance/b4.json artifacts/camera-hud/acceptance/l-d4.json artifacts/camera-hud/acceptance/l-d5.json artifacts/camera-hud/acceptance/scope-L-D3.json artifacts/camera-hud/acceptance/scope-L-D3-2.json artifacts/camera-hud/acceptance/scope-L-D2.json artifacts/camera-hud/acceptance/scope-B4.json artifacts/camera-hud/acceptance/scope-L-D4.json artifacts/camera-hud/acceptance/scope-L-D5.json",
   "status": "unchanged"
  }

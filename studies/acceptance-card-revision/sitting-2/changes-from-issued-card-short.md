@@ -42,7 +42,7 @@ owner's word.
 The wearer's two stops; the Frame manager acting on standby by the standby test; rules (b) and (e) and the tracking-exit
 Ctrl-C rule; the charger and 50 % rule; heat in every Dialog A; one record per run; no dialog while a window can run; no
 pause between L-D3's Close and L-D2's release; the closing dialog; consent and no pixels; every gate; every label except
-those named above. All 48 other bash blocks are unchanged in text (`rehearsal-short.md` lists them).
+those named above. The 48 other bash blocks are unchanged in text (`rehearsal-short.md` lists them).
 
 ## Judgement calls (for the coordinator to confirm or change)
 
@@ -57,8 +57,8 @@ those named above. All 48 other bash blocks are unchanged in text (`rehearsal-sh
 4. **The repeat question for L-D3** is a question of L-D3's Dialog A, not a dialog of its own.
 5. **The 10-second check's one click** shows the notice beside the dialog's second label and puts the bottle up from
    "Go"; two of its after-check labels change ("Start" to "Go").
-6. **Dialog C's question 1** has a third label of mine, "Something of the run is still in view", and `green_input` stays
-   null on its "No".
+6. **Dialog C's question 1** has a third label (corrected by the review: "Something of the run stayed in view after it
+   ended", with the dialog "Still there"), and `green_input` stays null on its "No".
 7. **L-D5's Dialog A has no screen question** (as instructed: only question 1 and question 3); L-D4's screen question
    and "Facing" are read as holding for L-D5.
 8. **Text lengths:** L-D4's Dialog A part 1 is about 1,040 characters (two runs' briefing), the check's question 1 part 1
@@ -68,3 +68,23 @@ those named above. All 48 other bash blocks are unchanged in text (`rehearsal-sh
    set-up", "Face away" and the check's dialog are mine; "Done, as written" / "Not yet" are the coordinator's.
 10. **The comparison block** needs `artifacts/camera/prep-check-01.json` of 2026-12-07 on the Frame; without it the block
     stops with an error (rehearsed).
+
+## The review's corrections (2026-12-20, applied before issue)
+
+The review of 5cc43f0 accepted all ten judgement calls (call 5 as the coordinator's: the 10-second check runs on "Go"
+alone, as the owner's option text says) and asked for these corrections, applied as the reviewer wrote them:
+
+| Finding | Where | What was done |
+| --- | --- | --- |
+| 1 | Dialog C question 1; "A removal during a step" item 3 | Third label "Something of the run stayed in view after it ended" (`nothing_seen_after_the_run_ended` false, `passthrough_unchanged_during_the_run` and `green_input` null; rule (b)), then a dialog of its own, header "Still there": "Is it still in view?" - "Yes, still there" (the headset comes off) / "No, it has gone" |
+| 2 | rule (b) | Its bullets refer to Dialog C's questions 1 and 2 and the new third label; green input "reported in Dialog C's question 1 or typed"; the table's own numbers (item 9) are kept, as it maps them |
+| 3 | Part 0 step 9 (the process reading, the journal reading, the camera lines), Part 0 step 10 | Per-run readings replaced by the block's full set, the reading before every release and the sitting's end; "A name at any reading is sent with that block's report" |
+| 4 | Part 0 step 6 (a new block), the comparison block's paragraph | `sha256sum artifacts/camera/prep-check-01.json`, expecting `568c3455c8b6805ede226acde91b0339074b9bde62c2d918852dce8c1b700952` (E115); missing or different: tell the coordinator before Dialog 0. A `FileNotFoundError` from the comparison block is rule (e): paste nothing more. The new block was rehearsed on a stand-in file (`rehearsal-short.md`) |
+| 5 | "Asking again", Dialog A's "Wait" | ("The break and pauses") |
+| 6 | "A removal during a step", the before-Start dialog | A fourth label "I could not read the window or see Stop": the dialog "Turn", then a retry on a new "Go" and Start with the `-2` names, no answer from the coordinator needed |
+| 7 | Step 5 | After "Pause first", or a standby other than L-D4's planned one, L-D5's Dialog A also carries question 2 and "Facing" |
+| 8 | "No Dialog B on this card", Dialog E | No Start within 10 minutes of the release: Ctrl-C once (record unspent), then Dialog E with "(no Start after 10 minutes)"; its "I needed more time" covers it |
+| 9 | Part 0 step 10 | The "Device on" dialog goes up once the prompt is back |
+| 10 | Part 0 step 5, reuse | A set-up of 2026-12-12 does not count (only the place and the distance were set); the last completed one was 2026-12-07 |
+
+Blocks: 51 (one more than before, the check of `prep-check-01.json`); 48 unchanged from the issued card.
