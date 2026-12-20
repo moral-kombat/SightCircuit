@@ -551,6 +551,10 @@ provenance and original uncertainty.
 
 [Full evidence](evidence/e116.md). Device report.
 
+### E117: Acceptance sitting 2 on Frame at 779f0e7, the 10-second camera check as expected and L-D3 run again to its bound, then the tracking service killed during the watch after that run and the sitting ended before L-D2
+
+[Full evidence](evidence/e117.md). Device report.
+
 ## Maintaining the evidence
 
 The coordinator checks pending allocations before assigning an evidence ID and adds its record
