@@ -185,7 +185,7 @@ class BoundaryTests(unittest.TestCase):
                       "or as boxes drawn around them, and saves only the report you name (counts, labels, boxes and "
                       "timings)", contract.EXPORT_NOTICE)  # The clause the owner revised on 2026-11-25 for the panel.
         self.assertNotIn("saves nothing", contract.EXPORT_NOTICE)
-        self.assertEqual(contract.VERSION, 3)  # The notice and the layout are unchanged; v3 (item L25) raised the run limits.
+        self.assertEqual(contract.VERSION, 4)  # The notice and the layout are unchanged; v3 (item L25) and v4 (L32) raised the run limits.
         self.assertIn("No camera is opened", confirmation.SYNTHETIC_NOTICE)
         self.assertIn("shows no camera image", confirmation.DISPLAY_NOTICE)
         # The recognition command's start is byte for byte what it was: the export notice and the bounds.
@@ -381,7 +381,7 @@ class ArgumentTests(unittest.TestCase):
             (("--camera", *self.DEVICE, "--names-only", "--orientation", "identity"), "--allow-camera-input is required"),
             (("--camera", "--allow-camera-input", *self.DEVICE[1:]), "--allow-hud-output is required"),
             (("--camera", "--allow-camera-input", *self.DEVICE, "--names-only", "--orientation", "identity"),
-             "--camera needs --step (L-D4 or L-D5)"),
+             "--camera needs --step (L-D4, L-D5 or LIVE)"),
             ((*self.CAMERA[:-1], "L-D3"), "invalid choice"),
             (("--synthetic-rows", *self.DEVICE, "--step", "L-D4"), "never opens the camera"),
             (("--camera", "--allow-camera-input", *self.DEVICE, "--step", "L-D4"), "neither has a default"),
@@ -390,7 +390,16 @@ class ArgumentTests(unittest.TestCase):
              "neither has a default"),
             ((*self.CAMERA, "--directions"), "not allowed with"),
             ((*self.CAMERA[:-3], "sideways", "--step", "L-D4"), "invalid choice"),
-            ((*self.CAMERA[:8], "101", *self.CAMERA[9:]), "--seconds must be 1..100"),
+            # Each step bounds its own runs (item L32): L-D4 at 40 s, L-D5 at 100 s, LIVE at 1800 s.
+            ((*self.CAMERA[:8], "41", *self.CAMERA[9:]), "--seconds must be 1..40 for --camera --step L-D4"),
+            ((*self.CAMERA[:8], "0", *self.CAMERA[9:]), "--seconds must be 1..40 for --camera --step L-D4"),
+            ((*self.CAMERA[:8], "101", *self.CAMERA[9:-1], "L-D5"), "--seconds must be 1..100 for --camera --step L-D5"),
+            ((*self.CAMERA[:8], "1801", *self.CAMERA[9:-1], "LIVE"), "--seconds must be 1..1800 for --camera --step LIVE"),
+            # LIVE runs until Stop, removal or its bound: no cue, no mark and no target verdict.
+            ((*self.CAMERA[:-1], "LIVE", "--cue", "5:out_of_view"), "--step LIVE runs until Stop, removal or its bound"),
+            ((*self.CAMERA[:-1], "LIVE", "--key-marks"), "no --cue, --key-marks, --mark-labels or --target-label"),
+            ((*self.CAMERA[:-1], "LIVE", "--mark-labels", "near"), "--step LIVE runs until Stop, removal or its bound"),
+            ((*self.CAMERA[:-1], "LIVE", "--target-label", "bottle"), "--step LIVE runs until Stop, removal or its bound"),
             ((*self.CAMERA, "--target-label", "unicorn"), "--target-label must be a class"),
             ((*self.CAMERA, "--cue", "5:turn_away"), ""),
             ((*self.CAMERA, "--helper", "/tmp/helper"), "--helper is for --validate"),
@@ -432,7 +441,11 @@ class ArgumentTests(unittest.TestCase):
         # L-D2's record does not name a picture, so the mode shows the one documented picture and takes no other.
         self.assertNotIn("--image-id", options)
         self.assertEqual(camera_hud.G10_WINDOW, {"window_seconds": 60.0, "fraction": 0.9, "max_gap_seconds": 2.0})
-        self.assertEqual((camera_hud.MAX_SECONDS, camera_hud.RUNNER), (100, "camera_hud"))
+        # The camera mode's bound is the export contract's (1800 s since item L32; 100 before), and each step's is its own.
+        self.assertEqual((camera_hud.MAX_SECONDS, camera_hud.RUNNER), (1800, "camera_hud"))
+        self.assertEqual(camera_hud.CAMERA_STEPS, ("L-D4", "L-D5", "LIVE"))
+        self.assertEqual([camera_hud.step_seconds(step) for step in camera_hud.CAMERA_STEPS], [40, 100, 1800])
+        self.assertEqual(camera_hud.MAX_REPORT_BYTES, 49152 + 20480)
 
 
 @unittest.skipUnless(RUNNABLE, NEEDS)
@@ -473,8 +486,8 @@ class GuideAndTemplateTests(unittest.TestCase):
         # ``tests/test_synthetic_picture.py`` checks it further); and the headset window's flows (item L20: the boxes,
         # L-D4 and, since L12's third review, L-D5 on the panel; ``tests/test_display_window.py``). Since part 2 of item
         # L20 also the window's canary and targets, each with its camera run, and the solver on the window's two
-        # reports (``tests/test_paired_window.py``).
-        self.assertEqual(len(commands), 15)
+        # reports (``tests/test_paired_window.py``). Since item L32 the window's LIVE run on the panel.
+        self.assertEqual(len(commands), 16)
         modes = []
         for arguments in commands:
             with self.subTest(arguments=arguments[:1]), contextlib.redirect_stderr(io.StringIO()):
@@ -498,7 +511,10 @@ class GuideAndTemplateTests(unittest.TestCase):
                     self.assertEqual(args.step, None if synthetic else step)
                 if args.camera:
                     self.assertTrue(args.allow_camera_input)
-                    self.assertEqual(args.target_label, "bottle")
+                    # Step LIVE (item L32) is judged on nothing: no target label, no cue, no mark.
+                    self.assertEqual(args.target_label, None if args.step == "LIVE" else "bottle")
+                    if args.step == "LIVE":
+                        self.assertEqual((args.cue, args.key_marks, args.mark_labels, args.seconds), ([], False, "", 600))
                     from sightcircuit.camera import marks
                     marks.check_cues(marks.parse_cue(text, args.seconds) for text in args.cue)
                     marks.check_mark_labels(item for item in args.mark_labels.split(",") if args.mark_labels)
@@ -516,7 +532,7 @@ class GuideAndTemplateTests(unittest.TestCase):
                     plan = synthetic_rows.schedule(args.seconds, args.stops, args.stop_seconds)
                     self.assertGreaterEqual(sum(value for kind, value in plan if kind == "rows"), 375)  # Row G9.
         self.assertEqual(modes, ["validate", "rows", "camera", "camera", "boxes", "panel", "targets", "solve",
-                                 "picture", "boxes", "panel", "panel", "picture", "targets", "solve"])
+                                 "picture", "boxes", "panel", "panel", "panel", "picture", "targets", "solve"])
         # No documented command names a watcher or turns the watch off: there is no such option.
         # (``--watch-seconds`` is the headset window's passthrough watch after the run, 10 or 30 s, not the presence
         # watch; nothing else may say "watch".)
@@ -612,7 +628,10 @@ class GuideAndTemplateTests(unittest.TestCase):
                          [("L-D3", "fixed-edge-hud-v1"), ("L-D4", "fixed-edge-hud-v1"),
                           ("L-D3", "head-fixed-box-panel-v1"), ("L-D4", "head-fixed-box-panel-v1"),
                           ("B4", "head-fixed-box-panel-v1"), ("L-D2", "head-fixed-box-panel-v1"),
-                          ("L-D5", "head-fixed-box-panel-v1")])
+                          ("L-D5", "head-fixed-box-panel-v1"), ("LIVE", "head-fixed-box-panel-v1")])
+        # The LIVE record is staged for ten minutes, below the step's 1800 s, and its run asks for no more.
+        self.assertEqual([(args.step, args.max_seconds) for args in staged if args.max_seconds is not None],
+                         [("LIVE", 600)])
         paired_runs = 0
         for args in staged:
             mine = [run for run in runs if run.scope_record.name == args.out.name]
@@ -635,6 +654,8 @@ class GuideAndTemplateTests(unittest.TestCase):
                     synthetic = run.synthetic_rows or run.synthetic_boxes or run.synthetic_targets or run.synthetic_picture
                     allowance = camera_hud.SYNTHETIC_ALLOWANCE_SECONDS if synthetic else 0
                     self.assertLessEqual(run.seconds + allowance, scope.STEPS[args.step][1])
+                    if args.max_seconds is not None:  # A record staged with its own bound: the run is within it.
+                        self.assertLessEqual(run.seconds + allowance, args.max_seconds)
                     self.assertEqual(run.step, None if synthetic else args.step)
                     if args.layout != "fixed-edge-hud-v1" and camera:  # B4's solve, as the guide's worked example.
                         self.assertEqual((recorded["region"], recorded["rotation"], recorded["alignment"]),
@@ -648,7 +669,7 @@ class GuideAndTemplateTests(unittest.TestCase):
                         self.assertNotEqual(other, recorded)
         # Every run command but the validation and the solves has its record, except the strip's L-D5 terminal run,
         # whose record is staged as the strip's L-D4 one with its step (the strip is not the acceptance procedure).
-        self.assertEqual(paired_runs, 11)
+        self.assertEqual(paired_runs, 12)
         self.assertEqual({run.scope_record.name for run in runs} - {args.out.name for args in staged},
                          {"scope-L-D5.json"})
         # The same staging commands with the watch not required are what the tool refuses, for both layouts.
@@ -1053,8 +1074,10 @@ class ValidateTests(unittest.TestCase):
         from sightcircuit.hud.contract import BOX_PANEL_CONFIG
         self.assertEqual(picture["tile_sha256"], still_panel.seed_tile(layout=BOX_PANEL_CONFIG)[1]["tile_sha256"])
         self.assertGreater(picture["presented_span_ms"], 2000)  # Fifteen updates and a stop of two seconds.
-        # The headset window's three flows (item L20), offscreen: Start, the answers, the run, the watch, Close.
-        for name, answers, cues in (("window_boxes", 4, 0), ("window_l_d4", 4, 8), ("window_l_d5", 9, 8)):
+        # The headset window's part 1 flows (item L20), offscreen: Start, the answers, the run, the watch, Close.
+        # The LIVE flow (item L32) asks nothing and shows no cue: Start, the run to its bound, the watch, Close.
+        for name, answers, cues in (("window_boxes", 4, 0), ("window_l_d4", 4, 8), ("window_l_d5", 9, 8),
+                                    ("window_live", 0, 0)):
             part = report[name]
             self.assertEqual((part["status"], part["ended_by"], part["confirmation"], part["answers_recorded"],
                               part["cues_shown"], part["watch_state"], part["ok"]),
@@ -1074,8 +1097,8 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(report["window_targets"]["alignment_status"], "refused")
         # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture,
         # 6 since the window's flows, 7 since part 2's two, 8 since the end pass and each camera part's own counts,
-        # 9 since each camera part's ``prime_ms``.
-        self.assertEqual(report["schema_version"], 9)
+        # 9 since each camera part's ``prime_ms``, 10 since the LIVE window's part (item L32).
+        self.assertEqual(report["schema_version"], 10)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
 
     def test_both_camera_passes_end_on_their_own_progress_however_slow_the_first_frame(self):
@@ -1460,8 +1483,8 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
                                                                 "synthetic_targets", "synthetic_picture")},
                          {"camera": True, "camera_panel": False, "presence_end": False, "synthetic_rows": True,
                           "synthetic_boxes": False, "synthetic_targets": False, "synthetic_picture": False})
-        self.assertEqual((report["window_boxes"]["ok"], report["window_l_d4"]["ok"], report["window_l_d5"]["ok"]),
-                         (True, True, False))
+        self.assertEqual((report["window_boxes"]["ok"], report["window_l_d4"]["ok"], report["window_l_d5"]["ok"],
+                          report["window_live"]["ok"]), (True, True, False, True))
         self.assertEqual(camera_hud.failed_parts(report)[-1], "window_l_d5_failed")
         self.assertEqual((report["presence_end"]["status"], report["presence_end"]["ended_run"],
                           report["synthetic_boxes"]["status"], report["synthetic_boxes"]["stops_expired"]),
@@ -1471,7 +1494,7 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
         for spoiled, reason in ((("presence_end",), "presence_path_failed"), (("synthetic_boxes",), "synthetic_boxes_failed"),
                                 (("synthetic_targets",), "synthetic_targets_failed"),
                                 (("synthetic_picture",), "synthetic_picture_failed"),
-                                (("window_l_d4",), "window_l_d4_failed")):
+                                (("window_l_d4",), "window_l_d4_failed"), (("window_live",), "window_live_failed")):
             parts = {name: {"ok": name not in spoiled} for name, _ in camera_hud.VALIDATION_PARTS}
             self.assertEqual(camera_hud.failed_parts(parts)[0], reason)
         self.assertEqual(camera_hud.failed_parts({name: {"ok": True} for name in parts}), [])
@@ -1641,7 +1664,7 @@ class DocumentedPairsInTheFixtureTests(scope_tests.ScopeCase):
                         self.assertEqual((other.report()["refusal"], other.report()["consumed"]), (reason, False))
                         refused += 1
                     self.assertEqual(self.ledger(), spent)  # A refused view spends nothing.
-        self.assertEqual((granted, refused), (11, 12))  # Four camera runs on documented records, three views each.
+        self.assertEqual((granted, refused), (12, 15))  # Five camera runs on documented records, three views each.
 
 
 @unittest.skipUnless(RUNNABLE, NEEDS)
@@ -2097,6 +2120,41 @@ class FixedHudCommandTests(DeviceModeCase):
         self.assertLess(len(text), camera_hud.MAX_REPORT_BYTES)
         for word in ("intrinsic", "calibration", "rgba", "pixels\":", str(self.root), str(self.out)):
             self.assertNotIn(word, text)
+
+    def test_step_live_runs_under_its_own_record_with_no_cue_mark_or_target_and_is_bound_by_the_records_seconds(self):
+        """Step LIVE (item L32) on the stand-in: the same run, record, watch and gates as L-D4, with nothing asked
+        of the wearer; the record's ``max_seconds`` bounds it, and a record for another step does not run it."""
+        path, record = self.staged("LIVE", max_seconds=600)  # A ten-minute record serves a three-second run.
+        self.assertEqual((record["step"], record["max_seconds"], record["presence_watch"]), ("LIVE", 600, True))
+        report = self.camera(self.camera_scope(path, step="LIVE"), client_env=self.env)
+        camera_stage.check_report(report, camera_hud.CAMERA_BLOCKS, camera_hud.MAX_REPORT_BYTES)
+        self.assertEqual((report["status"], report["bridge_mode"], report["command"]["exit_code"]),
+                         ("completed", "--fixed-hud", 0))
+        self.assertEqual({name: report[name] for name in gates.claims()}, ALL_CLOSED)
+        self.assertEqual((report["scope_record"]["status"], report["scope_record"]["consumed"],
+                          report["scope_record"]["step"], report["scope_record"]["presence_watch"]),
+                         ("granted", True, "LIVE", True))
+        self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
+        watch = report["presence_watch"]
+        self.assertEqual((watch["requested"], watch["armed"], watch["cleanup_ok"]), (True, True, True))
+        # No verdict, no cue and no mark: the report has its per-name rows and nothing judged.
+        self.assertIsNone(report["target"])
+        self.assertEqual((report["labels"]["target_label"], report["marks"]["cues_requested"],
+                          report["marks"]["recorded_count"], report["marks"]["key_marks_enabled"]),
+                         (None, [], 0, False))
+        self.assertEqual([row["label"] for row in report["labels"]["rows"]], ["bottle"])
+        self.assertGreater(report["frames"]["sent"], 5)
+        self.assertEqual(report["cleanup"], {"source_ok": True, "bridge_ok": True, "sinks_ok": True, "ok": True})
+        self.assert_retired(report)
+        # A run that asks for more than its record allows is refused before anything is launched, the record unspent.
+        short, _ = self.staged("LIVE", max_seconds=2)
+        refused = self.camera(self.camera_scope(short, step="LIVE"), client_env=self.env)
+        self.assert_refused(refused, "fixed_hud_output_not_approved", "scope_duration_over_record", camera_hud.CAMERA_BLOCKS)
+        # LIVE is its own step: an L-D5 record never runs it.
+        other, _ = self.staged("L-D5")
+        refused = self.camera(self.camera_scope(other, step="LIVE"), client_env=self.env)
+        self.assert_refused(refused, "fixed_hud_output_not_approved", "scope_step_mismatch", camera_hud.CAMERA_BLOCKS)
+        self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])  # Only the run that ran spent its record.
 
     def test_a_headset_removal_ends_the_camera_run_with_the_tile_down_and_exit_zero(self):
         path, _ = self.staged("L-D4")

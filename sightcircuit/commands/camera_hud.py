@@ -35,9 +35,15 @@ in the camera's frame and the alignment numbers (``hud/alignment_solver.py``),
 for the footprint and for ``--region`` with ``--rotation``. It launches
 nothing and needs no record.
 
-``--camera`` is the driver of steps L-D4 and L-D5: the left camera through
-``CameraHudStage`` (detector, rows or boxes, tile, one observed frame per
-result) for at most 100 seconds. ``--layout`` names what it draws: the strip
+``--camera`` is the driver of steps L-D4, L-D5 and LIVE: the left camera
+through ``CameraHudStage`` (detector, rows or boxes, tile, one observed frame
+per result) for at most the step's bound (``scope.STEPS``: 40, 100 and 1800
+seconds), and within it for at most the record's own ``max_seconds``. LIVE
+(work-order item L32, the owner's answer of 2026-12-22, "Yes, up to 30
+minutes") is the running program: the same run under the same record, gates,
+presence watch and notices, with no cue, no mark and no target verdict; it
+ends at the wearer's Stop, when the headset comes off, or on its bound.
+``--layout`` names what it draws: the strip
 (the default) or the box panel, on which a box and a name are drawn for
 each detection through ``--alignment``, the wearer's five numbers (the
 project's own, never the SDK's calibration; neutral is ``1,1,0,0,0``).
@@ -65,8 +71,8 @@ there is no option to name another.
 
 ``--window`` (work-order item L20, part 1) puts the headset window
 (``hud/display_window.py``) in front of ``--synthetic-boxes`` or of
-``--camera --step L-D4`` / ``L-D5`` on the box panel, so the wearer runs the
-step alone: the notices in full in their window variants, Start in place of
+``--camera --step L-D4`` / ``L-D5`` / ``LIVE`` on the box panel, so the wearer
+runs the step alone: the notices in full in their window variants, Start in place of
 the typed yes, Stop in place of Ctrl-C, cues as text, the wearer's answers
 as buttons, the start hold and the after-run watch. The run is in a second
 process of this command (``--window-worker``), which checks the same
@@ -158,7 +164,11 @@ from sightcircuit.sources.camera_helper import CameraHelperSource
 
 RUNNER = scope.RUNNER  # The name a scope record must carry for this command.
 VALIDATION_KIND = "camera_hud_validation"
-MAX_SECONDS = 100  # The camera mode's bound (the export contract's, v3); a record's step bounds it further.
+# The camera mode's bound: the export contract's (v4, 1800 s). Each step bounds its own runs further
+# (``step_seconds``: 40 s for L-D4, 100 s for L-D5, 1800 s for LIVE), and a record's ``max_seconds`` further still.
+MAX_SECONDS = contract.LIMITS["max_seconds"][1]
+# The step with no cue, no mark and no target verdict (item L32): the run goes on until Stop, removal or its bound.
+LIVE_STEP = "LIVE"
 MAX_FPS, DEFAULT_FPS = 10, 5
 CAMERA_STEPS = tuple(step for step, (source, _) in scope.STEPS.items() if source == scope.CAMERA_LEFT)
 # The synthetic steps by name: the rows and the boxes run under L-D3, the alignment targets under B4, the canary's
@@ -184,8 +194,21 @@ G10_WINDOW = {"window_seconds": 60.0, "fraction": 0.9, "max_gap_seconds": 2.0}
 FAKE_HELPER = "artifacts/camera-helper-fake/sightcircuit-camera-helper-fake"  # scripts/build_camera_helper.sh --fake
 DESCRIBE_TIMEOUT_SECONDS = 10
 MAX_REPORTED_MARKS = 32  # Marks repeated in the report; the count covers them all.
-# The stage's report is at most ``camera_stage.MAX_REPORT_BYTES``; this command's blocks may add half as much.
+# The stage's report is at most ``camera_stage.MAX_REPORT_BYTES`` (49,152 since item L32); this command's blocks may
+# add 20,480 more, so the cap follows the stage's.
 MAX_REPORT_BYTES = camera_stage.MAX_REPORT_BYTES + 20_480
+
+
+# The validation's window parts, by flow: each of the window's flows offscreen on the validation bridge.
+WINDOW_PARTS = {display_guide.FLOW_BOXES: "window_boxes", display_guide.FLOW_L_D4: "window_l_d4",
+                display_guide.FLOW_L_D5: "window_l_d5", display_guide.FLOW_LIVE: "window_live",
+                display_guide.FLOW_CANARY: "window_canary", display_guide.FLOW_TARGETS: "window_targets"}
+assert tuple(WINDOW_PARTS) == display_guide.FLOWS
+
+
+def step_seconds(step):
+    """The longest ``--seconds`` of a camera step: the step's own bound (``scope.STEPS``), inside the mode's."""
+    return min(MAX_SECONDS, scope.STEPS[step][1])
 # The validate mode's strip and panel passes end on their own progress: once the stage has processed
 # ``VALIDATION_FRAMES`` frames of the stand-in camera, however long the first frame took. The helper's own bound is
 # only the backstop. Until 2026-12-03 it was the end (6 frames in 3 s): a first frame of about two seconds then
@@ -279,7 +302,7 @@ VALIDATION_BLOCKS = {
     "synthetic_targets": (*SYNTHETIC_PART, "segments", "targets_shown"),
     "synthetic_picture": (*SYNTHETIC_PART, "seed_id", "tile_sha256", "presented", "presented_span_ms"),
     # The headset window's flows (item L20), offscreen, against the validation bridge and the fake helper.
-    "window_boxes": WINDOW_PART, "window_l_d4": WINDOW_PART, "window_l_d5": WINDOW_PART,
+    "window_boxes": WINDOW_PART, "window_l_d4": WINDOW_PART, "window_l_d5": WINDOW_PART, "window_live": WINDOW_PART,
     # Part 2: the canary's picture and the targets, each with its camera half (the fake helper) under one Start.
     "window_canary": PAIRED_PART, "window_targets": PAIRED_PART,
 }
@@ -914,6 +937,7 @@ VALIDATION_PARTS = (("camera", "camera_path_failed"), ("camera_panel", "camera_p
                     ("synthetic_boxes", "synthetic_boxes_failed"), ("synthetic_targets", "synthetic_targets_failed"),
                     ("synthetic_picture", "synthetic_picture_failed"), ("window_boxes", "window_boxes_failed"),
                     ("window_l_d4", "window_l_d4_failed"), ("window_l_d5", "window_l_d5_failed"),
+                    ("window_live", "window_live_failed"),
                     ("window_canary", "window_canary_failed"), ("window_targets", "window_targets_failed"))
 
 
@@ -936,13 +960,13 @@ def validate(helper=None, bridge=None):
     helper = Path(guard.ROOT) / FAKE_HELPER if helper is None else helper
     bridge = DEFAULT_BRIDGE if bridge is None else bridge
     command = command_block("validate", detector=ValidationDetector.name)
-    report = {"report_kind": VALIDATION_KIND, "schema_version": 9, "status": "validation_failed", "reason": None,
+    report = {"report_kind": VALIDATION_KIND, "schema_version": 10, "status": "validation_failed", "reason": None,
               **gates.claims(), "validation_only": True, "images_saved": False, "pixels_in_report": False,
               "camera_opened": False, "command": command, "helper": None, "camera": None, "camera_panel": None,
               "camera_end": None,
               "presence_end": None, "synthetic_rows": None, "synthetic_boxes": None, "synthetic_targets": None,
               "synthetic_picture": None, "window_boxes": None, "window_l_d4": None, "window_l_d5": None,
-              "window_canary": None, "window_targets": None}
+              "window_live": None, "window_canary": None, "window_targets": None}
     refused = coredump.apply_or_refuse()  # Applied here, as a live run applies it: refused by name when it cannot hold.
     command.update(coredump.status())  # The state after applying, on either path.
     if refused:
@@ -1075,8 +1099,7 @@ def validate(helper=None, bridge=None):
     part["ok"] = (part["ok"] and shown.get("seed_id") == still_panel.DEFAULT_IMAGE_ID
                   and shown.get("presented") == part["requested"] and span is not None and span > 0)
     report["synthetic_picture"] = part
-    for flow, name in zip(display_guide.FLOWS, ("window_boxes", "window_l_d4", "window_l_d5", "window_canary",
-                                                "window_targets")):
+    for flow, name in WINDOW_PARTS.items():
         report[name] = windows[flow]
     failed = failed_parts(report)
     if not failed:
@@ -1254,7 +1277,8 @@ def validation_window_run(spec):
             with relayed_stop(recorded, window_stop) as stop:
                 report = run_camera(VALIDATION_WINDOW_LIMITS, helper=helper, bridge=bridge,
                                     detector_factory=ValidationDetector, confirmed=True, validation_only=True,
-                                    extra_args=VALIDATION_HELPER_ARGS, target_label="bottle", mode="validate",
+                                    extra_args=VALIDATION_HELPER_ARGS, mode="validate",
+                                    target_label=None if flow == display_guide.FLOW_LIVE else "bottle",
                                     presence_watcher=standin, layout=camera_stage.box_layout(),
                                     region=VALIDATION_REGION, alignment=Alignment(),
                                     cues=validation_cues(flow), on_first_frame=lambda: presented("first_frame"),
@@ -1698,7 +1722,7 @@ def window_config(prepared, flow, worker_argv, *, hold=None, watch_seconds=displ
         bounds=bounds, spec={"argv": worker_argv} if spec is None else spec,
         worker_command=[sys.executable, str(Path(__file__).resolve()), WINDOW_WORKER_FLAG],
         unstarted=unstarted, finish=finish_window, hold_start=hold, watch_seconds=watch_seconds,
-        run_seconds=run_seconds, worker_env=dict(env or {}), **timing)
+        run_seconds=run_seconds, plan_seconds=prepared.seconds, worker_env=dict(env or {}), **timing)
 
 
 def window_notices(notices):
@@ -1797,7 +1821,8 @@ def build_parser():
                        help="Offline: the panel's alignment from a --synthetic-targets report and the camera_guide "
                             "--script targets report made beside it; nothing is launched")
     modes.add_argument("--camera", action="store_true",
-                       help="Device steps L-D4 and L-D5: names from the left camera on the fixed HUD, at most 100 s")
+                       help="Device steps L-D4, L-D5 and LIVE: names from the left camera on the fixed HUD, at most "
+                            "the step's bound (40, 100 and 1800 s)")
     parser.add_argument("--allow-hud-output", action="store_true",
                         help="Opt in to real HUD output; required by both device modes and permits nothing by itself")
     parser.add_argument("--allow-camera-input", action="store_true",
@@ -1809,7 +1834,7 @@ def build_parser():
     parser.add_argument("--step", choices=CAMERA_STEPS,
                         help="--camera: the device step this run is; the record must be for the same step")
     parser.add_argument("--seconds", type=int, metavar="SECONDS",
-                        help=f"The run's bound: 1..{MAX_SECONDS} for --camera, up to {MAX_SYNTHETIC_SECONDS} "
+                        help=f"The run's bound: for --camera 1 to the step's bound (at most {MAX_SECONDS}), up to {MAX_SYNTHETIC_SECONDS} "
                              f"for --synthetic-rows, --synthetic-boxes and --synthetic-targets, up to "
                              f"{MAX_PICTURE_SECONDS} for --synthetic-picture (each record's bound less "
                              f"{SYNTHETIC_ALLOWANCE_SECONDS} s for the bridge's start); the record's own bound is "
@@ -1981,10 +2006,15 @@ def prepare(parser, args):
                          "--synthetic-picture")
         if not args.allow_camera_input:
             parser.error("--allow-camera-input is required to launch the camera helper")
-        if not 1 <= args.seconds <= MAX_SECONDS:
-            parser.error(f"--seconds must be 1..{MAX_SECONDS} for --camera")
         if args.step is None:
-            parser.error(f"--camera needs --step ({' or '.join(CAMERA_STEPS)}): the record must be for the step that runs")
+            parser.error(f"--camera needs --step ({', '.join(CAMERA_STEPS[:-1])} or {CAMERA_STEPS[-1]}): the record "
+                         "must be for the step that runs")
+        if not 1 <= args.seconds <= step_seconds(args.step):
+            parser.error(f"--seconds must be 1..{step_seconds(args.step)} for --camera --step {args.step}")
+        if args.step == LIVE_STEP and (args.cue or args.key_marks or args.mark_labels
+                                       or args.target_label is not None):
+            parser.error(f"--step {LIVE_STEP} runs until Stop, removal or its bound: no --cue, --key-marks, "
+                         "--mark-labels or --target-label")
         layout = HUD_CONFIG if args.layout is None else fixed_layout(args.layout)
         alignment = None
         if layout is HUD_CONFIG:
@@ -2172,7 +2202,7 @@ def window_helper_check(parser, args, prepared, flow, camera):
     """The camera windows' check of the pinned helper, the last thing before the window opens.
 
     For a window with a camera half (the canary, the targets) or a camera run
-    (L-D4, L-D5), and only if the scope record would be granted now
+    (L-D4, L-D5, LIVE), and only if the scope record would be granted now
     (``RunScope.check`` on the scope the run will ask, which consumes and
     writes nothing): the pinned helper's file digest against the manifest's
     pin, then its ``--describe`` (offline: no camera, no SteamVR call) against
@@ -2185,7 +2215,7 @@ def window_helper_check(parser, args, prepared, flow, camera):
     """
     if camera is not None:
         helper, pin, what = camera.helper, camera.helper_sha256, "the camera half"
-    elif flow in (display_guide.FLOW_L_D4, display_guide.FLOW_L_D5):
+    elif flow in (display_guide.FLOW_L_D4, display_guide.FLOW_L_D5, display_guide.FLOW_LIVE):
         helper, pin, what = pinned(manifest.CAMERA_HELPER), None, "the camera run"
     else:
         return None  # The synthetic boxes' window launches no helper.
@@ -2334,8 +2364,8 @@ def main(argv=None):
                     parser.error(f"{error}: L-D5 by window waits for the helper's export contract to allow its 100 s "
                                  "(item L25)")
                 parser.error(f"{error}: --window drives --synthetic-boxes, --synthetic-picture and --synthetic-targets "
-                             "(each of the last two with its camera run), and --camera --step L-D4 or L-D5 on the box "
-                             "panel")
+                             "(each of the last two with its camera run), and --camera --step L-D4, L-D5 or LIVE on the "
+                             "box panel")
             cancelled = window_helper_check(parser, args, prepared, flow, camera)
             if cancelled is not None:
                 return emit(args, cancelled, False)  # Before the window: nothing ran, the record is unspent.

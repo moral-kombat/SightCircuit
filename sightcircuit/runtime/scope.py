@@ -98,9 +98,11 @@ HUD_OUTPUT, CAMERA_INPUT = "hud_output", "camera_input"  # The two uses, one per
 # canary's public picture on the panel (owner decision of 2026-11-28), synthetic too: 130 s of updates documented.
 # L-D4 raised from 30 to 40 s and L-D5 from 90 to 100 s by the owner on 2026-11-29 ("Yes, add 10 s to each
 # (Recommended)"), so that SteamVR's standby signal, 5 to 8 s after the headset comes off, lands inside the run;
-# L-D5's 100 s needs camera export v3 (item L25).
+# L-D5's 100 s needs camera export v3 (item L25). LIVE (item L32, the owner's answer of 2026-12-22, "Yes, up to 30
+# minutes") is the running program: camera boxes until the wearer presses Stop or takes the headset off, at most
+# 1800 s, which needs camera export v4. A LIVE record's own ``max_seconds`` bounds its run below that, like any other.
 STEPS = {"L-D3": (SYNTHETIC, 120), "L-D4": (CAMERA_LEFT, 40), "L-D5": (CAMERA_LEFT, 100), "B4": (SYNTHETIC, 120),
-         "L-D2": (SYNTHETIC, 180)}
+         "L-D2": (SYNTHETIC, 180), "LIVE": (CAMERA_LEFT, 1800)}
 USES = {SYNTHETIC: (HUD_OUTPUT,), CAMERA_LEFT: (HUD_OUTPUT, CAMERA_INPUT)}
 USE_BINARIES = {HUD_OUTPUT: manifest.BRIDGE, CAMERA_INPUT: manifest.CAMERA_HELPER}  # What each use launches.
 MAX_VALID_MINUTES = 240  # A record is written for one sitting.

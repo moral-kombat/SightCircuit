@@ -117,9 +117,9 @@ class RunExportTests(unittest.TestCase):
         self.assertLessEqual(len(frames), 3)
 
     def test_a_hundred_seconds_at_five_frames_a_second_is_500_frames_ending_on_the_time_bound(self):
-        """Contract v3's full time bound (item L25) on the stand-in's virtual clock: nothing here sleeps 100 s."""
-        limits = {"fps": 5, "max_seconds": contract.LIMITS["max_seconds"][1], "max_frames": contract.LIMITS["max_frames"][1]}
-        self.assertEqual(limits, {"fps": 5, "max_seconds": 100, "max_frames": 1000})
+        """Step L-D5's time bound (item L25) on the stand-in's virtual clock: nothing here sleeps 100 s."""
+        limits = {"fps": 5, "max_seconds": 100, "max_frames": 1000}
+        self.assertLessEqual(limits["max_seconds"], contract.LIMITS["max_seconds"][1])
         sequences = []
         started = time.monotonic()
         report, _ = self.run_export(limits=limits, cameras=(0,), clock="virtual",
@@ -127,7 +127,7 @@ class RunExportTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual((report["status"], report["cleanup_ok"], report["frames_read"]), ("exported", True, 500))
         self.assertEqual(sequences, list(range(1, 501)))
-        self.assertEqual(report["protocol"], "camera-export/3")
+        self.assertEqual(report["protocol"], "camera-export/4")
         self.assertEqual((report["stream"]["end"]["reason"], report["stream"]["end"]["counts"]["exported"]),
                          ("max_seconds", 500))
         self.assertEqual(report["stream"]["ready"]["limits"], limits)
@@ -142,7 +142,7 @@ class RunExportTests(unittest.TestCase):
         report, frames = self.run_export("invalid:version_2_helper", limits=CATALOGUE_LIMITS)
         self.assertEqual((report["status"], report["reason"], frames), ("refused", "unsupported_version", []))
         self.assertIn("declares camera export version 2", report["error"])
-        self.assertIn("accepts only version 3 (camera-export/3)", report["error"])
+        self.assertIn("accepts only version 4 (camera-export/4)", report["error"])
         self.assertIn("rebuild the helper", report["error"])
         self.assertTrue(report["cleanup_ok"])
 
@@ -246,11 +246,20 @@ class RunExportTests(unittest.TestCase):
                 self.assertTrue(report["cleanup_ok"])
                 self.assertTrue(report["supervision"]["worker_reaped"] and report["supervision"]["worker_tree_reaped"])
 
+    def test_a_version_3_helper_is_refused_by_name_and_stopped(self):
+        """A Frame whose helper was not rebuilt after item L32 fails closed, as the version 2 helper does."""
+        report, frames = self.run_export("invalid:version_3_helper", limits=CATALOGUE_LIMITS)
+        self.assertEqual((report["status"], report["reason"], frames), ("refused", "unsupported_version", []))
+        self.assertIn("declares camera export version 3", report["error"])
+        self.assertIn("accepts only version 4 (camera-export/4)", report["error"])
+        self.assertIn("rebuild the helper", report["error"])
+        self.assertTrue(report["cleanup_ok"])
+
     def test_a_version_1_helper_is_refused_by_name_and_stopped(self):
         report, frames = self.run_export("invalid:version_1_helper", limits=CATALOGUE_LIMITS)
         self.assertEqual((report["status"], report["reason"], frames), ("refused", "unsupported_version", []))
         self.assertIn("declares camera export version 1", report["error"])
-        self.assertIn("accepts only version 3 (camera-export/3)", report["error"])
+        self.assertIn("accepts only version 4 (camera-export/4)", report["error"])
         self.assertIn("rebuild the helper", report["error"])
         self.assertTrue(report["cleanup_ok"])
 
@@ -388,8 +397,8 @@ class RunExportTests(unittest.TestCase):
         self.assertTrue(report["cleanup_ok"])
 
     def test_limits_and_cameras_are_checked_before_launch(self):
-        for limits in ({"fps": 11, "max_seconds": 1, "max_frames": 1}, {"fps": 1, "max_seconds": 101, "max_frames": 1},
-                       {"fps": 1, "max_seconds": 1, "max_frames": 1001}, {"fps": 1, "max_seconds": 1},
+        for limits in ({"fps": 11, "max_seconds": 1, "max_frames": 1}, {"fps": 1, "max_seconds": 1801, "max_frames": 1},
+                       {"fps": 1, "max_seconds": 1, "max_frames": 18001}, {"fps": 1, "max_seconds": 1},
                        {"fps": True, "max_seconds": 1, "max_frames": 1}, "fast"):
             with self.subTest(limits=limits):
                 report = camera_helper.run_export(self.binary, limits, (0,), on_frame=lambda frame: None)
@@ -531,7 +540,7 @@ class CommandLineTests(unittest.TestCase):
                          {"fps": 1, "max_seconds": 1, "max_frames": 1})
         self.assertEqual(camera_helper.check_cameras([0, 1]), (0, 1))
         self.assertEqual(camera_helper.helper_command("/h", camera_helper.check_limits(
-            {name: high for name, (_, high) in contract.LIMITS.items()}), (0, 1))[3::2][:3], ["10", "100", "1000"])
+            {name: high for name, (_, high) in contract.LIMITS.items()}), (0, 1))[3::2][:3], ["10", "1800", "18000"])
 
 
 class StandInDetector:
@@ -707,7 +716,7 @@ class CameraHelperSourceTests(unittest.TestCase):
             with self.subTest(cameras=cameras), self.assertRaises(ValueError):
                 camera_helper.CameraHelperSource(self.binary, LIMITS, cameras=cameras)
         with self.assertRaises(ValueError):
-            camera_helper.CameraHelperSource(self.binary, dict(LIMITS, max_seconds=101))
+            camera_helper.CameraHelperSource(self.binary, dict(LIMITS, max_seconds=1801))
         # The pinned context refuses a right-camera frame on its own, whatever the source checks.
         right = list(ExportReader(io.BytesIO(fake_export.valid_stream(1, cameras=(1,)))).frames())[0]
         self.assertEqual(right.source, "arcturus_camera_right")
@@ -740,7 +749,7 @@ class CameraHelperSourceTests(unittest.TestCase):
         self.assertLessEqual(sequences[-1], 1000)
         report = source.report()
         self.assertEqual((report["kind"], report["source_id"], report["camera_index"], report["protocol"]),
-                         ("arcturus_camera", "arcturus_camera_left", 0, "camera-export/3"))
+                         ("arcturus_camera", "arcturus_camera_left", 0, "camera-export/4"))
         self.assertEqual(report["export"]["stream"]["frames_per_camera"],
                          {"arcturus_camera_left": 1000, "arcturus_camera_right": 0})
         self.assertEqual(report["export"]["stream"]["ready"]["cameras"], [0])

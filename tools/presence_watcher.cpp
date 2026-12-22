@@ -6,7 +6,7 @@
 // setting, requests no tracked-camera interface and reads no camera data, image or calibration value.
 //
 //   --describe             one JSON line: the protocol, the signal table and what the tool does not do; no SDK call
-//   --watch --seconds N    watch for at most N seconds (1 to 120), then end by itself
+//   --watch --seconds N    watch for at most N seconds (1 to 1820), then end by itself
 //
 // Output (--watch): strict JSON lines on stdout, each with "seq" (0, 1, 2, ...), "monotonic_ns"
 // (CLOCK_MONOTONIC) and "realtime_ns" (CLOCK_REALTIME):
@@ -35,7 +35,7 @@ namespace lifecycle = sightcircuit_lifecycle;
 namespace presence = sightcircuit_presence;
 
 namespace {
-constexpr int kMinSeconds = 1, kMaxSeconds = 120;
+constexpr int kMinSeconds = 1, kMaxSeconds = 1820;
 constexpr long kPollMs = 20;
 constexpr std::uint64_t kHeartbeatNs = 500000000ULL;
 constexpr unsigned kStallSeconds = 5, kConnectSeconds = 10;
@@ -245,7 +245,7 @@ int main(int argc, char* argv[]) {
     if (mode == "--watch" && argc == 4 && std::string(argv[2]) == "--seconds") {
         char* end = nullptr;
         const long seconds = std::strtol(argv[3], &end, 10);
-        if (end != argv[3] && *end == '\0' && std::strlen(argv[3]) <= 3 && seconds >= kMinSeconds &&
+        if (end != argv[3] && *end == '\0' && std::strlen(argv[3]) <= 4 && seconds >= kMinSeconds &&
                 seconds <= kMaxSeconds)
             return watch(static_cast<int>(seconds));
     }
@@ -253,7 +253,7 @@ int main(int argc, char* argv[]) {
     Json::Value line;
     line["event"] = "error";
     line["reason"] = "usage";
-    line["usage"] = "sightcircuit-presence-watcher --describe | --watch --seconds 1..120";
+    line["usage"] = "sightcircuit-presence-watcher --describe | --watch --seconds 1..1820";
     output.emit(line);
     return kExitUsage;
 }

@@ -124,9 +124,15 @@ INTEGER_RANGE = (-2 ** 63, 2 ** 64)  # What a 64-bit counter or nanosecond clock
 # The whole report, JSON-encoded: 10.2 to 10.9 kB of counts and metadata (the higher figure on the box panel), up
 # to MAX_SPELLS intervals (about 45 bytes each, 11.5 kB) and up to MAX_REPORTED_EXPIRIES expiry events (about 400
 # bytes each, 12.8 kB), plus margin. Measured in review of item B5 on full runs with 5 labels and every budget
-# filled: 35.9 kB on the strip and 36.7 kB on the panel.
-MAX_REPORT_BYTES = 40_960
-MAX_SPELLS = 256  # Display intervals kept over all labels; later ones are counted in ``spells_dropped``.
+# filled: 35.9 kB on the strip and 36.7 kB on the panel. Raised from 40,960 by item L32 (step LIVE, up to 1800 s and
+# 18000 frames): a long run fills every budget, names more labels (a row each, about 120 bytes, whether or not any
+# of its intervals was kept) and writes longer counters; nothing in the report grows with the run beyond that.
+MAX_REPORT_BYTES = 49_152
+REPORT_TOO_LARGE = "camera_hud_report_field_invalid:report_size"  # ``check_report``'s refusal of a larger one.
+# Display intervals kept over all labels; later ones are counted in ``spells_dropped``. The cap is on the stored
+# intervals only: each label's displayed time, number of spells and longest gap are added up from every interval,
+# kept or not (``DisplayLedger.totals``), so they stay exact however long the run.
+MAX_SPELLS = 256
 # With a target label (the class a run's acceptance verdict is about) the budget is split, so that other labels
 # flickering can never drop one of the target's intervals and void its verdict: the target has this many of its
 # own (``target_spells_dropped`` counts what exceeds them) and every other label shares the rest.
@@ -256,11 +262,11 @@ def check_report(report, blocks=None, max_bytes=None):
       booleans, identifiers or nulls (never floats), or of at most
       ``MAX_RECORD_LIST`` objects; at most ``MAX_DEPTH`` levels;
     * the whole report, JSON-encoded, is at most ``MAX_REPORT_BYTES``
-      (40,960) bytes.
+      (49,152) bytes.
 
     So bytes, buffers, arrays, tuples, prose, paths and wide integers are
     refused wherever they sit, and no arrangement of fields can carry a tile
-    (163,840 bytes), a panel update (1,048,576 bytes) or a camera frame: the total is a quarter of a tile.
+    (163,840 bytes), a panel update (1,048,576 bytes) or a camera frame: the total is under a third of a tile.
     What is not enforced, because no check on shapes can: that a number or
     an identifier-shaped string means what its key says. A few kilobytes of
     data spelled as numbers inside the embedded source or bridge report
@@ -279,7 +285,7 @@ def check_report(report, blocks=None, max_bytes=None):
             raise ValueError(f"camera_hud_report_field_invalid:report.{name}")
         _check(value, f"report.{name}", name, 1)
     if len(json.dumps(report).encode()) > (MAX_REPORT_BYTES if max_bytes is None else max_bytes):
-        raise ValueError("camera_hud_report_field_invalid:report_size")
+        raise ValueError(REPORT_TOO_LARGE)
     return report
 
 
@@ -360,7 +366,12 @@ class DisplayLedger:
     it is never booked. These are the times the bridge's calls returned, not
     what a headset displayed. At most ``MAX_SPELLS`` intervals are kept
     (``dropped`` counts the rest); an interval that begins where the label's
-    last one ended extends it.
+    last one ended extends it. A label's totals (``totals``: the time
+    displayed, the number of spells, the first start, the last end and the
+    longest gap between two spells) are added up from every interval before
+    the cap is applied, so ``rows`` states them exactly for a run of any
+    length; only its ``intervals`` list is capped, and a row whose ``spells``
+    is larger than its number of intervals had the difference dropped.
     """
 
     def __init__(self, target_label=None):
@@ -371,6 +382,9 @@ class DisplayLedger:
         self.count = self.dropped = 0  # Of every label but the target.
         self.target_label = target_label  # Its intervals have a budget of their own (``MAX_TARGET_SPELLS``).
         self.target_count = self.target_dropped = 0
+        # label -> [displayed_ns, spells, first_start_ns, last_end_ns, longest_gap_between_spells_ns], over every
+        # interval booked, kept in ``spells`` or not.
+        self.totals = {}
 
     def _end(self, at_ns):
         if self.current is None:
@@ -379,9 +393,19 @@ class DisplayLedger:
         if at_ns <= start:
             return
         for label in labels:
+            total = self.totals.get(label)
+            extends = total is not None and total[3] == start  # Begins where the label's last interval ended.
+            if total is None:
+                total = self.totals[label] = [0, 1, start, at_ns, 0]
+            elif not extends:
+                total[1] += 1
+                total[4] = max(total[4], start - total[3])
+            total[0] += at_ns - start
+            total[3] = at_ns
             spells = self.spells.get(label)
-            if spells and spells[-1][1] == start:
-                spells[-1][1] = at_ns
+            if extends:
+                if spells and spells[-1][1] == start:  # Else it extends an interval that was dropped: no new drop.
+                    spells[-1][1] = at_ns
             elif self.target_label is not None and label == self.target_label:
                 if self.target_count < MAX_TARGET_SPELLS:
                     self.spells.setdefault(label, []).append([start, at_ns])
@@ -439,14 +463,17 @@ class DisplayLedger:
 
         The longest gap counts the time from the run's start to the label's
         first interval and from its last to the run's end, as well as the
-        time between two intervals.
+        time between two intervals. The time displayed, the number of spells
+        and the longest gap cover every interval booked (``totals``);
+        ``intervals`` lists the ones kept under ``MAX_SPELLS``, so a label
+        whose intervals were all dropped still has its row, with none listed.
         """
         rows = []
-        for label, spells in sorted(self.spells.items()):
-            edges = [run_start_ns, *(edge for spell in spells for edge in spell), max(run_end_ns, spells[-1][1])]
-            gaps = [edges[index + 1] - edges[index] for index in range(0, len(edges), 2)]
-            rows.append({LABEL_KEY: label, "display_seconds": round(sum(end - start for start, end in spells) / 1e9, 3),
-                         "spells": len(spells), "longest_gap_seconds": round(max(0, *gaps) / 1e9, 3),
+        for label, (displayed, count, first, last, between) in sorted(self.totals.items()):
+            spells = self.spells.get(label, ())
+            gaps = (first - run_start_ns, between, max(run_end_ns, last) - last)
+            rows.append({LABEL_KEY: label, "display_seconds": round(displayed / 1e9, 3),
+                         "spells": count, "longest_gap_seconds": round(max(0, *gaps) / 1e9, 3),
                          "intervals": [{"start_ms": round((start - run_start_ns) / 1e6, 3),
                                         "end_ms": round((end - run_start_ns) / 1e6, 3)} for start, end in spells]})
         return rows
@@ -1706,4 +1733,20 @@ class CameraHudStage:
                         "ok": source_ok and bridge_ok and presence_block["cleanup_ok"]},
         }
         report["fields_withheld"] = withheld[0]
+        try:
+            return check_report(report)
+        except ValueError as error:
+            if str(error) != REPORT_TOO_LARGE or not any(row["intervals"] for row in labels):
+                raise
+        # Too large with every budget full and many names (a long run: about 80 rows beside 256 intervals and 32
+        # expiry events pass the cap). The run must still have its report, so the stored intervals are given up,
+        # all of them, and counted as dropped: each name keeps its row with its exact totals, and a verdict that
+        # needs the intervals is void by the count, as for any report that dropped some.
+        block = report["labels"]
+        for row in labels:
+            given_up, row["intervals"] = len(row["intervals"]), []
+            if block["target_label"] is not None and row[LABEL_KEY] == block["target_label"]:
+                block["target_spells_dropped"] += given_up
+            else:
+                block["spells_dropped"] += given_up
         return check_report(report)

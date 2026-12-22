@@ -96,7 +96,8 @@ class OfflineTests(unittest.TestCase):
         self.assertLess(described["heartbeat_ms"] * 2, presence.HEARTBEAT_TIMEOUT_SECONDS * 1000)
 
     def test_bad_arguments_are_refused_with_one_line(self):
-        for arguments in ((), ("--watch",), ("--watch", "--seconds", "0"), ("--watch", "--seconds", "121"),
+        for arguments in ((), ("--watch",), ("--watch", "--seconds", "0"), ("--watch", "--seconds", "1821"),
+                          ("--watch", "--seconds", "18200"), ("--watch", "--seconds", "01820"),
                           ("--watch", "--seconds", "5x"), ("--watch", "--seconds", "5", "--extra"), ("--stdin",),
                           ("--describe", "more")):
             with self.subTest(arguments=arguments):
@@ -254,6 +255,23 @@ class FakeRuntimeTests(unittest.TestCase):
                 self.assertLess(time.monotonic() - sent, 1.0)
                 self.assertEqual((rest[-1]["event"], rest[-1]["reason"]), ("end", "stop_signal"))
                 self.assertEqual(self.calls()[-1]["call"], "Cleanup")
+
+    def test_the_watchers_bound_is_1820_seconds_and_1821_is_refused(self):
+        # Item L32: step LIVE's 1800 s and the watch's margin, four digits. The longest watch is accepted, says its
+        # bound on its ready line and is still stopped by its signal; one second more is a usage error, with no SDK call.
+        self.assertEqual((presence.MAX_WATCH_SECONDS, presence.watch_seconds(1800)), (1820, 1820))
+        process = self.start(seconds="1820")
+        ready = json.loads(process.stdout.readline())
+        self.assertEqual((ready["event"], ready["max_seconds"]), ("ready", 1820))
+        process.send_signal(signal.SIGTERM)
+        rest = [json.loads(entry) for entry in process.stdout.read().splitlines()]
+        self.assertEqual(process.wait(timeout=5), 0)
+        self.assertEqual((rest[-1]["event"], rest[-1]["reason"]), ("end", "stop_signal"))
+        self.check_lines([ready, *rest])
+        code, lines = run("--watch", "--seconds", "1821", env=self.env())
+        self.assertEqual((code, [entry["event"] for entry in lines], lines[0]["reason"]), (64, ["error"], "usage"))
+        self.assertIn("1..1820", lines[0]["usage"])
+        self.assertEqual(self.calls(), [])  # Refused before VR_Init.
 
     def test_the_runtimes_quit_is_acknowledged_and_ends_the_watch(self):
         code, lines = run("--watch", "--seconds", "30", env=self.env(FAKE_VR_EVENTS=f"200:{QUIT}"))

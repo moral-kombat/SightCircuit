@@ -96,7 +96,13 @@ class SignalTableTests(unittest.TestCase):
         self.assertEqual(presence.watch_seconds(30), 50)
         self.assertEqual(presence.watch_seconds(90), 110)
         self.assertEqual(presence.watch_seconds(100), 120)  # L-D5's bound since item L25: the whole margin still fits.
-        self.assertEqual(presence.watch_seconds(120), presence.MAX_WATCH_SECONDS)
+        # Item L32: the watcher's bound is step LIVE's 1800 s and the margin (it was 120), so a run of any length the
+        # camera mode allows is watched to its end; a watch clipped short would end the run presence_watch_lost.
+        self.assertEqual(presence.MAX_WATCH_SECONDS, 1820)
+        self.assertEqual(presence.watch_seconds(120), 140)
+        self.assertEqual(presence.watch_seconds(600), 620)
+        self.assertEqual(presence.watch_seconds(1800), presence.MAX_WATCH_SECONDS)
+        self.assertEqual(presence.watch_seconds(1801), presence.MAX_WATCH_SECONDS)  # Never past its own bound.
         # The longest camera display run keeps its full margin: a later raise of the bound cannot shrink it silently.
         from sightcircuit.commands import camera_hud
         self.assertLessEqual(camera_hud.MAX_SECONDS + presence.WATCH_MARGIN_SECONDS, presence.MAX_WATCH_SECONDS)

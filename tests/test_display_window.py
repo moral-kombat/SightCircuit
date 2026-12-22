@@ -86,9 +86,29 @@ class NoticeVariantTests(unittest.TestCase):
             confirmation.window_notice("A notice without its keyboard sentences.")
 
 
+class LongRunBoundsLineTests(unittest.TestCase):
+    """The bounds line under the notices is made from the run's own numbers; it reads correctly for step LIVE's."""
+
+    def test_the_bounds_line_for_ten_and_thirty_minutes(self):
+        for seconds, fps, line in ((600, 5, "3000 frames, 600 seconds, 5 frames a second, cameras 0."),
+                                   (1800, 5, "9000 frames, 1800 seconds, 5 frames a second, cameras 0."),
+                                   (1800, 10, "18000 frames, 1800 seconds, 10 frames a second, cameras 0."),
+                                   (100, 5, "500 frames, 100 seconds, 5 frames a second, cameras 0.")):
+            limits = {"fps": fps, "max_seconds": seconds, "max_frames": seconds * fps}
+            with self.subTest(seconds=seconds, fps=fps):
+                self.assertEqual(confirmation.camera_bounds(limits, (0,)), line)
+                for name, (low, high) in contract.LIMITS.items():  # What the helper is asked for is within its contract.
+                    self.assertTrue(low <= limits[name] <= high)
+        # The notices themselves are unchanged by item L32 and name no figure of their own for the run's length:
+        # both say "bounds shown below", which is the line above.
+        for notice in (contract.EXPORT_NOTICE, confirmation.BOX_DISPLAY_NOTICE, confirmation.DISPLAY_NOTICE):
+            self.assertIn("bounds shown below", notice)
+            self.assertNotRegex(notice, r"\b(100|90|40|1800) (s|seconds)\b")
+
+
 class FlowModelTests(unittest.TestCase):
     def test_flows_questions_timelines_and_the_watch(self):
-        self.assertEqual(flows.PART_1_FLOWS, ("synthetic_boxes", "camera_l_d4", "camera_l_d5"))
+        self.assertEqual(flows.PART_1_FLOWS, ("synthetic_boxes", "camera_l_d4", "camera_l_d5", "camera_live"))
         self.assertEqual(flows.FLOWS, (*flows.PART_1_FLOWS, "canary_picture", "alignment_targets"))  # Part 2.
         self.assertEqual([(name, during) for name, _, _, during in flows.BOX_QUESTIONS],
                          [("right_way_up", True), ("see_through", True), ("counter_advances", False),
@@ -104,6 +124,17 @@ class FlowModelTests(unittest.TestCase):
         self.assertEqual([label for _, label in flows.cues(flows.FLOW_L_D5)],
                          ["centre", "left", "right", "up", "down", "out_of_view", "in_view", "remove"])
         self.assertEqual(flows.cue_arguments(flows.FLOW_BOXES), [])
+        # Step LIVE (item L32): the running program has no timeline, no cue and no question.
+        self.assertEqual((flows.FLOW_LIVE, flows.STEP_OF[flows.FLOW_LIVE]), ("camera_live", "LIVE"))
+        self.assertNotIn(flows.FLOW_LIVE, flows.TIMELINES)
+        self.assertNotIn(flows.FLOW_LIVE, flows.STEP_SECONDS)
+        self.assertEqual((flows.FLOW_QUESTIONS[flows.FLOW_LIVE], flows.cue_arguments(flows.FLOW_LIVE)), ((), []))
+        self.assertEqual(flows.PLACE_FLOWS, (flows.FLOW_L_D4, flows.FLOW_L_D5))
+        live = flows.Answers(flows.FLOW_LIVE)
+        self.assertEqual((live.questions(), live.final(), flows.removal_cued(live)), ((), {}, False))
+        for arguments in (("box_on_bottle", "on", 1, 1), ("boxed_and_named", "yes", 1)):
+            with self.assertRaisesRegex(ValueError, "window_answer_invalid"):
+                live.press(*arguments)  # Nothing can be answered: there is nothing to ask.
         self.assertEqual((flows.WATCH_SECONDS, flows.DEFAULT_WATCH_SECONDS), ((10, 30), 10))
         for value in (10, 30):
             self.assertEqual(flows.check_watch_seconds(value), value)
@@ -170,6 +201,16 @@ class FlowModelTests(unittest.TestCase):
                 flows.flow_for(prepared)
         prepared.step = "L-D4"
         self.assertEqual(flows.flow_for(prepared), flows.FLOW_L_D4)
+        # Step LIVE on the box panel is the window's LIVE flow, whatever the other steps' bounds are; on the strip the
+        # window drives no camera step.
+        prepared.step = "LIVE"
+        self.assertEqual(flows.flow_for(prepared), flows.FLOW_LIVE)
+        with mock.patch.dict(scope.STEPS, {"L-D5": (scope.CAMERA_LEFT, 90)}):
+            self.assertEqual(flows.flow_for(prepared), flows.FLOW_LIVE)
+        from sightcircuit.hud.contract import HUD_CONFIG
+        prepared.layout_id = HUD_CONFIG.layout_id
+        with self.assertRaisesRegex(ValueError, "^window_flow_unsupported$"):
+            flows.flow_for(prepared)
 
     def test_the_start_up_is_counted_from_the_bridges_launch_out_of_the_runs_own_report(self):
         report = {"bridge": {"launched_ns": 10 * MS, "ready_ns": 60 * MS},
@@ -553,7 +594,10 @@ class WindowTests(unittest.TestCase):
         self.press(display_window.TEXT_UNCHANGED)
         report = window.final
         self.assertEqual(report["window"]["watch"]["started_after"], "headset_back_on")
-        self.assertIn("came off, as planned. The display was taken down.", window.body.text())
+        # The end is said as what is known: a presence end, by SteamVR's signal or by the camera's frames stopping.
+        self.assertEqual(window.body.text(), "The run ended: the camera stopped or the headset came off. The display "
+                                             "was taken down.")
+        self.assertNotIn("as planned", window.body.text())
 
     def test_a_cued_removal_makes_the_watch_wait_even_when_the_run_ends_on_its_bound(self):
         window, worker = self.started(flows.FLOW_L_D4)
@@ -593,7 +637,8 @@ class WindowTests(unittest.TestCase):
     def test_after_a_cued_removal_the_watch_and_the_result_say_the_same_however_the_run_ended(self):
         for status, reason, result in (("completed", "seconds", "The run ended on its bound."),
                                        ("cancelled", "stop_button", "The run was stopped with Stop."),
-                                       ("presence_ended", "presence_ended", "came off, as planned")):
+                                       ("presence_ended", "presence_ended",
+                                        "The run ended: the camera stopped or the headset came off.")):
             with self.subTest(status=status):
                 window, worker = self.started(flows.FLOW_L_D4)
                 worker.on_event(("cue", "remove", self.now))
@@ -606,6 +651,148 @@ class WindowTests(unittest.TestCase):
                 self.advance(11_000)
                 self.press(display_window.TEXT_UNCHANGED)
                 self.assertIn(result, window.body.text())
+
+    def test_a_presence_end_no_cue_asked_for_is_not_called_a_planned_removal(self):
+        """L-D4 ended by a presence end before its removal's cue: the watch waits for the headset, in words true of
+        both causes (SteamVR's standby signal, the camera's frames stopping), and so is the result."""
+        for reason in ("headset_removed", "standby"):
+            with self.subTest(reason=reason):
+                window, worker = self.started(flows.FLOW_L_D4)
+                worker.on_event(("display", "first_frame", self.now))
+                worker.on_event(("cue", "centre", self.now))
+                worker.on_event(("report", run_report("presence_ended", reason)))
+                self.advance(50)
+                self.press(display_window.TEXT_NEXT)
+                self.assertEqual((window.phase, window.body.text(), self.offered()),
+                                 ("watch", display_window.TEXT_AFTER_PRESENCE_END,
+                                  ["Headset back on", "Something changed"]))
+                self.press(display_window.TEXT_HEADSET_ON)
+                self.advance(11_000)
+                self.press(display_window.TEXT_UNCHANGED)
+                self.assertIn(display_window.TEXT_PRESENCE_END, window.body.text())
+                self.assertNotIn("planned", window.body.text() + display_window.TEXT_AFTER_PRESENCE_END)
+
+    # ---- step LIVE (item L32): the running program ------------------------------------------------------------------
+
+    def live(self, seconds=600):
+        """A LIVE window past Start, with every phase it shows recorded: ``(window, worker, phases)``."""
+        window = self.to_start(flows.FLOW_LIVE, plan_seconds=seconds, run_seconds=seconds + 13.0)
+        phases, show = [window.phase], window.show_phase
+
+        def record(phase):
+            phases.append(phase)
+            show(phase)
+        window.show_phase = record
+        self.press(display_window.TEXT_START)
+        return window, FakeWorker.made[-1], phases
+
+    def shown_rows(self, window):
+        return sorted(name for name, (prompt, _) in window.rows.items() if prompt.isVisibleTo(window))
+
+    def test_the_live_flow_shows_its_plan_with_the_runs_bound_and_asks_nothing(self):
+        window = self.to_start(flows.FLOW_LIVE, plan_seconds=600)
+        config = self.config(flows.FLOW_LIVE, plan_seconds=600)  # The same values, to read the page's parts from.
+        last = window.notice_label.text()
+        self.assertEqual(last, config.notices[1] + "\n\n" + " ".join(flows.plan(flows.FLOW_LIVE, 600)) +
+                         "\n\nBounds: " + config.bounds)
+        self.assertIn("it ends by itself after 10 minutes.", last)
+        self.assertEqual((window.rows, window.answer_buttons), ({}, {}))  # No question row and no answer button exists.
+        self.assertEqual(self.offered(), ["Cancel", "Start"])
+        self.assertEqual(FakeWorker.made, [])  # Nothing is launched before Start.
+
+    def test_a_live_run_that_ends_at_its_limit_goes_to_the_watch_with_no_cue_and_no_question_page(self):
+        window, worker, phases = self.live()
+        self.assertEqual((window.phase, window.title.text(), self.offered()), ("run", "Step LIVE", ["Stop"]))
+        worker.on_event(("display", "first_frame", self.now))  # Content-free: the camera is running.
+        self.advance(50)
+        self.assertEqual((window.body.text(), window.big.text()),
+                         (display_window.TEXT_RUNNING, flows.RUN_TEXT[flows.FLOW_LIVE]))
+        self.assertEqual(self.shown_rows(window), [])
+        for _ in range(6):  # Ten minutes pass: Stop stays, and nothing else is ever offered or asked.
+            self.advance(100_000, step=1_000)
+            self.assertEqual((window.phase, self.offered(), self.shown_rows(window), window.place),
+                             ("run", ["Stop"], [], None))
+            self.assertTrue(window.buttons[display_window.TEXT_STOP].isEnabled())
+        self.assertEqual(worker.stopped, 0)  # Inside the run's own bound and margin the window stops nothing.
+        worker.on_event(("report", run_report("completed", "max_seconds")))
+        self.advance(50)
+        self.assertEqual((window.phase, window.watch_started_after, window.title.text()),
+                         ("watch", "run_end", display_window.WATCH_QUESTION))
+        self.assertEqual(self.offered(), ["Something changed", "Taking the headset off"])
+        self.advance(11_000)
+        self.press(display_window.TEXT_UNCHANGED)
+        self.assertEqual((window.phase, window.body.text(), self.offered()),
+                         ("result", "The run ended on its bound. The display was taken down.", ["Close"]))
+        self.assertEqual(phases, ["notice", "run", "watch", "result"])  # Never a question page, never a panel page.
+        block = window.final["window"]
+        self.assertEqual((block["flow"], block["step"], block["ended_by"], block["confirmation"]),
+                         ("camera_live", "LIVE", "run", confirmation.OPERATOR_WINDOW))
+        self.assertEqual((block["cues_shown"], block["places"], block["answers"], block["answers_recorded"],
+                          block["final_answers"]), ([], [], [], 0, {}))
+        self.assertEqual((block["watch"]["state"], block["watch"]["answer"], block["watch"]["started_after"]),
+                         ("held", "unchanged", "run_end"))
+
+    def test_stop_ends_a_live_run_at_any_time(self):
+        window, worker, phases = self.live(seconds=1800)
+        worker.on_event(("display", "first_frame", self.now))
+        self.advance(900_000, step=1_000)  # Fifteen minutes in.
+        self.press(display_window.TEXT_STOP)
+        self.assertEqual((worker.stopped, window.body.text()), (1, display_window.TEXT_STOPPING))
+        worker.on_event(("report", run_report("cancelled", "stop_button")))
+        self.advance(50)
+        self.assertEqual((window.phase, window.watch_started_after), ("watch", "run_end"))
+        self.advance(11_000)
+        self.press(display_window.TEXT_UNCHANGED)
+        self.assertEqual(window.body.text(), "The run was stopped with Stop. The display was taken down.")
+        self.assertEqual(phases, ["notice", "run", "watch", "result"])
+        self.assertEqual(window.final["window"]["ended_by"], "stop_button")
+        # Stop is there before the first frame too: a run that never showed anything is stopped the same way.
+        window, worker, _ = self.live()
+        self.assertEqual(self.offered(), ["Stop"])
+        self.press(display_window.TEXT_STOP)
+        self.assertEqual(worker.stopped, 1)
+
+    def test_a_live_run_ended_by_a_camera_gap_or_by_the_headset_coming_off_says_what_is_true_of_both(self):
+        for reason in ("headset_removed", "standby"):  # The helper's end when frames stopped; SteamVR's signal.
+            with self.subTest(reason=reason):
+                window, worker, phases = self.live()
+                worker.on_event(("display", "first_frame", self.now))
+                self.advance(30_000, step=1_000)
+                worker.on_event(("report", run_report("presence_ended", reason)))
+                self.advance(50)
+                # The watch waits for the headset; the run asked for no removal, and the words do not say it did.
+                self.assertEqual((window.phase, window.watch_started_after, window.body.text(), self.offered()),
+                                 ("watch", "headset_back_on", display_window.TEXT_AFTER_PRESENCE_END,
+                                  ["Headset back on", "Something changed"]))
+                self.advance(60_000, step=1_000)
+                self.assertEqual(window.watch_left(self.now), 10)  # The count has not begun.
+                self.press(display_window.TEXT_HEADSET_ON)
+                self.advance(11_000)
+                self.press(display_window.TEXT_UNCHANGED)
+                self.assertEqual(window.body.text(), "The run ended: the camera stopped or the headset came off. The "
+                                                     "display was taken down.")
+                self.assertEqual(phases, ["notice", "run", "watch", "result"])
+        self.assertEqual(display_window.TEXT_AFTER_PRESENCE_END,
+                         "The camera stopped or the headset came off. If the headset is off, put it back on. Then "
+                         "press Headset back on")
+        for text in (display_window.TEXT_PRESENCE_END, display_window.TEXT_AFTER_PRESENCE_END):
+            self.assertNotIn("planned", text)
+            self.assertNotIn("asked you", text)
+
+    def test_a_cue_that_reaches_a_live_window_asks_nothing(self):
+        # The LIVE run is given no cue (the command refuses one); should a worker announce one all the same, no
+        # question appears and nothing fails.
+        window, worker, phases = self.live()
+        worker.on_event(("display", "first_frame", self.now))
+        worker.on_event(("cue", "centre", self.now))
+        worker.on_event(("cue", "remove", self.now))
+        self.advance(3_000)
+        self.assertEqual((window.phase, self.offered(), self.shown_rows(window), window.place),
+                         ("run", ["Stop"], [], None))
+        worker.on_event(("report", run_report("completed", "max_seconds")))
+        self.advance(50)
+        self.assertEqual(window.phase, "watch")
+        self.assertNotIn("questions", phases)
 
     def test_closing_during_the_run_writes_the_report_without_a_second_close(self):
         window, worker = self.started()
@@ -1096,6 +1283,8 @@ class PlanSentenceTests(unittest.TestCase):
             # "for a minute": the hold at the centre lasts until the next place, at least 60 s (checked below).
             flows.FLOW_L_D5: {"four more": sum(1 for _, _, _, asks in flows.TIMELINES[flows.FLOW_L_D5][1:] if asks),
                               "four questions": questions(flows.FLOW_L_D5, False), "a minute": self.NOT_A_COUNT},
+            # Step LIVE names one figure, the run's own bound, put in by ``plan`` (checked below); the text has none.
+            flows.FLOW_LIVE: {},
             flows.FLOW_CANARY: {**once, "30 seconds": camera_seconds(flows.FLOW_CANARY),
                                 "two questions": questions(flows.FLOW_CANARY, False)},
             flows.FLOW_TARGETS: {**once, "five places": len(synthetic_targets.TARGETS),
@@ -1106,6 +1295,39 @@ class PlanSentenceTests(unittest.TestCase):
             with self.subTest(flow=flow):
                 self.assertEqual(self.counts(" ".join(sentences)), expected[flow])
         self.assertGreaterEqual(hold, 60_000)
+
+    def test_the_live_plan_names_the_runs_own_bound_and_what_ends_the_run(self):
+        """Step LIVE's sentences (item L32) as the window shows them: the bound is the run's seconds, in minutes where
+        that reads better, and the only figure; they say what is drawn, what ends the run and what follows it."""
+        for seconds, words, count in ((100, "100 seconds", {"100 seconds": 100}), (600, "10 minutes", {"10 minutes": 10}),
+                                      (1800, "30 minutes", {"30 minutes": 30}), (90, "90 seconds", {"90 seconds": 90}),
+                                      (60, "1 minute", {"1 minute": 1}), (1, "1 second", {"1 second": 1}),
+                                      (120, "2 minutes", {"2 minutes": 2}),
+                                      (150, "2 minutes and 30 seconds", {"2 minutes": 2, "30 seconds": 30}),
+                                      (61, "61 seconds", {"61 seconds": 61}),
+                                      (1799, "29 minutes and 59 seconds", {"29 minutes": 29, "59 seconds": 59})):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(flows.limit_words(seconds), words)
+                sentences = flows.plan(flows.FLOW_LIVE, seconds)
+                text = " ".join(sentences)
+                self.assertEqual(len(sentences), 3)
+                self.assertIn(f"it ends by itself after {words}.", sentences[1])
+                self.assertEqual(self.counts(text), count)  # No other count or duration is named.
+                self.assertEqual(set(re.findall(r"[a-z]+", text.lower())) & self.SAVED_WORDS, set())
+                self.assertIsNone(self.TAKEN.search(text))
+                self.assertNotIn("{", text)
+        first, second, third = flows.plan(flows.FLOW_LIVE, 600)
+        self.assertIn("draws a box with a name around the things the camera sees", first)
+        self.assertIn("until you press Stop or take the headset off", second)
+        self.assertIn("look around", third)
+        self.assertIn("whether the view through the headset stayed the same", third)
+        for value in (0, -5, 600.0, True, None, "600"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "window_run_seconds_invalid"):
+                flows.plan(flows.FLOW_LIVE, value)
+        # Every other flow's sentences are fixed texts, whatever the run's seconds.
+        for flow in flows.FLOWS:
+            if flow != flows.FLOW_LIVE:
+                self.assertEqual((flows.plan(flow), flows.plan(flow, 20)), (flows.PLANS[flow],) * 2)
 
     def test_none_names_something_saved(self):
         for flow, sentences in flows.PLANS.items():
@@ -1228,6 +1450,28 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(flows.cue_arguments(flows.FLOW_L_D5)[:2], ["0:centre", "61:left"])
         self.assertEqual(camera_hud.worker_arguments(["--synthetic-boxes", "--window", "--report", "r.json"],
                                                      flows.FLOW_BOXES), ["--synthetic-boxes"])
+        # Step LIVE by window (item L32): the worker's command line carries no cue, and the command takes none.
+        self.assertEqual(camera_hud.worker_arguments(["--camera", "--window", "--report", "r.json", "--step", "LIVE",
+                                                      "--seconds", "600"], flows.FLOW_LIVE),
+                         ["--camera", "--step", "LIVE", "--seconds", "600"])
+        with tempfile.TemporaryDirectory() as directory:
+            report = str(Path(directory) / "run.json")
+            live = ["--camera", "--allow-camera-input", *self.DEVICE, "--seconds", "600", "--step", "LIVE",
+                    "--layout", PANEL.layout_id, "--alignment", "1,1,0,0,0"]
+            for arguments, said in (
+                    ([*live, "--window", "--report", report, "--cue", "5:left"], "no --cue"),
+                    ([*live, "--window", "--report", report, "--mark-labels", "near"], "no --cue, --key-marks"),
+                    ([*live, "--window", "--report", report, "--target-label", "bottle"],
+                     "--step LIVE runs until Stop, removal or its bound"),
+                    ([*live, "--cue", "5:left"], "--step LIVE runs until Stop, removal or its bound"),
+                    ([*live[:live.index("600")], "1801", *live[live.index("600") + 1:], "--window", "--report", report],
+                     "--seconds must be 1..1800 for --camera --step LIVE"),
+                    ([*live[:-4], "--names-only", "--orientation", "identity", "--window", "--report", report],
+                     "window_flow_unsupported")):  # On the strip the window drives no camera step.
+                with self.subTest(said=said):
+                    code, printed, shown = hud_tests.run_main(arguments)
+                    self.assertEqual((code, printed), (2, None))
+                    self.assertIn(said, shown)
 
     def test_the_documented_window_commands_parse_and_their_workers_prepare_the_terminals_run(self):
         commands = hud_tests.GuideAndTemplateTests.commands
@@ -1239,7 +1483,12 @@ class CommandLineTests(unittest.TestCase):
         # Since L12's third review L-D5 on the panel has its own window command: the L-D4 one with its step, its
         # record and its 100 s, the same view.
         self.assertEqual([("boxes" if args.synthetic_boxes else args.step) for args in parsed],
-                         ["boxes", "L-D4", "L-D5"])
+                         ["boxes", "L-D4", "L-D5", "LIVE"])  # LIVE since item L32: no cue, no target label.
+        live = parsed[3]
+        self.assertEqual((live.seconds, live.scope_record.name, live.target_label, live.layout, live.region,
+                          live.rotation, live.alignment),
+                         (600, "scope-LIVE-panel.json", None, PANEL.layout_id, parsed[1].region, parsed[1].rotation,
+                          parsed[1].alignment))
         l_d4, l_d5 = parsed[1], parsed[2]
         self.assertEqual((l_d4.seconds, l_d5.seconds, l_d4.scope_record.name, l_d5.scope_record.name),
                          (40, 100, "scope-L-D4-panel.json", "scope-L-D5-panel.json"))
@@ -1255,8 +1504,9 @@ class CommandLineTests(unittest.TestCase):
                 self.assertEqual((args.cue, args.key_marks, args.mark_labels), ([], False, ""))
                 if not args.synthetic_boxes:
                     self.assertEqual((args.layout, args.alignment is not None), (PANEL.layout_id, True))
-                    worker = camera_hud.build_parser().parse_args(camera_hud.worker_arguments(
-                        arguments, flows.FLOW_L_D5 if args.step == "L-D5" else flows.FLOW_L_D4))
+                    flow = {"L-D4": flows.FLOW_L_D4, "L-D5": flows.FLOW_L_D5, "LIVE": flows.FLOW_LIVE}[args.step]
+                    worker = camera_hud.build_parser().parse_args(camera_hud.worker_arguments(arguments, flow))
+                    self.assertEqual(bool(worker.cue), args.step != "LIVE")  # The LIVE worker is given no cue.
                     self.assertFalse(worker.window or worker.report or worker.hold_start)
         released = re.findall(r"^\s*touch (\S+)$", hud_tests.GuideAndTemplateTests.GUIDE.read_text(), re.M)
         for args in parsed:

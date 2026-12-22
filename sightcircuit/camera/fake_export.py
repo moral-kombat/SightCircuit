@@ -1,6 +1,6 @@
 """Fake camera export streams: valid ones, and one deliberately invalid stream per contract rule.
 
-``valid_stream`` writes a complete camera export v3 stream (``ready``, frames,
+``valid_stream`` writes a complete camera export v4 stream (``ready``, frames,
 ``end``) with deterministic pixels; ``INVALID`` maps a name to a builder of a
 stream that violates exactly one rule and the reason ``ExportReader`` must
 refuse it with. ``camera_recognize --validate`` runs the reader over all of
@@ -157,7 +157,9 @@ INVALID = {
     "version_1_helper": (lambda: encode(ready_header(protocol=1), version=1), "unsupported_version"),
     # A helper built from a version 2 checkout (90 s, 900 frames), not rebuilt after item L25: refused the same way.
     "version_2_helper": (lambda: encode(ready_header(protocol=2), version=2), "unsupported_version"),
-    # A version 3 helper built from another contract text (another notice), or one that states no digest.
+    # A helper built from a version 3 checkout (100 s, 1000 frames), not rebuilt after item L32: refused the same way.
+    "version_3_helper": (lambda: encode(ready_header(protocol=3), version=3), "unsupported_version"),
+    # A helper of this version built from another contract text (another notice), or one that states no digest.
     "contract_digest_other": (lambda: encode(ready_header(build=dict(BUILD, contract_digest="0" * 64))),
                               "contract_digest_mismatch"),
     "contract_digest_missing": (lambda: encode(ready_header(build={key: value for key, value in BUILD.items()
@@ -196,6 +198,7 @@ INVALID = {
     "ready_protocol": (lambda: _ready(protocol=contract.VERSION + 1), "invalid_field:protocol"),
     "ready_protocol_1": (lambda: _ready(protocol=1), "invalid_field:protocol"),
     "ready_protocol_2": (lambda: _ready(protocol=2), "invalid_field:protocol"),
+    "ready_protocol_3": (lambda: _ready(protocol=3), "invalid_field:protocol"),
     "ready_protocol_bool": (lambda: _ready(protocol=True), "invalid_field:protocol"),
     "ready_backend": (lambda: _ready(backend="real"), "invalid_field:backend"),
     "ready_pixel_path": (lambda: _ready(pixel_path="cpu"), "invalid_field:pixel_path"),

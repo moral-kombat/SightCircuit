@@ -32,6 +32,7 @@ That is a property of this repository's callers and of the procedure, not
 of the bridge binary, which takes ``--layout`` from whoever launches it
 (docs/reference/box-panel.md, "Who may show it").
 """
+import collections
 import math
 import os
 import subprocess
@@ -66,14 +67,22 @@ EXPIRY_EVENT_FIELDS = ("deadline_ns", "observed_ns", "validation_only", "content
                        "settle_bound_ms", "settle_bound_from")
 FIRST_FRAME_LINES = ("frame_validated", "frame_submitted")
 # Each hide and show request with what answered it (item L23): the request, the runtime's event and the moment the
-# API reading turned, on the bridge's monotonic clock. Counts and times only; at most this many are kept.
+# API reading turned, on the bridge's monotonic clock. Counts and times only; at most this many are kept. A run of
+# step LIVE (up to 1800 s) can ask more often than that: every request is still counted per kind
+# (``visibility_requests_seen``), and the latency figures then cover the first ``MAX_VISIBILITY_RECORDS`` requests
+# only, which ``visibility_latency`` says (``records_kept``, ``records_dropped``). The requests past the cap are
+# held only while the bridge can still answer them (the latest ``VISIBILITY_OPEN_RECORDS``), so that an answer to
+# one of them is never booked to an earlier, kept request.
 MAX_VISIBILITY_RECORDS = 4096
+VISIBILITY_OPEN_RECORDS = 64
 VISIBILITY_KINDS = {"hide_requested": "hide", "show_requested": "show"}
 VISIBILITY_EVENTS = {"overlay_hidden": "hide", "overlay_shown": "show"}
 # The bridge's answer to each observed frame: presented (its calls returned) or refused, with the reason.
 PRESENTED_LINE, REFUSED_LINE = "frame_presented", "frame_refused"
 REFUSAL_REASONS = ("stale", "expired_on_arrival", "retransmission", "expired_before_show")
-MAX_ACKNOWLEDGEMENTS = 4096  # Presented and refused lines kept, each; a run is at most 1000 frames.
+# Presented and refused lines kept, each: the first of a run, which is at most 18000 frames (step LIVE; 1000
+# before item L32). ``presented_count``, ``refused_count`` and ``refused_reasons`` count every line.
+MAX_ACKNOWLEDGEMENTS = 4096
 # The bridge's lines handed to the listener as they are read (``bridge_line``): what was presented, refused,
 # expired, hidden or shown, in the bridge's own order and on its clock.
 LISTENER_LINES = (PRESENTED_LINE, REFUSED_LINE, "frame_expired", "hide_returned", "show_returned")
@@ -347,7 +356,9 @@ class ObservedFrameClient(OverlayClient):
         self.launched_ns = self.ready_ns = None
         self.frames_sent_before_first_frame_line = None
         self.expiry_events, self.expiry_event_count = [], 0
-        self.visibility_records = []
+        self.visibility_records = []  # The first MAX_VISIBILITY_RECORDS requests, for the latency figures.
+        self.visibility_requests_seen = dict.fromkeys(VISIBILITY_KINDS.values(), 0)  # Every request, by kind.
+        self._visibility_unkept = collections.deque(maxlen=VISIBILITY_OPEN_RECORDS)  # The latest past the cap.
         self.line_counts = {}
         self._close_lock = threading.Lock()
         self._closed_report = None
@@ -455,20 +466,21 @@ class ObservedFrameClient(OverlayClient):
             self.first_frame = {"event": event, "width": message.get("width"), "height": message.get("height"),
                                 "read_ns": time.monotonic_ns()}
         elif event in VISIBILITY_KINDS and type(message.get("request_ns")) is int:
-            if len(self.visibility_records) < MAX_VISIBILITY_RECORDS:
-                self.visibility_records.append({"kind": VISIBILITY_KINDS[event], "request_ns": message["request_ns"],
-                                                "event_ns": None, "missing_waited_ns": None, "api_ns": None,
-                                                "api_outcome": None, "no_image": False})
+            self.visibility_requests_seen[VISIBILITY_KINDS[event]] += 1
+            kept = len(self.visibility_records) < MAX_VISIBILITY_RECORDS
+            (self.visibility_records if kept else self._visibility_unkept).append(
+                {"kind": VISIBILITY_KINDS[event], "request_ns": message["request_ns"], "event_ns": None,
+                 "missing_waited_ns": None, "api_ns": None, "api_outcome": None, "no_image": False})
         elif event == "show_returned" and message.get("reason") == "no_image":
             # A show with no image to show: the bridge hid instead, and no shown event or reading can answer it
             # (a scheduled pause's keepalive). The latest show request is that one.
-            for record in reversed(self.visibility_records):
+            for record in self._latest_requests():
                 if record["kind"] == "show":
                     record["no_image"] = True
                     break
         elif event in VISIBILITY_EVENTS or event == "visibility_event_missing":
             kind = VISIBILITY_EVENTS.get(event)
-            for record in reversed(self.visibility_records):  # The latest request still awaiting its event.
+            for record in self._latest_requests():  # The latest request still awaiting its event.
                 if record["event_ns"] is None and record["missing_waited_ns"] is None and kind in (None, record["kind"]):
                     if kind is None:
                         record["missing_waited_ns"] = message.get("waited_ns") if type(message.get("waited_ns")) is int else 0
@@ -476,7 +488,7 @@ class ObservedFrameClient(OverlayClient):
                         record["event_ns"] = message["observed_ns"]
                     break
         elif event == "visibility_api_reading":
-            for record in reversed(self.visibility_records):
+            for record in self._latest_requests():
                 if record["request_ns"] == message.get("request_ns") and record["api_outcome"] is None:
                     record["api_outcome"] = message.get("outcome") if isinstance(message.get("outcome"), str) else None
                     turned = message.get("api_turned_ns")
@@ -509,11 +521,21 @@ class ObservedFrameClient(OverlayClient):
         if event in LISTENER_LINES:
             self._notify("bridge_line", line=message)
 
+    def _latest_requests(self):
+        """The visibility requests from the latest back: those past the cap that are still held, then the kept."""
+        yield from reversed(self._visibility_unkept)
+        yield from reversed(self.visibility_records)
+
     def visibility_latency(self):
         """Per kind (hide, show): how long each request took to be answered by the runtime's event and by its API
         reading turning, in ms after the request (count, minimum, median, maximum), and how many requests the next
         request settled before either came. A show answered ``no_image`` (nothing to show, so the bridge hid
-        instead) is counted on its own and kept out of the latency figures. Counts and times only."""
+        instead) is counted on its own and kept out of the latency figures. Counts and times only.
+
+        ``requests`` counts every request of the kind. Every other figure of a kind covers its ``records_kept``:
+        the requests among the run's first ``MAX_VISIBILITY_RECORDS`` (``max_records``, both kinds together);
+        ``records_dropped`` is how many later requests the figures leave out, zero for any run that stayed within
+        the cap."""
         def summary(values):
             values = sorted(values)
             if not values:
@@ -527,7 +549,7 @@ class ObservedFrameClient(OverlayClient):
             requested = [record for record in self.visibility_records if record["kind"] == kind]
             records = [record for record in requested if not record.get("no_image")]
             block[kind] = {
-                "requests": len(requested),
+                "requests": self.visibility_requests_seen[kind], "records_kept": len(requested),
                 "answered_no_image": len(requested) - len(records),
                 "event_after_request_ms": summary([(r["event_ns"] - r["request_ns"]) / 1e6 for r in records
                                                    if r["event_ns"] is not None]),
@@ -537,6 +559,8 @@ class ObservedFrameClient(OverlayClient):
                                                and r["api_outcome"] == "superseded"),
                 "neither_within_bound": sum(1 for r in records if r["event_ns"] is None and r["api_ns"] is None
                                             and r["api_outcome"] == "bound_passed")}
+        block["max_records"] = MAX_VISIBILITY_RECORDS
+        block["records_dropped"] = sum(self.visibility_requests_seen.values()) - len(self.visibility_records)
         return block
 
     @property

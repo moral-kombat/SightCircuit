@@ -68,7 +68,8 @@ WATCHER_END_REASONS = ("stop_signal", "max_seconds", "runtime_quit", "parent_gon
 WATCHER_ERRORS = ("vrserver_not_running", "vr_init_failed", "ivrsystem_unavailable", "headset_not_connected",
                   "parent_death_signal_unavailable", "usage")
 APPLICATION_TYPE = "VRApplication_Background"
-MAX_WATCH_SECONDS = 120  # The watcher's own bound (its --seconds range).
+# The watcher's own bound (its --seconds range): step LIVE's 1800 s and the margin (item L32; it was 120).
+MAX_WATCH_SECONDS = 1820
 WATCH_MARGIN_SECONDS = 20  # Beyond the run's seconds: the helper's launch margin and this module's arming.
 READY_WAIT_SECONDS = 12.0  # The watcher gives its connect 10 s before SIGALRM ends it.
 HEARTBEAT_TIMEOUT_SECONDS = 3.0  # Six missed heartbeats.

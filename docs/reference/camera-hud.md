@@ -86,8 +86,13 @@ every `frame_expired` line with its fields (the first 1,024; later ones are
 counted), the visibility lines, the final report, and the bridge's answer to
 each frame: `frame_presented` or `frame_refused`
 ([overlay reference](overlay.md#the-observed-frame-opcode-6)), kept by frame
-identity (the first 4,096 of each) and handed to the listener in the
-bridge's order. A malformed answer fails the client. Any exception on the
+identity (the first 4,096 of each; the counts go on past them, and a run of
+step LIVE can have 18,000) and handed to the listener in the
+bridge's order. The visibility requests are kept the same way: the first
+4,096 with what answered them, for `bridge.visibility_latency`, whose
+`requests` counts every request while its other figures cover the
+`records_kept` (`max_records` and `records_dropped` say how many that
+leaves out; zero for a run within the cap). A malformed answer fails the client. Any exception on the
 writer thread, a listener's included, fails the client too. `close()` is safe from
 any thread, returns the same report every time, and confirms cleanup only for
 a clean exit in the mode it started: a validation bridge that never
@@ -284,7 +289,10 @@ Every run that shows camera-derived boxes or names in the headset holds the
 [presence watch](../guides/camera-recognize.md#the-presence-stop---presence-watcher)
 (owner decision of 2026-11-25). It is `camera.presence.PresenceWatch`, the
 class the run without display uses, on the watcher the checkpoint manifest
-pins. `CameraHudStage(watch=...)` takes one (anything else is
+pins. The watch is asked to outlast the run by 20 s, within the watcher's
+own bound of 1820 s (120 s until work-order item L32: step LIVE's 1800 s and
+that margin; a watcher built before then refuses a longer watch, the watch
+is not armed and the run launches nothing). `CameraHudStage(watch=...)` takes one (anything else is
 `camera_hud_presence_watch_invalid`), and `presence_watch` is true exactly
 when the stage holds one. The run's stop event is the watch's own; a caller
 that passes another is refused (`camera_hud_presence_stop_mismatch`),
@@ -371,7 +379,7 @@ operator commands are unchanged.
 | Field | Bound to |
 | --- | --- |
 | `step` | `L-D3`, `L-D4`, `L-D5` or `B4` (the panel's alignment targets) |
-| `source` | `synthetic` for L-D3 and B4 (the camera is never opened), `arcturus_camera_left` for L-D4 and L-D5; the step fixes it |
+| `source` | `synthetic` for L-D3 and B4 (the camera is never opened), `arcturus_camera_left` for L-D4, L-D5 and LIVE; the step fixes it |
 | `runner` | `camera_hud`, the only runner a record may name. The caller declares its own name, so this field keeps a record written for another runner from being accepted by a caller that names itself truthfully; it cannot identify the calling program |
 | `hud_config_id`, `hud_config_sha256` | the layout the run may show: the id of one of the contract's fixed layouts (`fixed-edge-hud-v1`, `head-fixed-box-panel-v1`) and the digest of that layout's fields as this checkout computes it. The run's own layout must be the same, by id and by digest |
 | `region`, `rotation` | the view the detector is given: four fractions of the native frame `[x0, y0, x1, y1]` and the clockwise quarter turn (0, 90, 180, 270), by the rules of the [region of view](../guides/camera-recognize.md#a-region-of-view). A camera step's record always states both (the whole frame, unturned, is `[0.0, 0.0, 1.0, 1.0]` and `0`); the synthetic step has no frame and states `null` for both |
@@ -381,7 +389,7 @@ operator commands are unchanged.
 | `manifest_sha256` | the SHA-256 of the [checkpoint manifest](hud-development.md#checkpoint-manifest-identity-and-verification) file, which must be of schema version 4 and carry the `camera_hud` group, and so pins the camera helper, the presence watcher, the bridge, the models, every module, the inference runtime's version and the camera HUD's scripts, and records each fixed layout's digest |
 | `run_id` | 32 random hexadecimal characters; single-use through the ledger |
 | `created_utc`, `deadline_utc` | absolute UTC times; the deadline is at most 240 minutes after creation, and the whole run must fit before it |
-| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 40 s for L-D4 and 100 s for L-D5 (30 s and 90 s until the owner's decision of 2026-11-29; L-D5's 100 s needs camera export v3) |
+| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 40 s for L-D4, 100 s for L-D5 (30 s and 90 s until the owner's decision of 2026-11-29; L-D5's 100 s needs camera export v3) and 1800 s for LIVE (work-order item L32, the owner's answer of 2026-12-22, "Yes, up to 30 minutes"; it needs camera export v4). A record written with a lower `max_seconds` bounds its run at that: a LIVE record of 600 serves runs of up to ten minutes and refuses a longer one (`scope_duration_over_record`) |
 | `approval` | a reference to the owner's approval: an identifier of at most 64 characters, never free text |
 | `statement` | the fixed sentence that the record is a procedural control, opens no gate and is not an approval |
 
@@ -734,7 +742,15 @@ what a headset displayed.
 `longest_gap_seconds` counts the time from the run's start to a label's first
 spell and from its last to the run's end, as well as the time between spells.
 At most 256 intervals are kept over all labels; `spells_dropped` counts the
-rest.
+rest. The cap is on the stored intervals only (since work-order item L32):
+a row's `display_seconds`, `spells` and `longest_gap_seconds` are added up
+from every interval booked, kept or not, so they stay exact for a run of
+any length, and a label whose intervals were all dropped still has its row,
+with an empty `intervals` list. A row whose `spells` is larger than the
+number of its `intervals` had the difference dropped. Before L32 the three
+figures were computed from the kept intervals and undercounted once the cap
+was reached, which a 100-second run seldom did and a 30-minute run does
+within minutes.
 
 `named_in_window(report, label, window_seconds=, fraction=, max_gap_seconds=)`
 evaluates "named at least X of a contiguous W-second window with no gap over
@@ -765,14 +781,24 @@ enforces:
   objects of at most 48 identifier keys; lists of at most 8 integers,
   booleans, identifiers or nulls (never floats) or of at most 256 objects;
   at most eight levels;
-- the whole report, JSON-encoded, is at most 40,960 bytes. A plain run's
+- the whole report, JSON-encoded, is at most 49,152 bytes (40,960 until
+  work-order item L32). A plain run's
   report is 9 to 11 kB; the cap leaves room for 256 intervals (about 45 bytes
-  each) and 32 expiry events (about 400 bytes each).
+  each), 32 expiry events (about 400 bytes each) and a row for every name a
+  long run shows (about 120 bytes each). Nothing in the report grows with the
+  run's length beyond those budgets and the width of its counters: a
+  simulated 30-minute run with twenty names and every budget full is 42.7 kB
+  (`tests/test_camera_hud_long_run.py`). A run that names so many classes
+  that the report would still pass the cap (about 80 rows beside every full
+  budget) gives up its stored intervals, all of them, and counts them in
+  `spells_dropped`: the report is still the run's own, with every name's row
+  and exact totals, where before item L32 a report over the cap was replaced
+  by an error.
 
 So bytes, buffers, arrays, tuples, prose, paths and wide integers are refused
 wherever they sit, and no arrangement of fields can carry a tile (163,840
-bytes), a panel update (1,048,576 bytes) or a camera frame: the total is a
-quarter of a tile and a twenty-fifth of a panel update.
+bytes), a panel update (1,048,576 bytes) or a camera frame: the total is
+under a third of a tile and a twentieth of a panel update.
 
 It does not, and cannot, check that a number or an identifier-shaped string
 means what its key says. A few kilobytes of data spelled as numbers inside
@@ -806,7 +832,7 @@ and presented, in the cycle's order, else `synthetic_targets_failed`; the
 picture's part needs the default seed picture, every update presented and a
 positive span from the first presented to the last, else
 `synthetic_picture_failed`, and the seed images fetched). The report's
-schema version is 9 since each camera part's `prime_ms` (8 since the end pass and each camera part's own counts, 7 since part 2's paired flows, 6 since
+schema version is 10 since the LIVE window's part (item L32; 9 since each camera part's `prime_ms`, 8 since the end pass and each camera part's own counts, 7 since part 2's paired flows, 6 since
 the window's flows, 5 since the picture's part, 4 since the targets', 3 since the watch's and the boxes' parts, 2
 since the panel's). The presence watcher needs a running
 SteamVR, which a validation has not, so the camera passes hold their watch
@@ -998,9 +1024,9 @@ reason `stop_button`, exit code 1; `command.confirmation` is
 (`display_guide.WINDOW_KEYS`) and is checked with it. `--hold-start PATH`
 (checked as `camera_guide` checks it) and `--watch-seconds` (10 or 30) belong
 to `--window`, which needs `--report` and takes no `--cue`, `--key-marks` or
-`--mark-labels`. `--validate` runs the five flows offscreen
-(`window_boxes`, `window_l_d4`, `window_l_d5`, `window_canary`,
-`window_targets`; validation schema 9): each
+`--mark-labels`. `--validate` runs the six flows offscreen
+(`window_boxes`, `window_l_d4`, `window_l_d5`, `window_live`,
+`window_canary`, `window_targets`; validation schema 10): each
 window's worker runs on the validation bridge, the camera flows with the fake
 helper and the presence stand-in, and a part passes when the run completed
 from the window's Start with every answer and cue recorded and the watch
@@ -1083,7 +1109,29 @@ the stage's `bridge` block now records `launched_ns` (set just after the
 output deadline, before the bridge starts) and `ready_ns` (its ready line
 taken); it is null for the boxes. `--window --step L-D5` is refused
 (`window_l_d5_waits_for_contract_100_s`) while the step's record allows less
-than the 100 s its timeline is laid for (since item L25, camera export v3, it allows 100 s). A signal on any page, the Result page included, writes the report and
+than the 100 s its timeline is laid for (since item L25, camera export v3, it allows 100 s).
+
+`--window --camera --step LIVE` on the box panel is the flow `camera_live`
+(work-order item L32): the same pages before Start (the starting state, the
+two notices in full, the bounds), then the run with Stop and nothing else:
+it has no timeline, so the worker is given no cue, the window shows no place
+and no question, and the pages after the run are the watch and the result.
+The last notice page's three plan sentences name the run's own bound, from
+the seconds the run was prepared with ("it ends by itself after 10
+minutes"; `display_guide.plan`, `limit_words`). The run ends at Stop
+(`cancelled`, `stop_button`), on a presence end (`presence_ended`) or on its
+bound (`completed`); `--cue`, `--key-marks`, `--mark-labels` and
+`--target-label` are refused with `--step LIVE`, by window and at the
+terminal, so its report has no verdict (`target` is null) and no mark.
+
+After a presence end the result page says "The run ended: the camera stopped
+or the headset came off." (it said "when the headset came off, as planned"
+until item L32, which was wrong for a run the helper ended because camera
+frames stopped coming, `headset_removed`, and for any removal no cue asked
+for). The watch then waits for "Headset back on"; its page says "The run
+asked you to take the headset off" only when the timeline's `remove` cue was
+shown, and otherwise "The camera stopped or the headset came off. If the
+headset is off, put it back on." A signal on any page, the Result page included, writes the report and
 leaves. A report directory that the group may write to is accepted for the
 hold file (only others' write permission is refused). A run that got past Start always ends with a saved report
 of its mode's schema holding the window block, the worker's own when it fits
@@ -1146,7 +1194,7 @@ watcher, a describe) starts with neither blocked nor ignored. A signal before
 Start is `cancelled` with reason `signal` and exit 128 plus the signal, as at
 the terminal's question, and the record is not spent. In the synthetic boxes'
 window nothing has been launched by then. In a camera window (the canary, the
-targets, L-D4 and L-D5) whose record would be granted, the pinned helper's
+targets, L-D4, L-D5 and LIVE) whose record would be granted, the pinned helper's
 `--describe` has already run once and ended before the window opened, and
 the record has been read and checked, not spent (see below). An ending
 between the camera helper's launch and its ready packet (Ctrl-Z, Ctrl-C, a
@@ -1196,8 +1244,11 @@ has the constants and why.
 
 **`--camera`** runs `run_camera`: `CameraHelperSource` on the left camera,
 the chosen detector, `CameraHudStage` and an `ObservedFrameClient` in real
-output carrying the run's `RunScope`. `--step` (L-D4 or L-D5) is required
-and must be the record's step. `--directions` or `--names-only` and
+output carrying the run's `RunScope`. `--step` (L-D4, L-D5 or LIVE) is required
+and must be the record's step; `--seconds` is at most the step's bound (40,
+100 and 1800 s), a usage error otherwise, and the record's own `max_seconds`
+bounds the run further. LIVE takes no `--cue`, `--key-marks`,
+`--mark-labels` or `--target-label`. `--directions` or `--names-only` and
 `--orientation` are required and passed to the stage. `--layout` names the
 fixed layout (the strip unless given); the box panel requires `--alignment`
 (five numbers, no default) and refuses the strip's three options, and the
@@ -1262,7 +1313,7 @@ wait plus 5 s) for the pipeline to attach, because the pipeline starts the
 bridge first; a bridge that takes six seconds no longer ends the run.
 
 **The camera windows' helper check before the window.** In a window with a
-camera half (the canary, the targets) or a camera run (L-D4 and L-D5 by
+camera half (the canary, the targets) or a camera run (L-D4, L-D5 and LIVE by
 window), after every usage refusal and the detector check, the command asks
 the scope the run will ask (the same step, source, seconds with the
 allowance, layout, region, rotation, alignment and watch) whether its record
@@ -1306,7 +1357,7 @@ never stands in for one.
 
 The `--camera` report is the stage's report plus `command`, `scope_record`,
 `marks`, `timebase` and `target`, checked by `check_report` with the
-command's field table and a size limit of 61,440 bytes (the stage's 40,960
+command's field table and a size limit of 69,632 bytes (the stage's 49,152
 plus 20,480 for those blocks; still well under one tile). `target` is
 `named_in_window` for `--target-label` with row G10's numbers (60 s, 90%,
 2 s). A report that does not fit its schema, the stage's or the driver's own
@@ -1369,6 +1420,27 @@ uploads, the retirement at every end, the placement applied exactly once,
 and, from the fake's call log, that the overlay was never visible past the
 deadline of the tile uploaded last (within one bridge poll and this host's
 scheduling margin of 150 ms, which is not a claim about the bridge).
+
+Step LIVE (work-order item L32) is checked in the cloud only. Its record:
+staged with `--max-seconds 600`, a run of 601 s is refused
+(`scope_duration_over_record`), 1800 s is accepted under the full record and
+1801 s refused, by the writer and in a record edited by hand
+(`tests/test_scope_record.py`). The watcher's bound, 1820 accepted and 1821
+refused, in Python and in the native program against the fake OpenVR runtime
+(`tests/test_presence_watch.py`, `tests/test_presence_watcher_native.py`).
+The window's flow with a scripted worker: no cue and no question page, Stop,
+the run's bound, and a presence end by either cause
+(`tests/test_display_window.py`). The step on the camera stand-in and the
+fake runtime under a LIVE fixture record, and the validation's `window_live`
+part (`tests/test_camera_hud_command.py`). Thirty minutes of simulated
+frames, 9,000 at 5 a second and 18,000 at 10, with twenty names and every
+cap on stored records overflowing, through the real stage's annotator, sink,
+ledger and report and the client's own line handling, with the bridge
+scripted in the client's place on a simulated clock: the report is valid,
+under the size cap, and each name's displayed time, spells and longest gap
+equal what the script put up (`tests/test_camera_hud_long_run.py`). That
+last check is of the bookkeeping, not of a bridge, a helper or a headset
+over 30 minutes: no LIVE run has been made on a Frame.
 
 The validation ledger of the mirror route (`ValidationLedger`) is not reused
 for the deadline check: it requires a mapping candidate and a capture

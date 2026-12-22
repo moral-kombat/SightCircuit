@@ -172,7 +172,8 @@ class WriterTests(ScopeCase):
     def test_the_steps_sources_and_bounds_are_the_work_orders(self):
         self.assertEqual(scope.STEPS, {"L-D3": ("synthetic", 120), "L-D4": ("arcturus_camera_left", 40),
                                        "L-D5": ("arcturus_camera_left", 100), "B4": ("synthetic", 120),
-                                       "L-D2": ("synthetic", 180)})
+                                       "L-D2": ("synthetic", 180),
+                                       "LIVE": ("arcturus_camera_left", 1800)})  # Item L32: until Stop, 30 min.
         self.assertEqual(scope.USES, {"synthetic": ("hud_output",), "arcturus_camera_left": ("hud_output", "camera_input")})
         self.assertEqual((scope.RUNNER, scope.MAX_VALID_MINUTES), ("camera_hud", 240))
         self.assertEqual(self.staged("L-D3")[1]["source"], "synthetic")
@@ -621,6 +622,44 @@ class RefusalTests(ScopeCase):
             with self.subTest(seconds=seconds):
                 self.assert_refused(self.run_scope(self.staged()[0], seconds=seconds), "scope_duration_invalid")
         self.assertEqual(self.ledger(), [])
+
+    def test_a_live_record_bounds_its_run_within_the_steps_1800_seconds(self):
+        """Step LIVE (item L32): the record's own ``max_seconds`` bounds a run below the step's 1800 s, so one build
+        serves runs of 100 seconds, 10 minutes and 30 minutes, and every run keeps a finite bound."""
+        from scripts import stage_scope_record
+        target = self.out / "live-600.json"
+        with mock.patch("sys.stdout"):  # Staged as the Frame manager stages it, with --max-seconds.
+            code = stage_scope_record.main(["--step", "LIVE", "--approval", "a1", "--checkpoint-manifest",
+                                            str(self.path), "--valid-minutes", "30", "--max-seconds", "600",
+                                            "--layout", HUD_CONFIG.layout_id, "--presence-watch", "required",
+                                            "--out", str(target)])
+        record = json.loads(target.read_text())
+        self.assertEqual((code, record["step"], record["source"], record["max_seconds"], record["presence_watch"]),
+                         (0, "LIVE", "arcturus_camera_left", 600, True))
+        self.assertIsNone(scope.check_record(record))
+        self.assertIsNone(self.run_scope(target, seconds=600).check())
+        self.assertIsNone(self.run_scope(target, seconds=100).check())
+        self.assert_refused(self.run_scope(target, seconds=601), "scope_duration_over_record")
+        # The step's own bound: 1800 s is accepted (the record must then be valid longer than the run), 1801 is not,
+        # neither by the writer nor in a record edited by hand, nor as a run under the full record.
+        full, record = self.staged("LIVE", valid_minutes=45)
+        self.assertEqual(record["max_seconds"], 1800)  # The default is the step's bound, as for every step.
+        self.assertIsNone(self.run_scope(full, seconds=1800).check())
+        self.assert_refused(self.run_scope(full, seconds=1801), "scope_duration_over_record")
+        with self.assertRaises(scope.ScopeError) as caught:
+            self.staged("LIVE", max_seconds=1801)
+        self.assertEqual(caught.exception.reason, "scope_duration_over_bound")
+        self.assert_refused(self.run_scope(self.forged("LIVE", max_seconds=1801), seconds=1),
+                            "scope_duration_over_bound")
+        # A run that would pass the record's deadline is refused whatever its bound: 30 minutes under a 30-minute record.
+        self.assert_refused(self.run_scope(self.staged("LIVE", valid_minutes=30)[0], seconds=1800),
+                            "scope_run_would_pass_deadline")
+        # LIVE is its own step: a record for L-D5 never runs it, and a LIVE record runs no other step.
+        self.assert_refused(self.run_scope(self.staged("L-D5")[0], step="LIVE", seconds=20), "scope_step_mismatch")
+        self.assert_refused(self.run_scope(self.staged("LIVE")[0], step="L-D5", seconds=20), "scope_step_mismatch")
+        # The other camera steps keep their bounds.
+        self.assertEqual((scope.STEPS["L-D4"][1], scope.STEPS["L-D5"][1]), (40, 100))
+        self.assertEqual(self.ledger(), [])  # Nothing here consumed a record.
 
     def test_a_malformed_record(self):
         path, record = self.staged()
