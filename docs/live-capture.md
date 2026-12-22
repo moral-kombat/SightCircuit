@@ -7,7 +7,10 @@ Arcturus camera SDK, while preserving normal passthrough (the
 rows G7 to G10). Since 2026-12-06 that goal has a named end,
 [stable version 1](#stable-version-1), written on the owner's instruction
 and accepted by them that day. The earlier goal, a fixed edge HUD fed from
-the Steam Frame mirror, is kept below as history; its gates stay closed.
+the Steam Frame mirror, is kept below as history; its gates stay closed. On
+2026-12-22 the owner redirected the work from that goal's acceptance sitting
+to [the running program](#the-running-program-2026-12-22): live camera boxes
+at the next session, then runs that last until the wearer stops them.
 
 This page owns **what comes next and what must pass**. [Project status](status.md)
 owns verified capabilities and evidence; [POC scope](poc-scope.md) owns scope
@@ -15,7 +18,16 @@ and accepted decisions; [architecture](architecture.md) explains the design.
 
 ## Current work order
 
-**What is current.** The camera display work order below: row G7 is met (E106);
+**What is current (2026-12-22).** [The running program](#the-running-program-2026-12-22)
+below is the route: it replaces the acceptance sitting of
+[stable version 1](#stable-version-1) as what comes next. The camera track
+and every displayed step are still stopped (since 2026-12-20,
+[E117](evidence/e117.md)) and nothing of ours has run on the headset since;
+they reopen only by the owner's click at the start of a session, in the Frame
+manager's session. The next paragraph is the account up to 2026-12-20, kept
+as it was written.
+
+**The account up to 2026-12-20.** The camera display work order below: row G7 is met (E106);
 the displayed steps run in the order synthetic boxes (L-D3, row G9), canary
 (L-D2, row G8), alignment targets (B4), first boxes (L-D4) and acceptance (L-D5,
 row G10) (the owner's order of 2026-12-06), each a new approval through the
@@ -111,7 +123,94 @@ assignment) goes into the
 [work-order completion notes](history/work-order-completions.md), not into
 this page.
 
+### The running program (2026-12-22)
+
+**Status: the route since 2026-12-22.** That day the owner asked, in the
+coordinator's session, for a council review of why progress had slowed and of
+how to get the program running in as few steps as possible, and wrote: "i
+want to continue from first light with the app actually running and working
+rather than more and more tests" and "running means the program doing its
+function not tests". Six independent reviewers deliberated in three rounds;
+this section is their plan as the coordinator merged it. The owner's four
+clicked answers of that day are in
+[scope](poc-scope.md#architecture-decisions-2026-11-07) (row "The running
+program first"). Nothing in this section opens a gate, accepts a row or
+approves a run.
+
+**Why the route changed.** In the 24 days after first light
+([E109](evidence/e109.md)) no camera box was shown in the headset again. The
+acceptance sitting of stable version 1 put four other steps before the
+60-second run, none of which the code requires for a camera-boxes run, and
+two sittings ended at the first of them ([E116](evidence/e116.md),
+[E117](evidence/e117.md)). The order was the coordinator's proposal. Cards
+of 862 and 956 lines and records of about a thousand, each reviewed before
+the next step, stood between the owner and every run, and the code did not
+change after 2026-12-07.
+
+**The route.** Two sessions with the headset on.
+
+| Item | What | Who | Done when |
+| --- | --- | --- | --- |
+| R1 | The headset ready after the update to SteamOS 0.5.12: a Frame manager session on the Frame outside the guarded checkout, our programs as built on 2026-12-07 (at 779f0e7) starting with no rebuild, a new checkpoint manifest, and the camera provider's socket present (the owner opens the Arcturus application only if it is absent; the application's pending update waits until after session 1, which the session click says) | Owner, Frame manager | The manifest verifies and the camera provider's socket is present |
+| R2 | Session 1, live boxes: one 10-second recognition check (camera on, nothing displayed), then up to four camera-boxes runs of at most 100 seconds each from the headset window (step L-D5's record and bound; the window's bottle cues are not followed), the alignment adjusted by hand between runs from the wearer's words; the last run ended by taking the headset off | Owner, Frame manager | The wearer saw named boxes on real things, SteamVR's compositor and server outlived a run's end, and both of the wearer's stops ended a run |
+| L32 | A step for runs until Stop: bound 1,800 s, each run's record carrying its own limit, and a headset window flow without cues or questions (the owner's answer "Yes, up to 30 minutes") | Coder session, coordinator | Merged with CI green; then built on the Frame in a second checkout, the build at 779f0e7 kept as the way back |
+| R4 | Session 2, running: runs of 100 seconds, then 10 minutes, then longer if the owner wants, each ended by the wearer | Owner, Frame manager | A run of 10 minutes or more of free use ended by the wearer's Stop with the view normal |
+
+After R2 the project says "live boxes are back, in short runs"; only after
+R4, "the program is running". A third session comes only if the boxes still
+sit too far off to be useful or something fails.
+
+**Rules of a session.** Each is an owner's answer recorded in scope, or
+unchanged from before, or (rules 6 to 8) the coordinator's procedure.
+
+1. One click per session, in the Frame manager's session, at the session's
+   start. Its text says what it reopens, what it skips and what will run.
+   Session 1's click reopens the camera track and the displayed steps for
+   that session only, and goes to camera boxes without steps L-D3, L-D2, B4
+   and L-D4 first. Until it is clicked everything stays stopped. A typed
+   message is not that click.
+2. Every run is under its own one-run record and every gate stays closed. No
+   pixels are saved. The wearer is seated and the charger is connected.
+3. The wearer's two stops end any run: the window's Stop, and taking the
+   headset off.
+4. A kill of the headset's tracking service (row L31) ends the run in
+   progress, which is discarded; the session continues once the owner clicks
+   that the view looks normal. A crash of SteamVR's compositor or server, a
+   view that turns green, freezes or stays black for more than a minute, or
+   any other unexplained change of the view ends the session, and the camera
+   track and the displayed steps are then stopped until the owner reopens
+   them.
+5. If the Arcturus application was open, the camera is used only once it
+   has been closed for five minutes and the owner says the view looks normal
+   (the owner's answer of 2026-12-06).
+6. No temperature limit. The Frame manager reads temperature, throttling
+   state, battery and charger, and the process numbers and start times of
+   SteamVR's compositor, server and tracking service before the first run
+   and after each run. If a reading shows the headset slowing itself, no new
+   run starts and the headset rests, off the head, until it clears: a pause,
+   not a stop.
+7. Before any run longer than 100 seconds: taking the headset off has ended
+   a displayed camera run on the device, and a run of 100 seconds has ended
+   with SteamVR's compositor and server unchanged.
+8. The Frame manager works from one page from the coordinator, whose
+   commands were rehearsed once in the cloud. The record of a session is
+   written afterwards from its saved reports and does not hold up the next
+   session.
+
+**What this suspends.** The acceptance sitting of
+[stable version 1](#stable-version-1) is not the route: its order, its
+one-sitting and one-build rules, its cards, its route steps from 6 on, and,
+of its decision 3's checks after a platform change, everything beyond the
+new manifest and the one recognition check. Rows G8 to G10 stay open and
+unclaimed; a run of this section counts toward no row unless the owner later
+says so. Steps L-D3, L-D2 and B4 remain available as diagnostics, each under
+its own record.
+
 ### Stable version 1
+
+**Suspended as the route on 2026-12-22**
+([the running program](#the-running-program-2026-12-22)); kept as the
+definition the owner accepted, should the acceptance be taken up again.
 
 **Status: accepted on 2026-12-06.** The owner's instruction that day, in the
 coordinator's session: "Make a goal to get to a stable version of the
