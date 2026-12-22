@@ -399,6 +399,8 @@ class WindowTests(unittest.TestCase):
         values = dict(flow=flow, notices=camera_hud.window_notices(notices),
                       bounds="20 seconds, 5 updates a second, no camera.", spec={"argv": ["--synthetic-boxes"]},
                       worker_command=["/nonexistent"], unstarted=unstarted, finish=finish)
+        if flow == flows.FLOW_LIVE:  # The run's own bound, which LIVE's plan sentences name; the command always sets it.
+            values["plan_seconds"] = 600
         values.update(options)
         return display_window.Config(**values)
 
@@ -683,6 +685,8 @@ class WindowTests(unittest.TestCase):
             phases.append(phase)
             show(phase)
         window.show_phase = record
+        # Taken off again after the test: the window must not keep a reference to itself past its own end.
+        self.addCleanup(lambda: vars(window).pop("show_phase", None))
         self.press(display_window.TEXT_START)
         return window, FakeWorker.made[-1], phases
 
@@ -793,6 +797,25 @@ class WindowTests(unittest.TestCase):
         self.advance(50)
         self.assertEqual(window.phase, "watch")
         self.assertNotIn("questions", phases)
+
+    def test_every_widget_of_the_window_is_owned_by_its_parent_and_not_by_python_as_well(self):
+        """A widget with a Qt parent that Python also owns can be destroyed twice at the interpreter's exit. The
+        bottom buttons were such widgets (added to their row before the row had a window); with the LIVE flow, the
+        first without an answer row, that ended the process with a segmentation fault after its tests had passed."""
+        import shiboken6
+        from PySide6 import QtCore
+        for flow in flows.FLOWS:
+            window = self.window(flow)
+            children = window.findChildren(QtCore.QObject)
+            with self.subTest(flow=flow):
+                self.assertGreaterEqual(len(children), len(window.buttons) + len(window.answer_buttons))
+                self.assertEqual([type(child).__name__ for child in children if shiboken6.ownedByPython(child)], [])
+                for widget in (*window.buttons.values(), *window.answer_buttons.values()):
+                    self.assertFalse(shiboken6.ownedByPython(widget))
+                    self.assertIsNotNone(widget.parent())
+            window.hide()
+        with self.assertRaisesRegex(ValueError, "window_run_seconds_invalid"):  # Refused before any page exists.
+            display_window.create_window(self.config(flows.FLOW_LIVE, plan_seconds=None), worker_factory=FakeWorker)
 
     def test_closing_during_the_run_writes_the_report_without_a_second_close(self):
         window, worker = self.started()

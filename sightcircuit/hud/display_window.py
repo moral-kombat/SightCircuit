@@ -189,6 +189,7 @@ def result_text(report):
 def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=None):
     """The window for ``config``. ``worker_factory(spec, on_event)`` makes the run's process handle."""
     from PySide6 import QtCore, QtWidgets
+    flows.plan(config.flow, config.plan_seconds)  # A plan that cannot be worded is refused here, not on a page.
     from ..runtime.window_worker import RunWorker
     from ..camera.marks import VOCABULARY
     Qt = QtCore.Qt
@@ -298,6 +299,12 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             content.addStretch(1)
             content.addWidget(self.line)
             row = QtWidgets.QHBoxLayout()
+            # The row joins the window's layout before its buttons join the row, so that each button is given its
+            # parent, and with it its owner, as it is added. Added to a row that had no window yet, the buttons
+            # stayed owned by Python while Qt owned them too, and at the interpreter's exit one could be destroyed
+            # twice: a segmentation fault after the run, seen with the LIVE flow (item L32), the first with no
+            # answer row. ``tests/test_display_window.py`` checks the ownership for every flow.
+            content.addLayout(row)
             self.buttons = {}
             for text in (TEXT_COLOUR_STABLE, TEXT_SOMETHING_ELSE, TEXT_CANCEL, TEXT_NEXT, TEXT_START, TEXT_STOP,
                          TEXT_HEADSET_OFF, TEXT_HEADSET_ON, TEXT_PANEL_SHOWN, TEXT_PANEL_GONE, TEXT_CHANGED,
@@ -306,7 +313,6 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 widget.clicked.connect(lambda _=False, t=text: self.pressed(t))
                 row.addWidget(widget)
                 self.buttons[text] = widget
-            content.addLayout(row)
             self.resize(*(size or (1280, 800)))
             self.timer = QtCore.QTimer(self)
             self.timer.timeout.connect(self.tick)
