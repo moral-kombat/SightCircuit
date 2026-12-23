@@ -1844,6 +1844,8 @@ class AppRuns:
     def ready(self, reading):
         """Why the run that is due may not start now, by name, or None. SteamVR restarted since the app opened stops
         every run; the rest of ``headset.again_refusal`` a further one: before the first the Frame manager reads."""
+        if self.index == 0:
+            self.first = headset.baseline(self.first, reading)
         refusal = headset.again_refusal(self.first, reading)
         return refusal if self.index > 0 or refusal == "steamvr_restarted" else None
 

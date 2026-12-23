@@ -32,7 +32,7 @@ if hud_tests.NUMPY_CV2:
 if QT:
     from sightcircuit.hud import app_window, display_window
 MS = 1_000_000
-SAME = {"processes": {"compositor": "11-100", "server": "12-100", "tracking": "13-100"}, "charger_online": True,
+SAME = {"processes": {"compositor": ["11-100"], "server": ["12-100"], "tracking": ["13-100"]}, "charger_online": True,
         "battery_pct": 97.0, "throttled": False, "cpu_temp_max": 81.0}
 
 
@@ -42,8 +42,9 @@ def allowed(_reading, _whole=True):
 
 
 def reading(**changes):
-    """``SAME`` with changes; ``compositor``, ``server`` and ``tracking`` change a process."""
-    processes = {**SAME["processes"], **{name: changes.pop(name) for name in tuple(changes) if name in SAME["processes"]}}
+    """``SAME`` with changes; ``compositor``, ``server`` and ``tracking`` change a process, or name several, or none."""
+    named = {name: changes.pop(name) for name in tuple(changes) if name in SAME["processes"]}
+    processes = {**SAME["processes"], **{name: (value or "").split() for name, value in named.items()}}
     return {**SAME, **changes, "processes": processes}
 
 
@@ -207,6 +208,17 @@ class WordTests(unittest.TestCase):
         self.assertEqual((ending.title, ending.planned, ending.happened), (
             "PROBLEM", False, "The boxes went on past their limit, so the app stopped them. The boxes are gone from your view."))
 
+    def test_a_stop_that_had_to_be_said_twice_is_still_the_wearers(self):
+        # The window ends a worker that is slow to stop with SIGTERM, and its report then says "signal".
+        def slow(ended_by):
+            return words.ending(report("cancelled", "signal", window={
+                "ended_by": ended_by, "first_presented_ns": 5, "watch": {"state": "held", "answer": "unchanged"}}), 60)
+        self.assertEqual((slow("stop_button").happened, slow("stop_button").planned, slow("stop_button").advice), (
+            "You stopped the boxes after 1 minute. It took longer than it should. The boxes are gone from your view.", False,
+            words.TRY_AGAIN))
+        self.assertTrue(slow("window_closed").happened.startswith("You closed the app after 1 minute"))
+        self.assertTrue(slow("signal").happened.startswith("The app was told to close after 1 minute"))
+
     def test_no_advice_asks_for_a_press_that_is_not_there(self):
         # After a fault the last page has Close and nothing else, and an approval serves one start.
         self.assertNotRegex(words.TRY_AGAIN, r"(?i)\btry (once|it|again)\b")
@@ -270,16 +282,16 @@ class HeadsetReadingTests(unittest.TestCase):
         self.supply("charger", type="Mains", online=1)
         self.cooling(0, "cpufreq-cpu0", 0)
         self.assertEqual(headset.read(self.root), {
-            "processes": {"compositor": "8254-700", "server": "8138-650", "tracking": "88753-9001"},
+            "processes": {"compositor": ["8254-700"], "server": ["8138-650"], "tracking": ["88753-9001"]},
             "charger_online": True, "battery_pct": 97.0, "throttled": False, "cpu_temp_max": None})
 
-    def test_what_cannot_be_read_is_none_and_two_of_a_kind_are_not_one(self):
+    def test_what_cannot_be_read_is_none_and_every_process_of_a_name_is_listed(self):
         self.assertEqual(headset.read(self.root), {
-            "processes": dict.fromkeys(("compositor", "server", "tracking")), "charger_online": None, "battery_pct": None,
+            "processes": {"compositor": [], "server": [], "tracking": []}, "charger_online": None, "battery_pct": None,
             "throttled": None, "cpu_temp_max": None})
         self.process(1, "vrserver", 5)
         self.process(2, "vrserver", 6)
-        self.assertIsNone(headset.processes(self.root)["server"])
+        self.assertEqual(headset.processes(self.root)["server"], ["1-5", "2-6"])
         self.supply("charger", type="Mains", online=0)
         self.cooling(0, "cpufreq-cpu0", 2)
         self.assertEqual([headset.read(self.root)[name] for name in ("charger_online", "throttled")], [False, True])
@@ -287,21 +299,32 @@ class HeadsetReadingTests(unittest.TestCase):
     def test_a_process_that_has_ended_and_was_not_collected_is_gone(self):
         self.process(1, "vrcompositor", 5, state="Z")
         self.process(2, "vrserver", 6, state="D")
-        self.assertEqual([headset.processes(self.root)[name] for name in ("compositor", "server")], [None, "2-6"])
+        self.assertEqual([headset.processes(self.root)[name] for name in ("compositor", "server")], [[], ["2-6"]])
 
     def test_a_further_start_needs_the_same_compositor_and_server_and_a_headset_that_keeps_up(self):
         for refusal, first, now in (
                 (None, SAME, SAME),
                 (None, SAME, reading(tracking="99-5")),  # A tracking restart is the wearer's look to judge.
                 (None, SAME, reading(charger_online=None, throttled=None)),
+                (None, SAME, reading(compositor="11-100 40-900", server="12-100 41-901")),  # A second one: no restart.
+                ("steamvr_restarted", SAME, reading(compositor="40-900 41-901")),
                 ("steamvr_restarted", SAME, reading(compositor="11-101")), ("steamvr_restarted", SAME, reading(server=None)),
                 ("steamvr_not_read", reading(compositor=None), SAME), ("steamvr_not_read", None, SAME),
+                ("steamvr_not_read", reading(server="12-100 41-901"), SAME),  # Which of the two is meant is not known.
                 ("steamvr_not_read", SAME, None),
                 ("headset_throttled", SAME, reading(throttled=True)), ("charger_off", SAME, reading(charger_online=False)),
                 ("steamvr_restarted", SAME, reading(compositor="1-1", throttled=True, charger_online=False))):
             with self.subTest(refusal=refusal, now=now):
                 self.assertEqual(headset.again_refusal(first, now), refusal)
                 self.assertTrue(refusal is None or words.again_words(refusal))
+
+    def test_what_runs_are_judged_against_is_the_first_clear_reading_of_each_process(self):
+        first = reading(compositor="11-100 40-900", server=None)
+        kept = headset.baseline(first, SAME)
+        self.assertEqual([headset.same(kept, SAME, name) for name in headset.PROCESSES], [True, True, True])
+        later = headset.baseline(kept, reading(compositor="7-7", server="8-8"))
+        self.assertEqual(headset.again_refusal(later, reading(compositor="7-7", server="8-8")), "steamvr_restarted")
+        self.assertEqual((headset.baseline(None, SAME), headset.baseline(SAME, None)), (SAME, SAME))
 
     def test_the_reports_block_holds_values_and_no_process_numbers(self):
         block = headset.report_block(SAME, reading(tracking="99-5", cpu_temp_max=95.0))
@@ -564,6 +587,53 @@ class PageTests(window_tests.WindowTests):
                 self.assertEqual((window.title.text(), window.body.text(), window.final["window"]["watch"]["answer"]),
                                  ("PROBLEM", "Tell the Frame manager now what changed.", "changed"))
                 window.hide()
+
+    def test_presses_that_keep_coming_where_stop_was_never_answer_whether_the_boxes_are_gone(self):
+        from PySide6 import QtCore, QtTest
+        left = QtCore.Qt.MouseButton.LeftButton
+        for size in (*window_tests.SIZES, (640, 480)):
+            with self.subTest(size=size):
+                window, worker = self.running(size=size)
+                stop = window.buttons[display_window.TEXT_STOP]
+                corner = stop.mapTo(window, QtCore.QPoint(stop.width() // 5, stop.height() - 8))  # Its lower left.
+                worker.on_event(("report", report("error", "overlay_bridge_failed", clean=False)))
+                self.advance(50)
+                self.app.processEvents()
+                for _ in range(20):  # Twice a second, for ten seconds: meant for Stop.
+                    target = window.childAt(corner) or window
+                    QtTest.QTest.mouseClick(target, left, pos=target.mapFrom(window, corner))
+                    self.advance(500)
+                self.assertEqual((window.phase, window.panel_gone), ("panel", None))
+                self.assertEqual(window.line.text(), "You can answer in 3 s")
+                self.advance(3_000)
+                self.assertEqual((window.line.text(), window.buttons[display_window.TEXT_PANEL_GONE].isEnabled()), ("", True))
+                self.press(display_window.TEXT_PANEL_SHOWN)
+                self.assertEqual(window.panel_gone, "no")
+                window.hide()
+
+    def test_a_held_start_costs_no_more_than_a_page_that_waits(self):
+        from PySide6 import QtCore
+
+        class Count(QtCore.QObject):
+            drawn = 0
+
+            def eventFilter(self, _watched, event):
+                Count.drawn += event.type() in (QtCore.QEvent.Type.UpdateRequest, QtCore.QEvent.Type.LayoutRequest)
+                return False
+        for refusal in (None, "headset_throttled"):
+            window = self.app_window(ready=lambda _reading, refusal=refusal: refusal,
+                                     read_headset=lambda: reading(throttled=True))
+            self.press(display_window.TEXT_COLOUR_STABLE)
+            self.press(display_window.TEXT_NEXT)
+            self.advance(6_000)
+            count = Count()
+            window.installEventFilter(count)
+            Count.drawn = 0
+            for _ in range(100):  # Five seconds, each tick with its events.
+                self.advance(50)
+            window.removeEventFilter(count)
+            with self.subTest(refusal=refusal):
+                self.assertLessEqual(Count.drawn, 4)
 
     def test_every_button_has_a_place(self):
         window = self.app_window()
@@ -1067,6 +1137,7 @@ class AppCommandTests(hud_tests.DeviceModeCase):
             code, _, shown = self.main(self.arguments(self.live_record(), self.live_record()), app)
         self.assertEqual(code, 0, shown)
         # The first run: only SteamVR's restart holds it (the Frame manager reads the rest before it).
+        self.assertNotIn("steamvr_restarted", [answer for name, answer in answers[0].items() if name != "steamvr_restarted"])
         self.assertEqual(answers[0], {**dict.fromkeys(asked), "steamvr_restarted": "steamvr_restarted"})
         self.assertEqual(answers[2], {name: name for name in asked})
 

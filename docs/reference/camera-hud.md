@@ -1162,19 +1162,20 @@ and what to do, `cause_of` finds the name closest to the cause in the report
 (the record's refusal, the camera source's reason, else the run's), and
 `ending` makes the last page's sentences from the report alone. Whether boxes
 may have been on it takes from the window block's `watch.state`, because a
-report made in the place of a lost one knows of no launch. The buttons'
-places (`UPPER`, `LOWER`) are chosen so that a second press on the same spot
-never undoes the first, and the question whether the boxes are gone, which
-comes up where Stop was pressed, keeps its answers dead for two and a half
-times the usual guard. The look is
-`hud/app_look.py`: neon cyan and magenta on near-black, headings drawn from
-the project's own glyph bitmaps (`box_font`), no font file, no picture and
-nothing that moves; texts have a contrast of at least 7:1 and the words of a
-button that is not live yet 4.5:1; Stop is the one red button and the largest.
-A notice page takes the largest type, up to the body text's, at which it
-needs no scrolling (`fit_notice`).
-Nothing derived from a camera frame reaches the window during a run: the names
-on the last page come from the finished report.
+report made in the place of a lost one knows of no launch. Nothing derived
+from a camera frame reaches the window during a run: the names on the last
+page come from the finished report.
+
+The look is `hud/app_look.py`: neon cyan and magenta on near-black, headings
+drawn from the project's own glyph bitmaps (`box_font`), no font file, no
+picture and nothing that moves; texts have a contrast of at least 7:1 and the
+words of a button that is not live yet 4.5:1; Stop is the one red button and
+the largest, and does not move from the run's first page to its last. The
+buttons' places (`UPPER`, `LOWER`) are chosen so that a second press on the
+same spot never undoes the first, and the question whether the boxes are
+gone, which comes up where Stop was pressed, keeps its answers dead until no
+press has come for two and a half times the usual guard. A notice page takes the largest type, up to
+the body text's, at which it needs no scrolling (`fit_notice`).
 
 The boxes' names are drawn as `labels.canonical` has them ("tv" for
 `tvmonitor`), in `camera_stage.plain_names`, for the drawing only: the
@@ -1191,29 +1192,30 @@ can follow, by name: `no_further_approval`, a refusal of the headset's
 readings (`runtime/headset.py`, `again_refusal`: `steamvr_restarted`,
 `steamvr_not_read`, `headset_throttled`, `charger_off`), `report_place_taken`,
 the refusal the next record would meet now (`RunScope.check`, which spends
-nothing), or `next_run_not_prepared`. It is asked in whole before Start again is offered and at its
-press, and for the readings alone every five seconds between. The page
-adds its own: `report_not_saved`, `run_not_as_planned` and
+nothing), or `next_run_not_prepared`. It is asked in whole before Start again
+is offered and at its press, and for the readings alone every five seconds
+between. The page adds its own: `report_not_saved`, `run_not_as_planned` and
 `view_not_confirmed`. `ready` answers the same way for the run that is due,
 on Home, on the page with Start and at its press: `steamvr_restarted` holds
-every run's Start, the other readings a further run's. Paths of records that
-are one file, more than nine, and a
-report name already taken are usage errors before the window opens. The
-reports are `--report`'s and beside it `-2`, `-3` and so on
-(`run_report_path`), each written and printed when its run's last page opens;
-the exit code is the highest of them.
+every run's Start, the other readings a further run's.
+
+Paths of records that are one file, more than nine, and a report name already
+taken are usage errors before the window opens. The reports are `--report`'s
+and beside it `-2`, `-3` and so on (`run_report_path`), each written and
+printed when its run's last page opens; the exit code is the highest of them.
 
 The readings are `runtime/headset.py`'s, from `/proc` and `/sys` and nothing
 else: the process number and start time of `vrcompositor`, `vrserver` and
 `XRService`, and the charger, the battery, the cooling devices' state and the
 highest CPU temperature from the sensor sampler's own table
-(`runtime/sensors.py`). They are taken while a run's Home is up, every five
-seconds, the last one counting, and when the run has ended. The report's
-window block (window schema 4) has them as
-`headset`: `basis` (`proc_and_sys`), `compositor_same`, `server_same` and
-`tracking_same` (null when not read), and `before` and `after` with
-`charger_online`, `battery_pct`, `throttled` and `cpu_temp_max`; no process
-number. It is null in the other flows' reports. A tracking service that is not
+(`runtime/sensors.py`). They are taken every five seconds while a run's Home
+or its page with Start is up, at the press of Start, and when the run has
+ended; `before` is the last one before the run. The report's window block
+(window schema 4) has them as `headset`: `basis` (`proc_and_sys`),
+`compositor_same`, `server_same` and `tracking_same` (null when not read),
+and `before` and `after` with `charger_online`, `battery_pct`, `throttled`
+and `cpu_temp_max`; no process number. It is null in the other flows'
+reports. A tracking service that is not
 the same process after a run is named in the last page's small print
 (`tracking_restarted`); whether the view is normal is the wearer's to say.
 

@@ -1499,19 +1499,21 @@ the wearer sees:
    what will happen, and has Start. A `--hold-start` holds Start as in every
    window.
 3. **Boxes on.** How long the boxes have been on, when Stop is urgent (the
-   room itself turning green, grey or black, or freezing; the boxes are green
-   anyway), and Stop, the largest button and the only red one. After Stop,
-   "Stopping".
+   view of the room changing: green, grey, black or frozen; the boxes are
+   green anyway), and Stop, the largest button and the only red one. After
+   Stop, "Stopping".
 4. **One question**, only when the run did not confirm that its boxes were
-   taken down: "Yes, they are gone" or "No, I still see them".
+   taken down: "Yes, they are gone" or "No, I still see them". The answers
+   come on after three seconds without a press.
 5. **Look around**, the watch: "It looks the same" or "Something changed",
    which is asked once more ("Please confirm"); after a presence end "Headset
    is back on" comes first.
 6. **The last page.** What happened, in plain words ("You stopped the boxes
-   after 6 minutes and 13 seconds. The boxes are gone from your view."), the
-   names the boxes showed, and after a refusal or a fault what to do ("The
-   approval for this session has run out. Nothing was started." "Ask the
-   Frame manager for a new approval."). The report's own names for the end
+   after 6 minutes and 13 seconds. The boxes are gone from your view."),
+   after a run that ended as planned the names the boxes showed, and after a
+   refusal or a fault what to do ("The approval for this session has run out.
+   Nothing was started." "Ask the Frame manager for a new approval."). The
+   report's own names for the end
    stand once, small, at the bottom ("For the Frame manager: cancelled,
    stop_button"). "The boxes are gone" is said only when the report confirms
    it, and "Nothing was started" only when no boxes can have been on. The
@@ -1552,15 +1554,16 @@ one of them turns bad, and comes back by itself after heat or a missing
 charger; the press looks at everything once more. The last page before Start
 does the same: Start is held, with the reason above it, once SteamVR has
 restarted since the app opened, and for a further run also while one of the
-other readings forbids it.
+other readings forbids it. What the app cannot read of the heat and the
+charger holds nothing back; those stay the Frame manager's to read.
 
 Each further run's report is saved beside the first's with `-2`, `-3` and so
 on before the extension (`live-window-panel-2.json`); a name already taken is
 refused before the window opens. Every report is also printed as its run
 ends, and the command's exit code is the highest of its runs'.
 `--watch-seconds` and `--hold-start` are for the first run: a further run
-follows only a clean one, so its watch is 10 s, and nothing holds its Start
-but the wearer.
+follows only a clean one, so its watch is 10 s, and its Start waits for no
+release file.
 
 **Several runs in one session.** `REGION` and `ALIGNMENT` above are the
 worked example's numbers; whatever the session's are, the record and the run
@@ -1604,7 +1607,7 @@ at 640 by 480 to 1920 by 1080. No LIVE run has been made on a
 Frame, and nothing here says how the headset, the helper or SteamVR behave
 over 30 minutes, how the app reads through the headset's lenses, or that its
 readings of the charger and the heat are found on every SteamOS (a value
-that cannot be read is left out, and never offered as a good one).
+that cannot be read is left out: Home says nothing of it).
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:

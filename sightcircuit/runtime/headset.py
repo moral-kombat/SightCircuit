@@ -20,10 +20,11 @@ READING_KEYS = ("processes", "charger_online", "battery_pct", "throttled", "cpu_
 
 
 def processes(root="/"):
-    """``{name: "pid-start"}`` for ``PROCESSES``; ``None`` for one that is not there, or there more than once.
+    """``{name: ["pid-start", ...]}`` for ``PROCESSES``: every process there is of each name, usually one.
 
     The start is the kernel's own (clock ticks since the boot), so a process that ended and came back under the
-    same number is told apart. One that has ended and still has its entry (a zombie) is not there.
+    same number is told apart. One that has ended and still has its entry (a zombie) is not there. A second one of a
+    name need not mean anything: a process that starts another has a copy of itself for a moment.
     """
     found = {name: [] for name in PROCESSES}
     names = {program: name for name, program in PROCESSES.items()}
@@ -44,7 +45,7 @@ def processes(root="/"):
                 found[name].append(f"{int(pid)}-{int(fields[19])}")
         except (OSError, ValueError, IndexError, UnicodeDecodeError):
             continue  # It ended while it was read, or is not ours to read.
-    return {name: values[0] if len(values) == 1 else None for name, values in found.items()}
+    return {name: sorted(values) for name, values in found.items()}
 
 
 def read(root="/", sampler=None):
@@ -57,13 +58,25 @@ def read(root="/", sampler=None):
             "cpu_temp_max": row.get("cpu_temp_max")}
 
 
+def running(reading, name):
+    """The processes of ``name`` in a reading."""
+    return tuple(((reading or {}).get("processes") or {}).get(name) or ())
+
+
 def same(before, after, name):
-    """Whether process ``name`` is the same in both readings; ``None`` when either could not read it before the run,
-    ``False`` when it was read before and is gone or another one after."""
-    old = ((before or {}).get("processes") or {}).get(name)
-    if old is None or after is None:
-        return None
-    return (after.get("processes") or {}).get(name) == old
+    """Whether process ``name`` of the first reading is still there in the second; ``None`` when the first did not
+    find exactly one, or there is no second."""
+    old = running(before, name)
+    return None if len(old) != 1 or after is None else old[0] in running(after, name)
+
+
+def baseline(first, now):
+    """What an app's runs are judged against: its first reading, with each process that one did not find, or found
+    twice, taken from ``now``. For readings before the first run only."""
+    if first is None or now is None:
+        return first or now
+    kept = {name: running(first if len(running(first, name)) == 1 else now, name) for name in PROCESSES}
+    return {**first, "processes": kept}
 
 
 def again_refusal(first, now):

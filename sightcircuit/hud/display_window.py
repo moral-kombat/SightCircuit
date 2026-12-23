@@ -532,7 +532,11 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 left = max(left, config.guard_seconds - (now - self.hold_released_ns) / 1e9)
             ready = left <= 0 and (not held or self.hold_released_ns is not None) and self.notice_read
             line = guidance.start_line(max(0, left), held=held, released=self.hold_released_ns is not None)
-            self.line.setText(line if self.notice_read else f"{TEXT_SCROLL}. {line}")
+            self.show_start(line if self.notice_read else f"{TEXT_SCROLL}. {line}", ready)
+
+        def show_start(self, line, ready):
+            """The last notice page's line about Start, and whether Start can be pressed."""
+            self.line.setText(line)
             self.buttons[TEXT_START].setEnabled(ready)
 
         def tick_run(self, now):

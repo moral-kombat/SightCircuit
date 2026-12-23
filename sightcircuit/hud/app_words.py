@@ -38,14 +38,15 @@ TITLES = (APP_NAME, *TITLE_NOTICES, TITLE_STARTING, TITLE_RUNNING, TITLE_STOPPIN
           TITLE_BOXES_OFF, TITLE_CONFIRM, TITLE_DONE, TITLE_NOT_STARTED, TITLE_PROBLEM)
 STARTING = "Getting the camera and the display ready"
 # When Stop is urgent stands where it is needed. The boxes themselves are green (``contract``'s ``outline_rgb``).
-RUNNING = ("Look around. Press Stop whenever you like, and at once if the room itself turns green, grey or black, or "
-           "freezes. Green boxes are normal.")
+RUNNING = ("Look around. Press Stop whenever you like, and at once if your view of the room changes: green, grey, black "
+           "or frozen. Green boxes are normal.")
 # SteamVR says so 5 to 8 s after the headset comes off (``display_guide.REMOVAL_SIGNAL_MS``): a short lift is no stop.
 RUNNING_LIMIT = "It stops by itself after {limit}, or when the headset has been off for about ten seconds."
 STOPPING = "Taking the boxes down. Please wait"
 BLANK = "\u00a0"  # A line with nothing on it that keeps its room, so that what stands above it stays where it is.
 PANEL = "The app could not confirm that the boxes are gone. Are they gone from your view?"
 PANEL_ADVICE = "If you still see them, press No, take the headset off and tell the Frame manager."
+ANSWER_IN = "You can answer in {seconds} s"
 WATCH = "Does the room look the same as before you started?"
 WATCH_COUNTING = "Keep looking around. You can answer when the count reaches zero."
 WATCH_BOXES_STILL_THERE = "You still see the boxes. Take the headset off now and tell the Frame manager."
@@ -231,6 +232,8 @@ def ending(report, seconds=None):
     planned = clean = flows.cleanup_confirmed(report)
     advice, title = "", TITLE_DONE if clean else TITLE_PROBLEM
     overran = status == "cancelled" and window.get("ended_by") == flows.ENDED_UNRESPONSIVE
+    ended_by = window.get("ended_by") if window.get("ended_by") in ("stop_button", "window_closed") else reason
+    slow = status == "cancelled" and ended_by == "stop_button" != reason  # Stop had to be said twice (SIGTERM).
     if status == "completed" and shown:
         happened = f"The boxes stopped by themselves{after}, as set."
     elif status == "presence_ended":
@@ -241,9 +244,11 @@ def ending(report, seconds=None):
                     ("stop_button", False): "You pressed Stop before the boxes came on.",
                     ("window_closed", True): f"You closed the app{after}, so the boxes stopped.",
                     ("window_closed", False): "You closed the app before the boxes came on."}.get(
-                        (reason, shown), f"The app was told to close{after}, so the boxes stopped." if shown else
+                        (ended_by, shown), f"The app was told to close{after}, so the boxes stopped." if shown else
                         "The app was told to close before the boxes came on.")
-        planned = clean and reason == "stop_button"
+        if slow:
+            happened, advice = f"{happened} It took longer than it should.", TRY_AGAIN
+        planned = clean and ended_by == "stop_button" and not slow
     else:  # A fault; a run that the window had to stop past its limit; a run whose time was over with no frame.
         happened, advice = (OVERRAN if overran else NO_FRAME if status == "completed" else problem(cause_of(report)))
         title, planned = TITLE_PROBLEM, False

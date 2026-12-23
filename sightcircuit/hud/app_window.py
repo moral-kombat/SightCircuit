@@ -26,6 +26,7 @@ and only while the headset's own readings allow it (``runtime.headset``).
 
 The words are ``app_words``', the look is ``app_look``'s.
 """
+import math
 import time
 
 from ..camera import guide as guidance
@@ -54,7 +55,8 @@ UPPER = (base.TEXT_COLOUR_STABLE, base.TEXT_STOP, base.TEXT_HEADSET_ON, base.TEX
          TEXT_AGAIN)
 LOWER = (base.TEXT_SOMETHING_ELSE, base.TEXT_CANCEL, base.TEXT_NEXT, base.TEXT_START, base.TEXT_HEADSET_OFF,
          base.TEXT_PANEL_GONE, base.TEXT_PANEL_SHOWN, base.TEXT_CHANGED, base.TEXT_CONFIRM_CHANGED, base.TEXT_CLOSE)
-PANEL_GUARD = 2.5  # That question comes up where Stop was just pressed: its answers stay dead this much longer.
+PANEL_GUARD = 2.5  # That question comes up where Stop was just pressed: its answers stay dead this much longer, and
+                   # until no press has come for as long.
 LOOK_SECONDS = 5.0  # How often Home, and the last page while it waits for it, look at the charger and the heat again.
 
 
@@ -114,6 +116,8 @@ def view(Window, PointerButton, label):
             for text in LOWER:
                 lower.addWidget(self.buttons[text], 3 if self.buttons[text].role == look.NEXT else 2)
             self.content.addWidget(self.hint)
+            for text in (base.TEXT_PANEL_GONE, base.TEXT_PANEL_SHOWN):
+                self.buttons[text].installEventFilter(self)
             self.look_at_headset()
 
         def style_sheet(self, unit):
@@ -287,18 +291,32 @@ def view(Window, PointerButton, label):
             if self.phase == base.PHASE_STATE and (self.clock() - self.looked_ns) / 1e9 >= LOOK_SECONDS:
                 self.look_at_headset()  # The charger may have been plugged in, or taken off, since.
                 self.say_headset()
+            elif self.phase == base.PHASE_PANEL:
+                left = self.guard_seconds() - (self.clock() - self.page_ns) / 1e9
+                self.say_line(words.ANSWER_IN.format(seconds=math.ceil(left)) if left > 0 else "")
 
-        def tick_notice(self, now, live):
-            super().tick_notice(now, live)
-            if self.phase != base.PHASE_NOTICE or self.notice_index + 1 < len(self.config.notices):
-                return
-            if (now - self.looked_ns) / 1e9 >= LOOK_SECONDS:
+        def pressed_early(self):
+            """A press while no button is live. The answers about the boxes stand where Stop was: as long as presses
+            keep coming there, meant for Stop, their wait begins anew."""
+            if self.phase == base.PHASE_PANEL and not self.buttons[base.TEXT_PANEL_GONE].isEnabled():
+                self.page_ns = self.clock()
+
+        def mousePressEvent(self, event):
+            self.pressed_early()
+            super().mousePressEvent(event)
+
+        def eventFilter(self, _watched, event):
+            """The two answers' own presses: a button that is not live yet keeps them from the window."""
+            if event.type() == QtCore.QEvent.Type.MouseButtonPress:
+                self.pressed_early()
+            return False
+
+        def show_start(self, line, ready):
+            if (self.clock() - self.looked_ns) / 1e9 >= LOOK_SECONDS:
                 self.look_at_headset()
-            if self.start_refusal is None:
-                self.say_line(self.line.text())
-            else:  # Start is held, and the line says why.
-                self.buttons[base.TEXT_START].setEnabled(False)
-                self.say_line(words.start_words(self.start_refusal, self.reading_before), True)
+            held = self.start_refusal is not None  # Then Start is dead, and the line says why.
+            self.say_line(words.start_words(self.start_refusal, self.reading_before) if held else line, held)
+            self.buttons[base.TEXT_START].setEnabled(ready and not held)
 
         def boxes_on_seconds(self):
             """How long the boxes were on: from the run's first frame to its Stop or its end; a run that ended on its
