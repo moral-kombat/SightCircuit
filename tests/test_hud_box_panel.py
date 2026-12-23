@@ -289,6 +289,7 @@ class BoxPanelContractTests(unittest.TestCase):
         panel_files = {"sightcircuit/hud/contract.py", "sightcircuit/hud/box_render.py", "sightcircuit/hud/boxes.py",
                        "sightcircuit/hud/box_font.py", "sightcircuit/hud/__init__.py", "sightcircuit/hud/native.py",
                        "sightcircuit/hud/box_scenes.py", "tools/hud_contract.hpp", "tools/overlay_frame.hpp",
+                       "sightcircuit/hud/box_neon.py",  # Since item L35: the same boxes in the app's look.
                        "sightcircuit/hud/camera_stage.py",  # Since B5's second part: the stage draws the panel,
                        # and the synthetic step's driver draws its orientation scene (no camera, a record that
                        # names the panel like any other run).
@@ -300,7 +301,8 @@ class BoxPanelContractTests(unittest.TestCase):
                        # an L-D2 record that names the panel like any other run).
                        "sightcircuit/hud/synthetic_picture.py"}
         panel_words = ("BOX_PANEL_CONFIG", "BoxPanelConfig", "box_render", "draw_boxes", "camera_boxes", "PanelBox",
-                       "head-fixed-box-panel", "box_font", "kBoxPanel", "box_scenes", "orientation_scene")
+                       "head-fixed-box-panel", "box_font", "kBoxPanel", "box_scenes", "orientation_scene",
+                       "draw_neon_boxes", "neon_layout")
         # The panel as "the second fixed layout": the contract's list, the bridge's table and the units that read
         # a layout from it, the observed-frame client, and since item B5 the three that bind a layout to a run:
         # the scope record, the checkpoint manifest and the staging tool. None of them names the panel itself.
@@ -337,6 +339,7 @@ class BoxPanelContractTests(unittest.TestCase):
                     for alias in node.names}
         imported |= {node.module for node in ast.walk(package) if isinstance(node, ast.ImportFrom)}
         self.assertFalse(imported & {"BOX_PANEL_CONFIG", "BoxPanelConfig", "PanelBox", "box_render", "boxes",
+                                     "box_neon", "draw_neon_boxes", "neon_layout",
                                      "box_font", "draw_boxes", "camera_boxes", "box_scenes", "orientation_scene",
                                      "FIXED_LAYOUTS", "fixed_layout", "BOX_PANEL_LIMITS", "BOX_PANEL_PIXELS",
                                      "panel_box_valid", "select_boxes", "observed_frames", "*"})

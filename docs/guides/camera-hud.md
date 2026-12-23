@@ -1428,6 +1428,11 @@ passthrough watch afterwards. What differs:
   end or the limit, with the cleanup confirmed.
 - **What the screen says.** By window the step opens the app, with pages and
   words of its own ([below](#the-apps-window)).
+- **How the boxes look.** By window or at the terminal, on the box panel, they
+  are drawn in the app window's look
+  ([reference](../reference/box-panel.md#the-apps-look)): cyan frames, the
+  names in capitals, and magenta where a line runs through a smaller box.
+  L-D4 and L-D5 draw them green, with small letters.
 
 The helper and the presence watcher must have been rebuilt on the Frame from
 this checkout first ([the operator's rebuild](#the-operators-rebuild); camera
@@ -1527,8 +1532,9 @@ once a second. What the wearer sees:
    the first moment and can be pressed after about a second. Above it stands
    first "Getting the camera and the display ready"; then, with the boxes, the
    time they have been on and "Press Stop at once if the room turns green,
-   grey or black, or freezes." The boxes themselves are green. After Stop,
-   "Taking the boxes down. Please wait".
+   grey or black, or freezes." The boxes are cyan, in the window's look; where
+   two overlap, the larger one's line is magenta inside the smaller. Nothing
+   the app draws is green. After Stop, "Taking the boxes down. Please wait".
 4. **One question**, only when the run did not confirm that its boxes were
    taken down: "Yes, they are gone" or "No, I still see them". The answers
    come on after three seconds without a press. After "No" the look around is
@@ -1549,8 +1555,8 @@ once a second. What the wearer sees:
 
 The names on the boxes are plain ones: "tv", "dining table" and "potted
 plant" for the detector's `tvmonitor`, `diningtable` and `pottedplant`. So
-are the names on the last page. The report keeps the detector's own names,
-for every step.
+are the names on the last page; the boxes of `LIVE` write them in capitals.
+The report keeps the detector's own names, for every step.
 
 **Start again.** After a run that did what it was started for (Stop, the
 headset taken off, or the limit) the last page can offer another one. For
@@ -1633,9 +1639,9 @@ the camera stand-in and the fake OpenVR runtime, 30 minutes of simulated
 frames through the stage's bookkeeping, and the app's pages drawn offscreen
 at 640 by 480 to 1920 by 1080. No LIVE run has been made on a
 Frame, and nothing here says how the headset, the helper or SteamVR behave
-over 30 minutes, how the app reads through the headset's lenses, or that its
-readings of the charger and the heat are found on every SteamOS (a value
-that cannot be read is left out of the strip).
+over 30 minutes, how the app and its boxes read through the headset's
+lenses, or that its readings of the charger and the heat are found on every
+SteamOS (a value that cannot be read is left out of the strip).
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
@@ -2305,10 +2311,12 @@ is `true`:
 
 Each can be answered yes or no. The first and the third are about the
 passthrough picture itself. What the run shows does not count: the boxes,
-whose outlines are green, and at L-D2 the canary's picture, which covers the
-middle of the view. If an answer is about those only, the Frame manager says
-so, asks the question again in the same words and records the answer to
-that. The fourth is asked only after L-D2, B4, L-D4
+whose outlines are green in every step but `LIVE`, and at L-D2 the canary's
+picture, which covers the middle of the view. If an answer is about those
+only, the Frame manager says so, asks the question again in the same words
+and records the answer to that. After step `LIVE` the third question is asked
+without its brackets: nothing the app draws is green, so any green over the
+room counts. The fourth is asked only after L-D2, B4, L-D4
 and L-D5 (the steps with a camera run); after L-D3 its field stays null. Its
 answer is recorded, not acted on (the light is expected lit
 only while the camera reader is active, and a wearer may not be able to see

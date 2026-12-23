@@ -418,6 +418,19 @@ class ArgumentTests(unittest.TestCase):
                 for called in (camera, rows, validate):
                     called.assert_not_called()
 
+    def test_only_the_app_draws_its_boxes_in_the_apps_look(self):
+        panel = ["--layout", "head-fixed-box-panel-v1", "--alignment", "1,1,0,0,0"]
+        strip = ["--names-only", "--orientation", "identity"]
+        for step, display, look in (("LIVE", panel, "neon"), ("L-D4", panel, "plain"), ("L-D5", panel, "plain"),
+                                    ("LIVE", strip, "plain"), ("L-D5", strip, "plain")):
+            parser = camera_hud.build_parser()
+            args = parser.parse_args(["--camera", "--allow-camera-input", "--allow-hud-output", "--manifest", "m",
+                                      "--scope-record", "r", "--seconds", "20", "--step", step, *display])
+            with self.subTest(step=step, display=display[1]), \
+                    mock.patch.object(camera_hud, "run_camera", return_value={}) as run:
+                camera_hud.prepare(parser, args).execute([])
+                self.assertEqual(run.call_args.kwargs["box_look"], look)
+
     def test_the_command_has_no_option_that_names_another_binary_camera_or_source_for_a_device_mode(self):
         options = {option for action in camera_hud.build_parser()._actions for option in action.option_strings}
         self.assertEqual(options & {"--bridge", "--cameras", "--helper-arg", "--source", "--device", "--mirror",
@@ -1352,10 +1365,11 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
         # ``camera_end_failed``, exit code 1, every other part untouched. The pass's own report, kept from that run
         # before it was spoiled, then goes through ``end_part`` as it came (it passes) and with each of the part's
         # conditions broken alone (each fails), so no condition stands without a test.
-        run_camera, kept = camera_hud.run_camera, []
+        run_camera, kept, looks = camera_hud.run_camera, [], []
 
         def camera(limits, **options):
             report = run_camera(limits, **options)
+            looks.append(report["config"]["box_look"])
             if limits is camera_hud.VALIDATION_END_LIMITS:
                 kept.append(copy.deepcopy(report))
                 report["source"].update(status="stopped", end_reason="stop_signal")
@@ -1372,6 +1386,7 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
                           "synthetic_picture": True})
         self.assertEqual(camera_hud.failed_parts(report), ["camera_end_failed"])
         camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
+        self.assertEqual(looks, [None, "neon", None, None])  # The panel's own pass draws the boxes as the app does.
         bounded, = kept
         self.assertIs(camera_hud.end_part(copy.deepcopy(bounded))["ok"], True)  # As it came, the pass passes.
 

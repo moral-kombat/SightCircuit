@@ -25,6 +25,8 @@
   with the geometry as a named layout (``contract.FIXED_LAYOUTS``); no stage
   or command selects it, and real output with it is admitted only under a
   one-run scope record that names it (``runtime.scope``, item B5).
+* ``box_neon``: the same boxes in the app window's look (item L35), for step
+  LIVE; ``box_render.layout`` places them.
 * ``box_scenes``: synthetic scenes for the box panel, boxes written in the
   module; ``orientation_scene`` names each box by its corner.
 * ``camera_stage``: ``CameraHudStage``, the camera route's run (source,

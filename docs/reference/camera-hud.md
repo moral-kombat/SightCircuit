@@ -156,7 +156,7 @@ another is refused when it is built (`camera_hud_layout_mismatch`).
 | | Strip (`fixed-edge-hud-v1`) | Box panel (`head-fixed-box-panel-v1`) |
 | --- | --- | --- |
 | Step 2 | `camera_rows` | [`camera_boxes`](box-panel.md#camera_boxes) with the run's `alignment` |
-| Step 3 | `draw_tile`, 320 × 128 BGR, converted to RGBA when sent | [`draw_boxes`](box-panel.md#the-renderer), 512 × 512 RGBA, sent as drawn, row 0 first |
+| Step 3 | `draw_tile`, 320 × 128 BGR, converted to RGBA when sent | [`draw_boxes`](box-panel.md#the-renderer), or in step `LIVE` [`draw_neon_boxes`](box-panel.md#the-apps-look) (`box_look`), 512 × 512 RGBA, sent as drawn, row 0 first |
 | One update | 163,840 bytes | 1,048,576 bytes |
 | `alignment` | refused: rows take none | required, an `Alignment`; the neutral one is a value like any other. The project's own five numbers, never the SDK's calibration |
 | `directions`, `orientation` | the stage's parameters | not used |
@@ -243,6 +243,8 @@ stage's own steps (`steps_ms` in the report).
 | panel, whole frame | 10.1 / 11.8 | 0.04 / 0.06 | 0.69 / 1.13 | 0.99 / 1.46 | 0.17 / 0.27 | 0.30 / 0.49 | 12.2 / 14.2 |
 | panel, centre half turned 90 | 6.1 / 7.8 | 0.03 / 0.06 | 0.68 / 1.19 | 0.90 / 1.47 | 0.16 / 0.23 | 0.28 / 0.40 | 8.1 / 10.4 |
 
+The panel's rows are the plain look's; step `LIVE` draws in the app's look,
+which takes about a millisecond more.
 On this host the panel costs about 2 ms a frame more than the strip (exact
 rational mapping of five boxes, the megabyte drawn, one copy to bytes, one
 copy into the packet), and a region costs less than the whole frame because
@@ -638,7 +640,9 @@ detector before the stage or the watch. There `prime` is the remaining first
 use of the conversion or region and of the drawing: under 10 ms on an idle
 container after the default detector was built (in ten fresh processes,
 0.7 to 8.3 ms for the conversion or region and 0.1 to 1.8 ms for the drawing;
-the review measured 3 to 11 ms; not measured on a Frame); the wait between the operator's confirmation
+the review measured 3 to 11 ms; not measured on a Frame). In step `LIVE` every
+letter of [the app's look](box-panel.md#the-apps-look) is drawn there too: 24
+to 78 ms more in 22 fresh processes on a busy container. The wait between the operator's confirmation
 and the camera's start grows by that time. The detector's first inference is
 not primed: both runtimes release the interpreter lock during it (a thread
 ticking every 5 ms waited at most 5 ms during OpenCV DNN's first 83 ms and
@@ -682,13 +686,13 @@ The records that verify there are test fixture records.
 ## The report
 
 `report()` returns kind `camera_hud_stage`, schema version 1. Three blocks
-and three keys of `config` (`max_boxes`, `alignment`, `update_bytes`) were added with the box layout (items B5 and L17);
-no key was removed or changed its meaning.
+and three keys of `config` (`max_boxes`, `alignment`, `update_bytes`) were added with the box layout (items B5 and L17),
+and `config.box_look` with item L35; no key was removed or changed its meaning.
 
 | Block | Holds |
 | --- | --- |
 | top level | `status`, `reason`, `error_type`, the three gate claims (all false), `validation_only`, `bridge_mode`, `images_saved`, `pixels_in_report` and `physical_display_observed` (all false), `fields_withheld` |
-| `config` | the layout's id and digest, the tile size and `update_bytes` (its RGBA bytes: 163,840 or 1,048,576), `rows` (the strip) or `max_boxes` (the panel), the threshold, `directions` and `orientation` (null on the panel), `alignment` (the five numbers; null on the strip), the bounds, the maximum display age and the keepalive interval |
+| `config` | the layout's id and digest, the tile size and `update_bytes` (its RGBA bytes: 163,840 or 1,048,576), `rows` (the strip) or `max_boxes` and `box_look` (the panel: `plain`, or `neon` in step `LIVE`), the threshold, `directions` and `orientation` (null on the panel), `alignment` (the five numbers; null on the strip), the bounds, the maximum display age and the keepalive interval |
 | `view` | the region as `{x0, y0, x1, y1}` (a report holds no list of fractions), the rotation, `whole_frame`, `prepared` (whether frames went through `region.prepare`), the box space's name and size, where the region lay in the first frame (`crop_native_xyxy`, `resized_px`), `geometry_constant`, and `invalid_detections`: detections dropped before mapping because their box was not a valid box in the detector's input |
 | `boxes` | the panel only (null on the strip): [`boxes_report`](box-panel.md#the-report-block) of every counted result, the metadata from the first and the counts summed (`detections`, `boxes_selected`, `boxes_dropped`, `dropped` per reason), with `results_counted`. `boxes_selected` is that block's `boxes_shown` under the name of what it counts here: boxes selected and drawn, whether or not the result was then sent (a result too old or after the end is drawn and not sent). `results_sent` and `boxes_sent` count the results the client accepted and the boxes in them. No label, score, box or pixel |
 | `steps_ms` | this side's own work per result: `map`, `select`, `draw` for every result drawn, `pack` for every result packed and `queue` for every result the client accepted (a submit it refused is not timed), each with count, p50, p95 and max on this host's `perf_counter` |
@@ -1207,7 +1211,8 @@ dead until no press has come for two and a half times the usual guard.
 The boxes' names are drawn as `labels.canonical` has them ("tv" for
 `tvmonitor`), in `camera_stage.plain_names`, for the drawing only: the
 selection, the display ledger and every report keep the detector's names, in
-L-D4 and L-D5 as in LIVE.
+L-D4 and L-D5 as in LIVE. In LIVE alone the boxes are drawn in the window's look
+([the app's look](box-panel.md#the-apps-look), item L35).
 
 `--next-record PATH` (repeatable, at most nine, `MAX_NEXT_RECORDS`) belongs to
 this window only. `AppRuns` in `commands/camera_hud.py` holds the records in

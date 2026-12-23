@@ -1,0 +1,394 @@
+"""The boxes in the app's look (work-order item L35), as geometry and as pixels.
+
+All scenes are names and rectangles written here or drawn at random; no picture is read. Cloud checks only: nothing
+here displays anything, and a panel drawn in the cloud is not the panel seen in the headset.
+"""
+import ast
+from dataclasses import replace
+import inspect
+from pathlib import Path
+import random
+import unittest
+
+from sightcircuit.detection import class_names
+from sightcircuit.hud import app_look, box_neon
+from sightcircuit.hud.box_neon import draw_neon_boxes, neon_layout
+from sightcircuit.hud.box_render import PLACEMENTS, layout, outline_rect, plate_places
+from sightcircuit.hud.contract import BOX_PANEL_CONFIG as CONFIG
+from sightcircuit.hud.contract import PanelBox, row_label
+from sightcircuit.labels import canonical
+from tests.test_hud_box_panel import SCENES, contrast, digest, touch
+
+try:
+    import numpy as np
+except ImportError:
+    np = None
+ROOT = Path(__file__).resolve().parents[1]
+W, H, BAND = CONFIG.width_px, CONFIG.height_px, CONFIG.outline_band_px
+# The names the wearer can read: what either detector knows, as ``camera_stage.plain_names`` writes it.
+NAMES = sorted({canonical(name) for detector in ("mobilenet-ssd", "yolox-nano") for name in class_names(detector)})
+# Digests of the RGBA bytes: whole numbers all the way, so they are the same on every machine and with every NumPy.
+SCENE_DIGESTS = {
+    "empty": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
+    "one": "6c9e7a9cbdeb2bb3915ce75dcb202e33ddaf3a285ce16406af5ac596d2f92cd2",
+    "edges": "fee54f5f73a4007fe78a943a2a61d33ecccf7e7c771947464c98782ead58c6c4",
+    "tiny": "97c4effb2712971ba8822ae9622192577b9466b166acd22adf7c583c0160479a",
+    "full": "028e2aed8747584a215fb0c841e69ea31ce498e1f30f92851b01db2761f31d24",
+    "alphabet": "c2791cdd6ebeb487b3c7c91748069f327a8cd46db20fd04e20d2d2ef3f277cf8",
+}
+
+
+def random_boxes(generator, count=None, sizes=(1, 14, 30, 60, 200, W), names=(*NAMES[::7], "W" * 20, "_", "-", "x_1 - 2")):
+    boxes = []
+    for index in range(count or generator.randint(1, CONFIG.max_boxes)):
+        x0, y0 = generator.randint(0, W - 1), generator.randint(0, H - 1)
+        if generator.random() < 0.3:
+            x0 = generator.choice((0, x0))
+            y0 = generator.choice((0, y0))
+        x1 = generator.randint(x0 + 1, min(W, x0 + generator.choice(sizes)))
+        y1 = generator.randint(y0 + 1, min(H, y0 + generator.choice(sizes)))
+        boxes.append(PanelBox(generator.choice(names), 1 - index / 10, (x0, y0, x1, y1)))
+    return tuple(boxes)
+
+
+def between(name):
+    """The clear pixels between each two neighbouring letters of a name."""
+    letters = box_neon.placed(name)[1]
+    return [after - before - box_neon.letter_lines(character)[1]
+            for (character, before), (_, after) in zip(letters, letters[1:])]
+
+
+class NeonLayoutTests(unittest.TestCase):
+    """Where things go: ``box_render``'s rules, for these larger letters and lower plates."""
+
+    def test_the_rules_are_the_plain_looks_and_the_plain_look_is_as_it_was(self):
+        for name, boxes in SCENES.items():
+            with self.subTest(scene=name):
+                plain, neon = layout(boxes, CONFIG), neon_layout(boxes, CONFIG)
+                self.assertEqual([(box.rect, box.opened, box.casing, box.core) for box in neon],
+                                 [(box.rect, box.opened, box.casing, box.core) for box in plain])
+        (box,) = neon_layout(SCENES["one"], CONFIG)
+        self.assertEqual((box.text, box.placement, box.plate), ("bottle", "above", (200, 131, 200 + 76, 150)))
+
+    def test_every_name_a_detector_knows_is_written_whole(self):
+        self.assertGreaterEqual(len(NAMES), 80)
+        for name in NAMES:
+            (box,) = neon_layout((PanelBox(name, 0.9, (150, 200, 350, 300)),), CONFIG)
+            self.assertEqual(box.text, name)
+
+    def test_plates_stay_on_the_panel_and_off_their_own_outline_for_random_scenes(self):
+        generator = random.Random(35)
+        for _ in range(3_000):
+            boxes = random_boxes(generator)
+            for box in neon_layout(boxes, CONFIG):
+                self.assertIn(box.placement, PLACEMENTS)
+                self.assertTrue(0 <= box.plate[0] < box.plate[2] <= W and 0 <= box.plate[1] < box.plate[3] <= H)
+                self.assertFalse(any(touch(box.plate, strip) for strip in box.casing), (boxes, box))
+
+    def test_a_name_is_cut_short_only_where_there_is_no_room_for_all_of_it(self):
+        couch = PanelBox("couch", 0.9, (62, 214, 402, 400))
+        bottles = PanelBox("bottle", 0.8, (330, 300, 358, 392)), PanelBox("bottle", 0.7, (366, 306, 392, 390))
+        self.assertEqual([box.text for box in neon_layout((couch, *bottles), CONFIG)], ["couch", "bottle", "bottle"])
+        self.assertIn("b", [box.text for box in layout((couch, *bottles), CONFIG)])  # The plain look keeps its rule.
+        generator, written = random.Random(5), box_neon.lettering(CONFIG)
+        for _ in range(1_500):
+            boxes = random_boxes(generator, names=NAMES)
+            placed = neon_layout(boxes, CONFIG)
+            for index, (box, made) in enumerate(zip(boxes, placed)):
+                if made.text != box.label:
+                    whole = [plate for _, text, plate in plate_places(made.rect, made.opened, box.label, CONFIG, written)
+                             if text == box.label]
+                    self.assertTrue(all(any(touch(plate, other.plate) for other in placed[:index]) for plate in whole), boxes)
+
+    def test_a_lone_box_of_any_size_anywhere_has_its_whole_name_beside_its_line(self):
+        for name in ("tv", "bottle", "potted plant"):
+            for wide in (1, 18, 60, 94, 200, W):
+                for high in (1, 19, 75, 200, H):
+                    for x0 in {*range(0, W - wide, 43), W - wide}:
+                        for y0 in {*range(0, H - high, 43), H - high}:
+                            (box,) = neon_layout((PanelBox(name, 0.9, (x0, y0, x0 + wide, y0 + high)),), CONFIG)
+                            self.assertEqual(box.text, name)
+                            self.assertFalse(any(touch(box.plate, strip) for strip in box.casing), box)
+                            # The name lies over the thing itself only when the thing fills nearly the whole panel.
+                            self.assertTrue(not touch(box.plate, box.rect) or min(wide, high) > 0.8 * H, box)
+
+    def test_small_things_keep_their_whole_names_beside_a_large_one_in_a_row_and_as_they_grow(self):
+        tv, person = neon_layout((PanelBox("tv", 0.9, (78, 0, W, 507)), PanelBox("person", 0.8, (14, 236, 32, 255))), CONFIG)
+        self.assertEqual((tv.text, person.text, touch(person.plate, person.rect)), ("tv", "person", False))
+        row = [PanelBox("bottle", 0.9 - index / 10, (100 + 34 * index, 200, 128 + 34 * index, 300)) for index in range(5)]
+        self.assertEqual([box.text for box in neon_layout(row, CONFIG)], ["bottle"] * 5)
+        places = {neon_layout((PanelBox("bottle", 0.9, (150, 200, 150 + wide, 200 + high)),), CONFIG)[0].plate
+                  for wide in range(12, 130) for high in (12, 13, 75, 76, 129)}
+        self.assertEqual(len(places), 1)  # A name stays put while its box grows by a pixel, and another.
+
+    def test_letters_are_the_windows_and_every_character_a_label_can_hold_has_one(self):
+        possible = {chr(code) for code in range(128) if row_label("x" + chr(code) + "x") == "x" + chr(code) + "x"}
+        self.assertEqual({character.upper() for character in possible} - {" "} - set(box_neon.LETTERS), set())
+        self.assertEqual({name: box_neon.LETTERS[name] for name in app_look.TUBES}, app_look.TUBES)
+        self.assertEqual(box_neon.placed("bottle"), box_neon.placed("BOTTLE"))
+        for text in ("", " ", "_", "-"):  # A name with little or nothing to draw still has a plate.
+            self.assertGreaterEqual(box_neon.placed(text)[0], 1)
+        clear = between("potted plant")
+        self.assertGreater(clear[5], 3 * max(clear[:5] + clear[6:]))  # Two words are plainly two.
+        for name in NAMES:
+            self.assertGreaterEqual(min(between(name)), 1, name)  # And two letters never touch: T and V would.
+
+    def test_every_colour_contrasts_with_the_dark_it_lies_in_and_none_is_green_red_or_amber(self):
+        for light in (box_neon.CYAN, box_neon.MAGENTA):
+            for bright in (light.line, light.hot):
+                self.assertGreaterEqual(contrast(bright, light.casing), 7)
+                self.assertGreaterEqual(contrast(bright, (0, 0, 0)), 7)  # In a black room the light is the edge,
+            self.assertGreaterEqual(contrast(light.casing, (255, 255, 255)), 7)  # before a white wall the casing.
+        for red, green, blue in (*box_neon.CYAN, *box_neon.MAGENTA, box_neon.INK, box_neon.GLASS, box_neon.RIM):
+            self.assertTrue(green <= blue and 5 * red <= 6 * blue, (red, green, blue))
+        for colour, named in ((box_neon.CYAN.line, app_look.CYAN), (box_neon.MAGENTA.line, app_look.MAGENTA)):
+            self.assertEqual("#{:02x}{:02x}{:02x}".format(*colour), named)  # The window's own two.
+
+    def test_it_takes_boxes_and_a_config_and_imports_no_frame_camera_or_library_that_draws(self):
+        self.assertEqual(list(inspect.signature(draw_neon_boxes).parameters), ["boxes", "config"])
+        text = (ROOT / "sightcircuit/hud/box_neon.py").read_text()
+        imported = set()
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import):
+                imported.update((alias.name, None) for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                imported.update(("." * node.level + (node.module or ""), alias.name) for alias in node.names)
+        self.assertEqual(imported, {("collections", "namedtuple"), ("functools", "lru_cache"), ("numpy", None),
+                                    (".contract", "BOX_PANEL_CONFIG"),
+                                    *((".box_render", name) for name in ("Lettering", "layout", "within")),
+                                    *((".app_look", name) for name in ("GAP", "OPEN", "TUBES"))})
+        for word in ("cv2", "putText", "PIL", "freetype", "PySide6"):
+            self.assertNotIn(word, text, word)
+
+
+@unittest.skipIf(np is None, "NumPy is required for the panel's pixels")
+class NeonPixelTests(unittest.TestCase):
+    def test_scenes_are_pinned_and_the_same_every_time(self):
+        self.assertEqual(set(SCENE_DIGESTS), set(SCENES))
+        for name, boxes in SCENES.items():
+            with self.subTest(scene=name):
+                image = draw_neon_boxes(boxes, CONFIG)
+                self.assertEqual((image.shape, image.dtype, image.nbytes), ((H, W, 4), np.uint8, CONFIG.update_bytes))
+                self.assertFalse(image.flags.writeable)
+                self.assertEqual(digest(image), SCENE_DIGESTS[name])
+                self.assertEqual(digest(draw_neon_boxes(list(boxes), CONFIG)), SCENE_DIGESTS[name])
+
+    def test_any_scene_keeps_the_panels_rules(self):
+        """Alpha is 0 or 255, a clear pixel is all zero, nothing drawn is green, red or amber, and nothing lies outside
+        the boxes' own rectangles but their names; inside them it is clear beyond the outline."""
+        generator = random.Random(351)
+        for _ in range(250):
+            boxes = random_boxes(generator)
+            image = draw_neon_boxes(boxes, CONFIG)
+            drawn = image[..., 3] > 0
+            self.assertTrue(np.isin(image[..., 3], (0, 255)).all())
+            self.assertFalse(image[~drawn].any())
+            red, green, blue = (image[..., index].astype(int) for index in range(3))
+            self.assertTrue((green <= blue).all() and (5 * red <= 6 * blue + 6).all(), boxes)
+            allowed = np.zeros((H, W), dtype=bool)
+            for box in neon_layout(boxes, CONFIG):
+                x0, y0, x1, y1 = box.rect
+                inner, turn = np.zeros((y1 - y0, x1 - x0), dtype=bool), box_neon.CUT[0] + BAND
+                inner[:BAND], inner[-BAND:], inner[:, :BAND], inner[:, -BAND:] = True, True, True, True
+                inner[:turn, -turn:], inner[-turn:, :turn] = True, True  # Where the line turns at a cut corner.
+                allowed[y0:y1, x0:x1] |= inner
+                allowed[box.plate[1]:box.plate[3], box.plate[0]:box.plate[2]] = True
+            self.assertFalse((drawn & ~allowed).any(), boxes)
+
+    def test_an_outline_is_one_even_line_in_a_dark_casing_whose_light_gathers_in_two_cut_corners(self):
+        x0, y0, x1, y1 = SCENES["one"][0].box_xyxy  # 100 wide and 250 high.
+        image = draw_neon_boxes(SCENES["one"], CONFIG)
+        clear, casing, line = (0, 0, 0, 0), (*box_neon.CYAN.casing, 255), (*box_neon.CYAN.line, 255)
+        band = [clear, casing, line, line, casing, clear]
+
+        def across(points):
+            return [tuple(int(value) for value in image[y, x]) for x, y in points]
+        middle = (y0 + y1) // 2
+        self.assertEqual(across((x, middle) for x in range(x0 - 1, x0 + 5)), band)
+        self.assertEqual(across((x, middle) for x in range(x1 - 5, x1 + 1)), band)
+        self.assertEqual(across((x1 - 20, y) for y in range(y1 - 5, y1 + 1)), band)
+        # The same width everywhere along a side, in the light too: casing, two of the line, casing, nothing.
+        for y in range(y0 + 20, y1 - 20):
+            for x in (x0, x1 - 4):
+                self.assertEqual([int(value) for value in image[y, x - 1:x + 5, 3]], [0, 255, 255, 255, 255, 0], (x, y))
+                self.assertEqual((tuple(image[y, x]), tuple(image[y, x + 3])), (casing, casing), (x, y))
+        # The upper left and lower right corner are square and plain.
+        for corner in (image[y0:y0 + 12, x0:x0 + 12], image[y1 - 12:y1, x1 - 12:x1][::-1, ::-1]):
+            self.assertEqual({tuple(int(value) for value in pixel) for pixel in corner.reshape(-1, 4)}, {clear, casing, line})
+            self.assertEqual((tuple(corner[0, 0]), tuple(corner[1, 1]), tuple(corner[3, 3])), (casing, line, casing))
+        # The other two are cut, by the same amount, and brighter: palest in the slanted piece, then only fading.
+        cut, reach = box_neon.CUT[0], box_neon.CUT[0] + BAND + box_neon.RUN[0] + box_neon.FADE[0]
+        for corner in (image[y0:y0 + 60, x1 - 60:x1][:, ::-1], image[y1 - 60:y1, x0:x0 + 60][::-1]):
+            down, right = np.mgrid[0:60, 0:60]
+            self.assertFalse(corner[down + right < cut - 1].any())
+            self.assertTrue(corner[cut + 1, 0].any() and corner[0, cut + 1].any())
+            red = corner[..., 0].astype(int)
+            palest = red[(down < cut + BAND) & (right < cut + BAND)].max()
+            self.assertGreater(palest, 150)
+            for along in (red[1, cut + BAND + 1:], red[cut + BAND + 1:, 1]):
+                self.assertLess(along[0], palest)
+                self.assertGreater(along[0], 100)
+                self.assertTrue((np.diff(along) <= 0).all(), along)
+                self.assertEqual(set(along[reach - cut - BAND - 1:]), {box_neon.CYAN.line[0]})
+
+    def test_open_sides_run_out_to_the_panels_edge_and_a_corner_beside_one_is_none(self):
+        image = draw_neon_boxes((PanelBox("a", 0.9, (0, 100, 80, 200)),), CONFIG)
+        self.assertFalse(image[120:190, 0].any())  # The left side is open;
+        for y in (100, 199):  # upper and lower side reach the edge, uncut and unlit.
+            self.assertEqual(tuple(image[y, 0]), (*box_neon.CYAN.casing, 255))
+        for y in (101, 198):
+            self.assertEqual(tuple(image[y, 0]), (*box_neon.CYAN.line, 255))
+        whole = draw_neon_boxes((PanelBox("a", 0.9, (0, 0, W, H)),), CONFIG)
+        (box,) = neon_layout((PanelBox("a", 0.9, (0, 0, W, H)),), CONFIG)
+        rest = np.array(whole)
+        rest[box.plate[1]:box.plate[3], box.plate[0]:box.plate[2]] = 0
+        self.assertFalse(rest.any())  # A box that fills the panel is its name alone.
+
+    def test_a_box_of_any_size_has_a_closed_line_around_a_clear_middle(self):
+        for width in (1, 12, 13, 15, 16, 20, 23, 24, 31, 44, 60, 200):
+            for height in (1, 12, 16, 24, 30, 120):
+                rect = (100, 200, 100 + width, 200 + height)
+                image = draw_neon_boxes((PanelBox("tv", 0.9, rect),), CONFIG)
+                (x0, y0, x1, y1), _ = outline_rect(rect, CONFIG)
+                bright = image[y0:y1, x0:x1].astype(int).sum(axis=2) - 255 > 380  # The light, not the casing.
+                with self.subTest(size=(width, height)):
+                    # From the middle, no way leads out over dark or clear pixels, corner to corner included.
+                    reached = np.zeros_like(bright)
+                    reached[(y1 - y0) // 2, (x1 - x0) // 2] = True
+                    self.assertFalse(bright[(y1 - y0) // 2, (x1 - x0) // 2])
+                    while True:
+                        grown = reached.copy()
+                        grown[1:] |= reached[:-1]
+                        grown[:-1] |= reached[1:]
+                        grown[:, 1:] |= reached[:, :-1]
+                        grown[:, :-1] |= reached[:, 1:]
+                        grown &= ~bright
+                        if (grown == reached).all():
+                            break
+                        reached = grown
+                    self.assertFalse(reached[0].any() or reached[-1].any() or reached[:, 0].any() or reached[:, -1].any())
+                    self.assertFalse(image[(y0 + y1) // 2, (x0 + x1) // 2].any())
+
+    def test_every_name_stands_out_from_the_brightest_glass_beside_its_letters(self):
+        for name in NAMES:
+            for stands in (("lower",), ("upper", "left")):
+                drawn, colour = box_neon.sign(name, (True, "left" not in stands), stands)
+                stroke = np.zeros((colour.shape[0] + 2 * box_neon.HALO, colour.shape[1] + 2 * box_neon.HALO), dtype=int)
+                for character, at in box_neon.placed(name)[1]:
+                    tile = box_neon.letter(character)[0]
+                    spot = stroke[box_neon.PAD_Y:, box_neon.PAD_X + at:][:tile.shape[0], :tile.shape[1]]
+                    np.maximum(spot, tile, out=spot)
+                stroke = stroke[box_neon.HALO:-box_neon.HALO, box_neon.HALO:-box_neon.HALO]
+                ink, beside = stroke == box_neon.SEEN, np.zeros(stroke.shape, dtype=bool)
+                for down in (-1, 0, 1):
+                    for across in (-1, 0, 1):
+                        beside |= np.roll(ink, (down, across), axis=(0, 1))
+                self.assertGreater(ink.sum(), 12 * len(name.replace(" ", "")), name)
+                self.assertTrue(drawn[stroke > 0].all(), name)  # No letter reaches a corner that is cut.
+                self.assertEqual({tuple(int(value) for value in pixel) for pixel in colour[ink]}, {box_neon.INK})
+                for glass in np.unique(colour[beside & (stroke == 0)], axis=0):
+                    self.assertGreaterEqual(contrast(box_neon.INK, tuple(int(value) for value in glass)), 9, name)
+
+    def test_no_place_for_a_name_covers_any_of_its_own_boxs_line_the_slanted_corners_included(self):
+        written, inside = box_neon.lettering(CONFIG), 0
+        for name in ("tv", "bottle", "potted plant"):
+            plate = written.width(name) + 2 * written.pad_px
+            for wide in range(plate + 8, plate + 24):  # Inside a box this wide the name comes near the cut corner.
+                for high in (*range(27, 33), 60, 200):
+                    (box,) = neon_layout((PanelBox(name, 0.9, (100, 100, 100 + wide, 100 + high)),), CONFIG)
+                    drawn = self.alone(box, box_neon.CYAN)[..., 3] > 0
+                    for placement, _, (x0, y0, x1, y1) in plate_places(box.rect, box.opened, name, CONFIG, written):
+                        self.assertFalse(drawn[y0:y1, x0:x1].any(), (name, wide, high, placement))
+                        inside += placement == "inside"
+        self.assertGreater(inside, 200)
+
+    def test_a_names_plate_touches_its_boxs_line_without_a_gap_wherever_it_stands(self):
+        cases = {"above": (200, 150, 300, 400), "below": (200, 5, 300, 200), "right": (100, 5, 200, 505),
+                 "left": (400, 5, 500, 505), "inside": (20, 5, 500, 505)}
+        for placement, rect in cases.items():
+            with self.subTest(placement=placement):
+                (box,) = neon_layout((PanelBox("tv", 0.9, rect),), CONFIG)
+                self.assertEqual(box.placement, placement)
+                left, upper, right, lower = box.plate
+                image = draw_neon_boxes((PanelBox("tv", 0.9, rect),), CONFIG)
+                self.assertTrue(image[upper:lower, left:right, 3].any())
+                edge = {"above": image[lower - 1, left:right], "below": image[upper, left:right], "right": image[upper:lower, left],
+                        "left": image[upper:lower, right - 1], "inside": image[upper, left:right]}[placement]
+                self.assertTrue(edge[:, 3].all())  # The whole edge on the line is drawn, its corners too,
+                next_to = {"above": image[lower, left:right], "below": image[upper - 1, left:right],
+                           "right": image[upper:lower, left - 1], "left": image[upper:lower, right],
+                           "inside": image[upper - 1, left:right]}[placement]
+                if placement in ("above", "left", "inside"):  # and the line is right beside it.
+                    self.assertTrue(next_to[:, 3].all())
+                cut = box_neon.free_corners(box)
+                self.assertEqual(cut, {"above": (True, False), "below": (False, True), "right": (True, False),
+                                       "left": (False, True), "inside": (False, False)}[placement])
+
+    def frame(self, box):
+        """Where a box's frame reaches: its rectangle without what is cut off two of its corners."""
+        x0, y0, x1, y1 = box.rect
+        down, across = np.mgrid[0:H, 0:W]
+        upper, lower = box_neon.cuts(box.rect, box.opened)
+        return ((x0 <= across) & (across < x1) & (y0 <= down) & (down < y1) & (x1 - 1 - across + down - y0 >= upper) &
+                (across - x0 + y1 - 1 - down >= lower))
+
+    def alone(self, box, light):
+        image = np.zeros((H, W, 4), dtype=np.uint8)
+        box_neon.outline(image, box, CONFIG, light)
+        return image
+
+    def test_a_line_is_magenta_only_where_it_runs_through_a_smaller_box_whose_own_frame_stays_whole(self):
+        def size(box):
+            return (box.rect[2] - box.rect[0]) * (box.rect[3] - box.rect[1])
+        generator, crossed = random.Random(2312), 0
+        for _ in range(120):
+            boxes = random_boxes(generator, count=generator.randint(2, 5), sizes=(30, 200, W))
+            image, placed = draw_neon_boxes(boxes, CONFIG), neon_layout(boxes, CONFIG)
+            open_view = np.ones((H, W), dtype=bool)  # Where no name lies over the outlines.
+            for box in placed:
+                open_view[box.plate[1]:box.plate[3], box.plate[0]:box.plate[2]] = False
+            expected, taken, smaller = np.zeros_like(image), np.zeros((H, W), dtype=bool), np.zeros((H, W), dtype=bool)
+            for box in sorted(placed, key=size):  # From the front: of two as large the earlier is in front.
+                cyan, magenta = self.alone(box, box_neon.CYAN), self.alone(box, box_neon.MAGENTA)
+                line = (cyan[..., 3] > 0) & ~taken
+                expected[line & ~smaller], expected[line & smaller] = cyan[line & ~smaller], magenta[line & smaller]
+                crossed += (line & smaller).any()
+                taken |= line
+                smaller |= self.frame(box)
+            self.assertTrue((image[open_view] == expected[open_view]).all(), boxes)
+        self.assertGreater(crossed, 40)
+
+    def test_a_box_within_another_and_boxes_side_by_side_are_all_cyan_whatever_the_detectors_confidence(self):
+        def magenta(image):
+            return (image[..., 0].astype(int) > image[..., 1].astype(int) + 60).any()
+        table, bottle = PanelBox("dining table", 0.9, (60, 200, 460, 480)), PanelBox("bottle", 0.8, (240, 250, 280, 400))
+        chair = PanelBox("chair", 0.7, (400, 60, 500, 190))
+        for boxes in ((table, bottle, chair), (bottle, chair, table), (chair, table, bottle)):
+            self.assertFalse(magenta(draw_neon_boxes(boxes, CONFIG)))
+        bottle = PanelBox("bottle", 0.8, (240, 150, 280, 400))  # Now it stands up over the table's edge.
+        images = [draw_neon_boxes(boxes, CONFIG) for boxes in ((table, bottle), (bottle, table))]
+        for image in images:
+            self.assertEqual([tuple(image[201, x, :3]) for x in (239, 260, 281)],
+                             [box_neon.CYAN.line, box_neon.MAGENTA.line, box_neon.CYAN.line])
+        self.assertTrue((images[0][176:, :] == images[1][176:, :]).all())  # Below the names nothing changes with the order.
+
+    def test_no_outline_lies_over_a_name_and_the_first_name_is_whole(self):
+        generator = random.Random(77)
+        for _ in range(60):
+            boxes = random_boxes(generator)
+            image, box = draw_neon_boxes(boxes, CONFIG), neon_layout(boxes, CONFIG)[0]
+            x0, y0, x1, y1 = box.plate
+            drawn, colour = box_neon.sign(box.text, box_neon.free_corners(box), box_neon.STANDS[box.placement])
+            self.assertTrue((image[y0:y1, x0:x1, :3][drawn] == colour[drawn]).all())
+
+    def test_what_the_plain_look_refuses_is_refused_alike_and_so_is_any_other_panel(self):
+        box = PanelBox("bottle", 0.9, (10, 10, 50, 50))
+        for boxes, config, reason in (((box,) * 6, CONFIG, "box_panel_box_budget_exceeded"), ((None,), CONFIG, "box_panel_box_invalid"),
+                                      ((box,), None, "box_panel_config_invalid"),
+                                      ((box,), replace(CONFIG, outline_px=CONFIG.outline_px + 1), "box_panel_config_invalid")):
+            with self.assertRaisesRegex(ValueError, reason):
+                draw_neon_boxes(boxes, config)
+
+
+if __name__ == "__main__":
+    unittest.main()

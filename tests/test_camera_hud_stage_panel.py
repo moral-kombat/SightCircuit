@@ -81,7 +81,7 @@ class BoxPanelStageTests(PanelCase, strip.CameraHudStageTests):
         self.assertFalse(image[200:250, 60:180, 3].any())  # Inside the first box: transparent.
         self.assertEqual(report["config"], {
             "hud_config_id": "head-fixed-box-panel-v1", "hud_config_sha256": config_digest(PANEL), "tile_px": [512, 512],
-            "rows": None, "max_boxes": 5, "threshold": 0.5, "directions": None, "orientation": None,
+            "rows": None, "max_boxes": 5, "box_look": "plain", "threshold": 0.5, "directions": None, "orientation": None,
             "alignment": {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0},
             "max_fps": 10.0, "max_frames": 0, "seconds": None, "max_display_age_ms": report["config"]["max_display_age_ms"],
             "keepalive_seconds": report["config"]["keepalive_seconds"], "update_bytes": 1_048_576})
@@ -122,6 +122,37 @@ class BoxPanelStageTests(PanelCase, strip.CameraHudStageTests):
         self.assertNotEqual(turned, expected)
         self.assertEqual((report["config"]["alignment"], report["boxes"]["alignment"], report["boxes"]["alignment_neutral"]),
                          (aligned.report(), aligned.report(), False))
+
+    def test_in_the_apps_look_the_same_boxes_are_sent_as_the_neon_renderer_draws_them_and_the_report_says_so(self):
+        import numpy as np
+        from sightcircuit.hud import box_neon, camera_stage
+        from sightcircuit.hud.boxes import camera_boxes
+        script = (("tvmonitor", strip.LEFT), ("cup", strip.LOW))
+        box_neon.letter.cache_clear()
+        stage = self.stage(strip.ScriptedDetector([script]), limits=self.TWO, scenario="end:max_frames", box_look="neon")
+        report = stage.run()
+        result = strip.DetectionResult(tuple(strip.Detection(label, 0.9, box) for label, box in script), 1.0)
+        boxes = camera_boxes(list(stage._mapping.result(result).detections), stage._mapping, PANEL, threshold=0.5,
+                             alignment=self.STAGE_OPTIONS["alignment"]).boxes
+        expected = box_neon.draw_neon_boxes(camera_stage.plain_names(boxes), PANEL).tobytes()
+        self.assertEqual([item["rgba"] == expected for item in self.queued], [True, True])
+        self.assertTrue(np.isin(np.frombuffer(expected, np.uint8)[3::4], (0, 255)).all())
+        self.assertEqual([(row["label"], row["spells"]) for row in report["labels"]["rows"]], [("cup", 1), ("tvmonitor", 1)])
+        self.assertEqual((report["status"], report["config"]["box_look"]), ("completed", "neon"))
+        # Every letter was drawn, not only those of the two names, so that no name's first box waits for its own;
+        # the next test holds that it is done before anything is launched.
+        self.assertEqual(box_neon.letter.cache_info().currsize, len(box_neon.LETTERS))
+        for look in ("Neon", None, "", b"neon"):
+            with self.assertRaisesRegex(ValueError, "camera_hud_box_look_invalid"):
+                self.stage(strip.ScriptedDetector([script]), box_look=look)
+
+    def test_letters_that_cannot_be_drawn_end_the_run_by_name_before_anything_is_launched(self):
+        from sightcircuit.hud import box_neon
+        with mock.patch.object(box_neon, "prepare", side_effect=RuntimeError("letters_broken")) as prepare:
+            report = self.stage(box_look="neon").run()
+        prepare.assert_called_once_with()
+        self.assertEqual((report["status"], report["reason"]), ("error", "camera_path_prime_failed"))
+        self.assert_nothing_was_launched(self.the_stage, report)
 
     def test_a_result_with_no_box_to_show_takes_the_panel_down_and_sends_nothing_as_no_rows_does(self):
         # The strip's rule, kept: a result with nothing to show takes the tile down at once with a hide request

@@ -50,7 +50,9 @@ Two layouts and a region of view (work-order items B5 and L17). The stage
 draws for one of the bridge's fixed layouts, the one its client names: the
 strip, as above, or the box panel, for which each result becomes panel
 boxes (``boxes.camera_boxes`` through the run's ``Alignment``) drawn by
-``box_render.draw_boxes`` and sent as the panel's 512 x 512 RGBA image.
+``box_render.draw_boxes`` and sent as the panel's 512 x 512 RGBA image; with
+``box_look="neon"``, which step LIVE alone asks for (work-order item L35), they
+are the same boxes in the app's look (``box_neon``).
 Everything else, the deadline, the acknowledgements, the ledger, the end
 and the bridge-death path, is the same code for both. With a ``region``
 (``camera.region.Region``) the detector is given that rectangle of the
@@ -96,6 +98,7 @@ from ..runtime.manifest import PRESENCE_WATCHER as PINNED_WATCHER
 from ..runtime.scope import CAMERA_INPUT, CAMERA_LEFT, WHOLE_FRAME, RunScope, pinned_binary, view_value
 from ..sources import camera_helper
 from ..sources.camera_helper import LEFT_CAMERA, CameraHelperSource
+from . import box_neon
 from .box_render import draw_boxes
 from .boxes import BOX_REPORT_KEYS, Alignment, boxes_report, camera_boxes
 from .camera import MAX_DETECTIONS, ORIENTATIONS, camera_rows
@@ -108,6 +111,7 @@ __all__ = ("CAMERA_INPUT_REFUSAL", "MAX_REPORT_BYTES", "REPORT_KIND", "CameraHud
            "camera_display_input_permitted", "check_report", "named_in_window", "report_value", "window_verdict")
 
 REPORT_KIND = "camera_hud_stage"
+PLAIN, NEON = BOX_LOOKS = ("plain", "neon")  # How the panel's boxes are drawn: ``box_render``'s look, ``box_neon``'s.
 STATUSES = ("not_run", "completed", "stopped", "presence_ended", "presence_watch_lost", "cancelled", "error")
 WATCHER_JOIN_SECONDS = 5.0
 WATCHER_POLL_SECONDS = 0.02  # How often the watcher looks at the client between stops.
@@ -156,8 +160,8 @@ REPORT_BLOCKS = {
     **dict.fromkeys(gates.claims()),  # The gate claims, named by the gates alone.
     "validation_only": None, "bridge_mode": None, "images_saved": None, "pixels_in_report": None,
     "physical_display_observed": None, "fields_withheld": None,
-    "config": ("hud_config_id", "hud_config_sha256", "tile_px", "rows", "max_boxes", "threshold", "directions",
-               "orientation", "alignment", "max_fps", "max_frames", "seconds", "max_display_age_ms",
+    "config": ("hud_config_id", "hud_config_sha256", "tile_px", "rows", "max_boxes", "box_look", "threshold",
+               "directions", "orientation", "alignment", "max_fps", "max_frames", "seconds", "max_display_age_ms",
                "keepalive_seconds", "update_bytes"),
     # The region of view the detector was given (item L17): fractions of the native frame, the quarter turn, and
     # where that lay in the first frame. ``prepared`` says whether the frame went through ``region.prepare``.
@@ -838,7 +842,9 @@ class CameraHudStage:
     camera boxes onto the panel: required for the box panel, where the
     neutral alignment is a value like any other, and refused for the strip,
     whose rows take none. On the panel ``directions`` and ``orientation``
-    are not used. ``on_frame``, when given, is called with every frame the
+    are not used. ``box_look`` is how the panel's boxes are drawn, one of
+    ``BOX_LOOKS``; the strip has no boxes and takes the default alone.
+    ``on_frame``, when given, is called with every frame the
     pipeline is about to process, before its conversion. ``convert`` is the
     conversion of a frame that is not seen through a region; with a region
     (and always on the panel, whose boxes need the frame's ``Mapping``) the
@@ -884,7 +890,7 @@ class CameraHudStage:
 
     def __init__(self, source, detector, client, *, threshold=POC_THRESHOLD, directions=True, orientation="identity",
                  max_fps=5, max_frames=0, seconds=None, config=HUD_CONFIG, convert=to_bgr, target_label=None,
-                 signalled=None, region=None, alignment=None, on_frame=None, watch=None):
+                 signalled=None, region=None, alignment=None, on_frame=None, watch=None, box_look=PLAIN):
         if not isinstance(source, CameraHelperSource):
             raise ValueError("camera_hud_requires_camera_helper_source")
         if watch is not None and not watch_unused(watch):  # That exact type, unused, with the default waits.
@@ -900,6 +906,9 @@ class CameraHudStage:
             raise ValueError("camera_hud_region_invalid")
         if (not isinstance(alignment, Alignment)) if boxed else alignment is not None:
             raise ValueError("camera_hud_alignment_invalid")
+        if box_look not in (BOX_LOOKS if boxed else (PLAIN,)):
+            raise ValueError("camera_hud_box_look_invalid")
+        self._box_look = box_look
         # What the permission sites compare with the scope record: set here, read through properties without setters.
         self._config, self._region, self._alignment = config, regions.Region() if region is None else region, alignment
         self._presence = watch  # The presence watch the stage holds, or None: what ``presence_watch`` answers from.
@@ -997,6 +1006,11 @@ class CameraHudStage:
         return isinstance(self._config, BoxPanelConfig)
 
     @property
+    def box_look(self):
+        """How the panel's boxes are drawn, one of ``BOX_LOOKS``: what the report states is what every frame used."""
+        return self._box_look
+
+    @property
     def prepares(self):
         """Whether frames go through ``region.prepare``: always on the panel, and on the strip unless it sees the
         whole frame unturned (which is converted as it always was). Derived from the layout and the region the
@@ -1031,6 +1045,10 @@ class CameraHudStage:
             self._geometry_constant = False
         return image
 
+    def _draw_boxes(self, boxes):
+        """The panel's image of ``boxes``, in the run's look."""
+        return (box_neon.draw_neon_boxes if self.box_look == NEON else draw_boxes)(boxes, self.config)
+
     def _tile(self, bgr, result):
         """The pipeline's annotator: rows or panel boxes from the detector's result, then the image drawn from
         them alone. No pixel of ``bgr`` reaches the image: the strip's and the panel's renderers take none."""
@@ -1048,7 +1066,7 @@ class CameraHudStage:
             selection = camera_boxes(valid, mapping, self.config, threshold=self.threshold,
                                      alignment=self.alignment)
             at_selected = timer()
-            image = draw_boxes(plain_names(selection.boxes), self.config)
+            image = self._draw_boxes(plain_names(selection.boxes))
             labels = tuple(dict.fromkeys(selection.labels))
         else:
             shape = bgr.shape if mapping is None else (mapping.space[1], mapping.space[0])
@@ -1118,8 +1136,10 @@ class CameraHudStage:
         started = time.monotonic()
         image, mapping = first_use.prime([self.region] if self.prepares else None)  # Shared with ``recognize``.
         if self.boxed:
-            drawn = draw_boxes(camera_boxes([], mapping, self.config, threshold=self.threshold,
-                                            alignment=self.alignment).boxes, self.config)
+            if self.box_look == NEON:
+                box_neon.prepare()  # Its letters are worked out once, not at the first box with a name.
+            drawn = self._draw_boxes(camera_boxes([], mapping, self.config, threshold=self.threshold,
+                                                  alignment=self.alignment).boxes)
         else:
             shape = image.shape if mapping is None else (mapping.space[1], mapping.space[0])
             drawn = draw_tile(camera_rows([], shape, self.config, threshold=self.threshold,
@@ -1692,6 +1712,7 @@ class CameraHudStage:
                        "tile_px": [self.config.width_px, self.config.height_px],
                        "rows": None if self.boxed else self.config.rows,
                        "max_boxes": self.config.max_boxes if self.boxed else None,
+                       "box_look": self.box_look if self.boxed else None,
                        "threshold": self.threshold, "directions": None if self.boxed else self.directions,
                        "orientation": None if self.boxed else self.orientation,
                        "alignment": self.config_alignment(),

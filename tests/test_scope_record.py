@@ -1261,6 +1261,7 @@ class CameraSiteTests(ScopeCase):
                 (panel_client, {"config": PANEL}, "camera_hud_alignment_invalid"),
                 (panel_client, {"config": PANEL, "alignment": dict(NEUTRAL)}, "camera_hud_alignment_invalid"),
                 (strip_client, {"alignment": Alignment()}, "camera_hud_alignment_invalid"),
+                (strip_client, {"box_look": "neon"}, "camera_hud_box_look_invalid"),  # The strip has no boxes.
                 (strip_client, {"region": CENTRE}, "camera_hud_region_invalid")):
             with self.subTest(options=sorted(options), reason=reason), self.assertRaisesRegex(ValueError, reason):
                 self.stage(client, seconds=5, **options)
