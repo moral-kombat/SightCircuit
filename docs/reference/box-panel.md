@@ -252,7 +252,7 @@ differs:
 
 | Part | In the app's look |
 | --- | --- |
-| A line | two pixels of the window's cyan, (42, 240, 255), in a dark blue casing, (6, 38, 56), one pixel on either hand; contrast 11.2:1. It has this width all the way round |
+| A line | two pixels of the window's cyan, (42, 240, 255), in a dark blue casing, (6, 38, 56), one pixel on either hand; contrast 11.2:1. It has this width along every side |
 | Upper right and lower left corner | cut off at 45 degrees, as the window's panel and buttons are: 12 pixels, or a seventh of a small box's shorter side, and nothing under 3. The light gathers there: the slanted piece is a pixel wider than the sides, with a pale thread in its middle, and its light fades along both sides within 24 pixels |
 | Upper left and lower right corner | square and plain; so is every corner of a tiny box, and one beside an open side, which runs out to the panel's edge |
 | Boxes that overlap | the smaller one stands in front: its frame stays whole and cyan, and the larger one's line is magenta, (255, 116, 223) in a dark violet casing, contrast 7.4:1, where it runs through it. So each frame can be followed around, and a magenta line inside a frame is not its own. A box inside another, clear of its edge and corners, crosses nothing, and all stays cyan. Of two as large the more confident is in front. The plain look puts the more confident box on top; here the sizes decide, because the confidence changes from one result to the next and the colours would change with it. Two boxes of nearly the same size can still change places |
@@ -262,8 +262,8 @@ differs:
 | Colours | the window's cyan and magenta. Nothing drawn is greener than it is blue, and nothing is red or amber: a green view can then only be the fault at which the wearer stops at once, and red and amber stay Stop's and the warnings' |
 
 It covers about as much of the panel as the plain look (5.7 % against 6.5 %
-in the made-up room it was designed in, five boxes) and takes about three
-times as long to draw (1.4 ms against 0.4 ms for five boxes, three of them
+in the made-up room it was designed in, five boxes) and takes three to
+four times as long to draw (1.4 ms against 0.4 ms for five boxes, three of them
 overlapping, in a cloud container). A
 letter is worked out once, in whole numbers: each pixel is looked at in 25
 places, and what is counted there mixes its colour, so the picture is the same

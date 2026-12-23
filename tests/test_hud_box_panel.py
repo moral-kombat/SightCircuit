@@ -600,6 +600,12 @@ class BoxPanelLayoutTests(unittest.TestCase):
 
 @unittest.skipUnless(DRAWING, "NumPy is required for the box panel's pixels")
 class BoxPanelRendererTests(unittest.TestCase):
+    def test_a_later_name_never_lies_over_an_earlier_one(self):
+        boxes = PanelBox("bottle", 0.9, (0, 24, 60, 120)), PanelBox("bed", 0.8, (0, 0, W, H))  # No other place for the bed's.
+        (x0, y0, x1, y1), later = (box.plate for box in layout(boxes, CONFIG))
+        self.assertTrue(touch((x0, y0, x1, y1), later))
+        self.assertTrue((draw_boxes(boxes, CONFIG)[y0:y1, x0:x1] == draw_boxes(boxes[:1], CONFIG)[y0:y1, x0:x1]).all())
+
     def test_reference_scenes_are_pinned_and_deterministic(self):
         for name, boxes in SCENES.items():
             with self.subTest(scene=name):

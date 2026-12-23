@@ -455,7 +455,8 @@ class PageTests(Pages):
 
     def test_home_asks_one_question_and_names_nothing_a_wearer_does_not_know(self):
         window = self.app_window()
-        self.assertEqual(self.texts(window), ["SIGHTCIRCUIT", words.TAGLINE, words.HOME_QUESTION, "", "", words.HOME_HINT])
+        self.assertEqual(self.texts(window), ["SIGHTCIRCUIT", "Neon boxes name things it knows, like a bottle, a chair or a tv",
+                                              words.HOME_QUESTION, "", "", words.HOME_HINT])
         self.assertEqual((window.strip.name, window.strip.words()), ("", ("CHARGER ON", "97 %")))
         self.assertEqual({key: window.buttons[key].text() for key in self.offered()},
                          {"Colour, stable": "Yes, it looks normal", "Something else": "No"})

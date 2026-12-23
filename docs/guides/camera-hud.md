@@ -1432,7 +1432,8 @@ passthrough watch afterwards. What differs:
   are drawn in the app window's look
   ([reference](../reference/box-panel.md#the-apps-look)): cyan frames, the
   names in capitals, and magenta where a line runs through a smaller box.
-  L-D4 and L-D5 draw them green, with small letters.
+  L-D4 and L-D5 draw them green, with small letters, as `LIVE` did in builds
+  before item L35 (#204).
 
 The helper and the presence watcher must have been rebuilt on the Frame from
 this checkout first ([the operator's rebuild](#the-operators-rebuild); camera
@@ -2314,9 +2315,11 @@ passthrough picture itself. What the run shows does not count: the boxes,
 whose outlines are green in every step but `LIVE`, and at L-D2 the canary's
 picture, which covers the middle of the view. If an answer is about those
 only, the Frame manager says so, asks the question again in the same words
-and records the answer to that. After step `LIVE` the third question is asked
-without its brackets: nothing the app draws is green, so any green over the
-room counts. The fourth is asked only after L-D2, B4, L-D4
+and records the answer to that. After a run of step `LIVE` whose report says
+`neon` in `config.box_look` the third question is asked without its brackets:
+nothing the app draws is green, so any green over the room counts. (A build
+from before item L35 has no such field and draws the boxes of `LIVE` green
+too: there the brackets stay.) The fourth is asked only after L-D2, B4, L-D4
 and L-D5 (the steps with a camera run); after L-D3 its field stays null. Its
 answer is recorded, not acted on (the light is expected lit
 only while the camera reader is active, and a wearer may not be able to see

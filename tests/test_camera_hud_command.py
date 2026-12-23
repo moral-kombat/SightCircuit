@@ -2171,6 +2171,19 @@ class FixedHudCommandTests(DeviceModeCase):
         self.assert_refused(refused, "fixed_hud_output_not_approved", "scope_step_mismatch", camera_hud.CAMERA_BLOCKS)
         self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])  # Only the run that ran spent its record.
 
+    def test_from_the_command_line_live_is_drawn_in_the_apps_look_and_another_step_plain(self):
+        from sightcircuit.hud.contract import BOX_PANEL_CONFIG as PANEL
+        neutral = {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0}
+        for step, look in (("LIVE", "neon"), ("L-D4", "plain")):
+            path, _ = self.staged(step, hud_config=PANEL, alignment=neutral, presence_watch=True)
+            with mock.patch.dict(os.environ, self.runtime_env), \
+                    mock.patch.object(camera_hud, "create_detector", return_value=camera_hud.ValidationDetector()):
+                code, report, _ = run_main(["--camera", "--allow-camera-input", "--allow-hud-output", "--manifest", self.path,
+                                            "--seconds", "1", "--step", step, "--scope-record", path, "--layout",
+                                            PANEL.layout_id, "--alignment", "1,1,0,0,0", "--report", self.out / f"{step}.json"],
+                                           Terminal())
+            self.assertEqual((code, report["status"], report["config"]["box_look"]), (0, "completed", look))
+
     def test_a_headset_removal_ends_the_camera_run_with_the_tile_down_and_exit_zero(self):
         path, _ = self.staged("L-D4")
         report = self.camera(self.camera_scope(path), client_env=self.env, directions=False, orientation="identity",
