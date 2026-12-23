@@ -20,28 +20,29 @@ not listed gets ``UNKNOWN``. ``tests/test_app_window.py`` checks that every
 refusal of the scope record, and every named end of a camera run, has its own.
 """
 from dataclasses import dataclass
+import re
 
 from ..camera import guide as guidance
 from ..labels import canonical
 from . import display_guide as flows
 
 APP_NAME = "SIGHTCIRCUIT"
-TAGLINE = "Boxes and names around things it knows, like a bottle, a chair or a tv"
+TAGLINE = "Green boxes name things it knows, like a bottle, a chair or a tv"  # Green: ``contract``'s ``outline_rgb``.
 HOME_QUESTION = "Does the room look normal: in colour and steady?"
-HOME_HINT = "You can stop whenever you like. No pictures are saved."
+# The wearer's two stops, said where there is time to read them. SteamVR says that the headset is off 5 to 8 s after it
+# comes off (``display_guide.REMOVAL_SIGNAL_MS``): a short lift is no stop.
+HOME_HINT = "To stop, press Stop or take the headset off for ten seconds. No pictures are saved."
 # The headings are drawn from the project's own letters (``app_look``): capitals, digits, space and hyphen.
 TITLE_NOTICES = ("THE CAMERA", "THE BOXES")
-TITLE_STARTING, TITLE_RUNNING, TITLE_STOPPING = "STARTING", "BOXES ON", "STOPPING"
 TITLE_PANEL, TITLE_WATCH, TITLE_BOXES_OFF, TITLE_CONFIRM = "ONE QUESTION", "LOOK AROUND", "BOXES OFF", "PLEASE CONFIRM"
 TITLE_DONE, TITLE_NOT_STARTED, TITLE_PROBLEM = "DONE", "NOT STARTED", "PROBLEM"
-TITLES = (APP_NAME, *TITLE_NOTICES, TITLE_STARTING, TITLE_RUNNING, TITLE_STOPPING, TITLE_PANEL, TITLE_WATCH,
-          TITLE_BOXES_OFF, TITLE_CONFIRM, TITLE_DONE, TITLE_NOT_STARTED, TITLE_PROBLEM)
+TITLES = (APP_NAME, *TITLE_NOTICES, TITLE_PANEL, TITLE_WATCH, TITLE_BOXES_OFF, TITLE_CONFIRM, TITLE_DONE,
+          TITLE_NOT_STARTED, TITLE_PROBLEM)
+# While the run is on, a page has no heading and one line under the dial: the owner asked for as little as possible then.
 STARTING = "Getting the camera and the display ready"
-# When Stop is urgent stands where it is needed. The boxes themselves are green (``contract``'s ``outline_rgb``).
-RUNNING = ("Look around. Press Stop whenever you like, and at once if your view of the room changes: green, grey, black "
-           "or frozen. Green boxes are normal.")
-# SteamVR says so 5 to 8 s after the headset comes off (``display_guide.REMOVAL_SIGNAL_MS``): a short lift is no stop.
-RUNNING_LIMIT = "It stops by itself after {limit}, or when the headset has been off for about ten seconds."
+# The line on when Stop is urgent stands where it is needed. It says "the room": the boxes themselves are green.
+RUNNING = "Press Stop at once if the room turns green, grey or black, or freezes."
+RUNNING_LEGEND = "BOXES ON"  # In the dial, over the time: what it counts.
 STOPPING = "Taking the boxes down. Please wait"
 BLANK = "\u00a0"  # A line with nothing on it that keeps its room, so that what stands above it stays where it is.
 PANEL = "The app could not confirm that the boxes are gone. Are they gone from your view?"
@@ -69,22 +70,49 @@ def clock_words(seconds):
     return f"{minutes}:{rest:02d}"
 
 
-def headset_line(reading):
-    """Home's line on the headset, from ``runtime.headset.read``, and whether it asks for something first: only what
-    could be read, what to do about it before the rest."""
-    if not isinstance(reading, dict):
-        return "", False
-    first, rest = [], []
+def do_first(reading, between=" "):
+    """What a reading of the headset (``runtime.headset.read``) asks the wearer to do before a start, or nothing."""
+    reading = reading if isinstance(reading, dict) else {}
+    first = []
     if reading.get("throttled") is True:
         first.append("The headset is hot: rest it off your head first.")
     if reading.get("charger_online") is False:
         first.append("No charger: plug it in first.")
-    elif reading.get("charger_online") is True:
-        rest.append("Charger connected.")
+    return between.join(first)
+
+
+def halves(text, before=0):
+    """``text`` in two parts for two columns, cut after a sentence, as even as they come out when ``before``
+    characters stand above the first. No word is lost: the two parts with the room between them are the text."""
+    cuts = [match.end() for match in re.finditer(r"[.!?]\s+", text)]
+    if not cuts:
+        return text, ""
+    cut = min(cuts, key=lambda at: abs(before + at - (before + len(text)) / 2))
+    return text[:cut].rstrip(), text[cut:]
+
+
+LOW_BATTERY = 20  # Percent.
+
+
+def strip_items(reading, run_number=None, warnings_only=False):
+    """``(items, battery)`` for the strip along the top: ``items`` are ``(words, warn)``, only what is known;
+    ``battery`` is its charge from 0 to 1 for the sign beside its number, or None. ``warnings_only``, while a run is
+    on: what is as it should be is left out, and there is no sign."""
+    reading, items = reading if isinstance(reading, dict) else {}, []
+    if run_number is not None and run_number[1] > 1:
+        items.append((f"RUN {run_number[0]} OF {run_number[1]}", False))
+    if reading.get("throttled") is True:
+        items.append(("HEADSET HOT", True))
+    if reading.get("charger_online") in (True, False):
+        items.append(("CHARGER ON", False) if reading["charger_online"] else ("NO CHARGER", True))
     battery = reading.get("battery_pct")
-    if type(battery) in (int, float):
-        rest.append(f"Battery {round(battery)} %.")
-    return " ".join(first + rest), bool(first)
+    if type(battery) in (int, float) and 0 <= battery <= 100:  # What is no charge is not known; NaN is none.
+        items.append((f"{'BATTERY ' if warnings_only else ''}{round(battery)} %", battery < LOW_BATTERY))
+    else:
+        battery = None
+    if warnings_only:
+        return tuple(item for item in items if item[1]), None
+    return tuple(items), None if battery is None else round(battery / 100, 3)
 
 
 def names_seen(report):
@@ -183,8 +211,8 @@ def cause_of(report):
 
 @dataclass(frozen=True)
 class Ending:
-    """The last page's words. ``planned``: the run did what it was started for, its boxes are confirmed gone and the
-    wearer reported no change, so another start makes sense."""
+    """The last page's words. ``happened`` has a line for each thing there is to say. ``planned``: the run did what it
+    was started for, its boxes are confirmed gone and the wearer reported no change, so another start makes sense."""
     title: str
     happened: str
     advice: str
@@ -224,7 +252,7 @@ def ending(report, seconds=None):
             return Ending(TITLE_NOT_STARTED, "The app was told to close, so nothing was started.", OPEN_AGAIN, code, False)
         happened, advice = problem(cause_of(report))
         said = "nothing was started" in happened
-        return Ending(TITLE_NOT_STARTED, happened if said else f"{happened} Nothing was started.", advice, code, False)
+        return Ending(TITLE_NOT_STARTED, happened if said else f"{happened}\nNothing was started.", advice, code, False)
     window = report.get("window") if isinstance(report.get("window"), dict) else {}
     watch = window.get("watch") if isinstance(window.get("watch"), dict) else {}
     shown = window.get("first_presented_ns", True) is not None
@@ -262,7 +290,7 @@ def ending(report, seconds=None):
     if watch.get("answer") == guidance.PASSTHROUGH_CHANGED:
         parts.append(CHANGED)
         title, advice, planned = TITLE_PROBLEM, CHANGED_ADVICE, False
-    return Ending(title, " ".join(parts), advice, code, planned)
+    return Ending(title, "\n".join(parts), advice, code, planned)
 
 
 # Why the last page offers no further start, by name (``runtime.headset.again_refusal`` and the command's runs), as the
@@ -286,7 +314,7 @@ RESTING = ("headset_throttled", "charger_off")
 def start_words(refusal, reading):
     """Why Start is held on the last page before it (``Config.ready``), for its line."""
     if refusal in RESTING:
-        return headset_line(reading)[0]  # What Home says of it: what to do first.
+        return do_first(reading)  # As Home says it.
     return {"steamvr_restarted": AGAIN_REFUSED["steamvr_restarted"],
             "steamvr_not_read": "The app could not check SteamVR. Tell the Frame manager."}.get(refusal, " ".join(UNKNOWN))
 

@@ -172,6 +172,7 @@ class Config:
     after: object = None  # Takes the final report as soon as it is made; False when it could not be saved.
     again: object = None  # ``again(reading, whole)``: why no further start can follow, by name; None when one can.
     ready: object = None  # ``ready(reading)``: why this run may not start now, by name; None when it may.
+    run_number: object = None  # ``(this run, all runs)`` that the app window may make.
 
 
 def result_text(report):
@@ -198,7 +199,7 @@ def result_text(report):
 def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=None, view=None):
     """The window for ``config``. ``worker_factory(spec, on_event)`` makes the run's process handle.
 
-    ``view(Window, PointerButton, label)``, when given, returns the class to build in place of ``Window``: a
+    ``view(Window, PointerButton)``, when given, returns the class to build in place of ``Window``: a
     subclass with its own pages (``arrange``, ``style_sheet``, ``show_phase``, ``show_running``,
     ``show_stopping``, ``new_button``, the ``text_`` words). What a run is, how it is stopped, watched and reported
     stays here, in one copy, whatever the window looks like.
@@ -532,10 +533,12 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 left = max(left, config.guard_seconds - (now - self.hold_released_ns) / 1e9)
             ready = left <= 0 and (not held or self.hold_released_ns is not None) and self.notice_read
             line = guidance.start_line(max(0, left), held=held, released=self.hold_released_ns is not None)
-            self.show_start(line if self.notice_read else f"{TEXT_SCROLL}. {line}", ready)
+            waits = not self.notice_read or (held and self.hold_released_ns is None)
+            self.show_start(line if self.notice_read else f"{TEXT_SCROLL}. {line}", ready, None if waits else left)
 
-        def show_start(self, line, ready):
-            """The last notice page's line about Start, and whether Start can be pressed."""
+        def show_start(self, line, ready, left):
+            """The last notice page's line about Start, whether Start can be pressed, and the seconds until then, or
+            None while it waits for something else than time."""
             self.line.setText(line)
             self.buttons[TEXT_START].setEnabled(ready)
 
@@ -945,7 +948,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 return
             super().closeEvent(event)
 
-    return (Window if view is None else view(Window, PointerButton, label))()
+    return (Window if view is None else view(Window, PointerButton))()
 
 
 @contextlib.contextmanager

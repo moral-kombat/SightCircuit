@@ -2,13 +2,17 @@
 
 Between two starts in one app window no Frame manager takes the readings the
 session's rules ask for (``docs/live-capture.md``, "The running program", rules
-4 and 6), so the app takes them itself. Reading only, from ``/proc`` and
-``/sys``: no SteamVR call, no camera, no service. A value that cannot be read
-is ``None`` and is never taken for a good one where a rule needs it
-(``again_refusal``). Nothing here is camera data, and none of it proves that a
-view is normal: the wearer answers that.
+4 and 6), so the app takes them itself. During a run it reads them too, every
+15 seconds, for the window's warnings alone (item L34). Reading only, from
+``/proc`` and ``/sys``: no SteamVR call, no camera, no service. A value that
+cannot be read is ``None`` and is never taken for a good one where a rule
+needs it (``again_refusal``). Nothing here is camera data, and none of it
+proves that a view is normal: the wearer answers that.
 """
 import os
+import queue
+import threading
+import time
 
 from . import sensors
 
@@ -17,6 +21,7 @@ from . import sensors
 PROCESSES = {"compositor": "vrcompositor", "server": "vrserver", "tracking": "XRService"}
 MUST_STAY = ("compositor", "server")
 READING_KEYS = ("processes", "charger_online", "battery_pct", "throttled", "cpu_temp_max")
+READ_SECONDS = 1.0  # How long a page waits for a reading, where it waits at all; a usual one takes milliseconds.
 
 
 def processes(root="/"):
@@ -56,6 +61,50 @@ def read(root="/", sampler=None):
             "charger_online": {"1": True, "0": False}.get(row.get("charger_online")),
             "battery_pct": row.get("bat_pct"), "throttled": any(cooling) if cooling else None,
             "cpu_temp_max": row.get("cpu_temp_max")}
+
+
+class Reader:
+    """``read`` on a thread of its own, one reading at a time. A file under ``/sys`` can hang on its driver: that is to
+    cost the reading and nothing else, and a window that waited for it would keep Stop waiting too."""
+
+    def __init__(self, read):
+        self.read, self.readings, self.under_way = read, queue.SimpleQueue(), False
+
+    def begin(self):
+        """Start a reading unless one is still under way; ``arrived`` gives it."""
+        if not self.under_way:
+            self.under_way = True
+            try:
+                threading.Thread(target=self._take, name="headset-reading", daemon=True).start()
+            except RuntimeError:  # No thread to be had.
+                self.readings.put(None)
+
+    def _take(self):
+        try:
+            reading = self.read()
+        except Exception:  # A reading is never worth a window.
+            reading = None
+        self.readings.put(reading)
+
+    def arrived(self, wait=0.0):
+        """``(True, the reading under way)`` once it is there, waiting ``wait`` seconds at most; else ``(False, None)``.
+        """
+        if not self.under_way:
+            return False, None
+        try:
+            reading = self.readings.get(timeout=wait) if wait > 0 else self.readings.get_nowait()
+        except queue.Empty:
+            return False, None
+        self.under_way = False
+        return True, reading
+
+    def now(self, wait=READ_SECONDS):
+        """A reading begun now, or ``None`` when it is not there after ``wait`` seconds."""
+        until = time.monotonic() + wait
+        if self.under_way and not self.arrived(wait)[0]:
+            return None  # An earlier one still hangs.
+        self.begin()
+        return self.arrived(max(0.001, until - time.monotonic()))[1]
 
 
 def running(reading, name):

@@ -7,12 +7,15 @@ copy with the test procedures' windows. What is the app's own is its pages:
 
 1. **Home.** The app's name, and one question: does the room look normal? Yes
    goes on, No ends with nothing launched (the starting state, as in every
-   window). Below it, what could be read of the charger and the battery.
+   window). Below it, what to do first when the headset is hot or its charger
+   is off; what else could be read of them stands in the strip at the top.
 2. **The two pages before Start.** The approved notices in full and word for
    word, each on its page, read to its end before the page can be left; the
    last with what will happen and the run's bounds. Start starts this one run.
-3. **Running.** How long the boxes have been on, and Stop, the largest button.
-   Nothing derived from a camera frame reaches the window during a run.
+3. **Running.** As little as possible: how long the boxes have been on, when
+   to press Stop at once, and Stop, the largest button. No frame, no heading,
+   and a reading of the headset only while it is a warning. Nothing derived
+   from a camera frame reaches the window during a run.
 4. **After.** The look around (``--watch-seconds``), then what happened in
    plain words, the names the boxes showed, and Close; and **Start again** when
    the Frame manager staged a further approval.
@@ -49,8 +52,9 @@ ROLES = {**dict.fromkeys((base.TEXT_COLOUR_STABLE, base.TEXT_HEADSET_ON, base.TE
          base.TEXT_STOP: look.STOP}  # Every other button is ``look.OTHER``.
 # Where each button stands: one above the other in the upper place, side by side in the lower. A second press on the
 # same spot must never undo the first, so what a press leads to is chosen with its place: "Something changed" and
-# "Yes, it changed" share the lower one, with "No, it is the same" above; and the question whether the boxes are gone
-# keeps its two answers out of the middle of Stop's place, "No, I still see them" over "Something changed".
+# "Yes, it changed" share the lower one, with "No, it is the same" above; the question whether the boxes are gone
+# keeps its two answers out of the middle of Stop's place, "No, I still see them" over "Something changed"; and Start
+# stands so low on its page (``size_page``) that its middle is below Stop.
 UPPER = (base.TEXT_COLOUR_STABLE, base.TEXT_STOP, base.TEXT_HEADSET_ON, base.TEXT_UNCHANGED, base.TEXT_NOT_CHANGED,
          TEXT_AGAIN)
 LOWER = (base.TEXT_SOMETHING_ELSE, base.TEXT_CANCEL, base.TEXT_NEXT, base.TEXT_START, base.TEXT_HEADSET_OFF,
@@ -58,9 +62,13 @@ LOWER = (base.TEXT_SOMETHING_ELSE, base.TEXT_CANCEL, base.TEXT_NEXT, base.TEXT_S
 PANEL_GUARD = 2.5  # That question comes up where Stop was just pressed: its answers stay dead this much longer, and
                    # until no press has come for as long.
 LOOK_SECONDS = 5.0  # How often Home, and the last page while it waits for it, look at the charger and the heat again.
+RUN_LOOK_SECONDS = 15.0  # The same during a run, for the strip alone, and never waited for.
+MOTION_MS = 16  # From one step of a movement to the next.
+FULL = 0.99  # As full as a button gets before it can be pressed.
+COLUMNS_FROM = 0.86  # A notice stands in two columns where their type is at least this much of one column's.
 
 
-def view(Window, PointerButton, label):
+def view(Window, PointerButton):
     """The app's class for ``display_window.create_window``."""
     from PySide6 import QtCore, QtGui, QtWidgets
     shapes = look.shapes(QtCore, QtGui, QtWidgets, PointerButton)
@@ -75,50 +83,80 @@ def view(Window, PointerButton, label):
             return widget
 
         def arrange(self):
+            """A strip of readings; the panel with its dial and texts; the buttons; one small line. Each keeps its
+            place from page to page: a notice page alone gives the panel more room, and while the run is on, the dial
+            stands in the middle over the page's one line."""
             self.setWindowTitle("SightCircuit")
             # Called while the window is being made, before its first page: the app's own state starts here.
             self.again = False  # Start again was pressed: the caller opens the next run.
             self.ending = self.saved = self.again_asked_ns = None
             self.again_name = "no_further_approval"  # Why Start again is not offered; None when it is.
-            self.boxes_off_ns = None
-            self.reading_after = None
-            self.title = shapes.Heading(look.HEADING)
-            self.count = shapes.Heading(look.CLOCK)
-            self.line.setObjectName("line")
-            self.tagline = label("", "tagline")
-            self.plan = label("", "plan", align=QtCore.Qt.AlignmentFlag.AlignLeft)
-            self.hint = label("", "hint")
+            self.boxes_off_ns = self.reading_after = self.reading_now = self.fitted = None
+            self.turned_ns, self.waits_left = self.clock(), None
+            self.reader = None if self.config.read_headset is None else headset.Reader(self.config.read_headset)
+            self.motion = QtCore.QTimer(self)  # Runs only while a page's parts arrive or a button fills.
+            self.motion.setInterval(MOTION_MS)
+            self.motion.timeout.connect(self.animate)
+            self.strip, self.panel, self.count = shapes.Strip(), shapes.Panel(), shapes.Dial()
+            self.title = shapes.Heading()
+            # The texts are the look's own, in place of the shared window's labels, under the same names.
+            self.big = shapes.Prose("big", pitch=look.PITCH_QUESTION)
+            self.body, self.line, self.tagline = shapes.Prose("body"), shapes.Prose("line"), shapes.Prose("tagline")
+            self.plan, self.notice_label, self.notice_more = (shapes.Prose(name) for name in ("plan", "small", "small"))
+            self.hint = shapes.Prose("hint", align=QtCore.Qt.AlignmentFlag.AlignHCenter, pitch=1.19)
             self.buttons[TEXT_AGAIN] = self.new_button(TEXT_AGAIN)
-            page = QtWidgets.QWidget()  # What scrolls before Start: what will happen, then the notice.
-            self.notice_page = column = QtWidgets.QVBoxLayout(page)
-            self.notice_area.takeWidget()
-            for widget in (self.plan, self.notice_label):
-                column.addWidget(widget)
-            column.addStretch(1)
-            self.notice_area.setWidget(page)
+            page = QtWidgets.QWidget()  # A notice's two columns: what will happen and the notice, and its second half.
+            self.notice_page = columns = QtWidgets.QHBoxLayout(page)
+            self.notice_columns = []
+            for texts in ((self.plan, self.notice_label), (self.notice_more,)):
+                column = QtWidgets.QVBoxLayout()
+                columns.addLayout(column, 1)
+                self.notice_columns.append(column)
+                for widget in texts:
+                    column.addWidget(widget)
+                column.addStretch(1)
+            self.notice_area.setWidget(page)  # The shared window's own label goes with it.
             self.content = QtWidgets.QVBoxLayout(self)
-            self.content.addWidget(self.title)
-            self.content.addWidget(self.tagline)
-            self.content.addWidget(self.notice_area)
-            self.content.addStretch(2)
-            for widget in (self.count, self.big, self.body, self.questions):
-                self.content.addWidget(widget)
-            self.content.addStretch(3)
-            self.content.addWidget(self.line)
-            self.content.setStretchFactor(self.notice_area, 100)
+            self.content.addWidget(self.strip)
+            self.content.addWidget(self.panel, 1)
+            self.inside = QtWidgets.QHBoxLayout(self.panel)
+            self.inside.addStretch(0)
+            self.inside.addWidget(self.count)
+            self.texts = QtWidgets.QVBoxLayout()
+            self.inside.addLayout(self.texts, 1)
+            self.inside.addStretch(0)
+            self.texts.addStretch(1)
+            for widget in (self.title, self.tagline, self.notice_area, self.big, self.body, self.questions, self.line):
+                self.texts.addWidget(widget)
+            self.texts.addStretch(1)
+            self.texts.setStretchFactor(self.notice_area, 100)
             # As in the shared window: a row joins the page before its buttons join the row, so that each button is
             # given its parent, and with it its owner, as it is added.
-            upper, lower = QtWidgets.QVBoxLayout(), QtWidgets.QHBoxLayout()
-            self.content.addLayout(upper)
-            self.content.addLayout(lower)
+            self.deck = QtWidgets.QWidget()
+            self.content.addWidget(self.deck)
+            rows, upper, lower = QtWidgets.QVBoxLayout(self.deck), QtWidgets.QVBoxLayout(), QtWidgets.QHBoxLayout()
+            rows.setContentsMargins(0, 0, 0, 0)
+            rows.addStretch(1)
+            rows.addLayout(upper)
+            rows.addLayout(lower)
             for text in UPPER:
-                upper.addWidget(self.buttons[text])
+                if text == base.TEXT_STOP:  # As wide as the page.
+                    upper.addWidget(self.buttons[text])
+                else:
+                    upper.addWidget(self.buttons[text], 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+            lower.addStretch(1)
             for text in LOWER:
-                lower.addWidget(self.buttons[text], 3 if self.buttons[text].role == look.NEXT else 2)
+                lower.addWidget(self.buttons[text])
+            lower.addStretch(1)
+            self.rows_of_buttons = (rows, upper, lower)
             self.content.addWidget(self.hint)
             for text in (base.TEXT_PANEL_GONE, base.TEXT_PANEL_SHOWN):
                 self.buttons[text].installEventFilter(self)
             self.look_at_headset()
+
+        def arriving(self):
+            return (self.panel, self.count, self.title, self.tagline, self.big, self.body, self.plan, self.notice_label,
+                    self.notice_more)
 
         def style_sheet(self, unit):
             self.size_page(unit)
@@ -126,116 +164,252 @@ def view(Window, PointerButton, label):
 
         def resizeEvent(self, event):
             super().resizeEvent(event)
-            self.fit_notice()
+            self.fit_page()
 
-        def fit_notice(self):
-            """Give a notice page the largest type, from the body text's down to the smallest, at which nothing of it
-            has to be scrolled for. A page that is too long at the smallest scrolls, as in every window."""
-            if self.phase != base.PHASE_NOTICE:
-                return
-            unit = unit_for(self.width(), self.height())
-            self.layout().activate()
-            view = self.notice_area.viewport()
-            room = view.height()
-            if not self.line.isVisibleTo(self):  # The line about Start, or about scrolling, may still join the page.
-                room -= QtGui.QFontMetrics(self.line.font()).height() + self.content.spacing()
-            edges = self.notice_page.contentsMargins()
-            width = view.width() - edges.left() - edges.right()
-            wrap = int(QtCore.Qt.TextFlag.TextWordWrap) | int(QtCore.Qt.AlignmentFlag.AlignLeft)
-            shown = [widget for widget in (self.plan, self.notice_label) if widget.text()]
-            font = QtGui.QFont(self.notice_label.font())
-            for size in range(unit, look.small(unit, MIN_UNIT) - 1, -1):
-                font.setPixelSize(size)
-                metrics = QtGui.QFontMetrics(font)
-                high = sum(metrics.boundingRect(QtCore.QRect(0, 0, width, 1 << 20), wrap, widget.text()).height()
-                           for widget in shown)
-                if high + self.notice_page.spacing() * len(shown) <= room:
-                    break
-            for widget in shown:
-                widget.setStyleSheet(f"font-size: {size}px;")
+        def unit(self):
+            return unit_for(self.width(), self.height())
 
         def size_page(self, unit):
-            """The headings and the room around the page's parts; a notice page gives the most room to its notice."""
-            notice = self.phase == base.PHASE_NOTICE
-            self.title.set_unit(unit, look.HEADING_NOTICE if notice else look.HEADING)
-            self.count.set_unit(unit)
-            edge = round(unit * (0.8 if notice else 1.1))
-            self.content.setContentsMargins(edge, edge, edge, edge)
-            self.content.setSpacing(max(2, unit // 3))
-            self.notice_page.setContentsMargins(0, 0, edge // 2, 0)
-            self.notice_page.setSpacing(max(2, unit // 3))
+            """The shapes' sizes and the room around the page's parts. A notice page has no dial, no small line, a
+            smaller heading and a taller panel: its notice gets the room. While the run is on, the panel is bare."""
+            notice, bare = self.phase == base.PHASE_NOTICE, self.phase == base.PHASE_RUN
+            gap, edge = max(2, unit // 3), round(unit * 1.1)
+            for widget in (self.strip, self.panel, *self.buttons.values()):
+                widget.set_unit(unit)
+            self.count.set_unit(unit, look.DIAL_ALONE if bare else look.DIAL)
+            self.title.set_unit(unit, look.QUESTION if notice else look.HEADING)
+            for widget in (self.big, self.body, self.line, self.tagline, self.plan, self.notice_label, self.notice_more,
+                           self.hint):
+                widget.set_unit(unit)
+            self.count.setVisible(not notice)
+            self.hint.setVisible(not notice)
+            narrow = round(unit * 0.55)
+            self.content.setContentsMargins(edge, narrow, edge, narrow if notice else edge)
+            self.content.setSpacing(gap)
+            side, top = round(unit * (1.2 if notice else 1.7)), round(unit * (0.75 if notice else 1.1))
+            self.inside.setContentsMargins(side, top, side, top)
+            self.inside.setSpacing(round(unit * 1.6))
+            Align, Way = QtCore.Qt.AlignmentFlag, QtWidgets.QBoxLayout.Direction
+            self.panel.set_bare(bare)
+            self.inside.setDirection(Way.TopToBottom if bare else Way.LeftToRight)
+            for index, stretch in enumerate((1, 0, 0, 1) if bare else (0, 0, 1, 0)):
+                self.inside.setStretch(index, stretch)
+            self.inside.setAlignment(self.count, Align.AlignHCenter if bare else Align(0))
+            self.body.set_align(Align.AlignHCenter if bare else Align.AlignLeft)
+            self.texts.setSpacing(max(2, round(unit * (0.2 if notice else 0.45))))
+            self.notice_page.setContentsMargins(0, 0, 0, 0)
+            self.notice_page.setSpacing(round(unit * 1.5))
+            for column in self.notice_columns:  # Named, or they take the room between the columns for their own.
+                column.setSpacing(round(unit * 0.5))
+            for row in self.rows_of_buttons:
+                row.setSpacing(gap if row is not self.rows_of_buttons[2] else round(unit * 0.7))
+            # The buttons' room is the same on every page but a notice's, so that the panel stands still.
+            high = [round(unit * look.ROLE_HEIGHT[role]) for role in (look.GO, look.OTHER)]
+            self.deck.setMinimumHeight(0 if notice else sum(high) + gap)
 
-        def paintEvent(self, _event):
-            unit = unit_for(self.width(), self.height())
-            shapes.paint_ground(self, unit, self.title.geometry().bottom() + unit * 0.1)
+        @shapes.painted
+        def paintEvent(self, painter, _event):
+            shapes.paint_ground(painter, self.width(), self.height(), bare=self.phase == base.PHASE_RUN)
 
         def fit_texts(self):
-            super().fit_texts()
-            for widget in (self.tagline, self.plan, self.hint):
+            """A text takes room only while it says something; every text is as large as its page has room for."""
+            for widget in (self.title, self.tagline, self.plan, self.notice_more, self.big, self.body, self.line):
                 shown = bool(widget.text())
                 if widget.isVisibleTo(self) != shown:
                     widget.setVisible(shown)
+            self.fit_page()
+
+        def fit_page(self):
+            """Set the page's texts in the largest type at which all of them stand in the panel, and no larger than the
+            look's own sizes. What is too long at the smallest is scrolled for on a notice page, as in every window."""
+            notice = self.phase == base.PHASE_NOTICE
+            shown = ((self.plan, self.notice_label, self.notice_more) if notice else
+                     (self.tagline, self.big, self.body, self.line))
+            now = (self.width(), self.height(), self.panel.height(), self.fontInfo().pixelSize(), self.phase, self.title.text(),
+                   *(widget.text() for widget in (*shown, self.line)))
+            if now == self.fitted:
+                return
+            self.layout().activate()
+            self.inside.activate()
+            unit, usual = self.unit(), self.fontInfo().pixelSize()
+            smallest = min(usual, look.small(unit, MIN_UNIT))
+            if notice:
+                self.line.set_size(usual)
+                self.fit_notice(usual, smallest)
+            else:
+                edges, dial, gap = self.inside.contentsMargins(), self.count.sizeHint(), self.inside.spacing()
+                width = self.panel.width() - edges.left() - edges.right()
+                room = self.panel.height() - edges.top() - edges.bottom()
+                if self.phase == base.PHASE_RUN:
+                    room -= dial.height() + gap
+                else:
+                    width, room = width - dial.width() - gap, room - self.title.sizeHint().height()
+                texts = [(widget, look.QUESTION if widget is self.big else look.BODY) for widget in shown if widget.text()]
+                for size in range(usual, smallest - 1, -1):
+                    high = sum(math.ceil(widget.height_at(width, round(size * part))) for widget, part in texts)
+                    if high + self.texts.spacing() * len(texts) <= room:
+                        break
+                for widget, part in texts:
+                    widget.set_size(round(size * part))
+            self.layout().activate()
+            if notice:  # The area learns the new height at once, or the next tick would still ask for scrolling.
+                self.notice_page.activate()
+                QtCore.QCoreApplication.sendEvent(self.notice_area, QtCore.QEvent(QtCore.QEvent.Type.LayoutRequest))
+            self.fitted = (now[0], now[1], self.panel.height(), *now[3:])
+
+        def fit_notice(self, usual, smallest):
+            """The notice in two columns, or in one where that allows clearly larger type."""
+            plan, whole = self.plan.text(), self.notice_whole
+            view = self.notice_area.viewport()
+            room = view.height()
+            if not self.line.isVisibleTo(self):  # The line about Start, or about scrolling, may still join the page.
+                room -= math.ceil(self.line.height_at(view.width(), usual, base.TEXT_SCROLL)) + self.texts.spacing()
+            gap, below = self.notice_page.spacing(), self.notice_columns[0].spacing()
+
+            def high(column, width, size):
+                texts = [(widget, text) for widget, text in column if text]
+                return sum(math.ceil(widget.height_at(width, size, text)) for widget, text in texts) + below * (len(texts) - 1)
+
+            def largest(width, *columns):
+                return next((size for size in range(usual, smallest - 1, -1)
+                             if all(high(column, width, size) <= room for column in columns)), 0)
+            first, second = words.halves(whole, len(plan))
+            two = largest((view.width() - gap) / 2, ((self.plan, plan), (self.notice_label, first)),
+                          ((self.notice_more, second),))
+            one = largest(view.width(), ((self.plan, plan), (self.notice_label, whole)))
+            columns = bool(two) and two >= COLUMNS_FROM * one
+            self.notice_label.setText(first if columns else whole)
+            self.notice_more.setText(second if columns else "")
+            self.notice_more.setVisible(columns)
+            self.notice_page.setStretch(1, 1 if columns else 0)  # Or the empty column keeps half the page.
+            for widget in (self.plan, self.notice_label, self.notice_more):
+                widget.set_size((two if columns else one) or smallest)
 
         def read_headset(self):
-            try:
-                return None if self.config.read_headset is None else self.config.read_headset()
-            except Exception:  # A reading is never worth a window.
-                return None
+            """A reading of now. The page waits for it a moment, so never while a run is on (``tick_run``)."""
+            return None if self.reader is None else self.reader.now()
+
+        def note_reading(self, reading):
+            """The newest reading, for the strip; a reading changes nothing else here. While the run is on, the strip
+            is empty but for warnings, and the dial has their light."""
+            self.reading_now, self.noted_ns = reading, self.clock()
+            running = self.phase == base.PHASE_RUN
+            name = "" if running or self.phase == base.PHASE_STATE else words.APP_NAME  # Home has it large.
+            self.strip.set_items(name, *words.strip_items(reading, self.config.run_number, warnings_only=running),
+                                 large=running)
+            if running and self.first_presented_ns is not None and self.stop_ns is None:
+                self.light(self.run_mood(), turn=self.count.turn)
+            return reading
+
+        def run_mood(self):
+            return look.HEED if self.strip.items else look.QUIET
 
         def look_at_headset(self):
             """The reading before the run, and whether the run may start by it: taken as Home opens, again while Home
             or the page with Start is up, and once more as Start is pressed."""
-            self.looked_ns, self.reading_before = self.clock(), self.read_headset()
+            self.looked_ns, self.reading_before = self.clock(), self.note_reading(self.read_headset())
             ready = self.config.ready
             self.start_refusal = None if ready is None else ready(self.reading_before)
 
         def say_headset(self):
-            """Home's line: the charger and the battery, or what keeps the run from starting."""
+            """Home's line, and the light that goes with it: what to do before a start, or what keeps the run from
+            starting."""
             if self.start_refusal is None or self.start_refusal in words.RESTING:
-                self.say_line(*words.headset_line(self.reading_before))
+                self.say_line(words.do_first(self.reading_before, between="\n"), True)
             else:
                 self.say_line(words.start_words(self.start_refusal, self.reading_before), True)
+            self.light(look.HEED if self.line.text() else look.CALM, "look")
 
         def say_line(self, text, warning=False):
-            """The line above the buttons; a ``warning`` is lit and bold."""
+            """The panel's last line; a ``warning`` is lit and bold."""
             self.line.setText(text)
             if bool(self.line.property("warning")) != warning:
                 self.line.setProperty("warning", warning)
                 self.line.style().unpolish(self.line)
                 self.line.style().polish(self.line)
 
+        # ---- light and movement ------------------------------------------------------------------------------------
+        def light(self, mood, symbol=None, turn=None):
+            """The panel's light, and what its dial shows while it shows no time."""
+            colour = look.MOOD_COLOUR[mood]
+            for widget in (self.panel, self.title, self.count):
+                widget.set_colour(colour)
+            self.count.show_symbol(symbol)
+            self.count.set_turn(turn)
+
+        def turn_page(self):
+            """The page's parts arrive, from now on."""
+            self.turned_ns = self.clock()
+            self.animate()
+
+        def animate(self):
+            """What moves by the clock: a page's parts as they arrive, and the buttons that cannot be pressed yet, as
+            they fill. With nothing left to move the timer rests."""
+            part = (self.clock() - self.turned_ns) / 1e6 / look.ARRIVE_MS
+            for widget in self.arriving():
+                widget.arrive(look.eased(part))
+            filling = False
+            for text, widget in self.buttons.items():
+                if widget.isVisible():
+                    charge = 1.0 if widget.isEnabled() else min(FULL, self.charge(text))
+                    widget.set_charge(charge)
+                    filling = filling or 0 < charge < FULL
+            if part >= 1 and not filling:
+                self.motion.stop()
+            elif not self.motion.isActive():
+                self.motion.start()
+
+        def charge(self, text):
+            """How much of its wait a button that cannot be pressed yet has behind it, from 0: nothing while it waits for
+            the wearer or the Frame manager and not for time."""
+            if self.phase == base.PHASE_RUN and (self.stop_ns is not None or self.report_seen):
+                return 0.0  # Stop was pressed, or the run has ended: it does not come back.
+            if text == base.TEXT_START:
+                if self.waits_left is None or self.start_refusal is not None:
+                    return 0.0
+                return 1 - self.waits_left / max(0.001, self.config.start_dwell_seconds)
+            if text == base.TEXT_NEXT and not self.notice_read:  # The page is still to be scrolled to its end.
+                return 0.0
+            wait = self.config.close_dwell_seconds if self.phase == base.PHASE_RESULT else self.guard_seconds()
+            return (self.clock() - self.page_ns) / 1e9 / max(0.001, wait)
+
         # ---- the pages -----------------------------------------------------------------------------------------------
         def show_phase(self, phase):
-            for widget in (self.tagline, self.plan, self.hint):
+            for widget in (self.tagline, self.plan, self.notice_more):
                 widget.setText("")
             self.say_line("")
+            self.count.set_legend("")
+            self.count.set_length(0)
             super().show_phase(phase)  # What the page does; its words follow.
-            self.size_page(unit_for(self.width(), self.height()))
+            self.size_page(self.unit())
             if phase == base.PHASE_STATE:
                 self.say(words.APP_NAME, "", words.HOME_QUESTION, words.HOME_HINT)
                 self.tagline.setText(words.TAGLINE)
                 self.say_headset()
             elif phase == base.PHASE_RUN:
-                self.say(words.TITLE_STARTING, words.STARTING, "", self.limit())
+                self.say("", words.STARTING)
+                self.light(look.CALM, "look")
             elif phase == base.PHASE_PANEL:
                 self.say(words.TITLE_PANEL, words.PANEL_ADVICE, words.PANEL)
+                self.light(look.HEED, "ask")
             elif phase == base.PHASE_WATCH:
-                self.say(words.TITLE_WATCH, "", words.WATCH)
-                if self.watch_started_ns is None:  # After a presence end the count waits for the headset.
-                    if self.panel_gone is None:  # The panel question was not asked: the boxes are confirmed gone.
-                        self.say(words.TITLE_BOXES_OFF, words.WATCH_AFTER_PRESENCE_END)
-                    else:
-                        self.say(words.TITLE_WATCH, words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED)
+                self.count.set_length(self.config.watch_seconds)
+                self.show_watch()
             elif phase == base.PHASE_CONFIRM:
                 self.say(words.TITLE_CONFIRM, "", words.CONFIRM)
+                self.light(look.HEED, "ask")
             elif phase == base.PHASE_RESULT:
                 self.show_ending()
+            self.note_reading(self.reading_now)  # What the strip shows goes by the page.
             self.fit_texts()
             self.layout().invalidate()
+            self.turn_page()
 
         def say(self, title, body="", big="", hint=""):
+            """The page's words. The small line below keeps its room when it is empty, so that nothing moves: were it
+            to come or go, Stop would move, and a press that began just before would be lost."""
             self.title.setText(title)
-            for widget, text in ((self.body, body), (self.big, big), (self.hint, hint)):
+            for widget, text in ((self.body, body), (self.big, big), (self.hint, hint or words.BLANK)):
                 widget.setText(text)
 
         def show_notice(self):
@@ -243,29 +417,48 @@ def view(Window, PointerButton, label):
             index, count = self.notice_index, len(self.config.notices)
             self.title.setText(words.TITLE_NOTICES[index] if count == len(words.TITLE_NOTICES) else words.APP_NAME)
             plan = " ".join(flows.plan(self.config.flow, self.config.plan_seconds))
-            text = self.notice_label.text()
+            self.notice_whole, self.waits_left = self.notice_label.text(), None
             self.plan.setText("")
-            if f"\n\n{plan}\n\n" in text:  # What will happen comes first, in the larger type; every word stays.
+            if f"\n\n{plan}\n\n" in self.notice_whole:  # What will happen comes first, brighter; every word stays.
                 self.plan.setText(plan)
-                self.notice_label.setText(text.replace(f"\n\n{plan}\n\n", "\n\n"))
+                self.notice_whole = self.notice_whole.replace(f"\n\n{plan}\n\n", "\n\n")
+            self.hint.setText(words.BLANK)
+            self.light(look.CALM)
+            self.size_page(self.unit())
             self.fit_texts()
-            self.size_page(unit_for(self.width(), self.height()))
-            self.fit_notice()
-
-        def limit(self):
-            """The line under Stop. It is there from the run's first page on, and its room to the last: were it to come
-            or go, Stop would move, and a press that began just before would be lost."""
-            return words.RUNNING_LIMIT.format(limit=flows.limit_words(self.config.plan_seconds))
+            self.turn_page()
 
         def show_running(self):
             self.count.setText(words.clock_words(0))
-            self.say(words.TITLE_RUNNING, words.RUNNING, "", self.limit())
+            self.count.set_legend(words.RUNNING_LEGEND)
+            self.count.set_length(self.config.plan_seconds or 0)
+            self.say("", words.RUNNING)
+            self.light(self.run_mood(), turn=0.0)
             self.fit_texts()
+            self.animate()  # No turn of the page: what is on it changes, and nothing goes dark first.
 
         def show_stopping(self):
             self.boxes_off_ns = self.boxes_off_ns or self.clock()
-            self.say(words.TITLE_STOPPING, words.STOPPING, "", words.BLANK)
+            self.count.set_legend("")
+            self.say("", words.STOPPING)
+            self.light(look.QUIET, None if self.count.text() else "look", self.count.turn)
             self.fit_texts()
+            self.animate()
+
+        def show_watch(self):
+            """The look around. After a presence end its count waits for the headset. Where the wearer still sees the
+            boxes it is a page that needs them first, whatever else it asks."""
+            waits = self.watch_started_ns is None
+            if not waits:
+                self.say(words.TITLE_WATCH, "", words.WATCH)
+            elif self.panel_gone is None:  # The panel question was not asked: the boxes are confirmed gone.
+                self.say(words.TITLE_BOXES_OFF, words.WATCH_AFTER_PRESENCE_END)
+            else:
+                self.say(words.TITLE_WATCH, words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED)
+            self.light(*((look.QUIET, "idle") if waits else (look.CALM, "look")))
+            if self.panel_gone == flows.NO:
+                self.title.setText(words.TITLE_PROBLEM)
+                self.light(look.HEED, "heed")
 
         def show_ending(self):
             """The last page. The report is handed on at once (it is saved now, not when the window is closed)."""
@@ -281,10 +474,16 @@ def view(Window, PointerButton, label):
                 code += ", tracking_restarted"  # Such a run is not counted; the view is the wearer's to judge.
             self.say(ending.title, "\n".join(filter(None, (*named, " ".join(filter(None, (ending.advice, *again)))))),
                      ending.happened, f"For the Frame manager: {code}" if code else "")
+            self.light(*{words.TITLE_DONE: (look.CALM, "done", 1.0),
+                         words.TITLE_NOT_STARTED: (look.QUIET, "idle")}.get(ending.title, (look.HEED, "heed")))
 
         # ---- the clock -----------------------------------------------------------------------------------------------
         def guard_seconds(self):
             return super().guard_seconds() * (PANEL_GUARD if self.phase == base.PHASE_PANEL else 1)
+
+        def tick(self):
+            super().tick()
+            self.animate()
 
         def tick_once(self):
             super().tick_once()
@@ -311,11 +510,13 @@ def view(Window, PointerButton, label):
                 self.pressed_early()
             return False
 
-        def show_start(self, line, ready):
+        def show_start(self, line, ready, left):
+            self.waits_left = left
             if (self.clock() - self.looked_ns) / 1e9 >= LOOK_SECONDS:
                 self.look_at_headset()
             held = self.start_refusal is not None  # Then Start is dead, and the line says why.
             self.say_line(words.start_words(self.start_refusal, self.reading_before) if held else line, held)
+            self.light(look.HEED if held else look.CALM)
             self.buttons[base.TEXT_START].setEnabled(ready and not held)
 
         def boxes_on_seconds(self):
@@ -330,10 +531,21 @@ def view(Window, PointerButton, label):
         def tick_run(self, now):
             super().tick_run(now)
             if self.first_presented_ns is not None and self.stop_ns is None and not self.report_seen:
-                self.count.setText(words.clock_words((now - self.first_presented_ns) / 1e9))
+                on = int((now - self.first_presented_ns) / 1e9)  # The clock and its ring move together, once a second.
+                self.count.setText(words.clock_words(on))
+                self.count.set_turn(on / self.config.plan_seconds if self.config.plan_seconds else None)
+            if self.reader is not None:
+                if (now - self.noted_ns) / 1e9 >= RUN_LOOK_SECONDS:
+                    self.noted_ns = now
+                    self.reader.begin()
+                came, reading = self.reader.arrived()  # Not waited for: Stop would wait with it.
+                if came:
+                    self.note_reading(reading)
 
         def tick_watch(self, now, live):
             super().tick_watch(now, live)
+            counting = self.watch_started_ns is not None and bool(self.count.text())
+            self.count.set_turn(self.watch_left(now) / self.config.watch_seconds if counting else None)
             if self.panel_gone == flows.NO:  # What to do comes first; the question once it can be answered.
                 self.text_counting = words.WATCH_COUNTING_STILL_THERE
                 self.big.setText(words.WATCH if self.buttons[base.TEXT_UNCHANGED].isVisible()
@@ -344,7 +556,7 @@ def view(Window, PointerButton, label):
             if ((self.again_name is None or self.again_name in words.RESTING)
                     and (self.clock() - self.again_asked_ns) / 1e9 >= LOOK_SECONDS):
                 was = self.again_name  # What is offered is looked at by the readings alone; its record, at the press.
-                self.look_again(self.read_headset(), whole=was is not None)
+                self.look_again(self.note_reading(self.read_headset()), whole=was is not None)
                 if self.again_name != was:
                     self.show_ending()
             self.buttons[TEXT_AGAIN].setEnabled(left <= 0 and self.again_name is None)
@@ -382,10 +594,10 @@ def view(Window, PointerButton, label):
                 waiting = self.phase == base.PHASE_WATCH and self.watch_started_ns is None
                 super().pressed(text)
                 if waiting and self.phase == base.PHASE_WATCH:  # The headset is back on: the look around, as ever.
-                    self.say(words.TITLE_WATCH, "", words.WATCH)
+                    self.show_watch()
                     self.fit_texts()
             elif self.buttons[TEXT_AGAIN].isEnabled() and self.final is not None and self.again_name is None:
-                self.look_again(self.read_headset())  # Now, and the next record with it.
+                self.look_again(self.note_reading(self.read_headset()))  # Now, and the next record with it.
                 if self.again_name is None:
                     self.again = True
                     self.hide()
@@ -394,7 +606,7 @@ def view(Window, PointerButton, label):
 
         # ---- the report ----------------------------------------------------------------------------------------------
         def block(self, ended_by):
-            self.reading_after = self.read_headset() if self.started_ns is not None else None
+            self.reading_after = self.note_reading(self.read_headset()) if self.started_ns is not None else None
             return dict(super().block(ended_by), headset=headset.report_block(self.reading_before, self.reading_after))
 
     return AppWindow
@@ -412,7 +624,7 @@ def run_app(first, following=None, *, size=None, **options):
 
     One frame holds the pages of every run, so the window stays where the wearer put it.
     """
-    from PySide6 import QtWidgets
+    from PySide6 import QtCore, QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
     class Frame(QtWidgets.QWidget):
@@ -433,7 +645,8 @@ def run_app(first, following=None, *, size=None, **options):
             if old is not None:
                 old.timer.stop()
                 self.layout().removeWidget(old)
-                old.deleteLater()
+                old.deleteLater()  # And now: without ``exec`` Qt would leave it to the application's end.
+                app.sendPostedEvents(old, QtCore.QEvent.Type.DeferredDelete)
             page.show()
             self.setUpdatesEnabled(True)
 

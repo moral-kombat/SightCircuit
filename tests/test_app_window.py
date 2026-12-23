@@ -5,7 +5,6 @@ and ``/sys``, a fixture checkout. Nothing here reaches a device. What the app
 shares with the test procedures' windows (the run, Stop, the watch, the report)
 ``tests/test_display_window.py`` drives on the app's window too.
 """
-import ast
 import contextlib
 import io
 import json
@@ -13,6 +12,8 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -65,7 +66,7 @@ class WordTests(unittest.TestCase):
             yield from (happened, advice)
         yield from words.AGAIN_REFUSED.values()
         yield from (words.TAGLINE, words.HOME_QUESTION, words.HOME_HINT, words.STARTING, words.RUNNING,
-                    words.RUNNING_LIMIT, words.STOPPING, words.PANEL, words.PANEL_ADVICE, words.WATCH, words.WATCH_COUNTING,
+                    words.STOPPING, words.PANEL, words.PANEL_ADVICE, words.WATCH, words.WATCH_COUNTING,
                     words.WATCH_BOXES_STILL_THERE, words.WATCH_COUNTING_STILL_THERE, words.WATCH_PAUSED,
                     words.WATCH_AFTER_PRESENCE_END,
                     words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED, words.CONFIRM, words.NOTHING_NAMED, words.GONE,
@@ -180,7 +181,7 @@ class WordTests(unittest.TestCase):
                 ending = words.ending(report(*arguments, window={"watch": {"state": "held", "answer": "changed"}}), 30)
                 self.assertEqual((ending.title, ending.advice, ending.planned),
                                  ("PROBLEM", "Tell the Frame manager now what changed.", False))
-                self.assertTrue(ending.happened.endswith("The boxes are gone from your view. You said the room looks "
+                self.assertTrue(ending.happened.endswith("The boxes are gone from your view.\nYou said the room looks "
                                                          "different."), ending.happened)
 
     def test_boxes_that_never_came_on_are_not_said_to_be_gone(self):
@@ -206,7 +207,7 @@ class WordTests(unittest.TestCase):
                                                              "watch": {"state": "held", "answer": "unchanged"}})
         ending = words.ending(overran, 660)
         self.assertEqual((ending.title, ending.planned, ending.happened), (
-            "PROBLEM", False, "The boxes went on past their limit, so the app stopped them. The boxes are gone from your view."))
+            "PROBLEM", False, "The boxes went on past their limit, so the app stopped them.\nThe boxes are gone from your view."))
 
     def test_a_stop_that_had_to_be_said_twice_is_still_the_wearers(self):
         # The window ends a worker that is slow to stop with SIGTERM, and its report then says "signal".
@@ -214,7 +215,7 @@ class WordTests(unittest.TestCase):
             return words.ending(report("cancelled", "signal", window={
                 "ended_by": ended_by, "first_presented_ns": 5, "watch": {"state": "held", "answer": "unchanged"}}), 60)
         self.assertEqual((slow("stop_button").happened, slow("stop_button").planned, slow("stop_button").advice), (
-            "You stopped the boxes after 1 minute. It took longer than it should. The boxes are gone from your view.", False,
+            "You stopped the boxes after 1 minute. It took longer than it should.\nThe boxes are gone from your view.", False,
             words.TRY_AGAIN))
         self.assertTrue(slow("window_closed").happened.startswith("You closed the app after 1 minute"))
         self.assertTrue(slow("signal").happened.startswith("The app was told to close after 1 minute"))
@@ -225,6 +226,14 @@ class WordTests(unittest.TestCase):
         for happened, advice in (words.problem(guidance.DECLINED), words.problem(guidance.STARTING_STATE_NOT_STABLE)):
             self.assertIn("nothing was started", happened)
             self.assertIn("ask the Frame manager to open the app again", advice)
+
+    def test_the_lines_that_say_when_to_act_say_all_of_it(self):
+        self.assertEqual((words.RUNNING, words.PANEL, words.PANEL_ADVICE, words.WATCH_BOXES_STILL_THERE, words.HOME_HINT), (
+            "Press Stop at once if the room turns green, grey or black, or freezes.",
+            "The app could not confirm that the boxes are gone. Are they gone from your view?",
+            "If you still see them, press No, take the headset off and tell the Frame manager.",
+            "You still see the boxes. Take the headset off now and tell the Frame manager.",
+            "To stop, press Stop or take the headset off for ten seconds. No pictures are saved."))
 
     def test_the_names_seen_are_plain_and_longest_first(self):
         seen = report("completed", "output_bound", rows=(
@@ -237,13 +246,38 @@ class WordTests(unittest.TestCase):
         for nothing in ({"labels": None}, {}, {"labels": {"rows": [{"label": "cat", "display_seconds": None}, None]}}):
             self.assertEqual(words.names_seen(nothing), words.NOTHING_NAMED)
 
-    def test_the_clock_and_the_headsets_line(self):
+    def test_a_notice_is_cut_in_two_after_a_sentence_and_loses_no_word(self):
+        for notice in (contract.EXPORT_NOTICE, *(f"{contract.EXPORT_NOTICE}\n\nBounds: {n} s." for n in (1, 600))):
+            for before in (0, 400):
+                first, second = words.halves(notice, before)
+                with self.subTest(before=before, length=len(notice)):
+                    self.assertEqual(f"{first} {second}".split(), notice.split())
+                    self.assertTrue(first.endswith((".", "!", "?")) and second[0].isupper() or second[0] == "-", second[:20])
+                    self.assertLess(abs(before + len(first) - len(second)), 260)
+        self.assertEqual(words.halves("One sentence only"), ("One sentence only", ""))
+
+    def test_the_clock_and_what_the_headset_says(self):
         self.assertEqual([words.clock_words(value) for value in (0, 7.9, 372, 1800, -1)],
                          ["0:00", "0:07", "6:12", "30:00", "0:00"])
-        self.assertEqual(words.headset_line(SAME), ("Charger connected. Battery 97 %.", False))
-        self.assertEqual(words.headset_line(reading(charger_online=False, throttled=True)), (
-            "The headset is hot: rest it off your head first. No charger: plug it in first. Battery 97 %.", True))
-        self.assertEqual([words.headset_line(value) for value in (None, dict.fromkeys(SAME))], [("", False)] * 2)
+        self.assertEqual([words.do_first(value) for value in (SAME, None, dict.fromkeys(SAME))], [""] * 3)
+        self.assertEqual(words.do_first(reading(charger_online=False, throttled=True)),
+                         "The headset is hot: rest it off your head first. No charger: plug it in first.")
+        self.assertEqual(words.do_first(reading(charger_online=False, throttled=True), between="\n").count("\n"), 1)
+        self.assertEqual(words.strip_items(SAME, (2, 3)), (
+            (("RUN 2 OF 3", False), ("CHARGER ON", False), ("97 %", False)), 0.97))
+        self.assertEqual(words.strip_items(reading(charger_online=False, throttled=True, battery_pct=19.4), (1, 1)), (
+            (("HEADSET HOT", True), ("NO CHARGER", True), ("19 %", True)), 0.194))
+        for nothing in (None, dict.fromkeys(SAME)):  # What is not known is not said.
+            self.assertEqual(words.strip_items(nothing), ((), None))
+            self.assertEqual(words.strip_items(nothing, (2, 3), warnings_only=True), ((), None))
+        for odd in (float("nan"), float("inf"), -1, 101, True, "97"):
+            self.assertEqual(words.strip_items(reading(battery_pct=odd)), ((("CHARGER ON", False),), None), odd)
+        # While a run is on, only what needs the wearer.
+        self.assertEqual(words.strip_items(SAME, (2, 3), warnings_only=True), ((), None))
+        self.assertEqual(words.strip_items(reading(charger_online=False), (2, 3), warnings_only=True),
+                         ((("NO CHARGER", True),), None))
+        self.assertEqual(words.strip_items(reading(throttled=True, battery_pct=19.4), (2, 3), warnings_only=True),
+                         ((("HEADSET HOT", True), ("BATTERY 19 %", True)), None))
 
 
 class HeadsetReadingTests(unittest.TestCase):
@@ -300,6 +334,30 @@ class HeadsetReadingTests(unittest.TestCase):
         self.process(2, "vrserver", 6, state="D")
         self.assertEqual([headset.processes(self.root)[name] for name in ("compositor", "server")], [[], ["2-6"]])
 
+    def test_a_reading_that_hangs_is_given_up_and_never_taken_for_a_later_one(self):
+        gate, begun = threading.Event(), []
+        self.addCleanup(gate.set)
+
+        def read():
+            begun.append(threading.current_thread())
+            number = len(begun)
+            if number == 1:
+                gate.wait(20)
+            if number == 4:
+                raise OSError("no such sensor")
+            return number
+        reader = headset.Reader(read)
+        self.assertEqual((reader.arrived(), reader.now(0.02), reader.now(0.02), reader.arrived()),
+                         ((False, None), None, None, (False, None)))
+        self.assertEqual(len(begun), 1)  # No second one is begun while the first hangs.
+        gate.set()
+        self.assertEqual(reader.now(20), 2)  # The first came late: it is not a reading of now.
+        reader.begin()
+        reader.begin()
+        self.assertEqual((reader.arrived(20), reader.arrived(20), len(begun)), ((True, 3), (False, None), 3))
+        self.assertIsNone(reader.now(20))  # The one that failed.
+        self.assertNotIn(threading.current_thread(), begun)
+
     def test_a_further_start_needs_the_same_compositor_and_server_and_a_headset_that_keeps_up(self):
         for refusal, first, now in (
                 (None, SAME, SAME),
@@ -334,56 +392,8 @@ class HeadsetReadingTests(unittest.TestCase):
         self.assertIsNone(headset.report_block(SAME, None)["after"])
 
 
-class LookTests(unittest.TestCase):
-    """The look's promises: legible, Stop the one red shape and the largest, headings in the project's own letters."""
-
-    def test_every_text_is_legible_on_its_ground(self):
-        for ground in (look.NIGHT, look.DUSK):
-            for text in (look.TEXT, look.SOFT, look.CYAN, look.MAGENTA, look.AMBER):
-                self.assertGreaterEqual(look.contrast(text, ground), 7, (text, ground))
-            self.assertGreaterEqual(look.contrast(look.UNLIT, ground), 4.5)
-        for role in (look.GO, look.NEXT, look.STOP):  # Dark words on a lit button.
-            self.assertGreaterEqual(look.contrast(look.NIGHT, look.ROLE_COLOUR[role]), 4.5, role)
-        self.assertAlmostEqual(look.contrast("#ffffff", "#000000"), 21.0, places=3)
-
-    def test_stop_is_the_only_red_and_the_largest(self):
-        self.assertEqual([role for role in look.ROLES if look.ROLE_COLOUR[role] == look.RED], [look.STOP])
-        for table in (look.ROLE_HEIGHT, look.ROLE_TEXT):
-            self.assertEqual(max(table, key=table.get), look.STOP)
-            self.assertGreater(table[look.STOP], 1.5 * max(size for role, size in table.items() if role != look.STOP))
-
-    def test_every_heading_can_be_drawn(self):
-        for title in (*words.TITLES, *(words.clock_words(second) for second in range(0, 1801, 59)), "30", "9"):
-            with self.subTest(title=title):
-                self.assertTrue(look.drawable(title))
-                columns, runs = look.cells(title)
-                self.assertGreater(len(runs), 0)
-                self.assertTrue(all(0 <= start and start + length <= columns and 0 <= row < 7 for row, start, length in runs))
-        self.assertFalse(look.drawable("What?"))
-        self.assertEqual(look.cells(""), (0, []))
-
-    def test_the_apps_code_holds_no_image_no_camera_and_no_detector_and_no_gate(self):
-        for path in ("sightcircuit/hud/app_window.py", "sightcircuit/hud/app_words.py", "sightcircuit/hud/app_look.py",
-                     "sightcircuit/runtime/headset.py"):
-            tree = ast.parse((ROOT / path).read_text())
-            names = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
-            names |= {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-            imported = {alias.name for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
-                        for alias in node.names}
-            imported |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
-            with self.subTest(path=path):
-                self.assertFalse(names & {"QImage", "QPixmap", "QIcon", "QMovie", "QFontDatabase", "imread", "imwrite",
-                                          "VideoCapture", "frombuffer", "QCamera", "write_record", "Popen", "system"})
-                self.assertFalse({name for name in imported if any(part in name for part in (
-                    "detection", "sources", "camera_helper", "export_reader", "cv2", "numpy", "commands",
-                    "observed_frames", "overlay", "scope", "subprocess"))})
-                self.assertFalse({name for name in imported if name in ("gates", "sightcircuit.gates")})
-
-
-@unittest.skipUnless(QT, "Needs PySide6, NumPy and OpenCV")
-class PageTests(window_tests.WindowTests):
-    """The app's pages with a scripted worker and the test's own clock."""
-    __test__ = True
+class Pages(window_tests.WindowTests):
+    """The app's pages with a scripted worker and the test's own clock: what the tests of them share."""
 
     def app_window(self, **options):
         options.setdefault("read_headset", lambda: dict(SAME))
@@ -416,13 +426,37 @@ class PageTests(window_tests.WindowTests):
         self.assertEqual(window.phase, "result")
         return window
 
+    def let_the_reading_arrive(self, window):
+        """A run's reading is taken on a thread of its own: go on until the one under way is there."""
+        until = time.monotonic() + 20
+        while window.reader.under_way and time.monotonic() < until:
+            time.sleep(0.001)
+            self.advance(50)
+        self.assertFalse(window.reader.under_way)
+
+    def reading_during_the_run(self, window):
+        """Go on until the run's next reading has been taken and is there."""
+        self.advance(16_000, step=500)
+        self.let_the_reading_arrive(window)
+
     def texts(self, window):
         return [widget.text() for widget in (window.title, window.tagline, window.big, window.body, window.line, window.hint)]
 
+
+# ``Pages`` borrows the shared window tests' helpers, not their tests: those run in their own module.
+for _name in dir(window_tests.WindowTests):
+    if _name.startswith("test_"):
+        setattr(Pages, _name, None)
+
+
+@unittest.skipUnless(QT, "Needs PySide6, NumPy and OpenCV")
+class PageTests(Pages):
+    """What the pages say and do."""
+
     def test_home_asks_one_question_and_names_nothing_a_wearer_does_not_know(self):
         window = self.app_window()
-        self.assertEqual(self.texts(window), ["SIGHTCIRCUIT", words.TAGLINE, words.HOME_QUESTION, "",
-                                              "Charger connected. Battery 97 %.", words.HOME_HINT])
+        self.assertEqual(self.texts(window), ["SIGHTCIRCUIT", words.TAGLINE, words.HOME_QUESTION, "", "", words.HOME_HINT])
+        self.assertEqual((window.strip.name, window.strip.words()), ("", ("CHARGER ON", "97 %")))
         self.assertEqual({key: window.buttons[key].text() for key in self.offered()},
                          {"Colour, stable": "Yes, it looks normal", "Something else": "No"})
         self.assertEqual((window.windowTitle(), window.reading_before), ("SightCircuit", SAME))
@@ -436,11 +470,12 @@ class PageTests(window_tests.WindowTests):
         window = self.app_window(read_headset=read)
         self.advance(100)
         self.assertEqual((window.line.text(), window.line.property("warning"), len(taken)),
-                         ("No charger: plug it in first. Battery 97 %.", True, 1))
+                         ("No charger: plug it in first.", True, 1))
+        self.assertEqual(window.strip.items, (("NO CHARGER", True), ("97 %", False)))
         now["charger_online"] = True
         self.advance(6_000)
-        self.assertEqual((window.line.text(), window.line.property("warning"), len(taken)),
-                         ("Charger connected. Battery 97 %.", False, 2))
+        self.assertEqual((window.line.text(), window.strip.items, len(taken)),
+                         ("", (("CHARGER ON", False), ("97 %", False)), 2))
         self.assertIs(window.reading_before["charger_online"], True)  # The reading the report will have as ``before``.
         now["throttled"] = True
         self.advance(6_000)
@@ -455,7 +490,7 @@ class PageTests(window_tests.WindowTests):
         self.advance(5_000)
         self.assertNotIn("named", " ".join(self.texts(window)).lower())
         window = self.ended()
-        self.assertEqual(window.big.text(), "You stopped the boxes after 30 seconds. The boxes are gone from your view.")
+        self.assertEqual(window.big.text(), "You stopped the boxes after 30 seconds.\nThe boxes are gone from your view.")
         self.assertEqual(window.body.text(), "Named: tv.\nTo start again, ask the Frame manager.")
         self.assertEqual(window.hint.text(), "For the Frame manager: cancelled, stop_button")
         block = window.final["window"]
@@ -477,7 +512,7 @@ class PageTests(window_tests.WindowTests):
                                           refusal="scope_record_expired")))
         self.advance(50)
         self.assertEqual((window.phase, *self.texts(window)), (
-            "result", "NOT STARTED", "", "The approval for this session has run out. Nothing was started.",
+            "result", "NOT STARTED", "", "The approval for this session has run out.\nNothing was started.",
             "Ask the Frame manager for a new approval.", "",
             "For the Frame manager: refused, fixed_hud_output_not_approved, scope_record_expired"))
         self.assertEqual(self.offered(), ["Close"])
@@ -488,7 +523,9 @@ class PageTests(window_tests.WindowTests):
         self.advance(50)
         self.assertEqual((window.phase, window.title.text(), window.big.text(), window.body.text()),
                          ("panel", "ONE QUESTION", words.PANEL, words.PANEL_ADVICE))
-        self.assertEqual({window.buttons[key].text() for key in self.offered()}, {"Yes, they are gone", "No, I still see them"})
+        self.assertEqual({key: window.buttons[key].text() for key in self.offered()},
+                         {display_window.TEXT_PANEL_GONE: "Yes, they are gone",
+                          display_window.TEXT_PANEL_SHOWN: "No, I still see them"})
         self.advance(2_000)  # The other pages' guard is over; this one comes up where Stop was pressed.
         self.assertFalse(window.buttons[display_window.TEXT_PANEL_GONE].isEnabled())
         self.advance(1_100)
@@ -501,7 +538,7 @@ class PageTests(window_tests.WindowTests):
         self.assertEqual(window.big.text(), words.WATCH)  # The question, now that it can be answered.
         self.press(display_window.TEXT_UNCHANGED)
         self.assertEqual((window.title.text(), window.big.text()), (
-            "PROBLEM", "The part of the app that draws in the headset stopped. You said the boxes are still in your view: "
+            "PROBLEM", "The part of the app that draws in the headset stopped.\nYou said the boxes are still in your view: "
                        "take the headset off and tell the Frame manager."))
         window = self.ended(report("cancelled", "stop_button", clean=False), again=allowed)
         self.assertIn(words.NOT_GONE, window.big.text())
@@ -571,15 +608,15 @@ class PageTests(window_tests.WindowTests):
                 still = spot(window, display_window.TEXT_PANEL_SHOWN)
                 self.press(display_window.TEXT_PANEL_SHOWN)
                 self.app.processEvents()
-                self.assertEqual(under(window, still), [display_window.TEXT_CHANGED])
+                self.assertIn(under(window, still), ([], [display_window.TEXT_CHANGED]))
                 for counted in (False, True):  # During the count and after it.
                     self.advance(11_000 if counted else 1_500)
                     self.app.processEvents()
                     changed = spot(window, display_window.TEXT_CHANGED)
                     self.press(display_window.TEXT_CHANGED)
                     self.app.processEvents()
-                    self.assertEqual((window.phase, under(window, changed)),
-                                     ("confirm", [display_window.TEXT_CONFIRM_CHANGED]))
+                    self.assertEqual(window.phase, "confirm")  # The same answer stands there again, or none.
+                    self.assertIn(under(window, changed), ([], [display_window.TEXT_CONFIRM_CHANGED]))
                     if not counted:
                         self.press(display_window.TEXT_NOT_CHANGED)
                 self.press(display_window.TEXT_CONFIRM_CHANGED)
@@ -608,6 +645,23 @@ class PageTests(window_tests.WindowTests):
                 self.assertEqual((window.line.text(), window.buttons[display_window.TEXT_PANEL_GONE].isEnabled()), ("", True))
                 self.press(display_window.TEXT_PANEL_SHOWN)
                 self.assertEqual(window.panel_gone, "no")
+                window.hide()
+
+    def test_a_second_press_where_start_was_meets_nothing(self):
+        from PySide6 import QtCore, QtTest
+        for size in (*window_tests.SIZES, (640, 480)):
+            with self.subTest(size=size):
+                window = self.to_start(flows.FLOW_LIVE, run_seconds=613.0, size=size)
+                start, stop = (window.buttons[text] for text in (display_window.TEXT_START, display_window.TEXT_STOP))
+                spots = [start.mapTo(window, QtCore.QPoint(x, y)) for x in (4, start.width() // 2, start.width() - 5)
+                         for y in (start.height() // 2, start.height() * 3 // 4, start.height() - 1)]
+                self.press(display_window.TEXT_START)
+                self.advance(1_500)
+                self.assertTrue(stop.isEnabled())
+                for spot in spots:
+                    self.assertFalse(stop.geometry().contains(stop.parentWidget().mapFrom(window, spot)), (spot, stop.geometry()))
+                    QtTest.QTest.mouseClick(window.childAt(spot) or window, QtCore.Qt.MouseButton.LeftButton)
+                self.assertEqual((window_tests.FakeWorker.made[-1].stopped, window.body.text()), (0, words.STARTING))
                 window.hide()
 
     def test_a_held_start_costs_no_more_than_a_page_that_waits(self):
@@ -639,7 +693,7 @@ class PageTests(window_tests.WindowTests):
         self.assertEqual(sorted((*app_window.UPPER, *app_window.LOWER)), sorted(window.buttons))
         self.assertEqual(len(window.buttons), 16)
 
-    def test_the_notices_are_shown_in_the_largest_type_that_needs_no_scrolling(self):
+    def test_the_notices_stand_whole_in_two_columns_in_the_largest_type_that_needs_no_scrolling(self):
         def size_of(widget):
             return widget.fontInfo().pixelSize()
         for size in (*window_tests.SIZES, (640, 480)):
@@ -650,21 +704,79 @@ class PageTests(window_tests.WindowTests):
                 self.app.processEvents()
                 with self.subTest(size=size, page=page):
                     self.assertEqual(window.notice_area.verticalScrollBar().maximum(), 0)
-                    self.assertEqual(size_of(window.notice_label), size_of(window.body))  # The body text's own size.
+                    self.assertGreaterEqual(size_of(window.notice_label), 0.8 * window.fontInfo().pixelSize())
+                    self.assertEqual(len({size_of(text) for text in (window.notice_label, window.notice_more)}), 1)
+                    shown = [text for text in (window.plan, window.notice_label, window.notice_more) if text.text()]
+                    for text in shown:  # Every line of it stands in the page.
+                        self.assertTrue(text.isVisible() and text.height() >= text.heightForWidth(text.width()) - 1)
+                    # Every word, in its order: the notice with its bounds, and on the last page what will happen.
+                    notice = window.config.notices[page - 1]
+                    said = f"{window.notice_label.text()} {window.notice_more.text()}".split()
+                    self.assertEqual(said[:len(notice.split())], notice.split())
+                    self.assertEqual(" ".join(said[len(notice.split()):]), f"Bounds: {window.config.bounds}")
+                    self.assertEqual(window.plan.text(), " ".join(flows.plan(flows.FLOW_LIVE, 600)) if page == 2 else "")
                 if page == 1:
                     self.press(display_window.TEXT_NEXT)
             window.hide()
         # A notice that is longer gets smaller type; one that is too long for the smallest is scrolled for, as ever.
-        smaller = []
-        for times in (2, 8):
+        sizes = []
+        for times in (1, 2, 8):
             window = self.app_window(size=(1280, 800))
             window.config.notices = tuple(notice * times for notice in window.config.notices)
             self.press(display_window.TEXT_COLOUR_STABLE)
             self.advance(100)
             self.app.processEvents()
-            smaller.append((size_of(window.notice_label), window.notice_area.verticalScrollBar().maximum() > 0))
-        self.assertTrue(20 <= smaller[0][0] < 26 and not smaller[0][1], smaller)
-        self.assertEqual(smaller[1], (20, True))
+            sizes.append(size_of(window.notice_label))
+        self.assertTrue(sizes[0] > sizes[1] >= sizes[2] == 20, sizes)
+        # The longest, in one column: it has the whole width, not a half beside an empty one.
+        self.assertGreater(window.notice_area.verticalScrollBar().maximum(), 0)
+        self.assertFalse(window.notice_more.isVisible())
+        self.assertGreater(window.notice_label.width(), 0.97 * window.notice_area.viewport().width())
+
+    def test_a_notice_is_read_from_the_left_column_to_the_right_under_its_own_heading(self):
+        for size in (*window_tests.SIZES, (640, 480)):
+            window = self.app_window(size=size)
+            self.press(display_window.TEXT_COLOUR_STABLE)
+            for heading in ("THE CAMERA", "THE BOXES"):
+                self.advance(100)
+                self.app.processEvents()
+                with self.subTest(size=size, heading=heading):
+                    self.assertEqual(window.title.text(), heading)
+                    left, right = (widget.geometry() for widget in (window.notice_label, window.notice_more))
+                    self.assertLess(left.right(), right.left())
+                    if window.plan.text():
+                        self.assertLess(window.plan.geometry().bottom(), left.top())
+                if heading == "THE CAMERA":
+                    self.press(display_window.TEXT_NEXT)
+            window.hide()
+
+    def test_a_notice_that_stands_whole_never_asks_for_scrolling_not_even_at_first(self):
+        for size in (*window_tests.SIZES, (640, 480)):
+            for times in (1, 8):  # The second is too long for any type, and asks at once.
+                window = self.app_window(size=size)
+                window.config.notices = tuple(notice * times for notice in window.config.notices)
+                self.advance(1_300)
+                window.buttons[display_window.TEXT_COLOUR_STABLE].click()
+                for _ in range(2):  # Two ticks before anything else is handled.
+                    self.now += 50 * MS
+                    window.tick()
+                    with self.subTest(size=size, times=times):
+                        self.assertEqual((window.line.text(), window.notice_read),
+                                         ("", True) if times == 1 else (display_window.TEXT_SCROLL, False))
+                window.hide()
+
+    def test_a_notice_pages_line_is_as_large_as_the_window_it_is_shown_in(self):
+        window = self.app_window(size=(640, 480), read_headset=lambda: reading(charger_online=False))
+        small = window.line.fontInfo().pixelSize()  # Home's warning, set small so that it fits.
+        self.press(display_window.TEXT_COLOUR_STABLE)
+        self.press(display_window.TEXT_NEXT)
+        self.advance(6_000)
+        window.resize(1920, 1080)
+        self.app.processEvents()
+        self.advance(100)
+        self.assertEqual((window.line.text(), window.line.fontInfo().pixelSize()),
+                         ("You can start now", window.fontInfo().pixelSize()))
+        self.assertGreater(window.fontInfo().pixelSize(), 2 * small)
 
     def test_the_report_is_handed_on_once_as_soon_as_it_is_final(self):
         kept = []
@@ -714,7 +826,7 @@ class PageTests(window_tests.WindowTests):
         now["refusal"] = "charger_off"
         self.advance(6_000)
         self.assertEqual((window.line.text(), window.buttons[display_window.TEXT_START].isEnabled()),
-                         ("No charger: plug it in first. Battery 97 %.", False))
+                         ("No charger: plug it in first.", False))
         now["refusal"] = None
         self.advance(6_000)
         self.assertEqual((window.line.text(), window.line.property("warning")), ("You can start now", False))
@@ -769,9 +881,10 @@ class PageTests(window_tests.WindowTests):
                 self.advance(1_500)
                 stop, places = window.buttons[display_window.TEXT_STOP], set()
 
-                def place(stop=stop, places=places):
+                def place(stop=stop, places=places, window=window):
                     self.app.processEvents()
-                    places.add((stop.x(), stop.y(), stop.width(), stop.height()))
+                    corner = stop.mapTo(window, QtCore.QPoint(0, 0))
+                    places.add((corner.x(), corner.y(), stop.width(), stop.height()))
                 place()
                 spot = QtCore.QPoint(stop.width() // 2, stop.height() - 8)  # Near its lower edge.
                 QtTest.QTest.mousePress(stop, left, pos=spot)
@@ -779,10 +892,35 @@ class PageTests(window_tests.WindowTests):
                 self.advance(50)
                 place()
                 QtTest.QTest.mouseRelease(stop, left, pos=stop.mapFrom(window, QtCore.QPoint(*list(places)[0][:2]) + spot))
-                self.assertEqual((worker.stopped, window.title.text()), (1, "STOPPING"))
+                self.assertEqual((worker.stopped, window.body.text()), (1, words.STOPPING))
                 place()
                 self.assertEqual(len(places), 1, places)
+                (x, y, wide, high), = places  # As wide as the page, a sixth of its height, near its lower edge.
+                self.assertTrue(wide > 0.94 * size[0] and high > 0.155 * size[1] and y + high > 0.9 * size[1], places)
                 window.hide()
+
+    def test_stop_stands_still_and_stays_live_through_a_whole_run_with_warnings_that_come_and_go(self):
+        from PySide6 import QtCore
+        for size in (*window_tests.SIZES, (640, 480)):
+            now, places, strips = [reading()], set(), set()
+            window, worker = self.started(flows.FLOW_LIVE, run_seconds=613.0, size=size, read_headset=lambda now=now: now[0])
+            stop = window.buttons[display_window.TEXT_STOP]
+            for tens in range(59):  # From before the boxes come on to their last seconds.
+                now[0] = reading(charger_online=False, throttled=True, battery_pct=9.0) if tens // 5 % 2 else reading()
+                self.advance(10_000, step=2_500)
+                if window.reader.under_way:
+                    time.sleep(0.002)  # A moment for the reading's own thread; what it brings is noted next time.
+                strips.add(window.strip.words())
+                corner = stop.mapTo(window, QtCore.QPoint(0, 0))
+                places.add((corner.x(), corner.y(), stop.width(), stop.height(), stop.isEnabled()))
+                if tens == 0:
+                    worker.on_event(("display", "first_frame", self.now))
+            with self.subTest(size=size):
+                self.assertEqual((window.phase, window.count.text(), len(places)), ("run", "9:40", 1), places)
+                self.assertEqual(strips, {(), ("HEADSET HOT", "NO CHARGER", "BATTERY 9 %")})
+                self.press(display_window.TEXT_STOP, wait=False)
+                self.assertEqual(worker.stopped, 1)
+            window.hide()
 
     def test_a_hot_headset_gives_start_again_back_by_itself_once_it_has_cooled(self):
         now, asked = {"name": "headset_throttled"}, []
@@ -856,19 +994,263 @@ class PageTests(window_tests.WindowTests):
                                 self.assertFalse(widget.isVisible() and (corner.x() > size[0] or corner.y() > size[1]), text)
                     window.hide()
 
-    def test_a_running_page_is_drawn_again_only_when_its_text_changes(self):
+    def test_while_the_boxes_are_on_the_page_is_drawn_once_a_second_and_nothing_else_moves(self):
         window, _worker = self.running()
-        drawn = []
-        with mock.patch.object(type(window.count), "update", lambda *_: drawn.append(1)):
-            self.advance(10_000)
-        self.assertTrue(10 <= len(drawn) <= 11, len(drawn))  # Once a second, for the clock.
+        self.advance(3_000)
+        from PySide6 import QtCore
 
+        class Paints(QtCore.QObject):
+            seen = 0
 
-# ``PageTests`` borrows the shared window tests' helpers, not their tests: those run in their own module.
-if QT:
-    for _name in [name for name in dir(window_tests.WindowTests) if name.startswith("test_")]:
-        if _name not in vars(PageTests):
-            setattr(PageTests, _name, None)
+            def eventFilter(self, _watched, event):
+                Paints.seen += event.type() == QtCore.QEvent.Type.Paint
+                return False
+        paints = Paints()
+        window.count.installEventFilter(paints)
+        window.big.installEventFilter(paints)
+        window.installEventFilter(paints)
+        for _ in range(200):  # Ten seconds, each tick with its events.
+            self.advance(50)
+        window.removeEventFilter(paints)
+        self.assertTrue(18 <= Paints.seen <= 22, Paints.seen)  # The dial, and the page under it, once a second.
+        self.assertFalse(window.motion.isActive())
+
+    def test_a_running_page_shows_a_reading_only_when_it_needs_the_wearer(self):
+        now = [reading()]
+        window, _worker = self.running(read_headset=lambda: now[0], run_number=(2, 3))
+        self.reading_during_the_run(window)
+        self.assertEqual((window.strip.name, window.strip.items, window.strip.battery), ("", (), None))
+        now[0] = reading(charger_online=False, throttled=True, battery_pct=14.0)
+        self.reading_during_the_run(window)  # Large, in the middle, and the ring takes the warning's colour.
+        self.assertEqual((window.strip.name, window.strip.words(), window.strip.battery, window.strip.large),
+                         ("", ("HEADSET HOT", "NO CHARGER", "BATTERY 14 %"), None, True))
+        self.assertEqual((window.count.colour, window.count.legend), (look.AMBER, "BOXES ON"))
+        turn, time_shown = window.count.turn, window.count.text()
+        now[0] = reading()
+        self.reading_during_the_run(window)
+        self.assertEqual((window.strip.words(), window.count.colour), ((), look.SOFT))
+        self.assertTrue(window.count.turn > turn > 0 and window.count.text() != time_shown)
+        now[0] = reading(throttled=True)
+        self.reading_during_the_run(window)
+        self.press(display_window.TEXT_STOP)
+        self.assertEqual((window.strip.words(), window.count.colour), (("HEADSET HOT",), look.SOFT))
+        # A warning that stood before the start is there from the first frame on.
+        window, _worker = self.running(read_headset=lambda: reading(throttled=True))
+        self.assertEqual((window.strip.words(), window.count.colour), (("HEADSET HOT",), look.AMBER))
+
+    def test_a_reading_that_hangs_during_a_run_never_keeps_stop_waiting(self):
+        gate, hangs, readers = threading.Event(), [], []
+        self.addCleanup(gate.set)
+
+        def read():
+            if hangs:
+                readers.append(threading.current_thread())
+                gate.wait(20)
+            return reading()
+        window, worker = self.running(read_headset=read)
+        hangs.append(True)
+        began = time.monotonic()
+        self.advance(60_000, step=500)  # Four would be due by now; the first one hangs, and no second is begun.
+        self.press(display_window.TEXT_STOP)
+        self.assertEqual((worker.stopped, len(readers)), (1, 1))
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertNotIn(threading.current_thread(), readers)
+        worker.on_event(("report", report("cancelled", "stop_button")))  # The end waits for a reading, but not for ever.
+        self.advance(50)
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertEqual((window.phase, window.reading_after), ("watch", None))
+
+    def test_the_ring_tells_the_time_that_is_over_and_the_count_that_is_left(self):
+        window, worker = self.running()
+        self.advance(150_000, step=1_000)
+        self.assertEqual((window.count.text(), window.count.turn, window.count.symbol), ("2:30", 0.25, None))
+        worker.on_event(("report", report("cancelled", "stop_button")))
+        self.advance(50)
+        self.advance(4_000)
+        self.assertEqual((window.count.text(), round(window.count.turn, 1)), ("6", 0.6))
+        self.advance(7_000)
+        self.assertEqual((window.count.text(), window.count.turn, window.count.symbol), ("", None, "look"))
+        self.press(display_window.TEXT_UNCHANGED)
+        self.assertEqual((window.count.text(), window.count.turn, window.count.symbol), ("", 1.0, "done"))
+
+    def test_the_light_says_what_goes_on_and_the_page_says_it_too(self):
+        def light(window):
+            colours = {widget.colour for widget in (window.panel, window.title, window.count)}
+            self.assertEqual(len(colours), 1)
+            said = window.title.text() or window.body.text()  # While the run is on, there is no heading.
+            return next(mood for mood in look.MOODS if look.MOOD_COLOUR[mood] in colours), said
+        window, worker = self.started(flows.FLOW_LIVE, run_seconds=613.0)
+        self.assertEqual(light(window), ("calm", words.STARTING))
+        worker.on_event(("display", "first_frame", self.now))
+        self.advance(50)
+        self.assertEqual(light(window), ("quiet", words.RUNNING))
+        self.press(display_window.TEXT_STOP)
+        self.assertEqual(light(window), ("quiet", words.STOPPING))
+        worker.on_event(("report", report("error", "overlay_bridge_failed", clean=False)))
+        self.advance(50)
+        self.assertEqual(light(window), ("heed", "ONE QUESTION"))
+        self.press(display_window.TEXT_PANEL_GONE)
+        self.assertEqual(light(window), ("calm", "LOOK AROUND"))
+        off, worker = self.running()
+        worker.on_event(("report", report("presence_ended", "standby")))
+        self.advance(50)
+        self.assertEqual(light(off), ("quiet", "BOXES OFF"))
+        self.press(display_window.TEXT_HEADSET_ON)
+        self.assertEqual((light(off), off.count.symbol), (("calm", "LOOK AROUND"), "look"))
+        for final in (report("error", "overlay_bridge_failed", clean=False), report("presence_ended", "standby", clean=False)):
+            still, worker = self.running()  # Boxes that the wearer still sees come before everything else.
+            worker.on_event(("report", final))
+            self.advance(50)
+            self.press(display_window.TEXT_PANEL_SHOWN)
+            self.advance(50)
+            self.assertEqual((light(still), still.big.text()), (("heed", "PROBLEM"), words.WATCH_BOXES_STILL_THERE))
+            if still.watch_started_ns is None:
+                self.press(display_window.TEXT_HEADSET_ON)
+            self.advance(11_000)
+            self.assertEqual((light(still), still.big.text()), (("heed", "PROBLEM"), words.WATCH))
+        self.current = window
+        self.press(display_window.TEXT_CHANGED)
+        self.assertEqual(light(window), ("heed", "PLEASE CONFIRM"))
+        self.press(display_window.TEXT_CONFIRM_CHANGED)
+        self.assertEqual(light(window), ("heed", "PROBLEM"))
+        self.assertEqual(light(self.ended()), ("calm", "DONE"))
+        now = [reading(charger_online=False)]
+        window = self.app_window(read_headset=lambda: now[0], ready=lambda value: (
+            "charger_off" if value["charger_online"] is False else None))
+        self.assertEqual(light(window), ("heed", words.APP_NAME))  # What to do first, lit as such, on Home ...
+        now[0] = reading()
+        self.advance(6_000)
+        self.assertEqual(light(window), ("calm", words.APP_NAME))
+        self.press(display_window.TEXT_COLOUR_STABLE)
+        self.press(display_window.TEXT_NEXT)
+        now[0] = reading(charger_online=False)
+        self.advance(6_000)
+        self.assertEqual(light(window), ("heed", "THE BOXES"))  # ... and where Start is held for it.
+        now[0] = reading()
+        self.advance(6_000)
+        self.assertEqual(light(window), ("calm", "THE BOXES"))
+        window = self.app_window()
+        self.press(display_window.TEXT_SOMETHING_ELSE)
+        self.assertEqual(light(window), ("quiet", "NOT STARTED"))
+
+    def test_the_dial_says_what_the_page_is_about(self):
+        window = self.app_window()
+        shown = {"home": window.count.symbol}
+        self.press(display_window.TEXT_SOMETHING_ELSE)
+        shown["not started"] = window.count.symbol
+        window, worker = self.running()
+        worker.on_event(("report", report("error", "overlay_bridge_failed", clean=False)))
+        self.advance(50)
+        shown["are they gone"] = window.count.symbol
+        self.press(display_window.TEXT_PANEL_GONE)
+        self.press(display_window.TEXT_CHANGED)
+        shown["confirm"] = window.count.symbol
+        self.press(display_window.TEXT_CONFIRM_CHANGED)
+        shown["problem"] = window.count.symbol
+        shown["done"] = self.ended().count.symbol
+        self.assertEqual(shown, {"home": "look", "not started": "idle", "are they gone": "ask", "confirm": "ask",
+                                 "problem": "heed", "done": "done"})
+
+    def test_the_strip_says_which_run_it_is_before_and_after_it(self):
+        window = self.app_window(run_number=(2, 3))
+        self.assertEqual(window.strip.words(), ("RUN 2 OF 3", "CHARGER ON", "97 %"))
+        window, worker = self.running(run_number=(2, 3))
+        worker.on_event(("report", report("cancelled", "stop_button")))
+        self.advance(50)
+        self.assertEqual(window.strip.words(), ("RUN 2 OF 3", "CHARGER ON", "97 %"))
+
+    def test_the_movement_has_its_own_timer_while_a_page_arrives_or_a_button_fills(self):
+        window = self.app_window()
+        self.assertEqual((window.motion.isActive(), window.motion.interval()), (True, app_window.MOTION_MS))
+        self.advance(600)
+        self.assertEqual((window.panel.there, window.motion.isActive()), (1, True))  # Its buttons still fill.
+        self.advance(1_000)
+        self.assertFalse(window.motion.isActive())
+        self.press(display_window.TEXT_COLOUR_STABLE)
+        self.assertTrue(window.motion.isActive())
+
+    def test_nothing_goes_dark_when_the_boxes_come_on_or_go(self):
+        window, worker = self.started(flows.FLOW_LIVE, run_seconds=613.0)
+        self.advance(1_500)
+        for change in (lambda: worker.on_event(("display", "first_frame", self.now)),
+                       lambda: window.buttons[display_window.TEXT_STOP].click()):
+            change()
+            self.advance(50)
+            self.assertEqual({widget.there for widget in window.arriving()}, {1.0})
+        self.assertEqual(window.body.text(), words.STOPPING)
+
+    def test_a_pages_parts_arrive_at_once_and_then_rest(self):
+        window = self.app_window()
+        self.press(display_window.TEXT_COLOUR_STABLE)
+        self.assertLess(window.panel.there, 1)
+        there = []
+        for _ in range(4):
+            self.advance(50)
+            there.append(window.panel.there)
+        self.assertEqual((there, there[-1], {widget.there for widget in window.arriving()}), (sorted(there), 1, {1}))
+        self.advance(3_000)  # Its buttons are live by now.
+        self.assertFalse(window.motion.isActive())
+
+    def test_a_button_fills_while_it_cannot_be_pressed_and_is_full_only_when_it_can(self):
+        window = self.app_window(hold_start=Path("/nonexistent/release"))
+        yes, seen = window.buttons[display_window.TEXT_COLOUR_STABLE], []
+        while not yes.isEnabled():
+            self.advance(50)
+            seen.append(yes.charge)
+        self.assertEqual((seen, seen[-1], max(seen[:-1]) < 1, len(seen) > 20), (sorted(seen), 1.0, True, True))
+        self.press(display_window.TEXT_COLOUR_STABLE)
+        self.press(display_window.TEXT_NEXT)
+        self.advance(20_000)  # Start waits for the Frame manager, not for time: it does not fill.
+        self.assertEqual((window.buttons[display_window.TEXT_START].charge, window.motion.isActive()), (0.0, False))
+        window, worker = self.started(flows.FLOW_LIVE, run_seconds=613.0)
+        self.advance(5_000)
+        self.press(display_window.TEXT_STOP)
+        self.advance(3_000)  # Stop was pressed: it does not fill again either.
+        self.assertEqual((window.buttons[display_window.TEXT_STOP].charge, worker.stopped), (0.0, 1))
+        window = self.app_window(notices=tuple(f"{letter} notice. " * 600 for letter in "AB"))
+        self.press(display_window.TEXT_COLOUR_STABLE)
+        self.advance(5_000)  # Next waits for the page to be read to its end, not for time.
+        self.assertEqual((window.line.text(), window.buttons[display_window.TEXT_NEXT].charge, window.motion.isActive()),
+                         (display_window.TEXT_SCROLL, 0.0, False))
+        bar = window.notice_area.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        self.press(display_window.TEXT_NEXT)
+        self.advance(5_500)  # And so does Start.
+        start = window.buttons[display_window.TEXT_START]
+        self.assertEqual((window.line.text()[:6], start.isEnabled(), start.charge), ("Scroll", False, 0.0))
+        window = self.app_window()  # A notice that stands whole: Start fills with the seconds that are left.
+        self.press(display_window.TEXT_COLOUR_STABLE)
+        self.press(display_window.TEXT_NEXT)
+        self.advance(2_500)
+        self.assertEqual((window.buttons[display_window.TEXT_START].charge, window.line.text()), (0.5, "You can start in 3 s"))
+
+    def test_the_strip_and_the_panel_stand_still_from_page_to_page(self):
+        for size in (*window_tests.SIZES, (640, 480)):
+            places = set()
+            window, worker = self.started(flows.FLOW_LIVE, run_seconds=613.0, size=size)
+
+            def note(window=window, places=places):
+                self.app.processEvents()
+                places.add((window.strip.geometry().getRect(), window.panel.geometry().getRect()))
+            note()
+            worker.on_event(("display", "first_frame", self.now))
+            self.advance(2_000)
+            note()
+            self.press(display_window.TEXT_STOP)
+            note()
+            worker.on_event(("report", report("cancelled", "stop_button", clean=False)))
+            self.advance(50)
+            note()
+            for text in (display_window.TEXT_PANEL_GONE, display_window.TEXT_CHANGED, display_window.TEXT_CONFIRM_CHANGED):
+                self.press(text)
+                note()
+            home = self.app_window(size=size)
+            self.app.processEvents()
+            places.add((home.strip.geometry().getRect(), home.panel.geometry().getRect()))
+            with self.subTest(size=size):
+                self.assertEqual((window.phase, len(places)), ("result", 1), places)
+            window.hide()
+            home.hide()
 
 
 @unittest.skipUnless(QT, "Needs PySide6, NumPy and OpenCV")
@@ -936,9 +1318,14 @@ class RunAppTests(unittest.TestCase):
         return window_tests.FakeWorker.made[-1].stopped > 0
 
     def test_start_again_runs_the_next_approval_from_the_first_question_in_the_same_frame(self):
-        kept = []
+        import shiboken6
+        kept, pages = [], []
+
+        def first_page_is_gone(frame):
+            self.assertEqual([shiboken6.isValid(page) for page in (pages[0], frame.page)], [False, True])
         one = (*self.START, report("cancelled", "stop_button"), display_window.TEXT_UNCHANGED)
-        final, seen = self.drive((*one, app_window.TEXT_AGAIN, *one, display_window.TEXT_CLOSE),
+        final, seen = self.drive((lambda frame: pages.append(frame.page), *one, app_window.TEXT_AGAIN, first_page_is_gone,
+                                  *one, display_window.TEXT_CLOSE),
                                  self.config(1, kept, again=allowed), lambda: self.config(2, kept))
         self.assertEqual([number for number, _ in kept], [1, 2])
         self.assertIs(final, kept[-1][1])

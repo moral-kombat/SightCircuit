@@ -1814,7 +1814,8 @@ class AppRuns:
             self.prepared, self.flow, worker_arguments(with_record(self.raw, self.records[self.index]), self.flow),
             hold=self.hold if first else None,
             watch_seconds=display_guide.DEFAULT_WATCH_SECONDS if seconds is None else seconds,
-            read_headset=self.read, after=self.after, again=self.again, ready=self.ready)
+            read_headset=self.read, after=self.after, again=self.again, ready=self.ready,
+            run_number=(self.index + 1, len(self.records)))
 
     def after(self, report):
         """Save and print the ended run's report; whether it was saved. The command's exit code is its runs' highest."""
