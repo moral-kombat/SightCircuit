@@ -31,7 +31,7 @@ if hud_tests.NUMPY_CV2:
     from sightcircuit.hud.contract import BOX_PANEL_CONFIG as PANEL
 if QT:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from sightcircuit.hud import display_window
+    from sightcircuit.hud import app_window, app_words, display_window
 MS = 1_000_000
 T0 = 1_000_000 * MS
 SIZES = ((1920, 1080), (1600, 900), (1366, 768), (1280, 800))
@@ -405,8 +405,11 @@ class WindowTests(unittest.TestCase):
         return display_window.Config(**values)
 
     def window(self, flow=flows.FLOW_BOXES, size=(1280, 800), **options):
+        # Step LIVE's window is the app's (item L33), a view of the same window: these tests drive it as such, and
+        # ``tests/test_app_window.py`` what is the app's own.
         window = display_window.create_window(self.config(flow, **options), worker_factory=FakeWorker,
-                                              clock=lambda: self.now, size=size)
+                                              clock=lambda: self.now, size=size,
+                                              view=app_window.view if flow == flows.FLOW_LIVE else None)
         window.timer.stop()  # The test drives the clock.
         window.show()
         self.addCleanup(window.hide)
@@ -424,8 +427,8 @@ class WindowTests(unittest.TestCase):
         return sorted(text for text, widget in self.current.buttons.items() if widget.isVisible())
 
     def press(self, text, wait=True):
-        if wait:
-            self.advance(display_window.GUARD_SECONDS * 1000 + 50)
+        if wait:  # The guard of the page shown (the app's is longer on one page).
+            self.advance(self.current.guard_seconds() * 1000 + 50)
         widget = self.current.buttons[text]
         self.assertTrue(widget.isVisible() and widget.isEnabled(), (text, self.offered(), self.current.phase))
         widget.click()
@@ -696,10 +699,13 @@ class WindowTests(unittest.TestCase):
     def test_the_live_flow_shows_its_plan_with_the_runs_bound_and_asks_nothing(self):
         window = self.to_start(flows.FLOW_LIVE, plan_seconds=600)
         config = self.config(flows.FLOW_LIVE, plan_seconds=600)  # The same values, to read the page's parts from.
-        last = window.notice_label.text()
-        self.assertEqual(last, config.notices[1] + "\n\n" + " ".join(flows.plan(flows.FLOW_LIVE, 600)) +
-                         "\n\nBounds: " + config.bounds)
-        self.assertIn("it ends by itself after 10 minutes.", last)
+        # The app shows what will happen first, in the larger type, then the notice word for word and the bounds: the
+        # same three texts on the same page, both in the area that is read to its end before Start.
+        self.assertEqual((window.plan.text(), window.notice_label.text()),
+                         (" ".join(flows.plan(flows.FLOW_LIVE, 600)), config.notices[1] + "\n\nBounds: " + config.bounds))
+        self.assertTrue(window.plan.isVisible() and window.notice_area.isAncestorOf(window.plan)
+                        and window.notice_area.isAncestorOf(window.notice_label))
+        self.assertIn("it ends by itself after 10 minutes.", window.plan.text())
         self.assertEqual((window.rows, window.answer_buttons), ({}, {}))  # No question row and no answer button exists.
         self.assertEqual(self.offered(), ["Cancel", "Start"])
         self.assertEqual(FakeWorker.made, [])  # Nothing is launched before Start.
@@ -709,18 +715,21 @@ class WindowTests(unittest.TestCase):
         texts = []  # Every text a LIVE screen shows, from Start to the result: none may speak of a question.
 
         def seen():
-            texts.extend(widget.text() for widget in (window.title, window.body, window.big, window.line))
+            texts.extend(widget.text() for widget in (window.title, window.body, window.big, window.line, window.hint,
+                                                      window.count, window.tagline))
         # Right after Start, until the first camera frame: the display is starting, and nothing is promised.
         self.assertEqual((window.phase, window.title.text(), window.body.text(), self.offered()),
-                         ("run", "Live boxes", "Starting the display. Please wait", ["Stop"]))
+                         ("run", "STARTING", "Getting the camera and the display ready", ["Stop"]))
         seen()
         self.advance(3_500)  # No frame yet: the same words, still.
-        self.assertEqual(window.body.text(), flows.WAITING_TEXT[flows.FLOW_LIVE])
+        self.assertEqual((window.title.text(), window.body.text(), window.count.text()),
+                         ("STARTING", app_words.STARTING, ""))
         worker.on_event(("display", "first_frame", self.now))  # Content-free: the camera is running.
         self.advance(50)
         seen()
-        self.assertEqual((window.body.text(), window.big.text()),
-                         (display_window.TEXT_RUNNING, flows.RUN_TEXT[flows.FLOW_LIVE]))
+        self.assertEqual((window.title.text(), window.count.text(), window.body.text(), window.hint.text()),
+                         ("BOXES ON", "0:00", app_words.RUNNING, "It stops by itself after 10 minutes, or when the "
+                                                                "headset has been off for about ten seconds."))
         self.assertEqual(self.shown_rows(window), [])
         for _ in range(6):  # Ten minutes pass: Stop stays, and nothing else is ever offered or asked.
             self.advance(100_000, step=1_000)
@@ -731,22 +740,20 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(worker.stopped, 0)  # Inside the run's own bound and margin the window stops nothing.
         worker.on_event(("report", run_report("completed", "max_seconds")))
         self.advance(50)
-        self.assertEqual((window.phase, window.watch_started_after, window.title.text()),
-                         ("watch", "run_end", display_window.WATCH_QUESTION))
+        self.assertEqual((window.phase, window.watch_started_after, window.title.text(), window.big.text()),
+                         ("watch", "run_end", "LOOK AROUND", app_words.WATCH))
         self.assertEqual(self.offered(), ["Something changed", "Taking the headset off"])
         seen()
         self.advance(11_000)
         self.press(display_window.TEXT_UNCHANGED)
-        # LIVE's own words for its bound, the plan sentence's "limit"; the other flows keep "on its bound".
-        self.assertEqual((window.phase, window.body.text(), self.offered()),
-                         ("result", "The run ended by itself at its limit. The display was taken down.", ["Close"]))
+        # The app's own words for its bound; the other flows keep "on its bound".
+        self.assertEqual((window.phase, window.title.text(), window.big.text(), self.offered()),
+                         ("result", "DONE", "The boxes stopped by themselves after 10 minutes, as set. The boxes are gone "
+                                            "from your view.", ["Close"]))
         seen()
         self.assertEqual([text for text in texts if "question" in text.lower()], [])
         self.assertEqual(display_window.result_text(run_report("completed", "max_seconds")),
                          "The run ended on its bound. The display was taken down.")
-        self.assertEqual((flows.RUN_HEADING, flows.WAITING_TEXT, flows.BOUND_END_TEXT),
-                         ({"camera_live": "Live boxes"}, {"camera_live": "Starting the display. Please wait"},
-                          {"camera_live": "The run ended by itself at its limit."}))
         self.assertEqual(phases, ["notice", "run", "watch", "result"])  # Never a question page, never a panel page.
         block = window.final["window"]
         self.assertEqual((block["flow"], block["step"], block["ended_by"], block["confirmation"]),
@@ -760,19 +767,22 @@ class WindowTests(unittest.TestCase):
         window, worker, phases = self.live(seconds=1800)
         worker.on_event(("display", "first_frame", self.now))
         self.advance(900_000, step=1_000)  # Fifteen minutes in.
-        self.assertEqual(window.big.text(), flows.RUN_TEXT[flows.FLOW_LIVE])
+        self.assertEqual((window.body.text(), window.count.text()), (app_words.RUNNING, "15:00"))
         self.press(display_window.TEXT_STOP)
-        # "Press Stop ... to end the run" goes when it has been pressed: the screen says only that it is stopping.
-        self.assertEqual((worker.stopped, window.body.text(), window.big.text(), window.big.isVisible()),
-                         (1, display_window.TEXT_STOPPING, "", False))
+        # "Press Stop ..." goes when it has been pressed: the screen says only that it is stopping, and the clock stands.
+        stopping = ("STOPPING", app_words.STOPPING, "", app_words.BLANK, "15:01")
+        self.assertEqual((worker.stopped, window.title.text(), window.body.text(), window.big.text(), window.hint.text(),
+                          window.count.text(), window.big.isVisible()), (1, *stopping, False))
         self.advance(5_000)
-        self.assertEqual((window.body.text(), window.big.text()), (display_window.TEXT_STOPPING, ""))
+        self.assertEqual((window.title.text(), window.body.text(), window.big.text(), window.hint.text(),
+                          window.count.text()), stopping)
         worker.on_event(("report", run_report("cancelled", "stop_button")))
         self.advance(50)
         self.assertEqual((window.phase, window.watch_started_after), ("watch", "run_end"))
         self.advance(11_000)
         self.press(display_window.TEXT_UNCHANGED)
-        self.assertEqual(window.body.text(), "The run was stopped with Stop. The display was taken down.")
+        self.assertEqual(window.big.text(), "You stopped the boxes after 15 minutes and 1 second. The boxes are gone from "
+                                            "your view.")
         self.assertEqual(phases, ["notice", "run", "watch", "result"])
         self.assertEqual(window.final["window"]["ended_by"], "stop_button")
         # Stop is there before the first frame too: a run that never showed anything is stopped the same way.
@@ -780,10 +790,11 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.offered(), ["Stop"])
         self.press(display_window.TEXT_STOP)
         self.assertEqual(worker.stopped, 1)
-        # A first frame announced after Stop does not turn "Stopping" back into "The run is on.", in any flow.
+        # A first frame announced after Stop does not turn "Stopping" back into a running page, in any flow.
         worker.on_event(("display", "first_frame", self.now))
         self.advance(50)
-        self.assertEqual((window.body.text(), window.big.text()), (display_window.TEXT_STOPPING, ""))
+        self.assertEqual((window.title.text(), window.body.text(), window.big.text(), window.count.text()),
+                         ("STOPPING", app_words.STOPPING, "", ""))
         window, worker = self.started(flows.FLOW_L_D4)
         self.press(display_window.TEXT_STOP)
         worker.on_event(("display", "first_frame", self.now))
@@ -799,21 +810,23 @@ class WindowTests(unittest.TestCase):
                 worker.on_event(("report", run_report("presence_ended", reason)))
                 self.advance(50)
                 # The watch waits for the headset; the run asked for no removal, and the words do not say it did.
-                self.assertEqual((window.phase, window.watch_started_after, window.body.text(), self.offered()),
-                                 ("watch", "headset_back_on", display_window.TEXT_AFTER_PRESENCE_END,
+                self.assertEqual((window.phase, window.watch_started_after, window.title.text(), window.body.text(),
+                                  self.offered()),
+                                 ("watch", "headset_back_on", "BOXES OFF", app_words.WATCH_AFTER_PRESENCE_END,
                                   ["Headset back on", "Something changed"]))
                 self.advance(60_000, step=1_000)
                 self.assertEqual(window.watch_left(self.now), 10)  # The count has not begun.
                 self.press(display_window.TEXT_HEADSET_ON)
                 self.advance(11_000)
                 self.press(display_window.TEXT_UNCHANGED)
-                self.assertEqual(window.body.text(), "The run ended: the camera stopped or the headset came off. The "
-                                                     "display was taken down.")
+                self.assertEqual(window.big.text(), "The boxes stopped after 30 seconds: the headset came off or the "
+                                                    "camera stopped. The boxes are gone from your view.")
                 self.assertEqual(phases, ["notice", "run", "watch", "result"])
         self.assertEqual(display_window.TEXT_AFTER_PRESENCE_END,
                          "The camera stopped or the headset came off. If the headset is off, put it back on. Then "
                          "press Headset back on")
-        for text in (display_window.TEXT_PRESENCE_END, display_window.TEXT_AFTER_PRESENCE_END):
+        for text in (display_window.TEXT_PRESENCE_END, display_window.TEXT_AFTER_PRESENCE_END,
+                     app_words.WATCH_AFTER_PRESENCE_END):
             self.assertNotIn("planned", text)
             self.assertNotIn("asked you", text)
 
@@ -827,7 +840,8 @@ class WindowTests(unittest.TestCase):
         self.advance(3_000)
         self.assertEqual((window.phase, self.offered(), self.shown_rows(window), window.place),
                          ("run", ["Stop"], [], None))
-        self.assertEqual((window.big.text(), window.answers.places), (flows.RUN_TEXT[flows.FLOW_LIVE], []))
+        self.assertEqual((window.title.text(), window.body.text(), window.big.text(), window.answers.places),
+                         ("BOXES ON", app_words.RUNNING, "", []))
         worker.on_event(("report", run_report("completed", "max_seconds")))
         self.advance(50)
         self.assertEqual((window.phase, window.watch_started_after), ("watch", "run_end"))
@@ -854,7 +868,7 @@ class WindowTests(unittest.TestCase):
                 owned += [f"{question}:{answer}" for (question, answer), widget in window.answer_buttons.items()
                           if shiboken6.ownedByPython(widget)]
                 self.assertEqual(owned, [])
-                self.assertEqual(len(window.buttons), 15)
+                self.assertEqual(len(window.buttons), 16 if flow == flows.FLOW_LIVE else 15)  # The app's Start again.
                 # And every other widget the window names: its texts, the notice area, the answer area and its
                 # prompts, the timer. Asked the same way, before anything else is asked of them.
                 named = {name: value for name, value in vars(window).items() if isinstance(value, QtCore.QObject)}
@@ -1149,7 +1163,7 @@ class WindowTests(unittest.TestCase):
         def check_page(window, size, name):
             self.app.processEvents()
             for widget in window.findChildren(display_window_label_type()):
-                if widget.isVisible() and widget is not window.notice_label:
+                if widget.isVisible() and not window.notice_area.isAncestorOf(widget):  # What scrolls is read whole.
                     self.assertGreaterEqual(widget.height() + 1, widget.heightForWidth(widget.width()), (name, widget.text()[:40]))
                     self.assertLessEqual(widget.mapTo(window, widget.rect().bottomLeft()).y(), size[1], name)
             for widget in list(window.buttons.values()) + list(window.answer_buttons.values()):
@@ -1201,7 +1215,7 @@ class WindowTests(unittest.TestCase):
                             self.press(display_window.TEXT_NEXT)
                         check_page(window, size, "watch")
                         if window.watch_started_ns is None:  # After a presence end the count waits for the headset.
-                            self.assertEqual(window.body.text(), display_window.TEXT_AFTER_PRESENCE_END)
+                            self.assertEqual(window.body.text(), app_words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED)
                             self.press(display_window.TEXT_HEADSET_ON)
                             check_page(window, size, "watch counting")
                         self.advance(11_000)

@@ -69,7 +69,7 @@ FLOWS = PART_1_FLOWS + PAIRED_FLOWS
 # Each paired flow: its display mode, the camera half's script (``camera.guide``) and the class it looks for.
 PAIRED = {FLOW_CANARY: ("--synthetic-picture", guidance.SCRIPT_CANARY, "horse"),
           FLOW_TARGETS: ("--synthetic-targets", guidance.SCRIPT_TARGETS, "bottle")}
-WINDOW_SCHEMA_VERSION = 3
+WINDOW_SCHEMA_VERSION = 4  # 4: ``headset`` (work-order item L33), the app window's readings; null in the others.
 WATCH_SECONDS = (10, 30)  # The scope row of 2026-11-28: 10 s, and 30 s on the first run of each displayed step.
 DEFAULT_WATCH_SECONDS = 10
 YES, NO, UNANSWERED = "yes", "no", "unanswered"
@@ -204,14 +204,6 @@ STEP_OF = {FLOW_BOXES: "L-D3", FLOW_L_D4: "L-D4", FLOW_L_D5: "L-D5", FLOW_LIVE: 
            FLOW_TARGETS: "B4"}
 # The flows whose run screen asks where the box is, place by place: those with a timeline.
 PLACE_FLOWS = tuple(TIMELINES)
-# What the run screen says, once the display is up, for a flow that has no cue to show.
-RUN_TEXT = {FLOW_LIVE: "Look around. Press Stop or take the headset off when you want to end the run."}
-# Step LIVE's own words where the other flows' would be wrong or a developer's (review of item L32). It asks nothing,
-# so its run screen does not promise questions while the display starts; its heading is what the wearer sees, not
-# the step's name; and its bound is "its limit", as its plan sentence calls it. Every other flow keeps its texts.
-RUN_HEADING = {FLOW_LIVE: "Live boxes"}
-WAITING_TEXT = {FLOW_LIVE: "Starting the display. Please wait"}
-BOUND_END_TEXT = {FLOW_LIVE: "The run ended by itself at its limit."}
 # The steps' bounds the timelines are laid for: L-D4's 40 s (scope.STEPS since 2026-11-29) and L-D5's 100 s, the
 # owner's decision of the same day, which waits for the helper's export contract (its runs end at 90 s).
 STEP_SECONDS = {FLOW_L_D4: 40, FLOW_L_D5: 100}
@@ -236,7 +228,7 @@ STOP_REASONS = {"stop_button": "stop_button", "signal": "signal", "window_closed
 MAX_ANSWERS = 64  # Answers kept in the report; the count covers them all.
 WINDOW_KEYS = ("schema_version", "flow", "step", "confirmation", "starting_state", "notices_shown", "started_ns",
                "ended_by", "start_hold", "first_presented_ns", "cues_shown", "places", "answers", "answers_recorded",
-               "answers_dropped", "final_answers", "panel_gone", "late_events", "start_up", "paired", "watch")
+               "answers_dropped", "final_answers", "panel_gone", "late_events", "start_up", "headset", "paired", "watch")
 START_UP_KEYS = ("basis", "bridge_ready_ms", "first_frame_ms")
 WATCH_KEYS = ("seconds", "state", "answer", "confirmed", "started_after", "paused_ms", "pauses", "seconds_counted")
 
@@ -449,7 +441,7 @@ def watch_block(seconds, *, state, answer=None, confirmed=None, started_after=No
 
 
 def window_block(flow, answers, *, starting_state, notices_shown, started_ns, ended_by, start_hold, watch,
-                 first_presented_ns=None, panel_gone=None, late_events=0, start_up=None, paired=None,
+                 first_presented_ns=None, panel_gone=None, late_events=0, start_up=None, headset=None, paired=None,
                  confirmation=guidance.OPERATOR_WINDOW):
     """The report's ``window`` block (``WINDOW_KEYS``): what the window showed, when Start was pressed, the places
     and the wearer's answers with their times, the start hold and the watch. Closed values and times only.
@@ -465,7 +457,7 @@ def window_block(flow, answers, *, starting_state, notices_shown, started_ns, en
             "places": [{key: value for key, value in place.items() if key != "entry"} for place in answers.places][:16],
             "answers": list(answers.recorded), "answers_recorded": len(answers.recorded),
             "answers_dropped": answers.dropped, "final_answers": answers.final(), "panel_gone": panel_gone,
-            "late_events": late_events, "start_up": start_up, "paired": paired,
+            "late_events": late_events, "start_up": start_up, "headset": headset, "paired": paired,
             "watch": watch}
 
 

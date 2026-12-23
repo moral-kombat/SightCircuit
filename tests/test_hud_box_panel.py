@@ -298,7 +298,10 @@ class BoxPanelContractTests(unittest.TestCase):
                        "sightcircuit/hud/synthetic_targets.py",
                        # Since item L21: the canary's driver shows the public seed picture on the panel (no camera,
                        # an L-D2 record that names the panel like any other run).
-                       "sightcircuit/hud/synthetic_picture.py"}
+                       "sightcircuit/hud/synthetic_picture.py",
+                       # Since item L33: the app window's headings are drawn from the panel's letters, and from
+                       # nothing else of it (checked below).
+                       "sightcircuit/hud/app_look.py"}
         panel_words = ("BOX_PANEL_CONFIG", "BoxPanelConfig", "box_render", "draw_boxes", "camera_boxes", "PanelBox",
                        "head-fixed-box-panel", "box_font", "kBoxPanel", "box_scenes", "orientation_scene")
         # The panel as "the second fixed layout": the contract's list, the bridge's table and the units that read
@@ -330,6 +333,8 @@ class BoxPanelContractTests(unittest.TestCase):
                     self.assertEqual(found, [], f"{name} uses the {kind} words {found}")
         # Each list is exact: every file on it uses a word of its kind, so neither list is wider than it needs to be.
         self.assertEqual((used["panel"], used["layout"]), (panel_files, layout_files))
+        look = (ROOT / "sightcircuit/hud/app_look.py").read_text()
+        self.assertEqual([word for word in panel_words if word in look], ["box_font"])
         # The package describes the modules but re-exports none of the box panel's names and nothing of the layout
         # mechanism, under any alias: a stage or command cannot reach either through ``sightcircuit.hud``.
         package = ast.parse((ROOT / "sightcircuit/hud/__init__.py").read_text())

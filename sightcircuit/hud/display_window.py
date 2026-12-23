@@ -31,6 +31,9 @@ raises no bound. Its screens, one thing on each:
    and margins is stopped the same way.
    Step LIVE (work-order item L32) has only this: no cue, no place and no
    question, the run until Stop, a presence end or its bound, then the watch.
+   Its window is the app's (``hud/app_window.py``): the same window and the
+   same run, watch and end, with its own pages and look (``create_window``'s
+   ``view``).
 4. For the synthetic boxes, the four questions after the run.
 5. The watch after the run (``--watch-seconds``, 10 or 30), counted down; a
    run that ended on a presence end (the headset came off, or the camera's
@@ -86,6 +89,7 @@ no key starts, answers or stops anything; every button is dead for a guard
 interval after it appears; the two consequential waits (before Start, before
 Close) are counted down on the screen.
 """
+import contextlib
 from dataclasses import dataclass, field
 import queue
 import time
@@ -163,17 +167,21 @@ class Config:
     # Part 2: the camera half run beside the display under the same Start (``camera_hud.CameraHalf``), or None.
     companion: object = None
     bounds_prefix: str = "Bounds: "  # The paired page's bounds line names its two runs itself ("Bounds of this run").
+    # The app's window only (step LIVE, ``hud/app_window.py``); each may be None.
+    read_headset: object = None  # One reading of the headset (``runtime.headset.read``).
+    after: object = None  # Takes the final report as soon as it is made; False when it could not be saved.
+    again: object = None  # ``again(reading, whole)``: why no further start can follow, by name; None when one can.
+    ready: object = None  # ``ready(reading)``: why this run may not start now, by name; None when it may.
 
 
-def result_text(report, flow=None):
+def result_text(report):
     """The run's end in plain words, from the finished report only; it judges nothing. "The display was taken
-    down" is said only when the report's cleanup confirms it. ``flow`` chooses a flow's own words for an end on
-    the bound (``display_guide.BOUND_END_TEXT``: step LIVE's)."""
+    down" is said only when the report's cleanup confirms it."""
     status, reason = report.get("status"), report.get("reason")
     down = (" The display was taken down." if flows.cleanup_confirmed(report)
             else " The run could not confirm that the display was taken down. Tell the Frame manager.")
     if status == "completed":
-        return flows.BOUND_END_TEXT.get(flow, "The run ended on its bound.") + down
+        return "The run ended on its bound." + down
     if flows.planned_removal(report):
         return TEXT_PRESENCE_END + down
     if status == "cancelled" and reason == "stop_button":
@@ -187,8 +195,14 @@ def result_text(report, flow=None):
     return f"The run ended: {status}, {reason}. Tell the Frame manager."
 
 
-def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=None):
-    """The window for ``config``. ``worker_factory(spec, on_event)`` makes the run's process handle."""
+def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=None, view=None):
+    """The window for ``config``. ``worker_factory(spec, on_event)`` makes the run's process handle.
+
+    ``view(Window, PointerButton, label)``, when given, returns the class to build in place of ``Window``: a
+    subclass with its own pages (``arrange``, ``style_sheet``, ``show_phase``, ``show_running``,
+    ``show_stopping``, ``new_button``, the ``text_`` words). What a run is, how it is stopped, watched and reported
+    stays here, in one copy, whatever the window looks like.
+    """
     from PySide6 import QtCore, QtWidgets
     flows.plan(config.flow, config.plan_seconds)  # A plan that cannot be worded is refused here, not on a page.
     from ..runtime.window_worker import RunWorker
@@ -235,8 +249,12 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
         return widget
 
     class Window(QtWidgets.QWidget):
+        text_counting, text_paused = "Keep looking around until the count reaches zero.", TEXT_PAUSED
+        waiting_count = True  # The watch's seconds are shown while it waits for the headset.
+
         def __init__(self):
             super().__init__()
+            self.config, self.clock = config, clock  # For a view, which is defined elsewhere.
             self.setWindowTitle(f"SightCircuit display step {flows.STEP_OF[config.flow]}")
             self.setMinimumSize(*MIN_SIZE)
             self.phase, self.final, self.worker, self.report, self.report_seen = PHASE_STATE, None, None, None, False
@@ -273,10 +291,6 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             self.big = label("", "big")
             self.count = label("", "count")
             self.line = label("", "body")
-            content = QtWidgets.QVBoxLayout(self)
-            for widget in (self.title, self.notice_area, self.body, self.big, self.count):
-                content.addWidget(widget)
-            content.setStretchFactor(self.notice_area, 100)  # The notice takes the page's room before the stretch.
             # The answers: one row per question of the flow, and for a camera flow one row for the place shown.
             self.questions = QtWidgets.QWidget()
             grid = QtWidgets.QGridLayout(self.questions)
@@ -296,6 +310,30 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                     self.answer_buttons[(question, answer)] = widget
                     widgets.append(widget)
                 self.rows[question] = (prompt, widgets)
+            self.buttons = {text: self.new_button(text) for text in (
+                TEXT_COLOUR_STABLE, TEXT_SOMETHING_ELSE, TEXT_CANCEL, TEXT_NEXT, TEXT_START, TEXT_STOP,
+                TEXT_HEADSET_OFF, TEXT_HEADSET_ON, TEXT_PANEL_SHOWN, TEXT_PANEL_GONE, TEXT_CHANGED,
+                TEXT_UNCHANGED, TEXT_CONFIRM_CHANGED, TEXT_NOT_CHANGED, TEXT_CLOSE)}
+            self.arrange()
+            self.resize(*(size or (1280, 800)))
+            self.timer = QtCore.QTimer(self)
+            self.timer.timeout.connect(self.tick)
+            self.timer.start(TICK_MS)
+            self.show_phase(PHASE_STATE)
+
+        # ---- layout and the type's size --------------------------------------------------------------------------
+        def new_button(self, text):
+            """One of the window's bottom buttons, dead until its page offers it."""
+            widget = button(text)
+            widget.clicked.connect(lambda _=False, t=text: self.pressed(t))
+            return widget
+
+        def arrange(self):
+            """Put the window's widgets in their places: the page above, the buttons in one row at the bottom."""
+            content = QtWidgets.QVBoxLayout(self)
+            for widget in (self.title, self.notice_area, self.body, self.big, self.count):
+                content.addWidget(widget)
+            content.setStretchFactor(self.notice_area, 100)  # The notice takes the page's room before the stretch.
             content.addWidget(self.questions)
             content.addStretch(1)
             content.addWidget(self.line)
@@ -306,24 +344,16 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             # twice: a segmentation fault after the run, seen with the LIVE flow (item L32), the first with no
             # answer row. ``tests/test_display_window.py`` checks the ownership for every flow.
             content.addLayout(row)
-            self.buttons = {}
-            for text in (TEXT_COLOUR_STABLE, TEXT_SOMETHING_ELSE, TEXT_CANCEL, TEXT_NEXT, TEXT_START, TEXT_STOP,
-                         TEXT_HEADSET_OFF, TEXT_HEADSET_ON, TEXT_PANEL_SHOWN, TEXT_PANEL_GONE, TEXT_CHANGED,
-                         TEXT_UNCHANGED, TEXT_CONFIRM_CHANGED, TEXT_NOT_CHANGED, TEXT_CLOSE):
-                widget = button(text)
-                widget.clicked.connect(lambda _=False, t=text: self.pressed(t))
+            for widget in self.buttons.values():
                 row.addWidget(widget)
-                self.buttons[text] = widget
-            self.resize(*(size or (1280, 800)))
-            self.timer = QtCore.QTimer(self)
-            self.timer.timeout.connect(self.tick)
-            self.timer.start(TICK_MS)
-            self.show_phase(PHASE_STATE)
 
-        # ---- layout and the type's size --------------------------------------------------------------------------
         def resizeEvent(self, event):
-            unit = unit_for(self.width(), self.height())
-            self.setStyleSheet(
+            self.setStyleSheet(self.style_sheet(unit_for(self.width(), self.height())))
+            super().resizeEvent(event)
+
+        def style_sheet(self, unit):
+            """The window's style for a body text of ``unit`` pixels."""
+            return (
                 f"QWidget {{ background: #10151b; color: #f4f6f8; font-size: {unit}px; }}"
                 f"QLabel#title {{ font-size: {int(unit * 1.4)}px; font-weight: bold; }}"
                 f"QLabel#big {{ font-size: {int(unit * 1.4)}px; font-weight: bold; color: #ffd23f; }}"
@@ -333,7 +363,6 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 f"padding: {unit // 3}px {unit // 2}px; background: #2c3e50; }}"
                 f"QPushButton:checked {{ background: #ffd23f; color: #10151b; }}"
                 f"QPushButton:disabled {{ color: #5b6b7c; }}")
-            super().resizeEvent(event)
 
         def fit_texts(self):
             """A status text takes room only while it says something."""
@@ -371,8 +400,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             elif phase == PHASE_NOTICE:
                 self.show_notice()
             elif phase == PHASE_RUN:
-                self.title.setText(flows.RUN_HEADING.get(config.flow, f"Step {flows.STEP_OF[config.flow]}"))
-                self.body.setText(flows.WAITING_TEXT.get(config.flow, TEXT_WAITING_FOR_DISPLAY))
+                self.title.setText(f"Step {flows.STEP_OF[config.flow]}")
+                self.body.setText(TEXT_WAITING_FOR_DISPLAY)
                 self.offer(TEXT_STOP)
             elif phase == PHASE_PANEL:
                 self.title.setText(PANEL_QUESTION)
@@ -403,7 +432,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             elif phase == PHASE_RESULT:
                 self.title.setText("Result")
                 paired = (self.final.get("window") or {}).get("paired") if isinstance(self.final, dict) else None
-                self.body.setText("\n".join([result_text(self.final, config.flow), *flows.paired_lines(
+                self.body.setText("\n".join([result_text(self.final), *flows.paired_lines(
                     paired, None if self.camera is None else self.camera.solution)]))
                 self.offer(TEXT_CLOSE)
             self.fit_texts()
@@ -452,15 +481,13 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.tick_run(now)
             if self.phase == PHASE_INTERRUPTED and self.final is None and not self.camera.waiting_for_helper(now):
                 self.pages_after_run()
-            live = (now - self.page_ns) / 1e9 >= config.guard_seconds
+            live = (now - self.page_ns) / 1e9 >= self.guard_seconds()
             if self.phase == PHASE_NOTICE:
                 self.tick_notice(now, live)
             elif self.phase == PHASE_WATCH:
                 self.tick_watch(now, live)
             elif self.phase == PHASE_RESULT:
-                left = config.close_dwell_seconds - (now - self.page_ns) / 1e9
-                self.line.setText(f"Close in {max(0, left):.0f} s" if left > 0 else "")
-                self.buttons[TEXT_CLOSE].setEnabled(left <= 0)
+                self.tick_result(config.close_dwell_seconds - (now - self.page_ns) / 1e9)
             else:
                 for widget in self.buttons.values():
                     if widget.isVisible() and not (self.phase == PHASE_RUN and self.stop_ns is not None):
@@ -468,6 +495,15 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 if self.phase == PHASE_QUESTIONS:
                     for (question, _), widget in self.answer_buttons.items():
                         widget.setEnabled(live and widget.isVisible())
+
+        def guard_seconds(self):
+            """How long the buttons of the page shown stay dead after they appeared."""
+            return config.guard_seconds
+
+        def tick_result(self, left):
+            """The last page: ``left`` seconds until it can be left."""
+            self.line.setText(f"Close in {max(0, left):.0f} s" if left > 0 else "")
+            self.buttons[TEXT_CLOSE].setEnabled(left <= 0)
 
         def tick_notice(self, now, live):
             bar = self.notice_area.verticalScrollBar()
@@ -496,7 +532,11 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 left = max(left, config.guard_seconds - (now - self.hold_released_ns) / 1e9)
             ready = left <= 0 and (not held or self.hold_released_ns is not None) and self.notice_read
             line = guidance.start_line(max(0, left), held=held, released=self.hold_released_ns is not None)
-            self.line.setText(line if self.notice_read else f"{TEXT_SCROLL}. {line}")
+            self.show_start(line if self.notice_read else f"{TEXT_SCROLL}. {line}", ready)
+
+        def show_start(self, line, ready):
+            """The last notice page's line about Start, and whether Start can be pressed."""
+            self.line.setText(line)
             self.buttons[TEXT_START].setEnabled(ready)
 
         def tick_run(self, now):
@@ -571,18 +611,18 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
         def tick_watch(self, now, live):
             self.buttons[TEXT_CHANGED].setEnabled(live)
             if self.watch_started_ns is None:  # After a planned removal: the count waits for the headset.
-                self.count.setText(f"{config.watch_seconds:.0f}")
+                self.count.setText(f"{config.watch_seconds:.0f}" if self.waiting_count else "")
                 self.buttons[TEXT_HEADSET_ON].setEnabled(live)
                 return
             off = bool(self.pauses) and self.pauses[-1][1] is None
             left = self.watch_left(now)
             if off:
-                self.body.setText(TEXT_PAUSED)
+                self.body.setText(self.text_paused)
                 self.count.setText(f"{max(0, left):.0f}")
                 self.buttons[TEXT_HEADSET_ON].setEnabled(live)
                 return
             if left > 0:
-                self.body.setText("Keep looking around until the count reaches zero.")
+                self.body.setText(self.text_counting)
                 self.count.setText(f"{left:.0f}")
                 self.buttons[TEXT_HEADSET_OFF].setEnabled(live)
                 return
@@ -674,16 +714,21 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             if self.stop_ns is None and self.worker is not None and not self.report_seen:
                 self.stop_ns = now
                 self.ended_by = self.ended_by or flows.ENDED_STOP
-                self.body.setText(TEXT_STOPPING)
-                if config.flow in flows.RUN_TEXT:  # "Press Stop ... to end the run" is over once it is pressed.
-                    self.big.setText("")
-                    self.fit_texts()
+                self.show_stopping()
                 for widget in (*self.answer_buttons.values(), self.buttons[TEXT_STOP]):
                     widget.setEnabled(False)
                 self.worker.stop()  # The display first: its panel comes down without waiting for the camera.
                 if self.camera is not None:
                     self.ended_pair = self.ended_pair or flows.PAIR_ENDED_BY_WINDOW
                     self.camera.stop(now)
+
+        def show_running(self):
+            """The display is up (the run's first frame), and the run is not stopping."""
+            self.body.setText(TEXT_RUNNING)
+
+        def show_stopping(self):
+            """The run is being stopped, by whatever stops it; the page keeps saying so until the run has ended."""
+            self.body.setText(TEXT_STOPPING)
 
         def end_early(self, ended_by):
             if ended_by == flows.ENDED_SIGNAL:
@@ -731,10 +776,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 if self.first_presented_ns is None and self.phase == PHASE_RUN:
                     self.first_presented_ns = event[2]
                     if self.stop_ns is None:  # After Stop the screen keeps saying that it is stopping.
-                        self.body.setText(TEXT_RUNNING)
-                        if config.flow in flows.RUN_TEXT:
-                            self.big.setText(flows.RUN_TEXT[config.flow])
-                            self.fit_texts()
+                        self.show_running()
                     if self.camera is not None and self.stop_ns is None and not self.camera.started:
                         # The display is up: the camera half starts now, its events tagged for this queue.
                         self.camera.start(lambda inner: self.events.put(("camera", inner)), clock())
@@ -779,7 +821,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                     elif not self.camera.done:  # The display ended first: the camera half is ended too.
                         self.ended_pair = self.ended_pair or flows.PAIR_ENDED_BY_DISPLAY
                         self.camera.stop(clock())
-                        self.body.setText(TEXT_STOPPING)
+                        self.show_stopping()
                         return  # The pages after the run wait for the camera half's report.
                 self.after_reports()
 
@@ -903,18 +945,17 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 return
             super().closeEvent(event)
 
-    return Window()
+    return (Window if view is None else view(Window, PointerButton, label))()
 
 
-def run_window(config, *, size=None):
-    """Show the window until it is closed; the final report (the run's, or an unstarted run's, with its block)."""
+@contextlib.contextmanager
+def signals_noted(current):
+    """While a window is up, a signal is noted on the window ``current()`` names, never raised."""
     import signal
-    from PySide6 import QtWidgets
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    window = create_window(config, size=size)
     previous = {}
 
     def note(number, _frame):  # Taken up on the window's next tick: the run is stopped, the report kept.
+        window = current()
         window.signal_number = number
         window.signal_count += 1
     # SIGQUIT as the terminal path takes it since #128, and SIGTSTP (Ctrl-Z) as it does since #137: suspended, the
@@ -924,14 +965,23 @@ def run_window(config, *, size=None):
         if hasattr(signal, name):
             previous[getattr(signal, name)] = signal.signal(getattr(signal, name), note)
     try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+def run_window(config, *, size=None):
+    """Show the window until it is closed; the final report (the run's, or an unstarted run's, with its block)."""
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = create_window(config, size=size)
+    with signals_noted(lambda: window):
         window.show()
         # Until Close, or at once once the report is final after a signal: the caller writes it without delay.
         while window.final is None or (window.isVisible() and not window.leave):
             app.processEvents()
             time.sleep(TICK_MS / 1000 / 5)
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
     return window.final
 
 
@@ -969,12 +1019,12 @@ class Driver:
         self.pump()
 
 
-def drive_validation(config, *, size=(1280, 800), timeout_seconds=90.0, pause_watch=False):
+def drive_validation(config, *, size=(1280, 800), timeout_seconds=90.0, pause_watch=False, view=None):
     """One window flow from the starting state to Close, offscreen, answering the first choice of every question
-    and at every place that asks; the final report."""
+    and at every place that asks; the final report. ``view`` as for ``create_window``."""
     from PySide6 import QtWidgets
     QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    window = create_window(config, size=size)
+    window = create_window(config, size=size, view=view)
     driver = Driver(window, timeout_seconds)
     try:
         window.show()
