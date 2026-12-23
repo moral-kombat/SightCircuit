@@ -65,7 +65,8 @@ class WordTests(unittest.TestCase):
         yield from words.AGAIN_REFUSED.values()
         yield from (words.TAGLINE, words.HOME_QUESTION, words.HOME_HINT, words.STARTING, words.RUNNING,
                     words.RUNNING_LIMIT, words.STOPPING, words.PANEL, words.PANEL_ADVICE, words.WATCH, words.WATCH_COUNTING,
-                    words.WATCH_BOXES_STILL_THERE, words.WATCH_PAUSED, words.WATCH_AFTER_PRESENCE_END,
+                    words.WATCH_BOXES_STILL_THERE, words.WATCH_COUNTING_STILL_THERE, words.WATCH_PAUSED,
+                    words.WATCH_AFTER_PRESENCE_END,
                     words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED, words.CONFIRM, words.NOTHING_NAMED, words.GONE,
                     words.NOT_GONE, words.STILL_THERE, words.CHANGED, words.CHANGED_ADVICE, *words.UNKNOWN)
 
@@ -473,7 +474,7 @@ class PageTests(window_tests.WindowTests):
         self.press(display_window.TEXT_PANEL_SHOWN)
         self.advance(100)
         self.assertEqual((window.phase, window.big.text(), window.body.text()),
-                         ("watch", words.WATCH_BOXES_STILL_THERE, words.WATCH_COUNTING))
+                         ("watch", words.WATCH_BOXES_STILL_THERE, words.WATCH_COUNTING_STILL_THERE))
         self.advance(11_000)
         self.assertEqual(window.big.text(), words.WATCH)  # The question, now that it can be answered.
         self.press(display_window.TEXT_UNCHANGED)

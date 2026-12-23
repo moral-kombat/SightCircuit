@@ -49,6 +49,7 @@ PANEL_ADVICE = "If you still see them, press No, take the headset off and tell t
 WATCH = "Does the room look the same as before you started?"
 WATCH_COUNTING = "Keep looking around. You can answer when the count reaches zero."
 WATCH_BOXES_STILL_THERE = "You still see the boxes. Take the headset off now and tell the Frame manager."
+WATCH_COUNTING_STILL_THERE = "One last question comes when the count reaches zero."
 WATCH_PAUSED = "The count waits while the headset is off. With the headset on, press Headset is back on."
 # The cause of a presence end is not known to be a removal, so the words name both and ask what is true either way.
 # The boxes are said to be off only when the run confirmed it.

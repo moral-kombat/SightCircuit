@@ -317,6 +317,7 @@ def view(Window, PointerButton, label):
         def tick_watch(self, now, live):
             super().tick_watch(now, live)
             if self.panel_gone == flows.NO:  # What to do comes first; the question once it can be answered.
+                self.text_counting = words.WATCH_COUNTING_STILL_THERE
                 self.big.setText(words.WATCH if self.buttons[base.TEXT_UNCHANGED].isVisible()
                                  else words.WATCH_BOXES_STILL_THERE)
 
