@@ -845,6 +845,7 @@ class WindowTests(unittest.TestCase):
         widgets they return to their Qt parent themselves (PySide6 6.12), and a check made after either always
         passes. As written here it fails for every flow with the row added to the window's layout last."""
         import shiboken6
+        from PySide6 import QtCore
         for flow in flows.FLOWS:
             window = self.window(flow)
             with self.subTest(flow=flow):
@@ -854,6 +855,13 @@ class WindowTests(unittest.TestCase):
                           if shiboken6.ownedByPython(widget)]
                 self.assertEqual(owned, [])
                 self.assertEqual(len(window.buttons), 15)
+                # And every other widget the window names: its texts, the notice area, the answer area and its
+                # prompts, the timer. Asked the same way, before anything else is asked of them.
+                named = {name: value for name, value in vars(window).items() if isinstance(value, QtCore.QObject)}
+                named.update({f"prompt:{question}": prompt for question, (prompt, _) in window.rows.items()})
+                self.assertLessEqual({"title", "notice_area", "notice_label", "body", "big", "count", "line",
+                                      "questions", "timer"}, set(named))
+                self.assertEqual([name for name, widget in named.items() if shiboken6.ownedByPython(widget)], [])
             window.hide()
         with self.assertRaisesRegex(ValueError, "window_run_seconds_invalid"):  # Refused before any page exists.
             display_window.create_window(self.config(flows.FLOW_LIVE, plan_seconds=None), worker_factory=FakeWorker)

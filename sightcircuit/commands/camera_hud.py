@@ -2199,7 +2199,8 @@ PRE_WINDOW_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGQUI
 
 
 def window_helper_check(parser, args, prepared, flow, camera):
-    """The camera windows' check of the pinned helper, the last thing before the window opens.
+    """The camera windows' check of the pinned helper, and for a camera run's window of the pinned presence watcher,
+    the last thing before the window opens.
 
     For a window with a camera half (the canary, the targets) or a camera run
     (L-D4, L-D5, LIVE), and only if the scope record would be granted now

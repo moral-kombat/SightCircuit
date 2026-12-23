@@ -414,7 +414,14 @@ group and to verify at that moment (so never a dirty tree or another build),
 takes the source and the default duration from the step, and refuses an
 unknown step, a free-text approval, a duration over the step's bound, a
 validity outside 1 to 240 minutes, an existing path and a path that would
-dirty the checkout. What the run may show is named, not defaulted:
+dirty the checkout. The staging tool itself also refuses a record that is
+not valid for longer than the run it bounds
+(`scope_validity_not_longer_than_run`, since the review of work-order item
+L32): the whole run must end before the record's deadline, so
+`--valid-minutes` times 60 must be more than `--max-seconds`, or more than
+the step's bound when none is given (a LIVE record for its full 1800 s needs
+more than 30 valid minutes). A value outside the writer's own ranges keeps
+the writer's name for it. What the run may show is named, not defaulted:
 
 | Option | For | Without it |
 | --- | --- | --- |

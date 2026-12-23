@@ -875,7 +875,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             if ended_by == flows.ENDED_SIGNAL and self.signal_number is not None and isinstance(report, dict):
                 # As the terminal path reports a signal at its confirmation: cancelled, 128 + the signal, the record
                 # not spent. Nothing was launched from the window; before it opened, a camera window whose record would
-                # be granted had the pinned helper's --describe run once, offline, and its record read and checked.
+                # be granted had the pinned helper's --describe run once, offline (and for a camera run's window the
+                # pinned presence watcher's too), and its record read and checked.
                 report = dict(report, status="cancelled")
                 if isinstance(report.get("command"), dict):
                     report["command"] = dict(report["command"], exit_code=128 + int(self.signal_number))

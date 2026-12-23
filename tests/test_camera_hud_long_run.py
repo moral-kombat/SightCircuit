@@ -5,10 +5,13 @@ the contract's 10. These tests put that many results through the real
 ``CameraHudStage`` (its annotator, its sink, its ledger, its report) and the
 real ``ObservedFrameClient``'s line handling, with the bridge scripted in the
 client's place on a simulated clock: nothing is launched, no camera stand-in
-runs and nothing sleeps. Twenty names appear and disappear so that every cap
-on stored records overflows (display intervals, acknowledgements, visibility
-records, expiry events), and each name's displayed time, number of spells and
-longest gap in the report are compared with what the script itself put up.
+runs and nothing sleeps. Twenty names appear and disappear so that the caps on
+stored records overflow: the display intervals, the visibility records and
+the expiry events at both rates, and the stored answers to frames at 10 a
+second (at 5 a second the 3,825 presented frames stay under that cap of 4,096;
+``AcknowledgementCapTests`` takes it past the cap by itself). Each name's
+displayed time, number of spells and longest gap in the report are compared
+with what the script itself put up.
 The scripted bridge answers as the real one does where that matters to the
 bookkeeping: a tile left up expires at its deadline, a tile taken down that
 no frame follows is reported expired too, a frame can be refused, and one
@@ -114,7 +117,7 @@ class ScriptedBridge(ObservedFrameClient):
         self.clock, self.deadline, self.tile = clock, None, None
         self.requests = {"hide": 0, "show": 0}
         self.refuse, self.late, self.close_report, self.answers = refuse, late, close_report, answers
-        self.refused_ids, self.expiries = [], []
+        self.refused_ids, self.expiries, self.sent_ids = [], [], []
 
     def _running(self):
         return not self.final
@@ -150,6 +153,7 @@ class ScriptedBridge(ObservedFrameClient):
         now = self.clock.now
         self.frames_submitted += 1
         self.frames_sent += 1
+        self.sent_ids.append(frame_id)
         self._notify("frame_sent", frame_id=frame_id, observed_ns=observed_ns, expires_ns=expires_ns,
                      sent_ns=now + MS, hidden=self.hidden, token=token)
         if not self.answers:  # A bridge that says nothing of any frame: no line, and nothing is up.
@@ -350,11 +354,13 @@ class LongRunTests(SimulatedRun, unittest.TestCase):
         rows = report["labels"]["rows"]
         self.assertEqual((sum(len(row["intervals"]) for row in rows), report["labels"]["spells_dropped"]),
                          (camera_stage.MAX_SPELLS, total_spells - camera_stage.MAX_SPELLS))
-        self.assertGreater(sum(row["display_seconds"] for row in rows), 1000)
+        self.assertGreater(sum(row["display_seconds"] for row in rows), 1800)  # More than one name up at a time.
         # The caps on the client's stored records overflowed too, and every count went on past them.
-        self.assertEqual((client.presented_count, len(client.presented)),
-                         (presented, min(presented, observed_frames.MAX_ACKNOWLEDGEMENTS)))
-        self.assertGreater(presented, observed_frames.MAX_ACKNOWLEDGEMENTS if fps == 10 else 3000)
+        # The script's own numbers: at 5 a second 3,938 frames with names less 113 refused, which stays under the
+        # 4,096 stored answers; at 10 a second twice that, and the stored answers stop at their cap while the count
+        # goes on. (``AcknowledgementCapTests`` takes both kinds of answer past the cap by themselves.)
+        self.assertEqual((presented, client.presented_count, len(client.presented)),
+                         {5: (3825, 3825, 3825), 10: (7650, 7650, observed_frames.MAX_ACKNOWLEDGEMENTS)}[fps])
         # One expiry a cycle (the tile left up, or the tile taken down that no frame followed), and one more where
         # the bridge refused the frames that would have renewed a taken-down tile.
         expiries = cycles + refused_cycles
@@ -436,7 +442,7 @@ class LongRunTests(SimulatedRun, unittest.TestCase):
         gone = sum(len(listed[name]) - len(rows[name]) for name in rows)
         self.assertEqual((rows[target], trimmed["labels"]["spells_dropped"],
                           trimmed["labels"]["target_spells_dropped"]), (listed[target], gone, 0))
-        self.assertTrue(4 <= gone <= 9, gone)  # About 300 bytes of intervals at some 50 bytes each: no more.
+        self.assertGreater(gone, 0)
         for name in rows:  # What is left of each row is its first intervals; what went is its latest.
             self.assertEqual(rows[name], listed[name][:len(rows[name])])
         kept_last = max(interval["start_ms"] for name in rows if name != target for interval in rows[name])
@@ -447,10 +453,13 @@ class LongRunTests(SimulatedRun, unittest.TestCase):
         self.assert_totals(trimmed, expected, names)
         self.assertEqual(camera_stage.named_in_window(trimmed, target, window_seconds=1, fraction=0.1,
                                                       max_gap_seconds=5)["found"], True)  # Its verdict still stands.
-        # With one more interval allowed back it would not fit: the count given up is the smallest that does.
+        # The count given up is the smallest that fits: with the last one given up put back (the earliest of
+        # them, which the order gives up last), the report is over the cap again.
+        self.assertGreater(self.size_with_one_put_back(trimmed, listed, [name for name in rows if name != target]),
+                           size - 300)
         with mock.patch.object(camera_stage, "MAX_REPORT_BYTES", size - 300):
             again = stage.report()
-        self.assertEqual(again, trimmed)
+        self.assertEqual(again, trimmed)  # And the same report every time it is asked for.
         # So much too large that every other label's intervals are gone: only then the target's, its latest first.
         without_others = copy.deepcopy(whole)
         for row in without_others["labels"]["rows"]:
@@ -463,7 +472,8 @@ class LongRunTests(SimulatedRun, unittest.TestCase):
         rows = {row["label"]: row["intervals"] for row in cut["labels"]["rows"]}
         lost = len(listed[target]) - len(rows[target])
         self.assertEqual([name for name in rows if name != target and rows[name]], [])
-        self.assertTrue(1 <= lost <= 8, lost)
+        self.assertGreater(lost, 0)
+        self.assertGreater(self.size_with_one_put_back(cut, listed, [target]), bare - 200)  # No more than needed.
         self.assertEqual((rows[target], cut["labels"]["spells_dropped"], cut["labels"]["target_spells_dropped"]),
                          (listed[target][:-lost], others, lost))
         self.assert_totals(cut, expected, names)
@@ -475,6 +485,21 @@ class LongRunTests(SimulatedRun, unittest.TestCase):
             stage.report()
         self.assertEqual(stage.report(), whole)  # And at its real cap the report is whole again.
 
+    def size_with_one_put_back(self, report, listed, names):
+        """The size of ``report`` with the interval put back that the fallback gave up last among ``names``: the
+        earliest of those given up (the fallback's order is the latest first; of two that start together, the one
+        in the later row goes last). ``listed`` is every row's intervals before anything was given up."""
+        again = copy.deepcopy(report)
+        rows = {row["label"]: row for row in again["labels"]["rows"]}
+        position = {row["label"]: index for index, row in enumerate(again["labels"]["rows"])}
+        given_up = [(listed[name][len(rows[name]["intervals"])]["start_ms"], -position[name], name)
+                    for name in names if len(rows[name]["intervals"]) < len(listed[name])]
+        _, _, name = min(given_up)
+        rows[name]["intervals"].append(listed[name][len(rows[name]["intervals"])])
+        target = again["labels"]["target_label"]
+        again["labels"]["target_spells_dropped" if name == target else "spells_dropped"] -= 1
+        return len(json.dumps(again).encode())
+
     def test_frames_the_bridge_never_answers_are_held_only_up_to_the_cap(self):
         """A bridge that writes no line for any frame: the stage holds at most ``MAX_ACKNOWLEDGEMENTS`` frames
         waiting for their answers, the oldest given up first, and reports the rest as unacknowledged."""
@@ -482,7 +507,11 @@ class LongRunTests(SimulatedRun, unittest.TestCase):
         sent = counts["with_names"]
         self.assertGreater(sent, observed_frames.MAX_ACKNOWLEDGEMENTS + 1000)
         self.assertEqual(len(stage._queued), observed_frames.MAX_ACKNOWLEDGEMENTS)
-        self.assertEqual(max(stage._queued), report["identities"]["last_frame_id"])  # The latest are the ones held.
+        # The oldest were given up first: what is held is exactly the latest 4,096 frames sent, in their order.
+        self.assertEqual(list(stage._queued), client.sent_ids[-observed_frames.MAX_ACKNOWLEDGEMENTS:])
+        self.assertEqual((len(client.sent_ids), min(stage._queued), max(stage._queued)),
+                         (sent, client.sent_ids[-observed_frames.MAX_ACKNOWLEDGEMENTS],
+                          report["identities"]["last_frame_id"]))
         self.assertEqual((report["frames"]["sent"], report["frames"]["acknowledged_presented"],
                           report["frames"]["unacknowledged"], report["labels"]["rows"]), (sent, 0, sent, []))
 

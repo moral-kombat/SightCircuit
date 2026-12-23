@@ -433,6 +433,19 @@ class GrantTests(ScopeCase):
         self.assertEqual(tool(*live, "--valid-minutes", "10", "--max-seconds", "600")[:2], (1, False))
         self.assertEqual(tool("--step", "L-D3", "--valid-minutes", "2")[:2], (1, False))  # 120 s against 120 s.
         self.assertEqual(tool("--step", "L-D3", "--valid-minutes", "3")[:2], (0, True))
+        # A value outside the writer's own ranges keeps the writer's name for it, as before this rule: the rule
+        # speaks only of values the writer would take.
+        for arguments, name in ((("--valid-minutes", "0"), "scope_validity_invalid"),
+                                (("--valid-minutes", "-5"), "scope_validity_invalid"),
+                                (("--valid-minutes", "241"), "scope_validity_invalid"),
+                                (("--valid-minutes", "60", "--max-seconds", "5000"), "scope_duration_over_bound"),
+                                (("--valid-minutes", "60", "--max-seconds", "0"), "scope_duration_over_bound"),
+                                (("--valid-minutes", "1", "--max-seconds", "1801"), "scope_duration_over_bound")):
+            with self.subTest(arguments=arguments):
+                code, written, said = tool(*live, *arguments)
+                self.assertEqual((code, written), (1, False))
+                self.assertIn(f"Scope record not written: {name}:", said)
+                self.assertNotIn("scope_validity_not_longer_than_run", said)
 
     def test_a_verifying_record_permits_each_use_to_one_holder_and_spends_the_run_id(self):
         path, record = self.staged("L-D4")
