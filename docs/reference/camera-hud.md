@@ -1166,16 +1166,43 @@ report made in the place of a lost one knows of no launch. Nothing derived
 from a camera frame reaches the window during a run: the names on the last
 page come from the finished report.
 
-The look is `hud/app_look.py`: neon cyan and magenta on near-black, headings
-drawn from the project's own glyph bitmaps (`box_font`), no font file, no
-picture and nothing that moves; texts have a contrast of at least 7:1 and the
-words of a button that is not live yet 4.5:1; Stop is the one red button and
-the largest, and does not move from the run's first page to its last. The
-buttons' places (`UPPER`, `LOWER`) are chosen so that a second press on the
-same spot never undoes the first, and the question whether the boxes are
-gone, which comes up where Stop was pressed, keeps its answers dead until no
-press has come for two and a half times the usual guard. A notice page takes the largest type, up to
-the body text's, at which it needs no scrolling (`fit_notice`).
+The look is `hud/app_look.py` (work-order item L34): a neon instrument drawn
+from shapes, with no font file and no picture. Headings and the clock are
+tube letters of its own (`TUBES`: lines on a grid six high). The panel and
+the buttons are dark glass with lit edges and the same two cut corners, the
+dial is a ring of the same light, and Stop is solid red once it can be
+pressed. The panel's light follows the page (`MOODS`: calm, heed, quiet), and
+the page's words always say it too; red is Stop's alone. Texts have a
+contrast of at least 7:1 on the brightest glass, the words of a button that
+is not live yet 4.5:1 and its edge 3:1.
+
+While the run is on (`PHASE_RUN`), the panel and the ground are bare
+(`set_bare`, `paint_ground`), the dial stands in the middle over the page's
+one line, and the strip holds warnings only, in large words
+(`app_words.strip_items`, `warnings_only`). The strip's readings are the
+app's own (below), during a run once every 15 seconds, for these warnings
+alone and on a thread of their own (`headset.Reader`): one that hangs costs
+the reading and never keeps Stop waiting.
+
+Movement is driven by the window's own clock (`animate`): a page's parts
+arrive within `ARRIVE_MS` (180 ms), a button that is not live yet fills in
+proportion to its wait (and stays empty while it waits for the wearer or the
+Frame manager instead of time), and the dial's ring follows the run's limit
+and the watch's count. With nothing left to move, the animation's timer
+stops; while the boxes are on, the page is painted once a second.
+
+The strip and the panel keep their places from page to page, except that a
+notice page's panel is taller. Every page's texts take the largest type, up
+to the look's own sizes, at which all of them stand in the panel
+(`fit_page`), whatever the font. A notice stands in two columns, cut after a
+sentence (`app_words.halves`), unless one column would allow clearly larger
+type (the two are kept while their type is at least 86 % of that). Stop is
+the largest button and does not move from the run's first page to its last.
+The buttons' places (`UPPER`, `LOWER`) are chosen so that a second press on
+the same spot never undoes the first (Start stands lower than Stop will, so
+that a second press on its middle meets nothing), and the question whether
+the boxes are gone, which comes up where Stop was pressed, keeps its answers
+dead until no press has come for two and a half times the usual guard.
 
 The boxes' names are drawn as `labels.canonical` has them ("tv" for
 `tvmonitor`), in `camera_stage.plain_names`, for the drawing only: the
@@ -1209,8 +1236,10 @@ else: the process number and start time of `vrcompositor`, `vrserver` and
 `XRService`, and the charger, the battery, the cooling devices' state and the
 highest CPU temperature from the sensor sampler's own table
 (`runtime/sensors.py`). They are taken every five seconds while a run's Home
-or its page with Start is up, at the press of Start, and when the run has
-ended; `before` is the last one before the run. The report's window block
+or its page with Start is up, at the press of Start, every 15 seconds during
+the run (for the strip's warnings alone, in no report), and when the run has
+ended; `before` is the last one before the run. A page waits one second at
+most for a reading and takes a later one for none. The report's window block
 (window schema 4) has them as `headset`: `basis` (`proc_and_sys`),
 `compositor_same`, `server_same` and `tracking_same` (null when not read),
 and `before` and `after` with `charger_online`, `battery_pct`, `throttled`
@@ -1542,10 +1571,10 @@ refused, in Python and in the native program against the fake OpenVR runtime
 (`tests/test_presence_watch.py`, `tests/test_presence_watcher_native.py`).
 The window's flow with a scripted worker: no cue and no question page, Stop,
 the run's bound, and a presence end by either cause
-(`tests/test_display_window.py`, on the app's window). The app's words, look,
-readings, pages, Start again and `--next-record` (`tests/test_app_window.py`).
-The step on the camera stand-in and the
-fake runtime under a LIVE fixture record, and the validation's `window_live`
+(`tests/test_display_window.py`, on the app's window). The app's words, readings,
+pages, Start again and `--next-record` (`tests/test_app_window.py`), and its
+look, read from the pixels it draws (`tests/test_app_look.py`). The step on
+the camera stand-in and the fake runtime under a LIVE fixture record, and the validation's `window_live`
 part (`tests/test_camera_hud_command.py`). Thirty minutes of simulated
 frames, 9,000 at 5 a second and 18,000 at 10, with twenty names and every
 cap on stored records overflowing, through the real stage's annotator, sink,

@@ -1482,29 +1482,57 @@ words ("it ends by itself after 10 minutes"), and has the bounds line
 ("3000 frames, 600 seconds, 5 frames a second, cameras 0.").
 
 <a id="the-apps-window"></a>
-**The app's window** (work-order item L33, on the owner's words of
-2026-12-23, "Build the new window" and "give it some cyberpunk theming"). It
-is the headset window behind other pages: the start, the two stops, the
-watch, the report and every refusal are the ones above, in one copy. What
-the wearer sees:
+**The app's window** (work-order items L33 and L34, on the owner's words of
+2026-12-23, "Build the new window", "give it some cyberpunk theming", "i want
+the feel to go beyond the font color" and "when the app is running it should
+be minimal"). It is the headset window behind other pages: the start, the two
+stops, the watch, the report and every refusal are the ones above, in one
+copy.
+
+Every page but the run's is laid out alike. A strip along the top has the
+run's number when the window may start more than one, the charger and the
+battery, as far as they can be read (a reading that is a warning is amber:
+the charger off, the headset hot, the battery under 20 %). Below it one
+framed panel holds a round dial and the page's words, and below that stand
+the buttons; the two notice pages have no dial and a taller panel, so that
+the notice gets the room. The panel's light is cyan as a rule, amber when
+something is wrong or has to be done first, and grey when the headset came
+off or nothing was started; the page's words always say it too. Red is
+Stop's alone. A button that cannot be pressed yet fills with light until it
+can; Start stays dark while it waits for the Frame manager, or for the
+notice to be read to its end.
+
+While the run is on, the page holds as little as it can: the dial in the
+middle, one line under it, and Stop. There is no frame, no heading and no
+strip. Only a warning comes back at the top, in large amber words, for as
+long as it holds (the headset hot, the charger off, the battery under 20 %),
+and the dial turns amber with it. The dial says "BOXES ON" and how long they
+have been on, in a ring that closes towards the run's limit, with a mark for
+every minute of a ten-minute run. Nothing moves but the clock and its ring,
+once a second. What the wearer sees:
 
 1. **Home.** The app's name and one question, "Does the room look normal: in
    colour and steady?": "Yes, it looks normal", or "No", which ends there
-   with nothing launched. Below it, what could be read of the charger and the
-   battery, read again every five seconds; a charger that is not connected or
-   a headset that has slowed itself down is said first, bold.
+   with nothing launched. The charger and the heat are read again every five
+   seconds; a charger that is not connected or a headset that has slowed
+   itself down is said under the question, bold, with what to do. The small
+   line at the bottom has the two stops: Stop, or the headset off for ten
+   seconds.
 2. **The camera**, then **The boxes**: the two approved notices in full and
-   word for word, one page each, in the largest type that needs no
-   scrolling, read to the end as in every window. The second page also says
-   what will happen, and has Start. A `--hold-start` holds Start as in every
-   window.
-3. **Boxes on.** How long the boxes have been on, when Stop is urgent (the
-   view of the room changing: green, grey, black or frozen; the boxes are
-   green anyway), and Stop, the largest button and the only red one. After
-   Stop, "Stopping".
+   word for word, one page each, in two columns (left, then right) and the
+   largest type that needs no scrolling, read to the end as in every window.
+   The second page also says what will happen, first and brighter, and has
+   Start. A `--hold-start` holds Start as in every window.
+3. **The run.** Stop, the largest button and the only red thing, is there from
+   the first moment and can be pressed after about a second. Above it stands
+   first "Getting the camera and the display ready"; then, with the boxes, the
+   time they have been on and "Press Stop at once if the room turns green,
+   grey or black, or freezes." The boxes themselves are green. After Stop,
+   "Taking the boxes down. Please wait".
 4. **One question**, only when the run did not confirm that its boxes were
    taken down: "Yes, they are gone" or "No, I still see them". The answers
-   come on after three seconds without a press.
+   come on after three seconds without a press. After "No" the look around is
+   lit amber, is headed "Problem" and says to take the headset off now.
 5. **Look around**, the watch: "It looks the same" or "Something changed",
    which is asked once more ("Please confirm"); after a presence end "Headset
    is back on" comes first.
@@ -1513,10 +1541,10 @@ the wearer sees:
    after a run that ended as planned the names the boxes showed, and after a
    refusal or a fault what to do ("The approval for this session has run out.
    Nothing was started." "Ask the Frame manager for a new approval."). The
-   report's own names for the end
-   stand once, small, at the bottom ("For the Frame manager: cancelled,
-   stop_button"). "The boxes are gone" is said only when the report confirms
-   it, and "Nothing was started" only when no boxes can have been on. The
+   report's own names for the end stand once, small, at the bottom ("For the
+   Frame manager: cancelled, stop_button"). "The boxes are gone" is said only
+   when the report confirms it, and "Nothing was started" only when no boxes
+   can have been on. The
    report is saved as this page opens, not when it is closed.
 
 The names on the boxes are plain ones: "tv", "dining table" and "potted
@@ -1607,7 +1635,7 @@ at 640 by 480 to 1920 by 1080. No LIVE run has been made on a
 Frame, and nothing here says how the headset, the helper or SteamVR behave
 over 30 minutes, how the app reads through the headset's lenses, or that its
 readings of the charger and the heat are found on every SteamOS (a value
-that cannot be read is left out: Home says nothing of it).
+that cannot be read is left out of the strip).
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
