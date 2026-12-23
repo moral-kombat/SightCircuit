@@ -187,18 +187,18 @@ def ending(report, seconds=None):
     status, reason = report.get("status"), report.get("reason")
     after = "" if not seconds or seconds < 1 else f" after {flows.limit_words(int(seconds))}"
     clean = flows.cleanup_confirmed(report)
-    gone = GONE if clean else NOT_GONE
+    title, gone = (TITLE_DONE, GONE) if clean else (TITLE_PROBLEM, NOT_GONE)
     code = ", ".join(dict.fromkeys(str(name) for name in (status, reason, cause_of(report)) if name))
     if status == "completed":
-        return Ending(TITLE_DONE, f"The boxes stopped by themselves{after}, as set. {gone}", "", code, clean)
+        return Ending(title, f"The boxes stopped by themselves{after}, as set. {gone}", "", code, clean)
     if status == "presence_ended":
-        return Ending(TITLE_DONE, f"The boxes stopped{after}: the headset came off or the camera stopped. {gone}", "",
+        return Ending(title, f"The boxes stopped{after}: the headset came off or the camera stopped. {gone}", "",
                       code, clean)
     if status == "cancelled" and flows.display_possible(report):
         happened = {"stop_button": f"You stopped the boxes{after}.",
                     "window_closed": f"You closed the app{after}, so the boxes stopped."}.get(
                         reason, f"The app was told to close{after}, so the boxes stopped.")
-        return Ending(TITLE_DONE, f"{happened} {gone}", "", code, clean and reason == "stop_button")
+        return Ending(title, f"{happened} {gone}", "", code, clean and reason == "stop_button")
     if status == "cancelled":
         return Ending(TITLE_NOT_STARTED, "The app was told to close, so nothing was started.", "", code, False)
     happened, advice = problem(cause_of(report))

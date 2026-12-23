@@ -1137,12 +1137,9 @@ it has no timeline, so the worker is given no cue, the window shows no place
 and no question, and the pages after the run are the watch and the result.
 The last notice page's three plan sentences name the run's own bound, from
 the seconds the run was prepared with ("it ends by itself after 10
-minutes"; `display_guide.plan`, `limit_words`). Its screens use its own
-words where the other flows' would be wrong for it (`display_guide.RUN_HEADING`,
-`WAITING_TEXT`, `BOUND_END_TEXT`): the heading "Live boxes", "Starting the
-display. Please wait" until the first frame (it has no questions to
-promise), and "The run ended by itself at its limit." for an end on the
-bound; a cue that reaches a window whose flow has no timeline is ignored.
+minutes"; `display_guide.plan`, `limit_words`). Its pages are the app's
+([below](#the-apps-window)); a cue that reaches a window whose flow has no
+timeline is ignored.
 The run ends at Stop
 (`cancelled`, `stop_button`, and exit code 1 as after Stop in every flow:
 Stop is this step's planned end, and that code is not a failure), on a
@@ -1150,6 +1147,61 @@ presence end (`presence_ended`, exit 0) or on its bound (`completed`, exit
 0); `--cue`, `--key-marks`, `--mark-labels` and
 `--target-label` are refused with `--step LIVE`, by window and at the
 terminal, so its report has no verdict (`target` is null) and no mark.
+
+<a id="the-apps-window"></a>
+**The app's window** (work-order item L33). `--window --camera --step LIVE`
+opens `hud/app_window.py`: a view of the headset window, not a second one.
+`display_window.create_window` takes `view=`, which returns a subclass of its
+`Window` with its own widgets, places, style and words (`arrange`,
+`new_button`, `style_sheet`, `show_running`, `show_stopping`, `tick_result`);
+starting, stopping, the hold, the watch, the end and the report block stay in
+`display_window`, in one copy for every flow, and the other five flows' pages
+are what they were. The words are `hud/app_words.py`, which has no Qt in it:
+`PROBLEMS` maps a cause's name, or its longest listed prefix, to what happened
+and what to do, `cause_of` finds the name closest to the cause in the report
+(the record's refusal, the camera source's reason, else the run's), and
+`ending` makes the last page's sentences from the report alone. The look is
+`hud/app_look.py`: neon cyan and magenta on near-black, headings drawn from
+the project's own glyph bitmaps (`box_font`), no font file, no picture and
+nothing that moves; texts have a contrast of at least 7:1 and the words of a
+button that is not live yet 4.5:1; Stop is the one red button and the largest.
+Nothing derived from a camera frame reaches the window during a run: the names
+on the last page come from the finished report.
+
+The boxes' names are drawn as `labels.canonical` has them ("tv" for
+`tvmonitor`), in `camera_stage.plain_names`, for the drawing only: the
+selection, the display ledger and every report keep the detector's names, in
+L-D4 and L-D5 as in LIVE.
+
+`--next-record PATH` (repeatable, at most nine, `MAX_NEXT_RECORDS`) belongs to
+this window only. `AppRuns` in `commands/camera_hud.py` holds the records in
+the order given and prepares each run from the same command line with only
+the record's path changed (`with_record`), so that every record is checked
+against what its run will show, by its own worker, after its own Start.
+Nothing there writes or changes a record. `again` answers why no further run
+can follow, by name: `no_further_approval`, a refusal of the headset's
+readings (`runtime/headset.py`, `again_refusal`: `steamvr_restarted`,
+`steamvr_not_read`, `headset_throttled`, `charger_off`), or the refusal the
+next record would meet now (`RunScope.check`, which spends nothing). The page
+adds its own: `run_not_as_planned`, `view_not_confirmed` and
+`report_not_saved`. Paths of records that are one file, more than nine, and a
+report name already taken are usage errors before the window opens. The
+reports are `--report`'s and beside it `-2`, `-3` and so on
+(`run_report_path`), each written and printed when its run's last page opens;
+the exit code is the highest of them.
+
+The readings are `runtime/headset.py`'s, from `/proc` and `/sys` and nothing
+else: the process number and start time of `vrcompositor`, `vrserver` and
+`XRService`, and the charger, the battery, the cooling devices' state and the
+highest CPU temperature from the sensor sampler's own table
+(`runtime/sensors.py`). They are taken when a run's Home opens and when the
+run has ended. The report's window block (window schema 4) has them as
+`headset`: `basis` (`proc_and_sys`), `compositor_same`, `server_same` and
+`tracking_same` (null when not read), and `before` and `after` with
+`charger_online`, `battery_pct`, `throttled` and `cpu_temp_max`; no process
+number. It is null in the other flows' reports. A tracking service that is not
+the same process after a run is named in the last page's small print
+(`tracking_restarted`); whether the view is normal is the wearer's to say.
 
 After a presence end the result page says "The run ended: the camera stopped
 or the headset came off." (it said "when the headset came off, as planned"
@@ -1474,7 +1526,9 @@ refused, in Python and in the native program against the fake OpenVR runtime
 (`tests/test_presence_watch.py`, `tests/test_presence_watcher_native.py`).
 The window's flow with a scripted worker: no cue and no question page, Stop,
 the run's bound, and a presence end by either cause
-(`tests/test_display_window.py`). The step on the camera stand-in and the
+(`tests/test_display_window.py`, on the app's window). The app's words, look,
+readings, pages, Start again and `--next-record` (`tests/test_app_window.py`).
+The step on the camera stand-in and the
 fake runtime under a LIVE fixture record, and the validation's `window_live`
 part (`tests/test_camera_hud_command.py`). Thirty minutes of simulated
 frames, 9,000 at 5 a second and 18,000 at 10, with twenty names and every

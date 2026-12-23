@@ -1096,6 +1096,8 @@ boxes (L-D3), the camera steps L-D4 and L-D5 on the box panel, and
 question. The
 canary and the alignment targets, each with its camera run under one Start,
 are [part 2](#the-headset-window-part-2-a-camera-run-beside-the-display).
+Step LIVE's window is the app's: the same window with pages and words of its
+own ([its section](#step-live-the-running-program)).
 
 The window, screen by screen:
 
@@ -1418,17 +1420,14 @@ passthrough watch afterwards. What differs:
   coming off (`presence_ended`: SteamVR's standby signal through the
   presence watch, or the helper's own end when camera frames stop coming),
   or its bound (`completed`). After a presence end the window waits for
-  "Headset back on" before the watch counts, and says "The camera stopped or
-  the headset came off", which is true of both causes. **Stop is this
+  "Headset is back on" before the watch counts, and says "The headset came
+  off or the camera stopped", which is true of both causes. **Stop is this
   step's planned end, and the command still exits 1 after it**, as after
   Stop in every flow: the report says `cancelled` with reason `stop_button`,
   and that is not a failure of the run. The exit code is 0 after a presence
   end or the limit, with the cleanup confirmed.
-- **What the screen says.** The run screen is headed "Live boxes". It says
-  "Starting the display. Please wait" until the first camera frame, then
-  "The run is on." and "Look around. Press Stop or take the headset off when
-  you want to end the run."; after Stop, "Stopping. Please wait". A run that
-  reached its bound ends with "The run ended by itself at its limit."
+- **What the screen says.** By window the step opens the app, with pages and
+  words of its own ([below](#the-apps-window)).
 
 The helper and the presence watcher must have been rebuilt on the Frame from
 this checkout first ([the operator's rebuild](#the-operators-rebuild); camera
@@ -1479,8 +1478,74 @@ ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
 For 30 minutes the record is staged without `--max-seconds` (the step's
 1800 s) and the run names `--seconds 1800`; for 100 seconds both name 100.
 The last notice page says what will happen, with the run's own bound in
-words ("it ends by itself after 10 minutes"), above the bounds line
+words ("it ends by itself after 10 minutes"), and has the bounds line
 ("3000 frames, 600 seconds, 5 frames a second, cameras 0.").
+
+<a id="the-apps-window"></a>
+**The app's window** (work-order item L33, on the owner's words of
+2026-12-23, "Build the new window" and "give it some cyberpunk theming"). It
+is the headset window behind other pages: the start, the two stops, the
+watch, the report and every refusal are the ones above, in one copy. What
+the wearer sees:
+
+1. **Home.** The app's name and one question, "Does the room look normal: in
+   colour and steady?": "Yes, it looks normal", or "No", which ends there
+   with nothing launched. Below it, what could be read of the charger and the
+   battery; it says so when the charger is not connected or the headset has
+   slowed itself down.
+2. **The camera**, then **The boxes**: the two approved notices in full and
+   word for word, one page each, read to the end as in every window. The
+   second page also says what will happen, and has Start. A `--hold-start`
+   holds Start as in every window.
+3. **Boxes on.** How long the boxes have been on, and Stop, the largest
+   button and the only red one. After Stop, "Stopping".
+4. **Look around**, the watch: "It looks the same" or "Something changed";
+   after a presence end "Headset is back on" comes first.
+5. **The last page.** What happened, in plain words ("You stopped the boxes
+   after 6 minutes and 13 seconds. The boxes are gone from your view."), the
+   names the boxes showed, and after a refusal or a fault what to do ("The
+   approval for this session has run out. Nothing was started." "Ask the
+   Frame manager for a new approval."). The report's own names for the end
+   stand once, small, at the bottom ("For the Frame manager: cancelled,
+   stop_button"). "The boxes are gone" is said only when the report confirms
+   it. The report is saved as this page opens, not when it is closed.
+
+The names on the boxes are plain ones: "tv", "dining table" and "potted
+plant" for the detector's `tvmonitor`, `diningtable` and `pottedplant`. So
+are the names on the last page. The report keeps the detector's own names,
+for every step.
+
+**Start again.** After a run that did what it was started for (Stop, the
+headset taken off, or the limit) the last page can offer another one. For
+that the Frame manager stages one more record for each further run, exactly
+like the first and each under a name of its own, and adds them to the
+command, at most nine, in the order they are to be used:
+
+```bash
+  --next-record artifacts/camera-hud/scope-LIVE-2-panel.json \
+  --next-record artifacts/camera-hud/scope-LIVE-3-panel.json \
+```
+
+"Start again" opens Home: the question and both notices come again, and the
+further run's record is spent at its own Start, never before. The button is
+offered only while all of this holds; otherwise the page says why not:
+
+- the boxes are confirmed gone, the wearer answered "It looks the same", and
+  the run's report was saved;
+- a further record is there and would be accepted now (the same view, step
+  and bound as the command's, not expired, not used, the manifest verifying);
+- by the app's own readings, SteamVR's compositor and server are the
+  processes they were before the first run, the headset is not slowing
+  itself down and the charger is not disconnected. For the last two the page
+  looks again every five seconds and the button comes back by itself.
+
+Each further run's report is saved beside the first's with `-2`, `-3` and so
+on before the extension (`live-window-panel-2.json`); a name already taken is
+refused before the window opens. Every report is also printed as its run
+ends, and the command's exit code is the highest of its runs'.
+`--watch-seconds` and `--hold-start` are for the first run: a further run
+follows only a clean one, so its watch is 10 s, and nothing holds its Start
+but the wearer.
 
 **Several runs in one session.** `REGION` and `ALIGNMENT` above are the
 worked example's numbers; whatever the session's are, the record and the run
@@ -1492,9 +1557,9 @@ run of the step passes `--watch-seconds 30` and, after a clean run, later
 ones pass 10, as for L-D4. The whole run must end before the record's
 deadline, so a record for 1800 s that is valid for 60 minutes has to be
 started within 30 minutes of its staging; a record may be valid for up to
-240 minutes. The terminal gets the report and the exit code only once the
-wearer has answered the watch and pressed Close, and after a presence end
-the window waits for "Headset back on" without a time limit. A Stop pressed
+240 minutes. The terminal gets the report once the wearer has answered the
+watch, and the exit code once the window is closed; after a presence end
+the window waits for "Headset is back on" without a time limit. A Stop pressed
 in the run's last second can be overtaken by the bound: the report then says
 `completed`, with `window.ended_by: stop_button`, and the exit code is 0.
 
@@ -1518,10 +1583,13 @@ frames and a uniform sample of the run beyond
 
 **What is shown and what is not.** Step LIVE is checked in the cloud only:
 the record's bounds, the window's flow with a scripted worker, the step on
-the camera stand-in and the fake OpenVR runtime, and 30 minutes of simulated
-frames through the stage's bookkeeping. No LIVE run has been made on a
+the camera stand-in and the fake OpenVR runtime, 30 minutes of simulated
+frames through the stage's bookkeeping, and the app's pages drawn offscreen
+at 640 by 480 to 1920 by 1080. No LIVE run has been made on a
 Frame, and nothing here says how the headset, the helper or SteamVR behave
-over 30 minutes.
+over 30 minutes, how the app reads through the headset's lenses, or that its
+readings of the charger and the heat are found on every SteamOS (a value
+that cannot be read is left out, and never offered as a good one).
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:

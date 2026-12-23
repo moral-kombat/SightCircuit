@@ -325,6 +325,8 @@ def run_app(first, following=None, *, size=None, **options):
             if following_config is None:
                 break
             frame.hold(create_window(following_config, size=(frame.width(), frame.height()), **options))
+            if page.signals_seen < page.signal_count:  # A signal that came between the two pages ends the new one.
+                frame.page.signal_number, frame.page.signal_count = page.signal_number, frame.page.signal_count + 1
     report = frame.page.final
     frame.page.timer.stop()
     frame.hide()

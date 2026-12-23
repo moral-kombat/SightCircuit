@@ -132,7 +132,7 @@ class WordTests(unittest.TestCase):
             for clean in (True, False):
                 with self.subTest(end=arguments, clean=clean):
                     ending = words.ending(report(*arguments, clean=clean, **options), 600)
-                    self.assertEqual((ending.title, ending.planned), (title, planned and clean))
+                    self.assertEqual((ending.title, ending.planned), (title if clean else "PROBLEM", planned and clean))
                     self.assertTrue(ending.happened.startswith(begins), ending.happened)
                     self.assertEqual((words.GONE in ending.happened, words.NOT_GONE in ending.happened), (clean, not clean))
         # Nothing was launched: said so, once, and never that boxes are gone that were never there.
@@ -558,6 +558,18 @@ class RunAppTests(unittest.TestCase):
         self.assertEqual((window_tests.FakeWorker.made[0].stopped, len(kept)), (1, 1))
         self.assertEqual((final["reason"], final["window"]["ended_by"]), ("window_closed", "window_closed"))
 
+    def test_a_signal_between_two_runs_ends_the_app_before_the_second_starts(self):
+        kept = []
+
+        def following():
+            os.kill(os.getpid(), 15)  # Start again was pressed; the next page is not there yet.
+            return self.config(2, kept)
+        self.drive((*self.START, report("cancelled", "stop_button"), display_window.TEXT_UNCHANGED, app_window.TEXT_AGAIN),
+                   self.config(1, kept, again=lambda _reading: None), following)
+        self.assertEqual([(number, final["reason"]) for number, final in kept], [(1, "stop_button"), (2, "signal")])
+        self.assertEqual((kept[1][1]["command"]["exit_code"], kept[1][1]["window"]["started_ns"]), (143, None))
+        self.assertEqual(len(window_tests.FakeWorker.made), 1)  # Nothing was launched for the second.
+
     def test_a_signal_ends_the_run_and_the_app_with_the_report_kept(self):
         kept = []
         final, _ = self.drive(
@@ -624,6 +636,15 @@ class AppCommandTests(hud_tests.DeviceModeCase):
         self.assertEqual(self.ledger(), [])  # The window spends nothing: each run's own worker does, at its Start.
         self.assertEqual(printed.count('"run":'), 3)
 
+    def test_a_report_that_cannot_be_printed_is_still_saved_and_the_exit_code_says_so(self):
+        saved = []
+
+        def app(config, _following):
+            with mock.patch("builtins.print", side_effect=BrokenPipeError):
+                saved.append(config.after({"command": {"exit_code": 0}, "run": 0}))
+        code, _, _ = self.main(self.arguments(self.live_record()), app)
+        self.assertEqual((code, saved, json.loads((self.out / "app.json").read_text())["run"]), (1, [True], 0))
+
     def test_start_again_is_refused_by_name_when_the_next_approval_or_the_headset_is_not_good(self):
         cases = (("scope_run_id_used", None, SAME), ("scope_alignment_mismatch", {"alignment": {
             "scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0}}, SAME),
@@ -645,6 +666,25 @@ class AppCommandTests(hud_tests.DeviceModeCase):
                 arguments[arguments.index("--report") + 1] = str(self.out / f"case-{index}.json")
                 self.main(arguments, app)
                 self.assertEqual(answers, [expected])
+
+    def test_the_guide_quotes_the_apps_words_and_its_further_records_fit_its_live_command(self):
+        guide = hud_tests.GuideAndTemplateTests.GUIDE.read_text()
+        text = " ".join(guide.split())
+        for shown in (words.HOME_QUESTION, app_window.TEXT_AGAIN, display_window.TEXT_CHANGED, words.GONE,
+                      words.ASK_AGAIN, *(app_window.BUTTON_WORDS[key] for key in (
+                          display_window.TEXT_COLOUR_STABLE, display_window.TEXT_HEADSET_ON, display_window.TEXT_UNCHANGED))):
+            self.assertIn(shown, text)
+        reader = type("Reader", (), {"GUIDE": hud_tests.GuideAndTemplateTests.GUIDE})()
+        (live,) = [arguments for arguments in hud_tests.GuideAndTemplateTests.commands(reader, "scripts/camera_hud.py")
+                   if "LIVE" in arguments]
+        further = re.findall(r"^  --next-record (\S+) \\$", guide, re.M)
+        args = camera_hud.build_parser().parse_args([*live, *(item for path in further for item in ("--next-record", path))])
+        records = [args.scope_record, *args.next_record]
+        self.assertEqual((len(records), len(set(records)), {path.parent for path in records}),
+                         (3, 3, {args.scope_record.parent}))
+        self.assertIn(f"`{camera_hud.run_report_path(args.report, 1).name}`", guide)
+        args.report = None  # Its directory is the Frame's; the rest of the options' own rules hold.
+        camera_hud.check_next_records(camera_hud.build_parser(), args)
 
     def test_the_options_own_rules_come_before_anything_is_asked(self):
         record, other = self.live_record(), self.live_record()

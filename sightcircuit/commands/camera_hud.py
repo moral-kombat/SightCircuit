@@ -88,6 +88,11 @@ only once the display's worker has spent its record and the bridge has
 presented the first update; Stop ends both, the display first, and either
 half failing ends both, each report saved to its own file. After the run the
 window shows the canary's counts or the alignment solver's staging line.
+Step LIVE's window is the app's own (work-order item L33,
+``hud/app_window.py``): the same window with its own pages, look and words.
+With ``--next-record`` (one more one-run record for each further run, staged
+beforehand like the first) its last page can offer Start again; ``AppRuns``
+says when, and no record is spent before its own run's Start.
 
 The informed start (``camera/confirmation.py``). A device mode prints its
 notices on the terminal, the helper's export notice and the display notice
@@ -1812,7 +1817,11 @@ class AppRuns:
 
     def after(self, report):
         """Save and print the ended run's report; whether it was saved. The command's exit code is its runs' highest."""
-        self.exit_code = max(self.exit_code, emit(self.run_args(self.index), report, True))
+        try:
+            code = emit(self.run_args(self.index), report, True)
+        except OSError:  # Saved or not, it could not be printed: the terminal is gone. The app goes on without it.
+            code = max(1, report["command"]["exit_code"])
+        self.exit_code = max(self.exit_code, code)
         return report["command"]["report_saved_by_operator"] is True
 
     def again(self, reading):
