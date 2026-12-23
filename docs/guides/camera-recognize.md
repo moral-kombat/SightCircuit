@@ -105,14 +105,14 @@ the report's `core_limit_zero` and `not_dumpable`).
 
 Both bounds are required and both are checked by the helper and the command:
 `--seconds` is at most 30, `--max-frames` at most 300, `--fps` at most 10
-(default 5). The helper's own bounds are wider (100 seconds, 1000 frames,
-camera export v3, work-order items S6, L4 and L25); the command never asks for more than its own. `--allow-camera-input` is the opt-in, named like the observer's
+(default 5). The helper's own bounds are wider (1800 seconds, 18000 frames,
+camera export v4, work-order items S6, L4, L25 and L32); the command never asks for more than its own. `--allow-camera-input` is the opt-in, named like the observer's
 flags; without it nothing is launched.
 
-**Rebuild the helper first.** The checkout speaks camera export v3. A helper
-built from an earlier checkout writes version 2 (or 1), and the reader refuses its
+**Rebuild the helper first.** The checkout speaks camera export v4. A helper
+built from an earlier checkout writes version 3 (or an earlier one), and the reader refuses its
 first packet (`refused`, `unsupported_version`) before any frame is read; a
-version 3 helper built from a checkout with another contract text (another
+version 4 helper built from a checkout with another contract text (another
 notice) is refused by name before its export is launched (`refused`,
 `contract_digest_mismatch`, from its `--describe` record; see [refusal by
 contract digest](../reference/camera-helper.md#refusal-by-contract-digest)). So
@@ -344,7 +344,7 @@ artifacts/presence-watcher/sightcircuit-presence-watcher --watch --seconds 60 \
 
 With SteamVR running and the headset on: wear it for about 20 seconds, take
 it off for about 20 seconds, put it back on. The run ends by itself after
-its seconds (1 to 120) with exit 0. It prints one JSON line per record, each
+its seconds (1 to 1820 since work-order item L32; 1 to 120 before) with exit 0. It prints one JSON line per record, each
 with `seq`, `monotonic_ns` and `realtime_ns`:
 
 | Line | Keys beyond the three | When |
@@ -561,10 +561,10 @@ standard library only. Expect `status: validated` and exit 0.
 | `gate_statement`, `production_live_input_enabled`, `production_camera_input_enabled`, `mapping_qualified`, `production_hud_enabled` | The owner's 2026-11-09 classification in one sentence, and `gates.claims()`, all `false` |
 | `cleanup_ok`, `images_saved`, `pixels_in_report`, `display_started`, `overlay_requested` | The primitive's cleanup verdict and the processing thread's exit; the last four are always `false` |
 
-## The wire protocol, camera export v3
+## The wire protocol, camera export v4
 
 The helper's stdout is a sequence of packets and nothing else. A packet is a
-16-byte little-endian prefix (the magic `SCCF`, the version 3, the header size,
+16-byte little-endian prefix (the magic `SCCF`, the version 4, the header size,
 the payload size), then the header (UTF-8 JSON, one object, at most 16384
 bytes), then the payload (at most 33554432 bytes). The header's `kind` is
 `ready` (first, once; backend, pixel path, build facts, the delivered format
@@ -583,9 +583,9 @@ the confirmation; no payload). The helper's stderr carries JSON diagnostic lines
 `sightcircuit/camera/contract.py` is the protocol as data: the prefix layout,
 the bounds, the exact fields of each kind with types and bounds, the end
 reasons, the format vocabulary (the helper's spelling of the SDK enumerators)
-and the helper's run limits (`fps` 1 to 10, `max_seconds` 1 to 100,
-`max_frames` 1 to 1000, the bounds of work-order item S6 as raised by L4 and
-L25; version 1 had 60 and 600, version 2 90 and 900, and the versions refuse each other by the
+and the helper's run limits (`fps` 1 to 10, `max_seconds` 1 to 1800,
+`max_frames` 1 to 18000, the bounds of work-order item S6 as raised by L4,
+L25 and L32; version 1 had 60 and 600, version 2 90 and 900, version 3 100 and 1000, and the versions refuse each other by the
 prefix version, `unsupported_version`). `python3 scripts/camera_contract_header.py --write` generates
 `tools/camera_export_protocol.hpp` for the helper and `--check` fails when it
 is stale (CI runs it; `tests/test_camera_contract.py` pins it). The reader

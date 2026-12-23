@@ -253,11 +253,12 @@ the phase; nothing in them needs the owner's Camera Switch change.
    ```
 
    Repeat this build after any checkout change that touches the export
-   contract: from camera export v3 (100 seconds, 1000 frames) a helper built
-   earlier is refused on its first packet (`unsupported_version`), and a v3
-   helper built from another contract text is refused by name
+   contract: from camera export v4 (1800 seconds, 18000 frames, work-order
+   item L32) a helper built earlier is refused on its first packet
+   (`unsupported_version`), and a helper of the same version built from
+   another contract text is refused by name
    (`contract_digest_mismatch`) by every command that exports frames, so the
-   operator rebuilds on the Frame before any run with a v3 checkout. This
+   operator rebuilds on the Frame before any run with a v4 checkout. This
    guide's `--hello` and `--probe-frames` are run by hand and nothing compares
    the digest for them: the rebuild is their only protection.
 

@@ -172,7 +172,8 @@ class WriterTests(ScopeCase):
     def test_the_steps_sources_and_bounds_are_the_work_orders(self):
         self.assertEqual(scope.STEPS, {"L-D3": ("synthetic", 120), "L-D4": ("arcturus_camera_left", 40),
                                        "L-D5": ("arcturus_camera_left", 100), "B4": ("synthetic", 120),
-                                       "L-D2": ("synthetic", 180)})
+                                       "L-D2": ("synthetic", 180),
+                                       "LIVE": ("arcturus_camera_left", 1800)})  # Item L32: until Stop, 30 min.
         self.assertEqual(scope.USES, {"synthetic": ("hud_output",), "arcturus_camera_left": ("hud_output", "camera_input")})
         self.assertEqual((scope.RUNNER, scope.MAX_VALID_MINUTES), ("camera_hud", 240))
         self.assertEqual(self.staged("L-D3")[1]["source"], "synthetic")
@@ -360,6 +361,92 @@ class WriterTests(ScopeCase):
 
 
 class GrantTests(ScopeCase):
+    def test_a_start_in_the_last_seconds_a_record_allows_is_judged_by_one_rule_at_the_check_and_at_the_grant(self):
+        """Review of item L32, B6. The clock rule ("the whole run ends before the deadline") is applied once, at the
+        instant the check samples the clock, and the run's seconds count from that instant. Before, they counted
+        from after the verification and the ledger write: with a verification of 2 s and 1 s of slack the check
+        passed, the record was spent, and the granting ask was refused with no name."""
+        path, record = self.staged("L-D4", valid_minutes=5)
+        deadline = scope._utc(record["deadline_utc"])
+        clock = {"wall": deadline - 21.0, "monotonic": 1000.0}  # A 20-second run with one second of slack.
+        verify = manifest.verify_manifest
+
+        def slow_verification(*arguments, **options):  # The verification takes two seconds of both clocks.
+            clock["wall"] += 2.0
+            clock["monotonic"] += 2.0
+            return verify(*arguments, **options)
+        run, holder = self.run_scope(path, seconds=20), object()
+        with mock.patch.object(scope.time, "time", lambda: clock["wall"]), \
+                mock.patch.object(scope.time, "monotonic", lambda: clock["monotonic"]), \
+                mock.patch.object(scope.manifest, "verify_manifest", slow_verification):
+            self.assertIsNone(run.check())
+            clock.update(wall=deadline - 21.0, monotonic=1000.0)  # The same instant again, for the run itself.
+            self.assertIs(run.permit(scope.HUD_OUTPUT, holder), True)  # The check said yes, and so does the grant.
+            self.assertEqual((run.status, run.refusal, run.consumed), ("granted", None, True))
+            self.assertAlmostEqual(run.remaining_seconds(), 18.0)  # Two of the run's twenty seconds are gone.
+            self.assertIs(run.permit(scope.HUD_OUTPUT, holder), True)
+            # One second more of slack used up before the check, and the check itself refuses, the record unspent.
+            late = self.run_scope(self.staged("L-D4", valid_minutes=5)[0], seconds=20)
+            clock["wall"] = scope._utc(json.loads(Path(late.record_path).read_text())["deadline_utc"]) - 19.5
+            self.assertEqual(late.check(), "scope_run_would_pass_deadline")
+            self.assertIs(late.permit(scope.HUD_OUTPUT, holder), False)
+            self.assertEqual((late.status, late.refusal, late.consumed), ("refused", "scope_run_would_pass_deadline",
+                                                                          False))
+        self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
+
+    def test_a_granted_scope_whose_run_would_now_pass_the_deadline_is_refused_by_name(self):
+        """What is left for the later ask to find: the wall clock stepped forward after the grant. The refusal has
+        the clock rule's own name in the scope's report; the scope stays granted and its run id spent, and an ask
+        with the clock back is judged afresh (``test_a_granted_scope_is_checked_again_each_time_its_holder_asks``)."""
+        path, record = self.staged("L-D4", valid_minutes=5)
+        run, holder = self.run_scope(path, seconds=20), object()
+        self.assertIs(run.permit(scope.HUD_OUTPUT, holder), True)
+        real = time.time
+        with mock.patch.object(scope.time, "time", lambda: real() + 600):  # Ten minutes ahead: past the deadline.
+            self.assertIs(run.permit(scope.HUD_OUTPUT, holder), False)
+            self.assertEqual((run.status, run.refusal, run.consumed, run.report()["refusal"]),
+                             ("granted", "scope_run_would_pass_deadline", True, "scope_run_would_pass_deadline"))
+        self.assertIs(run.permit(scope.HUD_OUTPUT, holder), True)  # With the clock back the ask passes again,
+        self.assertEqual((run.status, run.refusal), ("granted", None))  # and the name is gone with its cause.
+        self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
+
+    def test_the_staging_tool_refuses_a_record_that_is_not_valid_for_longer_than_its_run(self):
+        from scripts import stage_scope_record
+        import io
+
+        def tool(*arguments):
+            target = self.out / f"validity-{len(list(self.out.iterdir()))}.json"
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = stage_scope_record.main(["--approval", "a1", "--checkpoint-manifest", str(self.path), "--layout",
+                                                HUD_CONFIG.layout_id, "--out", str(target), *arguments])
+            return code, target.exists(), err.getvalue()
+        live = ("--step", "LIVE", "--presence-watch", "required")
+        # LIVE's own bound is 1800 s: a record valid for 30 minutes can never serve it, and 31 can.
+        code, written, said = tool(*live, "--valid-minutes", "30")
+        self.assertEqual((code, written), (1, False))
+        self.assertIn("scope_validity_not_longer_than_run", said)
+        self.assertIn("a record valid for 30 minutes cannot serve a run of 1800 seconds", said)
+        self.assertEqual(tool(*live, "--valid-minutes", "31")[:2], (0, True))
+        # With its own, lower bound the same validity serves; a bound equal to the validity does not.
+        self.assertEqual(tool(*live, "--valid-minutes", "30", "--max-seconds", "600")[:2], (0, True))
+        self.assertEqual(tool(*live, "--valid-minutes", "10", "--max-seconds", "600")[:2], (1, False))
+        self.assertEqual(tool("--step", "L-D3", "--valid-minutes", "2")[:2], (1, False))  # 120 s against 120 s.
+        self.assertEqual(tool("--step", "L-D3", "--valid-minutes", "3")[:2], (0, True))
+        # A value outside the writer's own ranges keeps the writer's name for it, as before this rule: the rule
+        # speaks only of values the writer would take.
+        for arguments, name in ((("--valid-minutes", "0"), "scope_validity_invalid"),
+                                (("--valid-minutes", "-5"), "scope_validity_invalid"),
+                                (("--valid-minutes", "241"), "scope_validity_invalid"),
+                                (("--valid-minutes", "60", "--max-seconds", "5000"), "scope_duration_over_bound"),
+                                (("--valid-minutes", "60", "--max-seconds", "0"), "scope_duration_over_bound"),
+                                (("--valid-minutes", "1", "--max-seconds", "1801"), "scope_duration_over_bound")):
+            with self.subTest(arguments=arguments):
+                code, written, said = tool(*live, *arguments)
+                self.assertEqual((code, written), (1, False))
+                self.assertIn(f"Scope record not written: {name}:", said)
+                self.assertNotIn("scope_validity_not_longer_than_run", said)
+
     def test_a_verifying_record_permits_each_use_to_one_holder_and_spends_the_run_id(self):
         path, record = self.staged("L-D4")
         run = self.run_scope(path)
@@ -621,6 +708,44 @@ class RefusalTests(ScopeCase):
             with self.subTest(seconds=seconds):
                 self.assert_refused(self.run_scope(self.staged()[0], seconds=seconds), "scope_duration_invalid")
         self.assertEqual(self.ledger(), [])
+
+    def test_a_live_record_bounds_its_run_within_the_steps_1800_seconds(self):
+        """Step LIVE (item L32): the record's own ``max_seconds`` bounds a run below the step's 1800 s, so one build
+        serves runs of 100 seconds, 10 minutes and 30 minutes, and every run keeps a finite bound."""
+        from scripts import stage_scope_record
+        target = self.out / "live-600.json"
+        with mock.patch("sys.stdout"):  # Staged as the Frame manager stages it, with --max-seconds.
+            code = stage_scope_record.main(["--step", "LIVE", "--approval", "a1", "--checkpoint-manifest",
+                                            str(self.path), "--valid-minutes", "30", "--max-seconds", "600",
+                                            "--layout", HUD_CONFIG.layout_id, "--presence-watch", "required",
+                                            "--out", str(target)])
+        record = json.loads(target.read_text())
+        self.assertEqual((code, record["step"], record["source"], record["max_seconds"], record["presence_watch"]),
+                         (0, "LIVE", "arcturus_camera_left", 600, True))
+        self.assertIsNone(scope.check_record(record))
+        self.assertIsNone(self.run_scope(target, seconds=600).check())
+        self.assertIsNone(self.run_scope(target, seconds=100).check())
+        self.assert_refused(self.run_scope(target, seconds=601), "scope_duration_over_record")
+        # The step's own bound: 1800 s is accepted (the record must then be valid longer than the run), 1801 is not,
+        # neither by the writer nor in a record edited by hand, nor as a run under the full record.
+        full, record = self.staged("LIVE", valid_minutes=45)
+        self.assertEqual(record["max_seconds"], 1800)  # The default is the step's bound, as for every step.
+        self.assertIsNone(self.run_scope(full, seconds=1800).check())
+        self.assert_refused(self.run_scope(full, seconds=1801), "scope_duration_over_record")
+        with self.assertRaises(scope.ScopeError) as caught:
+            self.staged("LIVE", max_seconds=1801)
+        self.assertEqual(caught.exception.reason, "scope_duration_over_bound")
+        self.assert_refused(self.run_scope(self.forged("LIVE", max_seconds=1801), seconds=1),
+                            "scope_duration_over_bound")
+        # A run that would pass the record's deadline is refused whatever its bound: 30 minutes under a 30-minute record.
+        self.assert_refused(self.run_scope(self.staged("LIVE", valid_minutes=30)[0], seconds=1800),
+                            "scope_run_would_pass_deadline")
+        # LIVE is its own step: a record for L-D5 never runs it, and a LIVE record runs no other step.
+        self.assert_refused(self.run_scope(self.staged("L-D5")[0], step="LIVE", seconds=20), "scope_step_mismatch")
+        self.assert_refused(self.run_scope(self.staged("LIVE")[0], step="L-D5", seconds=20), "scope_step_mismatch")
+        # The other camera steps keep their bounds.
+        self.assertEqual((scope.STEPS["L-D4"][1], scope.STEPS["L-D5"][1]), (40, 100))
+        self.assertEqual(self.ledger(), [])  # Nothing here consumed a record.
 
     def test_a_malformed_record(self):
         path, record = self.staged()

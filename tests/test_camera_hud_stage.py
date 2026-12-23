@@ -1295,7 +1295,7 @@ class CameraHudStageTests(StageCase):
         self.assertIs(camera_stage.check_report(report), report)
         text = json.dumps(report)
         self.assertLess(len(text), 16384)  # A plain run; the check's own cap leaves room for intervals and expiries.
-        self.assertEqual(camera_stage.MAX_REPORT_BYTES, 40960)
+        self.assertEqual(camera_stage.MAX_REPORT_BYTES, 65536)  # 40,960 until item L32 (step LIVE, up to 1800 s).
         self.assertEqual(set(report), set(camera_stage.REPORT_BLOCKS))
         strings = 0
         for path, key, value in walk(report):

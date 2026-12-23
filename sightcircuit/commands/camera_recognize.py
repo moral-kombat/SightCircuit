@@ -9,7 +9,7 @@ variable or piped answer), and only then launches the helper with
 ``sightcircuit-camera-helper`` binary the operator names (``--helper``) in
 ``--export-frames`` mode under the supervision primitive, with the same
 limits the command enforces (``--seconds`` at most 30 and ``--max-frames`` at
-most 300, both required; ``--fps`` at most 10), and reads its camera export v3
+most 300, both required; ``--fps`` at most 10), and reads its camera export v4
 stream with the strict reader. Each validated frame is kept in a one-frame
 latest slot; the processing thread converts it to the detector's input (at
 most 960 pixels), skips it when its acquisition is older than the one-second

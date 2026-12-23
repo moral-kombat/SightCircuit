@@ -186,7 +186,7 @@ class IncludeAndTextBoundaries(unittest.TestCase):
                     self.assertNotIn("setenv", source)
 
     def test_the_export_flag_ranges_are_the_generated_contracts(self):
-        """Camera export v2 and v3 (items L4 and L25): the helper's ranges come from the generated header, and its usage states them."""
+        """Camera export v2, v3 and v4 (items L4, L25 and L32): the helper's ranges come from the generated header, and its usage states them."""
         from sightcircuit.camera import contract
         text = (ROOT / "tools/camera_helper.cpp").read_text()
         for name, constant in (("Fps", "kMaxFps"), ("Seconds", "kMaxSeconds"), ("Frames", "kMaxFrames")):

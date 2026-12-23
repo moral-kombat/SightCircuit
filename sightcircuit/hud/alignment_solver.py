@@ -146,7 +146,7 @@ MAX_ANCHOR_DIFFERENCE_NS = 2_000_000_000
 # With the rotation a quarter turn off, panel x follows upright y and panel y upright x: refused as such when the
 # crossed lines fit at least this many times better than the direct ones (and the direct ones fit badly).
 ROTATION_EVIDENCE = 2.0
-MAX_DISPLAY_BYTES = 1 << 20  # The display report is at most about 60 kB (``camera_hud.MAX_REPORT_BYTES``).
+MAX_DISPLAY_BYTES = 1 << 20  # The display report is at most 86,016 bytes (``camera_hud.MAX_REPORT_BYTES``).
 MAX_RECOGNITION_BYTES = 16 << 20  # 300 frames with their detections and the run's summaries.
 MAX_FRAMES = 4096  # Per-frame records read; ``camera_recognize`` writes at most 300.
 MAX_SEGMENTS = 256

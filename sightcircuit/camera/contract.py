@@ -1,4 +1,4 @@
-"""Camera export v3: the packet stream of ``sightcircuit-camera-helper --export-frames``, as data.
+"""Camera export v4: the packet stream of ``sightcircuit-camera-helper --export-frames``, as data.
 
 The helper's stdout is a sequence of packets and nothing else. A packet is a
 16-byte prefix (``PREFIX_FORMAT``: the magic ``SCCF``, the version, the header
@@ -44,15 +44,23 @@ Version 3 (work-order item L25, the owner's decision of 2026-11-29: "Yes, add
 layout, the header fields and the notice text are unchanged. A version 2 helper
 is refused by this reader on its first packet (``unsupported_version``), so a
 Frame whose helper was not rebuilt fails closed.
+
+Version 4 (work-order item L32, the owner's answer of 2026-12-22: "Yes, up to
+30 minutes") again differs only in the run limits: ``max_seconds`` to 1800 and
+``max_frames`` to 18000 (1800 s at the highest ``fps``, 10), for step ``LIVE``,
+which runs until the wearer presses Stop or takes the headset off. The packet
+layout, the header fields and the notice text are unchanged. A version 3
+helper is refused on its first packet (``unsupported_version``) and, before
+that, by its ``--describe`` record; it is rebuilt before its next use.
 """
 from dataclasses import dataclass
 import struct
 
 from ..frame import MAX_NATIVE_SIDE
 
-PROTOCOL = "camera-export/3"
+PROTOCOL = "camera-export/4"
 MAGIC = b"SCCF"
-VERSION = 3
+VERSION = 4
 # The packet prefix: magic, version, header_bytes, payload_bytes; little-endian, 16 bytes.
 PREFIX_FIELDS = (("magic", "4s"), ("version", "I"), ("header_bytes", "I"), ("payload_bytes", "I"))
 PREFIX_FORMAT = "<" + "".join(code for _, code in PREFIX_FIELDS)
@@ -123,9 +131,10 @@ I64_MIN, I64_MAX = -2**63, 2**63 - 1
 
 # The run limits the helper accepts (``--fps``, ``--max-seconds``, ``--max-frames``) and echoes in ``ready``: the
 # helper's own bounds (work-order item S6, raised by item L4 so the 60 s display acceptance has margin, and by item
-# L25 to 100 s and 1000 frames so the acceptance run's bound takes in SteamVR's standby signal after removal).
+# L25 to 100 s and 1000 frames so the acceptance run's bound takes in SteamVR's standby signal after removal, and by
+# item L32 to 1800 s and 18000 frames for step LIVE). Each step's own bound is lower and is the scope record's.
 # ``camera_recognize`` asks for at most 30 s and 300 frames (item S7). The frame ``sequence`` bound follows.
-LIMITS = {"fps": (1, 10), "max_seconds": (1, 100), "max_frames": (1, 1000)}
+LIMITS = {"fps": (1, 10), "max_seconds": (1, 1800), "max_frames": (1, 18000)}
 
 
 @dataclass(frozen=True)

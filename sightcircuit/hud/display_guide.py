@@ -21,6 +21,11 @@ The flows of part 1, each one driver under one record:
   away and back, and the headset removal; for L-D5 the centre held for the
   60-second window, the four other places, out of view for 5 s and back, and
   the removal. At each place the window asks where the box is.
+* ``camera_live``: step LIVE on the box panel (work-order item L32, the
+  owner's answer of 2026-12-22, "Yes, up to 30 minutes"): the running
+  program. No timeline, no cue and no question: the run goes on until the
+  wearer presses Stop or takes the headset off, or to its own bound (the
+  record's seconds, at most 1800), then the watch and the result.
 
 Part 2 adds the two flows whose display needs a camera run without display
 beside it, both under one Start (``PAIRED``): ``canary_picture``, step L-D2's
@@ -45,9 +50,10 @@ The passthrough pages are ``camera_guide``'s: the starting state before
 Start, and after the run the watch for ``watch_seconds`` (10 s, and 30 s on
 the first run of each displayed step, the scope row of 2026-11-28; the Frame
 manager passes 30 for a first run), answered "Passthrough unchanged" or
-"Something changed". A planned headset removal pauses the watch: after a run
-that ended because the headset came off, the count waits until the wearer
-presses that it is back on.
+"Something changed". A headset removal pauses the watch: after a run that
+ended on a presence end (SteamVR's standby signal, or the helper's own end
+when camera frames stopped coming), or whose timeline asked for the removal,
+the count waits until the wearer presses that the headset is back on.
 """
 from ..camera import guide as guidance
 from ..camera.marks import check_cues
@@ -55,7 +61,8 @@ from ..runtime import scope
 from .contract import BRIDGE_READY_WAIT_SECONDS, HUD_CONFIG
 
 MS = 1_000_000
-FLOW_BOXES, FLOW_L_D4, FLOW_L_D5 = PART_1_FLOWS = ("synthetic_boxes", "camera_l_d4", "camera_l_d5")
+FLOW_BOXES, FLOW_L_D4, FLOW_L_D5, FLOW_LIVE = PART_1_FLOWS = ("synthetic_boxes", "camera_l_d4", "camera_l_d5",
+                                                              "camera_live")
 # Part 2: the two displayed steps whose display needs a camera run without display beside it, both under one Start.
 FLOW_CANARY, FLOW_TARGETS = PAIRED_FLOWS = ("canary_picture", "alignment_targets")
 FLOWS = PART_1_FLOWS + PAIRED_FLOWS
@@ -90,6 +97,7 @@ FLOW_QUESTIONS = {
                 ("back_in_view", "When you brought the bottle back, did the box come back?", (YES, NO), False),
                 ("panel_gone_after_removal", "When you put the headset back on, was the panel blank?", (YES, NO),
                  False)),
+    FLOW_LIVE: (),  # The running program asks nothing: no question, and no place (it has no timeline).
     FLOW_CANARY: (("picture_solid", "Was the picture of horses solid, hiding the room behind it?", (YES, NO), False),
                   ("print_held", "Did you show the real copy when the screen asked?", (YES, NO), False)),
     FLOW_TARGETS: (("held_in_each_box", "Did you hold the bottle inside each box, filling it from top to bottom?",
@@ -170,6 +178,13 @@ PLANS = {
                 "screen names, then out of view and back, then take the headset off.",
                 "At each place, say where the box is with the buttons. Four questions follow the run.",
                 "Press Stop at any passthrough change, any green input, or if you want to stop."),
+    # Step LIVE (item L32). ``{limit}`` is the run's own bound in words (``plan``, ``limit_words``): the record's
+    # seconds, never a fixed figure, so one text serves a run of 100 seconds, 10 minutes and 30 minutes.
+    FLOW_LIVE: ("Look around. The headset draws a box with a name around each object it detects.",
+                "The run goes on until you press Stop or take the headset off, and it ends by itself after {limit}. "
+                "Press Stop straight away at any passthrough change or any green input.",
+                "After the run, look around for a short time, counted down on the screen, and say whether the view "
+                "through the headset stayed the same."),
     FLOW_CANARY: ("Stay seated. The headset shows a picture of horses over the middle of your view; a camera run "
                   "without display starts once the picture is up.",
                   "The screen says what to do: first hands down, looking at the picture; then show the cameras the "
@@ -185,7 +200,18 @@ PLANS = {
                    "Press Stop at any passthrough change, any green input, or if you want to stop. Stop ends both "
                    "runs."),
 }
-STEP_OF = {FLOW_BOXES: "L-D3", FLOW_L_D4: "L-D4", FLOW_L_D5: "L-D5", FLOW_CANARY: "L-D2", FLOW_TARGETS: "B4"}
+STEP_OF = {FLOW_BOXES: "L-D3", FLOW_L_D4: "L-D4", FLOW_L_D5: "L-D5", FLOW_LIVE: "LIVE", FLOW_CANARY: "L-D2",
+           FLOW_TARGETS: "B4"}
+# The flows whose run screen asks where the box is, place by place: those with a timeline.
+PLACE_FLOWS = tuple(TIMELINES)
+# What the run screen says, once the display is up, for a flow that has no cue to show.
+RUN_TEXT = {FLOW_LIVE: "Look around. Press Stop or take the headset off when you want to end the run."}
+# Step LIVE's own words where the other flows' would be wrong or a developer's (review of item L32). It asks nothing,
+# so its run screen does not promise questions while the display starts; its heading is what the wearer sees, not
+# the step's name; and its bound is "its limit", as its plan sentence calls it. Every other flow keeps its texts.
+RUN_HEADING = {FLOW_LIVE: "Live boxes"}
+WAITING_TEXT = {FLOW_LIVE: "Starting the display. Please wait"}
+BOUND_END_TEXT = {FLOW_LIVE: "The run ended by itself at its limit."}
 # The steps' bounds the timelines are laid for: L-D4's 40 s (scope.STEPS since 2026-11-29) and L-D5's 100 s, the
 # owner's decision of the same day, which waits for the helper's export contract (its runs end at 90 s).
 STEP_SECONDS = {FLOW_L_D4: 40, FLOW_L_D5: 100}
@@ -218,8 +244,8 @@ WATCH_KEYS = ("seconds", "state", "answer", "confirmed", "started_after", "pause
 def flow_for(prepared):
     """The window flow of a checked device mode (``camera_hud.Prepared``), or ``ValueError(FLOW_UNSUPPORTED)``.
 
-    Part 1 drives the synthetic boxes, and the camera steps L-D4 and L-D5 on
-    the box panel; part 2 the canary's picture (L-D2) and the alignment
+    Part 1 drives the synthetic boxes, and the camera steps L-D4, L-D5 and
+    LIVE on the box panel; part 2 the canary's picture (L-D2) and the alignment
     targets (B4), each with its camera run beside it. Any other mode is
     refused by name before the window opens.
     """
@@ -236,7 +262,31 @@ def flow_for(prepared):
             if l_d5_waits():
                 raise ValueError(WINDOW_L_D5_WAITS)
             return FLOW_L_D5
+        if prepared.step == "LIVE":
+            return FLOW_LIVE
     raise ValueError(FLOW_UNSUPPORTED)
+
+
+def limit_words(seconds):
+    """A run's bound in words, in minutes where that reads better: "100 seconds", "10 minutes", "30 minutes",
+    "2 minutes and 30 seconds". Whole seconds; anything else is refused (``ValueError``)."""
+    if type(seconds) is not int or seconds < 1:
+        raise ValueError("window_run_seconds_invalid")
+    minutes, rest = divmod(seconds, 60)
+
+    def count(value, unit):
+        return f"{value} {unit}" + ("" if value == 1 else "s")
+    if seconds < 120 and rest:
+        return count(seconds, "second")
+    return count(minutes, "minute") + (f" and {count(rest, 'second')}" if rest else "")
+
+
+def plan(flow, seconds=None):
+    """The flow's three plan sentences as the window shows them. Step LIVE's name the run's own bound
+    (``seconds``, the seconds the run was prepared with and its record allows); the others are fixed texts."""
+    if flow != FLOW_LIVE:
+        return PLANS[flow]
+    return tuple(sentence.format(limit=limit_words(seconds)) for sentence in PLANS[flow])
 
 
 def l_d5_waits():
@@ -263,9 +313,15 @@ def check_watch_seconds(value):
     return value
 
 
+def removal_cued(answers):
+    """Whether the run's timeline asked the wearer to take the headset off (its ``remove`` cue was shown)."""
+    return answers is not None and any(place["label"] == "remove" for place in answers.places)
+
+
 def planned_removal(report, answers=None):
-    """Whether the headset came off as planned: the run ended on the presence stop, or the removal's cue was
-    shown (the run may then have reached its bound before SteamVR's signal)."""
+    """Whether the watch waits for the headset: the run ended on a presence end (SteamVR's standby signal, or the
+    helper's own end when camera frames stopped coming, which a headset taken off also causes), or the removal's
+    cue was shown (the run may then have reached its bound before SteamVR's signal)."""
     return ((report or {}).get("status") == "presence_ended"
             or (answers is not None and any(place["label"] == "remove" for place in answers.places)))
 

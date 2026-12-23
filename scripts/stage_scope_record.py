@@ -30,6 +30,14 @@ camera step without it: ``--presence-watch none`` is refused by name
 (``scope_presence_watch_required``), for either layout. The option stays,
 and stays without a default, so that the person staging the step states the
 requirement instead of inheriting it.
+
+A record must be valid for longer than the run it bounds, because the whole
+run has to end before the record's deadline: ``--valid-minutes`` times 60
+must be more than ``--max-seconds`` (the step's own bound when not given),
+or nothing is written (``scope_validity_not_longer_than_run``; a step LIVE
+record for its full 1800 s needs more than 30 valid minutes). A value
+outside the writer's own ranges keeps the writer's name for it
+(``scope_validity_invalid``, ``scope_duration_over_bound``).
 """
 import argparse
 import json
@@ -110,6 +118,19 @@ def main(argv=None):
     if args.step in NOT_ON_THE_STRIP and fixed_layout(args.layout) is HUD_CONFIG:
         print(f"Scope record not written: scope_step_layout_mismatch: {args.step} is never shown on "
               f"{HUD_CONFIG.layout_id}", file=sys.stderr)
+        return 1
+    # A record must be valid for longer than the run it bounds: the whole run has to end before the deadline, so a
+    # record valid for 30 minutes could never serve a run of 1800 s (item L32's review).
+    # The rule is applied only to values the writer itself would take: one outside its own ranges is left to the
+    # writer and refused under its own name (``scope_validity_invalid``, ``scope_duration_over_bound``).
+    bound = scope.STEPS[args.step][1]
+    longest = bound if args.max_seconds is None else args.max_seconds
+    in_range = (type(args.valid_minutes) is int and 1 <= args.valid_minutes <= scope.MAX_VALID_MINUTES
+                and type(longest) is int and 1 <= longest <= bound)
+    if in_range and args.valid_minutes * 60 <= longest:
+        print(f"Scope record not written: scope_validity_not_longer_than_run: a record valid for {args.valid_minutes} "
+              f"minutes cannot serve a run of {longest} seconds; give more --valid-minutes or a lower --max-seconds",
+              file=sys.stderr)
         return 1
     try:
         record = scope.write_record(args.out, step=args.step, approval=args.approval,

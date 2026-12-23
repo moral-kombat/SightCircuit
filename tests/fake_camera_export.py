@@ -5,7 +5,7 @@ Run with ``--describe`` alone it writes the helper's describe record, whose
 (or None, for a helper built before ``--describe`` carried it).
 Run as a program with the helper's export arguments (``--export-frames --fps F
 --max-seconds S --max-frames M --cameras 0,1 --parent-confirmed``; without the
-confirmation flag it refuses with exit 5 as the helper does) it writes a camera export v3
+confirmation flag it refuses with exit 5 as the helper does) it writes a camera export v4
 stream on stdout and JSON diagnostic lines on stderr, paced at ``fps`` with
 real host clocks, ending on the frame or time bound (or on SIGTERM/SIGINT
 with reason ``stop_signal`` and exit 130, as the helper does). ``--fake-scenario``

@@ -7,6 +7,7 @@ helper is ``camera_hud --validate``'s ``window_canary`` and ``window_targets`` (
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -1307,6 +1308,105 @@ class MainPairedTests(hud_tests.DeviceModeCase):
             code, printed, shown = hud_tests.run_main(self.arguments(flows.FLOW_CANARY))
         self.assertEqual((code, printed), (2, None))
         self.assertIn("detector_unavailable", shown)
+
+
+@unittest.skipUnless(QT and hud_tests.RUNNABLE, hud_tests.NEEDS)
+class OldWatcherBeforeTheWindowTests(hud_tests.DeviceModeCase):
+    """Review of item L32, A1: a presence watcher built before its range was raised (1..120) cannot arm the watch of
+    a LIVE run over 100 s. By window that is found before the window opens, a usage error with the record unspent,
+    as a stale helper is; at the terminal, which has no such check, the record is spent and the run ends by name."""
+
+    def live_arguments(self, record, seconds, step="LIVE"):
+        return ["--camera", "--allow-camera-input", "--allow-hud-output", "--scope-record", str(record), "--manifest",
+                str(self.path), "--step", step, "--seconds", str(seconds), "--fps", "5", "--layout", PANEL.layout_id,
+                "--region", L_D_REGION, "--rotation", "90", "--alignment", L_D_ALIGNMENT,
+                "--window", "--report", str(self.out / f"live-{self.records}.json")]
+
+    def record(self, step="LIVE", **options):
+        return self.staged(step, **{"hud_config": PANEL, **L_D_VIEW, **options})[0]
+
+    def ledger_state(self):
+        from sightcircuit.runtime import scope
+        ledger = Path(scope.ROOT) / scope.LEDGER
+        return sorted(entry.name for entry in ledger.iterdir()) if ledger.is_dir() else []
+
+    def run_window_main(self, arguments, watcher_range=None):
+        from unittest import mock
+        opened, log = [], self.out / f"describes-{self.records}.log"
+        env = {"FAKE_PRESENCE_DESCRIBE_LOG": str(log)}
+        if watcher_range is not None:
+            env["FAKE_PRESENCE_MAX_SECONDS"] = str(watcher_range)
+        before = self.ledger_state()
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(display_window, "run_window",
+                                  side_effect=lambda config, **_: opened.append(config) or {"command": {"exit_code": 1}}):
+            code, printed, shown = hud_tests.run_main(arguments)
+        self.assertEqual(self.ledger_state(), before)  # Nothing is spent before the window, whatever the watcher.
+        return code, shown, len(opened), log.read_text().splitlines() if log.exists() else []
+
+    def test_a_watcher_of_range_120_is_refused_before_a_live_window_of_ten_minutes_with_the_record_unspent(self):
+        code, shown, opened, described = self.run_window_main(self.live_arguments(self.record(max_seconds=600), 600),
+                                                              watcher_range=120)
+        self.assertEqual((code, opened, described), (2, 0, ["--describe"]))
+        self.assertIn("the camera run: presence_watcher_range_too_short", shown)
+        self.assertIn("--describe states 1 to 120 seconds; this run's watch is 620 seconds", shown)
+        self.assertIn("rebuild the presence watcher from this checkout before its next use", shown)
+        # The same record then serves the run once the watcher is the rebuilt one: the window opens.
+        code, shown, opened, described = self.run_window_main(self.live_arguments(self.record(max_seconds=600), 600))
+        self.assertEqual((opened, described), (1, ["--describe"]), shown)
+
+    def test_the_old_watcher_still_serves_every_run_whose_watch_it_can_hold(self):
+        # 100 s and its 20 s margin are the old watcher's 120: L-D5, L-D4 and a LIVE run of 100 s open their windows.
+        for step, seconds, options in (("LIVE", 100, {"max_seconds": 100}), ("L-D5", 100, {}), ("L-D4", 40, {})):
+            with self.subTest(step=step):
+                arguments = self.live_arguments(self.record(step, **options), seconds, step)
+                if step != "LIVE":
+                    arguments += ["--target-label", "bottle"]
+                code, shown, opened, described = self.run_window_main(arguments, watcher_range=120)
+                self.assertEqual((opened, described), (1, ["--describe"]), shown)
+        # One second more than it can hold is refused.
+        code, shown, opened, _ = self.run_window_main(self.live_arguments(self.record(max_seconds=101), 101),
+                                                      watcher_range=120)
+        self.assertEqual((code, opened), (2, 0))
+        self.assertIn("this run's watch is 121 seconds", shown)
+
+    def test_a_watcher_that_is_not_the_pin_or_states_no_range_is_refused_and_one_that_is_not_the_pin_never_run(self):
+        import contextlib
+        import hashlib
+        import io
+        from unittest import mock
+        parser, log = camera_hud.build_parser(), self.out / "describes.log"
+        good = hashlib.sha256(self.watcher.read_bytes()).hexdigest()
+        with mock.patch.dict(os.environ, {"FAKE_PRESENCE_DESCRIBE_LOG": str(log)}):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as raised:
+                camera_hud.pinned_watcher_preflight(parser, self.watcher, "f" * 64, 600, "the camera run")
+            self.assertEqual((raised.exception.code, log.exists()), (2, False))  # Not executed.
+            self.assertIn("the camera run: presence_watcher_digest_mismatch", err.getvalue())
+            self.assertIsNone(camera_hud.pinned_watcher_preflight(parser, self.watcher, good, 1800, "the camera run"))
+            self.assertEqual(log.read_text().splitlines(), ["--describe"])
+        silent = self.out / "silent-watcher"
+        silent.write_text("#!/bin/sh\nexit 0\n")
+        silent.chmod(0o755)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            camera_hud.pinned_watcher_preflight(parser, silent, hashlib.sha256(silent.read_bytes()).hexdigest(), 20,
+                                                "the camera run")
+        self.assertIn("presence_watcher_range_too_short (--describe states no seconds range", err.getvalue())
+
+    def test_at_the_terminal_the_old_watcher_is_found_only_after_the_record_is_spent(self):
+        # What the window's check prevents, pinned as it is on the path that has no such check: the watch of a
+        # 600-second run cannot be armed, nothing is launched, and the ledger has the run's entry.
+        from unittest import mock
+        path, record = self.staged("LIVE", max_seconds=600)
+        limits = {"fps": 5, "max_seconds": 600, "max_frames": 3000}
+        with mock.patch.dict(os.environ, {"FAKE_PRESENCE_MAX_SECONDS": "120"}):
+            report = camera_hud.run_camera(limits, run_scope=self.camera_scope(path, seconds=600, step="LIVE"),
+                                           detector_factory=camera_hud.ValidationDetector, confirmed=True)
+        self.assertEqual((report["status"], report["reason"], report["bridge"]["started"],
+                          report["frames"]["sent"], report["scope_record"]["consumed"]),
+                         ("error", "presence_watch_not_armed", False, 0, True))
+        self.assertEqual(self.ledger_state(), [f"{record['run_id']}.json"])
 
 
 @unittest.skipUnless(QT and hud_tests.RUNNABLE, hud_tests.NEEDS)

@@ -53,13 +53,13 @@ configuration value or typed answer opens a gate or creates a record.
 
 | Mode | What it does | Record needed |
 | --- | --- | --- |
-| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher and each ended on its own progress; the strip once more, ended by the helper's own bound as a device run ends; a run that the watch ends; then the synthetic rows, the synthetic boxes, the alignment targets and the canary's picture on the validation bridge with one stop each (the picture's part needs the seed images: `scripts/evaluate_detectors.py --fetch`); then the [headset window](#the-headset-window-item-l20-part-1)'s five flows offscreen, each display worker on the validation bridge and the two paired flows' camera runs on the fake helper with the watcher's stand-in (validation report schema 9). Nothing is displayed and no camera exists. This is what CI runs | none |
+| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher and each ended on its own progress; the strip once more, ended by the helper's own bound as a device run ends; a run that the watch ends; then the synthetic rows, the synthetic boxes, the alignment targets and the canary's picture on the validation bridge with one stop each (the picture's part needs the seed images: `scripts/evaluate_detectors.py --fetch`); then the [headset window](#the-headset-window-item-l20-part-1)'s six flows offscreen, each display worker on the validation bridge and the two paired flows' camera runs on the fake helper with the watcher's stand-in (validation report schema 10). Nothing is displayed and no camera exists. This is what CI runs | none |
 | `--synthetic-rows` | Step L-D3: one row, `count NNNN`, five times a second on the bridge's `--fixed-hud` mode, with scheduled stops in which no frame and no hide request is sent (the client's keepalive writes one show request per stop, which the bridge answers `no_image`) so that the bridge's own expiry is observed. The camera is never opened and no detector is loaded | source `synthetic`, step L-D3 |
 | `--synthetic-boxes` | Step L-D3 on the box panel: five named boxes (the orientation scene) five times a second, with the same scheduled stops. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D3, naming the panel |
 | `--synthetic-targets` | Step B4 on the box panel: one plain target at a time (centre, left, right, up, down) five times a second, a stop after each whole cycle; at least one stop. This command opens no camera, loads no detector and holds no presence watch; by window ([part 2](#the-headset-window-part-2-a-camera-run-beside-the-display)) a camera run without display runs beside it | source `synthetic`, step B4, naming the panel |
 | `--synthetic-picture` | Step L-D2's canary on the box panel: the letterboxed public seed picture (always `darknet-horses`, the one the L-D2 record serves; verified by its SHA-256 before it is decoded) five times a second, a megabyte per update, each with its one-second deadline; stops allowed, none by default. Opaque over the middle of the view: the wearer sits. This command opens no camera, loads no detector and holds no presence watch; by window ([part 2](#the-headset-window-part-2-a-camera-run-beside-the-display)) a camera run without display runs beside it | source `synthetic`, step L-D2, naming the panel |
 | `--solve-alignment` | Offline: the alignment from a `--synthetic-targets` report and the `camera_guide --script targets` report made beside it. Launches nothing | none |
-| `--camera` | Steps L-D4 and L-D5: the left camera through the stage (detector, rows or boxes, one observed frame per result), at most 100 s, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4 or L-D5, presence watch required |
+| `--camera` | Steps L-D4, L-D5 and [LIVE](#step-live-the-running-program): the left camera through the stage (detector, rows or boxes, one observed frame per result), at most the step's bound (40 s, 100 s and 1800 s) and within it the record's own, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4, L-D5 or LIVE, presence watch required |
 
 A device mode has no option to name another bridge, helper, watcher, camera
 or source, and none that turns the presence watch off. It launches only the
@@ -97,8 +97,12 @@ All of this is preparation. None of it opens the camera or shows anything.
 1. Check out the approved revision with a clean tree.
 2. Rebuild the helper, the bridge and the presence watcher on the Frame from
    that revision. All three are rebuilt from the approved revision whenever
-   it changes (the build of 2026-12-03 already has the bridge's
-   `--fixed-hud` and the helper's camera export v3); the watcher is
+   it changes (the build of 2026-12-03 has the bridge's
+   `--fixed-hud` and the helper's camera export v3; since work-order item
+   L32 the checkout speaks camera export v4 and the watcher takes a watch of
+   up to 1820 s, so the helper and the watcher are rebuilt before the next
+   camera run, and until then a helper built earlier is refused by name and
+   a watcher built earlier cannot arm a watch longer than 120 s); the watcher is
    pinned by the manifest of step 4 since its schema version 4, and every
    camera run launches it. **A helper built before 2026-11-25 must be
    rebuilt before its next use**, for any command: one clause of the
@@ -117,14 +121,15 @@ All of this is preparation. None of it opens the camera or shows anything.
    name until it is (`contract_digest_mismatch`, before its export is
    launched; a helper built before work-order item L25 is version 2 or 1 and
    is refused as `unsupported_version`). A headset window with a camera half
-   or a camera run (the canary, the alignment targets, L-D4 and L-D5 by
+   or a camera run (the canary, the alignment targets, L-D4, L-D5 and LIVE by
    window) whose record would be granted asks the pinned helper's
    `--describe` once before it opens and refuses such a helper by name there
    (`contract_digest_mismatch`, nothing shown, the record unspent); with a
    record that would not be granted (expired, for another step or layout,
    already spent, a ledger that is not a writable directory, and the like) it
    opens as before and Start refuses by name. Only a ledger that refuses the
-   write itself is found at Start, after that one offline `--describe`. The
+   write itself is found at Start, after those offline `--describe` calls (the
+   helper's and, for a camera run's window, the watcher's). The
    synthetic boxes' window launches no helper. The
    terminal's `--camera` keeps its order: the record is checked first, then
    only `--describe` is launched and nothing is shown, so there a stale helper
@@ -215,7 +220,7 @@ and each run command there is given with the staging command it needs).
 `stage_scope_record.py` is not an operator command and `camera_hud` cannot
 write a record. The record is bound to the commit, the manifest's digest, a
 single-use run id, an absolute UTC deadline (the whole run must end before
-it), a duration bound (at most 120 s for L-D3 and B4, 40 s for L-D4 and 100 s for L-D5 since the owner's decision of 2026-11-29, 180 s for L-D2),
+it), a duration bound (at most 120 s for L-D3 and B4, 40 s for L-D4 and 100 s for L-D5 since the owner's decision of 2026-11-29, 180 s for L-D2, 1800 s for LIVE; `--max-seconds` writes a lower one, which then bounds the run),
 the source, the step, and since its schema version 2 exactly what the run
 shows and through which view: the layout (`--layout`, which has no default),
 and for a camera step the region and rotation, the alignment where the
@@ -1085,8 +1090,10 @@ as the camera runs were run through the [camera guide](camera-guide.md):
 controller's pointer, in front of the same run. It adds no capability and
 raises no bound: the window is a front end of `camera_hud`, the record, the
 scope and the driver are the terminal path's, and every other section of
-this guide applies unchanged. Part 1 drives three flows: the synthetic
-boxes (L-D3), and the camera steps L-D4 and L-D5 on the box panel. The
+this guide applies unchanged. Part 1 drives four flows: the synthetic
+boxes (L-D3), the camera steps L-D4 and L-D5 on the box panel, and
+[step LIVE](#step-live-the-running-program), which has no cue and no
+question. The
 canary and the alignment targets, each with its camera run under one Start,
 are [part 2](#the-headset-window-part-2-a-camera-run-beside-the-display).
 
@@ -1380,6 +1387,142 @@ later than the bound after its cue leaves the clause to the wearer's answer.
 `frame_expired` stays in the report, counted; it is no pass line for this
 clause.
 
+#### Step LIVE: the running program
+
+Step `LIVE` (work-order item L32; the owner's answer of 2026-12-22, "Yes, up
+to 30 minutes") is the camera boxes without a script: the wearer looks at
+things and the headset draws a box with a name around what the detector
+finds, until the wearer presses Stop or takes the headset off. It is the
+same run as L-D4 and L-D5 in every other respect: one run under one scope
+record, the same two notices read in full before Start, the same presence
+watch held for the whole run, the same gates, all closed, and the same
+passthrough watch afterwards. What differs:
+
+- **Its bound.** The step allows at most 1800 s (30 minutes). Every run
+  still has a finite bound of its own: the record's `max_seconds`, written
+  by `--max-seconds` when the record is staged, and the run's `--seconds`,
+  which may not exceed it (`scope_duration_over_record`). So the same build
+  serves a run of 100 seconds, of 10 minutes and of 30 minutes; the run ends
+  by itself at its bound if nothing ended it earlier. The record's validity
+  (`--valid-minutes`) must cover the whole run: a run that would pass the
+  record's deadline is refused before anything is launched
+  (`scope_run_would_pass_deadline`), and the staging tool refuses to write
+  a record that is not valid for longer than its own bound
+  (`scope_validity_not_longer_than_run`: 30 valid minutes cannot serve
+  1800 s).
+- **Nothing is asked.** There is no timeline: the window shows no cue, no
+  place and no question, during the run or after it, and the command
+  refuses `--cue`, `--key-marks`, `--mark-labels` and `--target-label` with
+  `--step LIVE`. The report has no verdict (`target` is null) and no mark.
+- **How it ends.** Stop (`cancelled`, reason `stop_button`), the headset
+  coming off (`presence_ended`: SteamVR's standby signal through the
+  presence watch, or the helper's own end when camera frames stop coming),
+  or its bound (`completed`). After a presence end the window waits for
+  "Headset back on" before the watch counts, and says "The camera stopped or
+  the headset came off", which is true of both causes. **Stop is this
+  step's planned end, and the command still exits 1 after it**, as after
+  Stop in every flow: the report says `cancelled` with reason `stop_button`,
+  and that is not a failure of the run. The exit code is 0 after a presence
+  end or the limit, with the cleanup confirmed.
+- **What the screen says.** The run screen is headed "Live boxes". It says
+  "Starting the display. Please wait" until the first camera frame, then
+  "The run is on." and "Look around. Press Stop or take the headset off when
+  you want to end the run."; after Stop, "Stopping. Please wait". A run that
+  reached its bound ends with "The run ended by itself at its limit."
+
+The helper and the presence watcher must have been rebuilt on the Frame from
+this checkout first ([the operator's rebuild](#the-operators-rebuild); camera
+export v4, and the watcher's bound of 1820 s), and a new checkpoint manifest
+written; a helper built earlier is refused by name before the window opens,
+and a watcher built earlier cannot arm the watch of a run longer than 100 s.
+By window the pinned watcher is checked before the window opens, as the helper
+is: its file digest against the manifest's pin, then its `--describe`, whose
+`seconds_range` must reach the run's watch; a watcher built earlier is refused
+there as a usage error (`presence_watcher_range_too_short`), nothing shown and
+the record unspent. At the terminal there is no such check: the watch is armed
+after the record's check, so a run whose watch that watcher cannot hold ends
+`presence_watch_not_armed` with nothing launched and its record spent.
+
+Staged by the Frame manager after the owner's approval, with the same view
+as L-D4 (B4's solve), here for a run of at most ten minutes:
+
+```bash
+REGION=0.07,0.33,0.93,0.97
+ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
+.venv-replay/bin/python scripts/checkpoint_manifest.py \
+  --verify artifacts/camera-hud/checkpoint-manifest.json &&
+.venv-replay/bin/python scripts/stage_scope_record.py --step LIVE \
+  --layout head-fixed-box-panel-v1 --presence-watch required \
+  --region "$REGION" --rotation 90 --alignment "$ALIGNMENT" \
+  --max-seconds 600 \
+  --approval OWNER-APPROVAL-IDENTIFIER --valid-minutes 60 \
+  --checkpoint-manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --out artifacts/camera-hud/scope-LIVE-panel.json
+```
+
+The run, by window:
+
+```bash
+REGION=0.07,0.33,0.93,0.97
+ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
+.venv-replay/bin/python scripts/camera_hud.py --camera \
+  --allow-camera-input --allow-hud-output \
+  --scope-record artifacts/camera-hud/scope-LIVE-panel.json \
+  --manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --step LIVE --seconds 600 --fps 5 \
+  --layout head-fixed-box-panel-v1 \
+  --region "$REGION" --rotation 90 --alignment "$ALIGNMENT" \
+  --window --watch-seconds 30 --hold-start artifacts/camera-hud/live-window-panel.go \
+  --report artifacts/camera-hud/live-window-panel.json
+```
+
+For 30 minutes the record is staged without `--max-seconds` (the step's
+1800 s) and the run names `--seconds 1800`; for 100 seconds both name 100.
+The last notice page says what will happen, with the run's own bound in
+words ("it ends by itself after 10 minutes"), above the bounds line
+("3000 frames, 600 seconds, 5 frames a second, cameras 0.").
+
+**Several runs in one session.** `REGION` and `ALIGNMENT` above are the
+worked example's numbers; whatever the session's are, the record and the run
+must name the same region, rotation and alignment. Every run takes names of
+its own: a record path that already exists is refused at staging
+(`scope_record_path_invalid`), and a report or a release file that already
+exists is refused before the window opens (a usage error, exit 2). The first
+run of the step passes `--watch-seconds 30` and, after a clean run, later
+ones pass 10, as for L-D4. The whole run must end before the record's
+deadline, so a record for 1800 s that is valid for 60 minutes has to be
+started within 30 minutes of its staging; a record may be valid for up to
+240 minutes. The terminal gets the report and the exit code only once the
+wearer has answered the watch and pressed Close, and after a presence end
+the window waits for "Headset back on" without a time limit. A Stop pressed
+in the run's last second can be overtaken by the bound: the report then says
+`completed`, with `window.ended_by: stop_button`, and the exit code is 0.
+
+**The report of a long run.** It has the same fields as any camera run's
+and stays under the same size cap however long the run. Each name's row
+(`labels.rows`) gives its displayed time, its number of spells and its
+longest gap over the whole run; the `intervals` under it are the first ones
+only, 256 over all names, and `labels.spells_dropped` counts the rest (a
+report that would still pass its size cap lists fewer, giving up the latest
+first, and counts them). The
+bridge's answers and the visibility requests are counted in full, and the
+figures drawn from stored records say how many they cover
+(`frame_expired.recorded` and `dropped` for the events listed;
+`bridge.visibility_latency`'s `records_kept` and `records_dropped`). The
+longest any expired tile took to be noticed, and to be taken down, after
+its deadline (`frame_expired.max_noticed_after_deadline_ms` and
+`max_hide_returned_after_deadline_ms`) is taken over every expiry of the
+run, not only the stored ones. The timings are exact up to 4,096
+frames and a uniform sample of the run beyond
+([reference](../reference/camera-hud.md#what-was-on-display)).
+
+**What is shown and what is not.** Step LIVE is checked in the cloud only:
+the record's bounds, the window's flow with a scripted worker, the step on
+the camera stand-in and the fake OpenVR runtime, and 30 minutes of simulated
+frames through the stage's bookkeeping. No LIVE run has been made on a
+Frame, and nothing here says how the headset, the helper or SteamVR behave
+over 30 minutes.
+
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
 
@@ -1387,10 +1530,11 @@ command names:
 touch artifacts/camera-hud/l-d3-window-panel.go
 touch artifacts/camera-hud/l-d4-window-panel.go
 touch artifacts/camera-hud/l-d5-window-panel.go
+touch artifacts/camera-hud/live-window-panel.go
 ```
 
 Each `touch` is run only for the window that is open, once the companion
-work is ready; the three are listed together here for reference. The
+work is ready; the four are listed together here for reference. The
 export notice the camera flows show says to watch passthrough "for at least
 10 seconds afterwards, 30 seconds on the first run of a displayed step" (the
 owner's sentence of 2026-11-30 in the helper's contract text, which said "for
@@ -1791,8 +1935,8 @@ cloud.
 
 ## When something goes wrong
 
-For every displayed step (L-D2, L-D3, B4, L-D4, L-D5), by window or at the
-terminal:
+For every displayed step (L-D2, L-D3, B4, L-D4, L-D5, LIVE), by window or at
+the terminal:
 
 - **A refusal by name.** The report's `status` is `refused` (or `error`) and
   its `reason` names why; nothing was shown and, unless the report says the

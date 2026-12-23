@@ -29,10 +29,13 @@ raises no bound. Its screens, one thing on each:
    after Stop is sent SIGTERM, and one that still gives no report ends the
    window with ``window_worker_unresponsive``; a run that outlasts its bound
    and margins is stopped the same way.
+   Step LIVE (work-order item L32) has only this: no cue, no place and no
+   question, the run until Stop, a presence end or its bound, then the watch.
 4. For the synthetic boxes, the four questions after the run.
 5. The watch after the run (``--watch-seconds``, 10 or 30), counted down; a
-   run that ended because the headset came off waits for "Headset back on"
-   before it counts, and "Taking the headset off" pauses it. "Something
+   run that ended on a presence end (the headset came off, or the camera's
+   frames stopped) or whose timeline asked for the removal waits for
+   "Headset back on" before it counts, and "Taking the headset off" pauses it. "Something
    changed" can be pressed at any time (asked once more to confirm),
    "Passthrough unchanged" once the count is over.
 6. The result in words, and Close.
@@ -119,6 +122,13 @@ TEXT_PAUSED = "The watch is paused while the headset is off. Press Headset back 
 # Said after a cued removal however the run then ended (the presence stop, Stop, its bound), so it agrees with the
 # result page's words for each.
 TEXT_AFTER_REMOVAL = "The run asked you to take the headset off. Put it back on, then press Headset back on"
+# Said after a presence end no cue asked for (step LIVE has no cue; a timeline's run can end so before its removal):
+# the cause is not known to be a removal, so the words name both and ask only for what is true either way.
+TEXT_AFTER_PRESENCE_END = ("The camera stopped or the headset came off. If the headset is off, put it back on. Then "
+                           "press Headset back on")
+# The result page's words for a presence end (status ``presence_ended``): SteamVR's standby signal, or the helper's
+# own end when camera frames stopped coming. True for both causes; it does not say the end was planned.
+TEXT_PRESENCE_END = "The run ended: the camera stopped or the headset came off."
 TEXT_SCROLL = "Scroll to the end of the notice to go on"
 # A notice that says this of the run's bounds has them under it on its own page, not only on the last one (the owner's
 # answer of 2026-12-03: "Yes, show them (Recommended)"). The line is the one the last page and the terminal show.
@@ -141,6 +151,7 @@ class Config:
     hold_start: object = None
     watch_seconds: float = flows.DEFAULT_WATCH_SECONDS
     run_seconds: float = 90.0
+    plan_seconds: object = None  # The run's own bound in whole seconds, for a plan sentence that names it (LIVE).
     settle_scale: float = 1.0  # The answers' settle times are multiplied by this (the validation's shrunk timelines).
     guard_seconds: float = GUARD_SECONDS
     start_dwell_seconds: float = START_DWELL_SECONDS
@@ -154,16 +165,17 @@ class Config:
     bounds_prefix: str = "Bounds: "  # The paired page's bounds line names its two runs itself ("Bounds of this run").
 
 
-def result_text(report):
+def result_text(report, flow=None):
     """The run's end in plain words, from the finished report only; it judges nothing. "The display was taken
-    down" is said only when the report's cleanup confirms it."""
+    down" is said only when the report's cleanup confirms it. ``flow`` chooses a flow's own words for an end on
+    the bound (``display_guide.BOUND_END_TEXT``: step LIVE's)."""
     status, reason = report.get("status"), report.get("reason")
     down = (" The display was taken down." if flows.cleanup_confirmed(report)
             else " The run could not confirm that the display was taken down. Tell the Frame manager.")
     if status == "completed":
-        return "The run ended on its bound." + down
+        return flows.BOUND_END_TEXT.get(flow, "The run ended on its bound.") + down
     if flows.planned_removal(report):
-        return "The run ended when the headset came off, as planned." + down
+        return TEXT_PRESENCE_END + down
     if status == "cancelled" and reason == "stop_button":
         return "The run was stopped with Stop." + down
     if status == "cancelled":
@@ -178,6 +190,7 @@ def result_text(report):
 def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=None):
     """The window for ``config``. ``worker_factory(spec, on_event)`` makes the run's process handle."""
     from PySide6 import QtCore, QtWidgets
+    flows.plan(config.flow, config.plan_seconds)  # A plan that cannot be worded is refused here, not on a page.
     from ..runtime.window_worker import RunWorker
     from ..camera.marks import VOCABULARY
     Qt = QtCore.Qt
@@ -269,7 +282,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             grid = QtWidgets.QGridLayout(self.questions)
             self.rows, self.answer_buttons = {}, {}
             rows = tuple((name, words, offered) for name, words, offered, _ in flows.FLOW_QUESTIONS[config.flow])
-            if config.flow != flows.FLOW_BOXES:
+            if config.flow not in (flows.FLOW_BOXES, flows.FLOW_LIVE):
                 rows += ((flows.PLACE_QUESTION, "", flows.PLACEMENTS),)
             for row, (question, words, offered) in enumerate(rows):
                 prompt = label(words, "body", align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -287,6 +300,12 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             content.addStretch(1)
             content.addWidget(self.line)
             row = QtWidgets.QHBoxLayout()
+            # The row joins the window's layout before its buttons join the row, so that each button is given its
+            # parent, and with it its owner, as it is added. Added to a row that had no window yet, the buttons
+            # stayed owned by Python while Qt owned them too, and at the interpreter's exit one could be destroyed
+            # twice: a segmentation fault after the run, seen with the LIVE flow (item L32), the first with no
+            # answer row. ``tests/test_display_window.py`` checks the ownership for every flow.
+            content.addLayout(row)
             self.buttons = {}
             for text in (TEXT_COLOUR_STABLE, TEXT_SOMETHING_ELSE, TEXT_CANCEL, TEXT_NEXT, TEXT_START, TEXT_STOP,
                          TEXT_HEADSET_OFF, TEXT_HEADSET_ON, TEXT_PANEL_SHOWN, TEXT_PANEL_GONE, TEXT_CHANGED,
@@ -295,7 +314,6 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 widget.clicked.connect(lambda _=False, t=text: self.pressed(t))
                 row.addWidget(widget)
                 self.buttons[text] = widget
-            content.addLayout(row)
             self.resize(*(size or (1280, 800)))
             self.timer = QtCore.QTimer(self)
             self.timer.timeout.connect(self.tick)
@@ -353,8 +371,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             elif phase == PHASE_NOTICE:
                 self.show_notice()
             elif phase == PHASE_RUN:
-                self.title.setText(f"Step {flows.STEP_OF[config.flow]}")
-                self.body.setText(TEXT_WAITING_FOR_DISPLAY)
+                self.title.setText(flows.RUN_HEADING.get(config.flow, f"Step {flows.STEP_OF[config.flow]}"))
+                self.body.setText(flows.WAITING_TEXT.get(config.flow, TEXT_WAITING_FOR_DISPLAY))
                 self.offer(TEXT_STOP)
             elif phase == PHASE_PANEL:
                 self.title.setText(PANEL_QUESTION)
@@ -366,7 +384,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             elif phase == PHASE_WATCH:
                 self.title.setText(WATCH_QUESTION)
                 if self.watch_started_ns is None and self.watch_started_after == "headset_back_on":
-                    self.body.setText(TEXT_AFTER_REMOVAL)
+                    self.body.setText(TEXT_AFTER_REMOVAL if flows.removal_cued(self.answers)
+                                      else TEXT_AFTER_PRESENCE_END)
                     self.offer(TEXT_HEADSET_ON, TEXT_CHANGED)
                 elif self.pauses and self.pauses[-1][1] is None:  # Back from the question with the headset off.
                     self.offer(TEXT_HEADSET_ON, TEXT_CHANGED)
@@ -384,7 +403,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             elif phase == PHASE_RESULT:
                 self.title.setText("Result")
                 paired = (self.final.get("window") or {}).get("paired") if isinstance(self.final, dict) else None
-                self.body.setText("\n".join([result_text(self.final), *flows.paired_lines(
+                self.body.setText("\n".join([result_text(self.final, config.flow), *flows.paired_lines(
                     paired, None if self.camera is None else self.camera.solution)]))
                 self.offer(TEXT_CLOSE)
             self.fit_texts()
@@ -395,7 +414,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             self.title.setText(f"Notice {self.notice_index + 1} of {len(config.notices)}")
             text = config.notices[self.notice_index]
             if last:
-                text += "\n\n" + " ".join(flows.PLANS[config.flow]) + "\n\n" + config.bounds_prefix + config.bounds
+                text += "\n\n" + " ".join(flows.plan(config.flow, config.plan_seconds)) + "\n\n" + config.bounds_prefix + config.bounds
             elif SHOWN_BELOW in text:
                 text += "\n\n" + config.bounds_prefix + config.bounds
             self.notice_label.setText(text)
@@ -530,6 +549,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 for (question, _), widget in self.answer_buttons.items():
                     widget.setEnabled(live and widget.isVisible())
                 return
+            if flows.PLACE_QUESTION not in self.rows:  # Step LIVE: nothing is asked during the run.
+                return
             place = self.place
             since = None if place is None else max(self.place_ns, self.first_presented_ns)
             settled = place is not None and (now - since) / 1e6 >= self.answers.settle_ms(place) * config.settle_scale
@@ -654,6 +675,9 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.stop_ns = now
                 self.ended_by = self.ended_by or flows.ENDED_STOP
                 self.body.setText(TEXT_STOPPING)
+                if config.flow in flows.RUN_TEXT:  # "Press Stop ... to end the run" is over once it is pressed.
+                    self.big.setText("")
+                    self.fit_texts()
                 for widget in (*self.answer_buttons.values(), self.buttons[TEXT_STOP]):
                     widget.setEnabled(False)
                 self.worker.stop()  # The display first: its panel comes down without waiting for the camera.
@@ -706,7 +730,11 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             if event[0] == "display":
                 if self.first_presented_ns is None and self.phase == PHASE_RUN:
                     self.first_presented_ns = event[2]
-                    self.body.setText(TEXT_RUNNING)
+                    if self.stop_ns is None:  # After Stop the screen keeps saying that it is stopping.
+                        self.body.setText(TEXT_RUNNING)
+                        if config.flow in flows.RUN_TEXT:
+                            self.big.setText(flows.RUN_TEXT[config.flow])
+                            self.fit_texts()
                     if self.camera is not None and self.stop_ns is None and not self.camera.started:
                         # The display is up: the camera half starts now, its events tagged for this queue.
                         self.camera.start(lambda inner: self.events.put(("camera", inner)), clock())
@@ -715,14 +743,16 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                         self.show_rows(during + ((flows.PLACE_QUESTION,) if self.place is not None else ()))
                 return
             if event[0] == "cue":
+                if config.flow not in flows.TIMELINES:  # Only a flow with a timeline has cues (the command gives
+                    return  # the others none): one that arrives all the same is not shown and not recorded.
                 _, label_, at = event
                 place = self.answers.cue(label_, at)
                 self.big.setText(self.answers.words(place))
-                prompt, widgets = self.rows[flows.PLACE_QUESTION] if config.flow != flows.FLOW_BOXES else (None, ())
+                prompt, widgets = self.rows.get(flows.PLACE_QUESTION, (None, ()))
                 for widget in widgets:
                     widget.setChecked(False)  # A new place: its own answer, nothing carried over.
                     widget.setEnabled(False)
-                if place["asks"] and self.phase == PHASE_RUN and self.stop_ns is None:
+                if place["asks"] and prompt is not None and self.phase == PHASE_RUN and self.stop_ns is None:
                     self.place, self.place_ns = place, clock()
                     self.place_prompt = (f"Place {place['index']}, {flows.PLACE_WORDS.get(label_, label_)}: "
                                          "where is the box?")
@@ -845,7 +875,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             if ended_by == flows.ENDED_SIGNAL and self.signal_number is not None and isinstance(report, dict):
                 # As the terminal path reports a signal at its confirmation: cancelled, 128 + the signal, the record
                 # not spent. Nothing was launched from the window; before it opened, a camera window whose record would
-                # be granted had the pinned helper's --describe run once, offline, and its record read and checked.
+                # be granted had the pinned helper's --describe run once, offline (and for a camera run's window the
+                # pinned presence watcher's too), and its record read and checked.
                 report = dict(report, status="cancelled")
                 if isinstance(report.get("command"), dict):
                     report["command"] = dict(report["command"], exit_code=128 + int(self.signal_number))
@@ -955,6 +986,9 @@ def drive_validation(config, *, size=(1280, 800), timeout_seconds=90.0, pause_wa
             for question, _, offered, during in flows.BOX_QUESTIONS:
                 if during and window.phase == PHASE_RUN:
                     driver.answer(question, offered[0])
+        elif config.flow == flows.FLOW_LIVE:  # Nothing to answer: the run is left to its own end.
+            while window.phase == PHASE_RUN:
+                driver.pump()
         else:
             answered = set()
             while window.phase == PHASE_RUN:

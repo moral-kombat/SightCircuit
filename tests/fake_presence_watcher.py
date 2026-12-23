@@ -22,7 +22,11 @@ that is not JSON), ``skip`` (a heartbeat with a wrong sequence number),
 and ``hugeage`` (a standby line that is valid JSON but lacks ``event_age_ms``,
 has a list for its signal, or an absurd age), ``flap=<n>`` (n activity
 changes at once) and ``end=<reason>`` (an end line and exit 0). ``FAKE_PRESENCE_PID_FILE`` names a file the process id
-is written to. The tests install it as an executable file outside the
+is written to. ``--describe`` writes the one describe line with
+``seconds_range`` ``[1, FAKE_PRESENCE_MAX_SECONDS]`` (the watcher's own bound
+unless set: 120 stands for a watcher built before item L32), a longer watch
+is then a usage error (exit 64), and ``FAKE_PRESENCE_DESCRIBE_LOG`` names a
+file each describe is noted in. The tests install it as an executable file outside the
 checkout. Never SteamVR, never a camera.
 """
 import json
@@ -64,6 +68,20 @@ class Writer:
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--describe"]:  # One line, as the watcher's own; the range's upper end may be set (an old build's).
+        log = os.environ.get("FAKE_PRESENCE_DESCRIBE_LOG")
+        if log:
+            with open(log, "a") as stream:
+                stream.write("--describe\n")
+        high = int(os.environ.get("FAKE_PRESENCE_MAX_SECONDS", presence.MAX_WATCH_SECONDS))
+        sys.stdout.write(json.dumps({"event": "describe", "protocol": presence.PROTOCOL, "tool": "fake",
+                                     "signals": presence.signal_table(), "seconds_range": [1, high]}) + "\n")
+        sys.stdout.flush()
+        return 0
+    if len(argv) == 3 and argv[2].isdigit() and int(argv[2]) > int(
+            os.environ.get("FAKE_PRESENCE_MAX_SECONDS", presence.MAX_WATCH_SECONDS)):
+        sys.stdout.write(json.dumps({"event": "error", "reason": "usage"}) + "\n")  # Out of its range, as the watcher's.
+        return 64
     if len(argv) != 3 or argv[0] != "--watch" or argv[1] != "--seconds" or not argv[2].isdigit():
         return 64
     pid_file = os.environ.get("FAKE_PRESENCE_PID_FILE")

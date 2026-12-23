@@ -54,8 +54,11 @@ T0 = 1_000 * SECOND
 # Then 2dfaec4a...277b6d until the notice's watch sentence was revised on 2026-11-30 (the owner's decision: "Yes, use
 # that sentence (Recommended)": "for at least 10 seconds afterwards, 30 seconds on the first run of a displayed
 # step", where it said "for 30 seconds afterwards"). The version stayed 3; since 2026-12-01 a helper built before
-# that is refused by its digest (contract_digest_mismatch) until it is rebuilt.
-CONTRACT_DIGEST = "947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b"
+# that is refused by its digest (contract_digest_mismatch) until it is rebuilt. Then 947f2ce1...14083b until camera
+# export v4 raised the run limits to 1800 s and 18000 frames for step LIVE (work-order item L32, the owner's answer of
+# 2026-12-22: "Yes, up to 30 minutes"). A helper built before that is version 3 and is refused (unsupported_version,
+# and by its digest in its --describe record) until it is rebuilt on a checkout that has the change.
+CONTRACT_DIGEST = "194eb8b3fb4801472adf82658e5428883f947e6787c1715cbc5f609bd77aa223"
 ALL_CLOSED = {name: False for name in gates.claims()}
 
 
