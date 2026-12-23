@@ -1160,11 +1160,19 @@ are what they were. The words are `hud/app_words.py`, which has no Qt in it:
 `PROBLEMS` maps a cause's name, or its longest listed prefix, to what happened
 and what to do, `cause_of` finds the name closest to the cause in the report
 (the record's refusal, the camera source's reason, else the run's), and
-`ending` makes the last page's sentences from the report alone. The look is
+`ending` makes the last page's sentences from the report alone. Whether boxes
+may have been on it takes from the window block's `watch.state`, because a
+report made in the place of a lost one knows of no launch. The buttons'
+places (`UPPER`, `LOWER`) are chosen so that a second press on the same spot
+never undoes the first, and the question whether the boxes are gone, which
+comes up where Stop was pressed, keeps its answers dead for two and a half
+times the usual guard. The look is
 `hud/app_look.py`: neon cyan and magenta on near-black, headings drawn from
 the project's own glyph bitmaps (`box_font`), no font file, no picture and
 nothing that moves; texts have a contrast of at least 7:1 and the words of a
 button that is not live yet 4.5:1; Stop is the one red button and the largest.
+A notice page takes the largest type, up to the body text's, at which it
+needs no scrolling (`fit_notice`).
 Nothing derived from a camera frame reaches the window during a run: the names
 on the last page come from the finished report.
 
@@ -1194,8 +1202,9 @@ The readings are `runtime/headset.py`'s, from `/proc` and `/sys` and nothing
 else: the process number and start time of `vrcompositor`, `vrserver` and
 `XRService`, and the charger, the battery, the cooling devices' state and the
 highest CPU temperature from the sensor sampler's own table
-(`runtime/sensors.py`). They are taken when a run's Home opens and when the
-run has ended. The report's window block (window schema 4) has them as
+(`runtime/sensors.py`). They are taken while a run's Home is up, every five
+seconds, the last one counting, and when the run has ended. The report's
+window block (window schema 4) has them as
 `headset`: `basis` (`proc_and_sys`), `compositor_same`, `server_same` and
 `tracking_same` (null when not read), and `before` and `after` with
 `charger_online`, `battery_pct`, `throttled` and `cpu_temp_max`; no process

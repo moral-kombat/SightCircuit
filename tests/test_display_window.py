@@ -427,8 +427,8 @@ class WindowTests(unittest.TestCase):
         return sorted(text for text, widget in self.current.buttons.items() if widget.isVisible())
 
     def press(self, text, wait=True):
-        if wait:
-            self.advance(display_window.GUARD_SECONDS * 1000 + 50)
+        if wait:  # The guard of the page shown (the app's is longer on one page).
+            self.advance(self.current.guard_seconds() * 1000 + 50)
         widget = self.current.buttons[text]
         self.assertTrue(widget.isVisible() and widget.isEnabled(), (text, self.offered(), self.current.phase))
         widget.click()
@@ -728,7 +728,8 @@ class WindowTests(unittest.TestCase):
         self.advance(50)
         seen()
         self.assertEqual((window.title.text(), window.count.text(), window.body.text(), window.hint.text()),
-                         ("BOXES ON", "0:00", app_words.RUNNING, "It stops by itself after 10 minutes."))
+                         ("BOXES ON", "0:00", app_words.RUNNING, "It stops by itself after 10 minutes, or when the "
+                                                                "headset has been off for about ten seconds."))
         self.assertEqual(self.shown_rows(window), [])
         for _ in range(6):  # Ten minutes pass: Stop stays, and nothing else is ever offered or asked.
             self.advance(100_000, step=1_000)
@@ -1214,7 +1215,7 @@ class WindowTests(unittest.TestCase):
                             self.press(display_window.TEXT_NEXT)
                         check_page(window, size, "watch")
                         if window.watch_started_ns is None:  # After a presence end the count waits for the headset.
-                            self.assertEqual(window.body.text(), app_words.WATCH_AFTER_PRESENCE_END)
+                            self.assertEqual(window.body.text(), app_words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED)
                             self.press(display_window.TEXT_HEADSET_ON)
                             check_page(window, size, "watch counting")
                         self.advance(11_000)

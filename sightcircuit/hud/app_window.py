@@ -43,10 +43,19 @@ BUTTON_WORDS = {
     base.TEXT_HEADSET_OFF: "I am taking the headset off", base.TEXT_HEADSET_ON: "Headset is back on",
     base.TEXT_PANEL_GONE: "Yes, they are gone", base.TEXT_PANEL_SHOWN: "No, I still see them",
     base.TEXT_UNCHANGED: "It looks the same", base.TEXT_NOT_CHANGED: "No, it is the same"}
-ROLES = {**dict.fromkeys((base.TEXT_COLOUR_STABLE, base.TEXT_HEADSET_ON, base.TEXT_PANEL_GONE, base.TEXT_UNCHANGED,
-                          TEXT_AGAIN), look.GO), base.TEXT_NEXT: look.NEXT, base.TEXT_START: look.NEXT,
+ROLES = {**dict.fromkeys((base.TEXT_COLOUR_STABLE, base.TEXT_HEADSET_ON, base.TEXT_UNCHANGED, TEXT_AGAIN), look.GO),
+         base.TEXT_NEXT: look.NEXT, base.TEXT_START: look.NEXT,
          base.TEXT_STOP: look.STOP}  # Every other button is ``look.OTHER``.
-AGAIN_LOOK_SECONDS = 5.0  # How often the last page looks again whether the headset has cooled or the charger is back.
+# Where each button stands: one above the other in the upper place, side by side in the lower. A second press on the
+# same spot must never undo the first, so what a press leads to is chosen with its place: "Something changed" and
+# "Yes, it changed" share the lower one, with "No, it is the same" above; and the question whether the boxes are gone
+# keeps its two answers out of the middle of Stop's place, "No, I still see them" over "Something changed".
+UPPER = (base.TEXT_COLOUR_STABLE, base.TEXT_STOP, base.TEXT_HEADSET_ON, base.TEXT_UNCHANGED, base.TEXT_NOT_CHANGED,
+         TEXT_AGAIN)
+LOWER = (base.TEXT_SOMETHING_ELSE, base.TEXT_CANCEL, base.TEXT_NEXT, base.TEXT_START, base.TEXT_HEADSET_OFF,
+         base.TEXT_PANEL_GONE, base.TEXT_PANEL_SHOWN, base.TEXT_CHANGED, base.TEXT_CONFIRM_CHANGED, base.TEXT_CLOSE)
+PANEL_GUARD = 2.5  # That question comes up where Stop was just pressed: its answers stay dead this much longer.
+LOOK_SECONDS = 5.0  # How often Home, and the last page while it waits for it, look at the charger and the heat again.
 
 
 def view(Window, PointerButton, label):
@@ -70,7 +79,6 @@ def view(Window, PointerButton, label):
             self.ending = self.saved = self.again_asked_ns = None
             self.again_name = "no_further_approval"  # Why Start again is not offered; None when it is.
             self.boxes_off_ns = None
-            self.reading_before = self.read_headset()
             self.reading_after = None
             self.title = shapes.Heading(look.HEADING)
             self.count = shapes.Heading(look.CLOCK)
@@ -98,19 +106,49 @@ def view(Window, PointerButton, label):
             self.content.setStretchFactor(self.notice_area, 100)
             # As in the shared window: a row joins the page before its buttons join the row, so that each button is
             # given its parent, and with it its owner, as it is added.
-            first, second = QtWidgets.QVBoxLayout(), QtWidgets.QHBoxLayout()
-            self.content.addLayout(first)
-            self.content.addLayout(second)
-            for text, widget in self.buttons.items():
-                if widget.role in (look.GO, look.STOP):
-                    first.addWidget(widget)
-                else:
-                    second.addWidget(widget, 3 if widget.role == look.NEXT else 2)
+            upper, lower = QtWidgets.QVBoxLayout(), QtWidgets.QHBoxLayout()
+            self.content.addLayout(upper)
+            self.content.addLayout(lower)
+            for text in UPPER:
+                upper.addWidget(self.buttons[text])
+            for text in LOWER:
+                lower.addWidget(self.buttons[text], 3 if self.buttons[text].role == look.NEXT else 2)
             self.content.addWidget(self.hint)
+            self.look_at_headset()
 
         def style_sheet(self, unit):
             self.size_page(unit)
             return look.style_sheet(unit, MIN_UNIT)
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            self.fit_notice()
+
+        def fit_notice(self):
+            """Give a notice page the largest type, from the body text's down to the smallest, at which nothing of it
+            has to be scrolled for. A page that is too long at the smallest scrolls, as in every window."""
+            if self.phase != base.PHASE_NOTICE:
+                return
+            unit = unit_for(self.width(), self.height())
+            self.layout().activate()
+            view = self.notice_area.viewport()
+            room = view.height()
+            if not self.line.isVisibleTo(self):  # The line about Start, or about scrolling, may still join the page.
+                room -= QtGui.QFontMetrics(self.line.font()).height() + self.content.spacing()
+            edges = self.notice_page.contentsMargins()
+            width = view.width() - edges.left() - edges.right()
+            wrap = int(QtCore.Qt.TextFlag.TextWordWrap) | int(QtCore.Qt.AlignmentFlag.AlignLeft)
+            shown = [widget for widget in (self.plan, self.notice_label) if widget.text()]
+            font = QtGui.QFont(self.notice_label.font())
+            for size in range(unit, look.small(unit, MIN_UNIT) - 1, -1):
+                font.setPixelSize(size)
+                metrics = QtGui.QFontMetrics(font)
+                high = sum(metrics.boundingRect(QtCore.QRect(0, 0, width, 1 << 20), wrap, widget.text()).height()
+                           for widget in shown)
+                if high + self.notice_page.spacing() * len(shown) <= room:
+                    break
+            for widget in shown:
+                widget.setStyleSheet(f"font-size: {size}px;")
 
         def size_page(self, unit):
             """The headings and the room around the page's parts; a notice page gives the most room to its notice."""
@@ -140,24 +178,40 @@ def view(Window, PointerButton, label):
             except Exception:  # A reading is never worth a window.
                 return None
 
+        def look_at_headset(self):
+            """The reading before the run: taken as Home opens, and again while Home is up."""
+            self.looked_ns, self.reading_before = self.clock(), self.read_headset()
+
+        def say_line(self, text, warning=False):
+            """The line above the buttons; a ``warning`` is lit and bold."""
+            self.line.setText(text)
+            if bool(self.line.property("warning")) != warning:
+                self.line.setProperty("warning", warning)
+                self.line.style().unpolish(self.line)
+                self.line.style().polish(self.line)
+
         # ---- the pages -----------------------------------------------------------------------------------------------
         def show_phase(self, phase):
             for widget in (self.tagline, self.plan, self.hint):
                 widget.setText("")
+            self.say_line("")
             super().show_phase(phase)  # What the page does; its words follow.
             self.size_page(unit_for(self.width(), self.height()))
             if phase == base.PHASE_STATE:
                 self.say(words.APP_NAME, "", words.HOME_QUESTION, words.HOME_HINT)
                 self.tagline.setText(words.TAGLINE)
-                self.line.setText(words.headset_line(self.reading_before))
+                self.say_line(*words.headset_line(self.reading_before))
             elif phase == base.PHASE_RUN:
                 self.say(words.TITLE_STARTING, words.STARTING)
             elif phase == base.PHASE_PANEL:
-                self.say(words.TITLE_PANEL, "", words.PANEL)
+                self.say(words.TITLE_PANEL, words.PANEL_ADVICE, words.PANEL)
             elif phase == base.PHASE_WATCH:
                 self.say(words.TITLE_WATCH, "", words.WATCH)
                 if self.watch_started_ns is None:  # After a presence end the count waits for the headset.
-                    self.say(words.TITLE_BOXES_OFF, words.WATCH_AFTER_PRESENCE_END)
+                    if self.panel_gone is None:  # The panel question was not asked: the boxes are confirmed gone.
+                        self.say(words.TITLE_BOXES_OFF, words.WATCH_AFTER_PRESENCE_END)
+                    else:
+                        self.say(words.TITLE_WATCH, words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED)
             elif phase == base.PHASE_CONFIRM:
                 self.say(words.TITLE_CONFIRM, "", words.CONFIRM)
             elif phase == base.PHASE_RESULT:
@@ -181,6 +235,8 @@ def view(Window, PointerButton, label):
                 self.plan.setText(plan)
                 self.notice_label.setText(text.replace(f"\n\n{plan}\n\n", "\n\n"))
             self.fit_texts()
+            self.size_page(unit_for(self.width(), self.height()))
+            self.fit_notice()
 
         def show_running(self):
             self.count.setText(words.clock_words(0))
@@ -208,9 +264,18 @@ def view(Window, PointerButton, label):
             if headset.same(self.reading_before, self.reading_after, "tracking") is False:
                 code += ", tracking_restarted"  # Such a run is not counted; the view is the wearer's to judge.
             self.say(ending.title, "\n".join(filter(None, (*named, " ".join(filter(None, (ending.advice, *again)))))),
-                     ending.happened, f"For the Frame manager: {code}")
+                     ending.happened, f"For the Frame manager: {code}" if code else "")
 
         # ---- the clock -----------------------------------------------------------------------------------------------
+        def guard_seconds(self):
+            return super().guard_seconds() * (PANEL_GUARD if self.phase == base.PHASE_PANEL else 1)
+
+        def tick_once(self):
+            super().tick_once()
+            if self.phase == base.PHASE_STATE and (self.clock() - self.looked_ns) / 1e9 >= LOOK_SECONDS:
+                self.look_at_headset()  # The charger may have been plugged in, or taken off, since.
+                self.say_line(*words.headset_line(self.reading_before))
+
         def boxes_on_seconds(self):
             """How long the boxes were on: from the run's first frame to its Stop or its end; a run that ended on its
             own limit was on for that limit."""
@@ -225,10 +290,16 @@ def view(Window, PointerButton, label):
             if self.first_presented_ns is not None and self.stop_ns is None and not self.report_seen:
                 self.count.setText(words.clock_words((now - self.first_presented_ns) / 1e9))
 
+        def tick_watch(self, now, live):
+            super().tick_watch(now, live)
+            if self.panel_gone == flows.NO:  # What to do comes first; the question once it can be answered.
+                self.big.setText(words.WATCH if self.buttons[base.TEXT_UNCHANGED].isVisible()
+                                 else words.WATCH_BOXES_STILL_THERE)
+
         def tick_result(self, left):
             self.buttons[base.TEXT_CLOSE].setEnabled(left <= 0)
             now = self.clock()
-            if self.again_name in words.RESTING and (now - self.again_asked_ns) / 1e9 >= AGAIN_LOOK_SECONDS:
+            if self.again_name in words.RESTING and (now - self.again_asked_ns) / 1e9 >= LOOK_SECONDS:
                 was = self.again_name
                 self.look_again(self.read_headset())
                 if self.again_name != was:
@@ -258,7 +329,11 @@ def view(Window, PointerButton, label):
 
         def pressed(self, text):
             if text != TEXT_AGAIN:
+                waiting = self.phase == base.PHASE_WATCH and self.watch_started_ns is None
                 super().pressed(text)
+                if waiting and self.phase == base.PHASE_WATCH:  # The headset is back on: the look around, as ever.
+                    self.say(words.TITLE_WATCH, "", words.WATCH)
+                    self.fit_texts()
             elif self.buttons[TEXT_AGAIN].isEnabled() and self.final is not None and self.again_name is None:
                 self.again = True
                 self.hide()

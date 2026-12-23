@@ -480,7 +480,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.tick_run(now)
             if self.phase == PHASE_INTERRUPTED and self.final is None and not self.camera.waiting_for_helper(now):
                 self.pages_after_run()
-            live = (now - self.page_ns) / 1e9 >= config.guard_seconds
+            live = (now - self.page_ns) / 1e9 >= self.guard_seconds()
             if self.phase == PHASE_NOTICE:
                 self.tick_notice(now, live)
             elif self.phase == PHASE_WATCH:
@@ -494,6 +494,10 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 if self.phase == PHASE_QUESTIONS:
                     for (question, _), widget in self.answer_buttons.items():
                         widget.setEnabled(live and widget.isVisible())
+
+        def guard_seconds(self):
+            """How long the buttons of the page shown stay dead after they appeared."""
+            return config.guard_seconds
 
         def tick_result(self, left):
             """The last page: ``left`` seconds until it can be left."""

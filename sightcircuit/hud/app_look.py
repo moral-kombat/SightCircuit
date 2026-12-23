@@ -24,7 +24,7 @@ from types import SimpleNamespace
 from . import box_font
 
 NIGHT, DUSK = "#07060f", "#120a24"  # The ground: near-black, a little violet towards the bottom.
-CYAN, MAGENTA, RED = "#2af0ff", "#ff5ad9", "#ff4766"
+CYAN, MAGENTA, RED, AMBER = "#2af0ff", "#ff5ad9", "#ff4766", "#ffd166"
 TEXT, SOFT, UNLIT = "#eefbff", "#b9c6dd", "#8b97b5"
 # Each button's part on its page: the one that goes on, that one beside a notice (which needs the page's room), Stop,
 # and the others.
@@ -74,14 +74,20 @@ def contrast(first, second):
     return (high + 0.05) / (low + 0.05)
 
 
+def small(unit, smallest):
+    """The smallest type of a page whose body text is ``unit`` pixels."""
+    return max(smallest, int(unit * 0.8))
+
+
 def style_sheet(unit, smallest):
-    """The texts' sizes and colours for a body text of ``unit`` pixels; the shapes are painted, not styled."""
+    """The texts' sizes and colours for a body text of ``unit`` pixels; the shapes are painted, not styled. The two
+    texts of a notice page get their size from the page (``app_window``'s ``fit_notice``)."""
     return (f"QWidget {{ background: transparent; color: {TEXT}; font-size: {unit}px; }}"
             f"QLabel#big {{ font-size: {int(unit * 1.25)}px; font-weight: bold; }}"
-            f"QLabel#plan {{ font-size: {max(smallest, int(unit * 0.86))}px; }}"
-            f"QLabel#small {{ font-size: {max(smallest, int(unit * 0.8))}px; color: {SOFT}; }}"
-            f"QLabel#hint {{ font-size: {max(smallest, int(unit * 0.8))}px; color: {SOFT}; }}"
+            f"QLabel#small {{ font-size: {small(unit, smallest)}px; color: {SOFT}; }}"
+            f"QLabel#hint {{ font-size: {small(unit, smallest)}px; color: {SOFT}; }}"
             f"QLabel#line {{ color: {CYAN}; }}"
+            f"QLabel#line[warning=\"true\"] {{ color: {AMBER}; font-weight: bold; }}"
             f"QLabel#tagline {{ color: {MAGENTA}; }}"
             f"QPushButton {{ font-size: {int(unit * 1.15)}px; font-weight: bold; }}"
             f"QScrollBar:vertical {{ background: {DUSK}; width: {max(10, unit)}px; }}"

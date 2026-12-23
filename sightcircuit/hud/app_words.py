@@ -26,9 +26,9 @@ from ..labels import canonical
 from . import display_guide as flows
 
 APP_NAME = "SIGHTCIRCUIT"
-TAGLINE = "Boxes and names around the things you look at"
+TAGLINE = "Boxes and names around things it knows, like a bottle, a chair or a tv"
 HOME_QUESTION = "Does the room look normal: in colour and steady?"
-HOME_HINT = "Stop, or take the headset off, whenever you like. No pictures are saved."
+HOME_HINT = "You can stop whenever you like. No pictures are saved."
 # The headings are drawn from the project's own letters (``app_look``): capitals, digits, space and hyphen.
 TITLE_NOTICES = ("THE CAMERA", "THE BOXES")
 TITLE_STARTING, TITLE_RUNNING, TITLE_STOPPING = "STARTING", "BOXES ON", "STOPPING"
@@ -37,16 +37,24 @@ TITLE_DONE, TITLE_NOT_STARTED, TITLE_PROBLEM = "DONE", "NOT STARTED", "PROBLEM"
 TITLES = (APP_NAME, *TITLE_NOTICES, TITLE_STARTING, TITLE_RUNNING, TITLE_STOPPING, TITLE_PANEL, TITLE_WATCH,
           TITLE_BOXES_OFF, TITLE_CONFIRM, TITLE_DONE, TITLE_NOT_STARTED, TITLE_PROBLEM)
 STARTING = "Getting the camera and the display ready"
-RUNNING = "Look around. Press Stop, or take the headset off, when you have had enough."
-RUNNING_LIMIT = "It stops by itself after {limit}."
+# When Stop is urgent stands where it is needed. The boxes themselves are green (``contract``'s ``outline_rgb``).
+RUNNING = ("Look around. Press Stop whenever you like, and at once if the room itself turns green, grey or black, or "
+           "freezes. Green boxes are normal.")
+# SteamVR says so 5 to 8 s after the headset comes off (``display_guide.REMOVAL_SIGNAL_MS``): a short lift is no stop.
+RUNNING_LIMIT = "It stops by itself after {limit}, or when the headset has been off for about ten seconds."
 STOPPING = "Taking the boxes down. Please wait"
 PANEL = "The app could not confirm that the boxes are gone. Are they gone from your view?"
+PANEL_ADVICE = "If you still see them, press No, take the headset off and tell the Frame manager."
 WATCH = "Does the room look the same as before you started?"
-WATCH_COUNTING = "Keep looking around until the count reaches zero."
-WATCH_PAUSED = "The count waits while the headset is off. Put it back on, then press the button."
+WATCH_COUNTING = "Keep looking around. You can answer when the count reaches zero."
+WATCH_BOXES_STILL_THERE = "You still see the boxes. Take the headset off now and tell the Frame manager."
+WATCH_PAUSED = "The count waits while the headset is off. With the headset on, press Headset is back on."
 # The cause of a presence end is not known to be a removal, so the words name both and ask what is true either way.
-WATCH_AFTER_PRESENCE_END = ("The headset came off or the camera stopped, so the boxes are off. If the headset is off, "
-                            "put it back on, then press the button.")
+# The boxes are said to be off only when the run confirmed it.
+WATCH_AFTER_PRESENCE_END = ("The headset came off or the camera stopped, so the boxes are off. With the headset on, press "
+                            "Headset is back on.")
+WATCH_AFTER_PRESENCE_END_UNCONFIRMED = ("The headset came off or the camera stopped. With the headset on, press Headset is "
+                                        "back on.")
 CONFIRM = "You said the room looks different from before. Is that right?"
 NOTHING_NAMED = "Nothing was named this time."
 MAX_NAMES = 5  # Names listed on the last page; the rest are counted.
@@ -59,20 +67,21 @@ def clock_words(seconds):
 
 
 def headset_line(reading):
-    """Home's line on the headset, from ``runtime.headset.read``: only what could be read, and what to do about it."""
+    """Home's line on the headset, from ``runtime.headset.read``, and whether it asks for something first: only what
+    could be read, what to do about it before the rest."""
     if not isinstance(reading, dict):
-        return ""
-    parts = []
+        return "", False
+    first, rest = [], []
+    if reading.get("throttled") is True:
+        first.append("The headset is hot and has slowed down: let it rest off your head first.")
     if reading.get("charger_online") is False:
-        parts.append("The charger is not connected: plug it in first.")
+        first.append("The charger is not connected: plug it in first.")
     elif reading.get("charger_online") is True:
-        parts.append("Charger connected.")
+        rest.append("Charger connected.")
     battery = reading.get("battery_pct")
     if type(battery) in (int, float):
-        parts.append(f"Battery {round(battery)} %.")
-    if reading.get("throttled") is True:
-        parts.append("The headset is hot and has slowed down: let it rest first.")
-    return " ".join(parts)
+        rest.append(f"Battery {round(battery)} %.")
+    return " ".join(first + rest), bool(first)
 
 
 def names_seen(report):
@@ -97,7 +106,9 @@ def names_seen(report):
 
 ASK_AGAIN = "Ask the Frame manager for a new approval."
 CHECK_AGAIN = "Ask the Frame manager to check the app."
-TRY_AGAIN = "You can try once more. If it happens again, tell the Frame manager."
+# An approval serves one start, so another try is the Frame manager's to prepare.
+TRY_AGAIN = "Press Close and tell the Frame manager, who can open the app for another try."
+OPEN_AGAIN = "To start, ask the Frame manager to open the app again."
 _SETTINGS = ("The approval is for other settings than this start uses.", ASK_AGAIN)
 _UNREADABLE = ("The approval for this start could not be read.", ASK_AGAIN)
 _FILES = ("The app's files are not the ones that were checked.", CHECK_AGAIN)
@@ -132,10 +143,11 @@ PROBLEMS = {
     "overlay_bridge_missing": _FILES,
     "detector_unavailable": ("The part of the app that recognises things could not start.", CHECK_AGAIN),
     "window_worker_*": _LOST,
-    guidance.DECLINED: ("You pressed Cancel, so nothing was started.", ""),
+    guidance.DECLINED: ("You cancelled, so nothing was started.", OPEN_AGAIN),
     guidance.STARTING_STATE_NOT_STABLE: (
         "You said the room does not look normal, so nothing was started.",
-        "If it does not come back by itself within a minute, tell the Frame manager."),
+        "If it does not come back by itself within a minute, tell the Frame manager. To start later, ask the Frame "
+        "manager to open the app again."),
     guidance.HOLD_NOT_RELEASED: ("The Frame manager did not give the go in time, so nothing was started.",
                                  "Ask the Frame manager to open the app again."),
 }
@@ -168,8 +180,8 @@ def cause_of(report):
 
 @dataclass(frozen=True)
 class Ending:
-    """The last page's words. ``planned``: the run did what it was started for and its boxes are confirmed gone, so
-    another start makes sense."""
+    """The last page's words. ``planned``: the run did what it was started for, its boxes are confirmed gone and the
+    wearer reported no change, so another start makes sense."""
     title: str
     happened: str
     advice: str
@@ -180,32 +192,52 @@ class Ending:
 GONE = "The boxes are gone from your view."
 NOT_GONE = ("The app could not confirm that the boxes are gone. If you still see them, take the headset off and tell the "
             "Frame manager.")
+STILL_THERE = "You said the boxes are still in your view: take the headset off and tell the Frame manager."
+CHANGED = "You said the room looks different."
+CHANGED_ADVICE = "Tell the Frame manager now what changed."
+
+
+def boxes_possible(report):
+    """Whether boxes may have been on. The window's own block says it where there is one: a report made in the place of
+    a lost or broken one knows of no launch, but the watch was held (``watch.state``)."""
+    window = report.get("window") if isinstance(report.get("window"), dict) else {}
+    watch = window.get("watch") if isinstance(window.get("watch"), dict) else {}
+    state = watch.get("state")
+    return flows.display_possible(report) if state is None else state != guidance.WATCH_NOT_STARTED
 
 
 def ending(report, seconds=None):
     """The ``Ending`` for a finished report. ``seconds`` is how long the boxes were on, by the window's clock."""
     status, reason = report.get("status"), report.get("reason")
-    after = "" if not seconds or seconds < 1 else f" after {flows.limit_words(int(seconds))}"
-    clean = flows.cleanup_confirmed(report)
-    title, gone = (TITLE_DONE, GONE) if clean else (TITLE_PROBLEM, NOT_GONE)
     code = ", ".join(dict.fromkeys(str(name) for name in (status, reason, cause_of(report)) if name))
+    if not boxes_possible(report):
+        if status == "cancelled":
+            return Ending(TITLE_NOT_STARTED, "The app was told to close, so nothing was started.", OPEN_AGAIN, code, False)
+        happened, advice = problem(cause_of(report))
+        said = "nothing was started" in happened
+        return Ending(TITLE_NOT_STARTED, happened if said else f"{happened} Nothing was started.", advice, code, False)
+    window = report.get("window") if isinstance(report.get("window"), dict) else {}
+    watch = window.get("watch") if isinstance(window.get("watch"), dict) else {}
+    after = "" if not seconds or seconds < 1 else f" after {flows.limit_words(int(seconds))}"
+    planned = clean = flows.cleanup_confirmed(report)
+    advice = ""
     if status == "completed":
-        return Ending(title, f"The boxes stopped by themselves{after}, as set. {gone}", "", code, clean)
-    if status == "presence_ended":
-        return Ending(title, f"The boxes stopped{after}: the headset came off or the camera stopped. {gone}", "",
-                      code, clean)
-    if status == "cancelled" and flows.display_possible(report):
+        happened = f"The boxes stopped by themselves{after}, as set."
+    elif status == "presence_ended":
+        happened = f"The boxes stopped{after}: the headset came off or the camera stopped."
+    elif status == "cancelled":
         happened = {"stop_button": f"You stopped the boxes{after}.",
                     "window_closed": f"You closed the app{after}, so the boxes stopped."}.get(
                         reason, f"The app was told to close{after}, so the boxes stopped.")
-        return Ending(title, f"{happened} {gone}", "", code, clean and reason == "stop_button")
-    if status == "cancelled":
-        return Ending(TITLE_NOT_STARTED, "The app was told to close, so nothing was started.", "", code, False)
-    happened, advice = problem(cause_of(report))
-    if flows.display_possible(report):
-        return Ending(TITLE_PROBLEM, f"{happened} {gone}", advice, code, False)
-    said = "nothing was started" in happened
-    return Ending(TITLE_NOT_STARTED, happened if said else f"{happened} Nothing was started.", advice, code, False)
+        planned = clean and reason == "stop_button"
+    else:
+        (happened, advice), planned = problem(cause_of(report)), False
+    title = TITLE_DONE if clean and status in ("completed", "presence_ended", "cancelled") else TITLE_PROBLEM
+    parts = [happened, GONE if clean else STILL_THERE if window.get("panel_gone") == flows.NO else NOT_GONE]
+    if watch.get("answer") == guidance.PASSTHROUGH_CHANGED:
+        parts.append(CHANGED)
+        title, advice, planned = TITLE_PROBLEM, CHANGED_ADVICE, False
+    return Ending(title, " ".join(parts), advice, code, planned)
 
 
 # Why the last page offers no further start, by name (``runtime.headset.again_refusal`` and the command's runs), as the
@@ -213,9 +245,9 @@ def ending(report, seconds=None):
 AGAIN_REFUSED = {
     "no_further_approval": "To start again, ask the Frame manager.",
     "run_not_as_planned": "",
-    "view_not_confirmed": "Tell the Frame manager what changed.",
+    "view_not_confirmed": "To start again, ask the Frame manager.",
     "report_not_saved": "The record of this run could not be saved. Tell the Frame manager.",
-    "steamvr_restarted": "SteamVR restarted during this run. Tell the Frame manager before you start again.",
+    "steamvr_restarted": "SteamVR restarted during this run. Tell the Frame manager.",
     "steamvr_not_read": "The app could not check SteamVR. To start again, ask the Frame manager.",
     "headset_throttled": "The headset is hot and has slowed down. Let it rest off your head; Start again comes back "
                          "when it has cooled.",

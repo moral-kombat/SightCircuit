@@ -1491,24 +1491,31 @@ the wearer sees:
 1. **Home.** The app's name and one question, "Does the room look normal: in
    colour and steady?": "Yes, it looks normal", or "No", which ends there
    with nothing launched. Below it, what could be read of the charger and the
-   battery; it says so when the charger is not connected or the headset has
-   slowed itself down.
+   battery, read again every five seconds; a charger that is not connected or
+   a headset that has slowed itself down is said first, bold.
 2. **The camera**, then **The boxes**: the two approved notices in full and
-   word for word, one page each, read to the end as in every window. The
-   second page also says what will happen, and has Start. A `--hold-start`
-   holds Start as in every window.
-3. **Boxes on.** How long the boxes have been on, and Stop, the largest
-   button and the only red one. After Stop, "Stopping".
-4. **Look around**, the watch: "It looks the same" or "Something changed";
-   after a presence end "Headset is back on" comes first.
-5. **The last page.** What happened, in plain words ("You stopped the boxes
+   word for word, one page each, in the largest type that needs no
+   scrolling, read to the end as in every window. The second page also says
+   what will happen, and has Start. A `--hold-start` holds Start as in every
+   window.
+3. **Boxes on.** How long the boxes have been on, when Stop is urgent (the
+   room itself turning green, grey or black, or freezing; the boxes are green
+   anyway), and Stop, the largest button and the only red one. After Stop,
+   "Stopping".
+4. **One question**, only when the run did not confirm that its boxes were
+   taken down: "Yes, they are gone" or "No, I still see them".
+5. **Look around**, the watch: "It looks the same" or "Something changed",
+   which is asked once more ("Please confirm"); after a presence end "Headset
+   is back on" comes first.
+6. **The last page.** What happened, in plain words ("You stopped the boxes
    after 6 minutes and 13 seconds. The boxes are gone from your view."), the
    names the boxes showed, and after a refusal or a fault what to do ("The
    approval for this session has run out. Nothing was started." "Ask the
    Frame manager for a new approval."). The report's own names for the end
    stand once, small, at the bottom ("For the Frame manager: cancelled,
    stop_button"). "The boxes are gone" is said only when the report confirms
-   it. The report is saved as this page opens, not when it is closed.
+   it, and "Nothing was started" only when no boxes can have been on. The
+   report is saved as this page opens, not when it is closed.
 
 The names on the boxes are plain ones: "tv", "dining table" and "potted
 plant" for the detector's `tvmonitor`, `diningtable` and `pottedplant`. So
@@ -1528,7 +1535,8 @@ command, at most nine, in the order they are to be used:
 
 "Start again" opens Home: the question and both notices come again, and the
 further run's record is spent at its own Start, never before. The button is
-offered only while all of this holds; otherwise the page says why not:
+offered only while all of this holds; otherwise the page says why not (after
+a run that did not end as planned it says what happened instead):
 
 - the boxes are confirmed gone, the wearer answered "It looks the same", and
   the run's report was saved;
