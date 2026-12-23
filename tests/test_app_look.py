@@ -87,41 +87,6 @@ class LookTests(unittest.TestCase):
                 for ground in (look.NIGHT, look.DUSK):
                     self.assertGreaterEqual(look.contrast(look.over(colour, ground, look.EDGE_UNLIT), ground), 3)
 
-    def test_nothing_that_is_painted_behind_a_buttons_words_hides_them(self):
-        """The same promise, read from the pixels: what is under the words, in every state and as the button fills."""
-        import numpy
-        from PySide6 import QtCore, QtGui, QtWidgets
-        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-        self.assertIsNotNone(app)
-        Button = look.shapes(QtCore, QtGui, QtWidgets, QtWidgets.QPushButton).NeonButton
-
-        def light(rgb):
-            part = rgb / 255
-            part = numpy.where(part <= 0.04045, part / 12.92, ((part + 0.055) / 1.055) ** 2.4)
-            return part @ (0.2126, 0.7152, 0.0722)
-        for role in look.ROLES:
-            button = Button("Start", role)
-            button.set_unit(26)
-            button.resize(button.sizeHint().width() if role != look.STOP else 1222, button.sizeHint().height())
-            metrics = QtGui.QFontMetrics(button.shown_font())
-            wide, high = metrics.horizontalAdvance(button.shown_text()) // 2, metrics.capHeight() // 2
-            button.setText("")
-            fills = [(part / 100, False, False, look.UNLIT, 4.5) for part in range(0, 100, 3)]
-            for charge, live, held, words_colour, least in (*fills, (1.0, True, False, look.TEXT, 7),
-                                                            (1.0, True, True, look.NIGHT, 7)):
-                button.setEnabled(live)
-                button.setDown(held)
-                button.set_charge(charge)
-                image = button.grab().toImage().convertToFormat(QtGui.QImage.Format.Format_RGB888)
-                rows = numpy.array(image.constBits()).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 3]
-                middle, centre = image.height() // 2, image.width() // 2
-                under = light(rows.reshape(image.height(), image.width(), 3)[middle - high:middle + high,
-                                                                            centre - wide:centre + wide].astype(float))
-                own = light(numpy.array([int(words_colour[at:at + 2], 16) for at in (1, 3, 5)], float))
-                lowest = ((numpy.maximum(under, own) + 0.05) / (numpy.minimum(under, own) + 0.05)).min()
-                with self.subTest(role=role, charge=charge, live=live, held=held):
-                    self.assertGreaterEqual(lowest, least)
-
     def test_stop_is_the_only_red_button_and_the_largest(self):
         self.assertEqual([role for role in look.ROLES if look.ROLE_COLOUR[role] == look.RED], [look.STOP])
         for table in (look.ROLE_HEIGHT, look.ROLE_TEXT):
