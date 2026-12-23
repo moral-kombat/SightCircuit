@@ -348,7 +348,10 @@ def view(Window, PointerButton, label):
             elif self.config.again is None:
                 self.again_name = "no_further_approval"
             else:
-                self.again_name = self.config.again(reading, whole)
+                try:
+                    self.again_name = self.config.again(reading, whole)
+                except Exception:  # A further run is never worth the page that says how this one ended.
+                    self.again_name = "next_run_not_prepared"
             self.buttons[TEXT_AGAIN].setVisible(self.again_name is None)
 
         def pressed(self, text):

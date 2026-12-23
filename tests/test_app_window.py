@@ -730,6 +730,14 @@ class PageTests(window_tests.WindowTests):
         self.assertEqual(self.offered(), ["Close", "Start again"])
         self.assertNotIn("rest", window.body.text())
 
+    def test_a_check_for_a_further_run_that_fails_costs_only_the_further_run(self):
+        def broken(_reading, _whole):
+            raise ValueError("not a refusal")
+        window = self.ended(again=broken)
+        self.assertEqual((window.title.text(), window.again_name, window.saved), ("DONE", "next_run_not_prepared", True))
+        self.assertIn("The app could not prepare another run.", window.body.text())
+        self.assertEqual(self.offered(), ["Close"])
+
     def test_a_reading_that_fails_costs_nothing_but_the_reading(self):
         def broken():
             raise OSError("no such sensor")
@@ -1032,6 +1040,14 @@ class AppCommandTests(hud_tests.DeviceModeCase):
             self.assertEqual(config.again(dict(SAME)), "report_place_taken")
             self.assertIsNone(config.again(dict(SAME), False))  # The readings alone.
             self.assertEqual(config.again(reading(server="9-9"), False), "steamvr_restarted")
+        code, _, shown = self.main(self.arguments(self.live_record(), self.live_record()), app)
+        self.assertEqual(code, 0, shown)
+
+    def test_a_further_run_that_cannot_be_prepared_is_not_offered_and_the_app_stays(self):
+        def app(config, _following):
+            config.read_headset()
+            with mock.patch.object(camera_hud, "prepare", side_effect=SystemExit(2)):
+                self.assertEqual(config.again(dict(SAME)), "next_run_not_prepared")
         code, _, shown = self.main(self.arguments(self.live_record(), self.live_record()), app)
         self.assertEqual(code, 0, shown)
 

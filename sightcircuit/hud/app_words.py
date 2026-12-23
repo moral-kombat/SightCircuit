@@ -267,6 +267,7 @@ AGAIN_REFUSED = {
     "view_not_confirmed": "To start again, ask the Frame manager.",
     "report_not_saved": "The record of this run could not be saved. Tell the Frame manager.",
     "report_place_taken": "The app has nowhere to save another run. To start again, ask the Frame manager.",
+    "next_run_not_prepared": "The app could not prepare another run. To start again, ask the Frame manager.",
     "steamvr_restarted": "SteamVR has restarted since the app opened. Tell the Frame manager.",
     "steamvr_not_read": "The app could not check SteamVR. To start again, ask the Frame manager.",
     "headset_throttled": "The headset is hot and has slowed down. Let it rest off your head; Start again comes back "

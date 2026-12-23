@@ -1836,7 +1836,10 @@ class AppRuns:
         args = self.run_args(self.index + 1)
         if report_path_refusal(args.report) is not None:
             return "report_place_taken"
-        return prepare(self.parser, args).make_scope().check()
+        try:
+            return prepare(self.parser, args).make_scope().check()
+        except SystemExit:  # Something ``prepare`` checks besides the record is gone; it said what, on the terminal.
+            return "next_run_not_prepared"
 
     def ready(self, reading):
         """Why the run that is due may not start now, by name, or None. SteamVR restarted since the app opened stops

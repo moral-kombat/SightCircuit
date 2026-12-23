@@ -1190,8 +1190,8 @@ Nothing there writes or changes a record. `again` answers why no further run
 can follow, by name: `no_further_approval`, a refusal of the headset's
 readings (`runtime/headset.py`, `again_refusal`: `steamvr_restarted`,
 `steamvr_not_read`, `headset_throttled`, `charger_off`), `report_place_taken`,
-or the refusal the next record would meet now (`RunScope.check`, which spends
-nothing). It is asked in whole before Start again is offered and at its
+the refusal the next record would meet now (`RunScope.check`, which spends
+nothing), or `next_run_not_prepared`. It is asked in whole before Start again is offered and at its
 press, and for the readings alone every five seconds between. The page
 adds its own: `report_not_saved`, `run_not_as_planned` and
 `view_not_confirmed`. `ready` answers the same way for the run that is due,
