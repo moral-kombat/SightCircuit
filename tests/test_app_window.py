@@ -1,0 +1,667 @@
+"""The app's own window (work-order item L33): its words, its look, its readings, its pages and Start again.
+
+Cloud checks only: offscreen windows with a scripted worker, a made-up ``/proc``
+and ``/sys``, a fixture checkout. Nothing here reaches a device. What the app
+shares with the test procedures' windows (the run, Stop, the watch, the report)
+``tests/test_display_window.py`` drives on the app's window too.
+"""
+import ast
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from unittest import mock
+
+from sightcircuit.camera import contract
+from sightcircuit.camera import guide as guidance
+from sightcircuit.hud import app_look as look
+from sightcircuit.hud import app_words as words
+from sightcircuit.hud import display_guide as flows
+from sightcircuit.runtime import headset
+from tests import test_camera_hud_command as hud_tests
+from tests import test_display_window as window_tests
+
+ROOT = Path(__file__).resolve().parents[1]
+QT = window_tests.QT
+if hud_tests.NUMPY_CV2:
+    from sightcircuit.commands import camera_hud
+if QT:
+    from sightcircuit.hud import app_window, display_window
+MS = 1_000_000
+SAME = {"processes": {"compositor": "11-100", "server": "12-100", "tracking": "13-100"}, "charger_online": True,
+        "battery_pct": 97.0, "throttled": False, "cpu_temp_max": 81.0}
+
+
+def reading(**changes):
+    """``SAME`` with changes; ``compositor``, ``server`` and ``tracking`` change a process."""
+    processes = {**SAME["processes"], **{name: changes.pop(name) for name in tuple(changes) if name in SAME["processes"]}}
+    return {**SAME, **changes, "processes": processes}
+
+
+def report(status, reason, *, launched=True, clean=True, refusal=None, scope=None, source=None, rows=()):
+    """A finished report as the app reads it."""
+    return {"report_kind": "camera_hud_stage", "status": status, "reason": reason,
+            "command": {"exit_code": 1, "refusal": refusal}, "bridge": {"started": True} if launched else None,
+            "cleanup": {"ok": clean, "bridge_ok": clean}, "scope_record": {"consumed": launched, "refusal": scope},
+            "source": None if source is None else {"reason": source},
+            "labels": {"rows": [{"label": label, "display_seconds": seconds} for label, seconds in rows]}}
+
+
+class WordTests(unittest.TestCase):
+    """Plain words for every end: what happened, what to do, and the report's own name for it once, small."""
+
+    def sentences(self):
+        for happened, advice in words.PROBLEMS.values():
+            yield from (happened, advice)
+        yield from words.AGAIN_REFUSED.values()
+        yield from (words.TAGLINE, words.HOME_QUESTION, words.HOME_HINT, words.STARTING, words.RUNNING,
+                    words.RUNNING_LIMIT, words.STOPPING, words.PANEL, words.WATCH, words.WATCH_COUNTING,
+                    words.WATCH_PAUSED, words.WATCH_AFTER_PRESENCE_END, words.CONFIRM, words.NOTHING_NAMED, words.GONE,
+                    words.NOT_GONE, *words.UNKNOWN)
+
+    def test_no_sentence_holds_a_program_an_option_a_reason_or_a_step(self):
+        for sentence in self.sentences():
+            with self.subTest(sentence=sentence):
+                self.assertNotRegex(sentence, r"[a-z0-9]_[a-z0-9]|--|\bL-D\d|\bLIVE\b|\.py\b|\bscope\b|\bbridge\b|\bhelper\b"
+                                              r"|\bmanifest\b|\bpassthrough\b|\brecord\b(?! of this run)|\bHUD\b")
+
+    def test_every_refusal_of_the_approval_record_has_words_of_its_own_kind(self):
+        source = (ROOT / "sightcircuit/runtime/scope.py").read_text()
+        refusals = set(re.findall(r'"(scope_[a-z_]+)"', source)) | {
+            f"scope_{name}_mismatch" for name in ("region", "rotation", "alignment", "presence_watch")}
+        self.assertGreater(len(refusals), 35)
+        for refusal in refusals:
+            with self.subTest(refusal=refusal):
+                happened, advice = words.problem(refusal)
+                self.assertNotEqual((happened, advice), words.UNKNOWN)
+                self.assertIn(advice, (words.ASK_AGAIN, words.CHECK_AGAIN))  # An approval is never the wearer's to try.
+        # The ones a wearer will meet say which it is.
+        self.assertEqual([words.problem(name)[0] for name in (
+            "scope_record_expired", "scope_run_id_used", "scope_alignment_mismatch", "scope_manifest_not_verified",
+            "scope_record_missing", "scope_revision_mismatch")],
+            ["The approval for this session has run out.", "This approval was already used for an earlier start.",
+             "The approval is for other settings than this start uses.", "The app's files are not the ones that were checked.",
+             "There is no approval for this start.", "The app's files are not the ones that were checked."])
+
+    def test_every_named_end_of_a_run_has_words(self):
+        ends = [name for name in contract.END_REASONS if name not in contract.BOUNDED_END_REASONS
+                and name not in ("headset_removed", "standby")]
+        workers = [getattr(flows, name) for name in dir(flows) if name.startswith("WORKER_")]
+        others = ["presence_watch_not_armed", "presence_watch_lost", "overlay_bridge_missing", "overlay_bridge_failed",
+                  "observed_frame_client_not_running", "bridge_ended_first", "detector_unavailable", "helper_not_found",
+                  "helper_digest_mismatch", "helper_exited", "contract_digest_mismatch", "unsupported_version",
+                  "camera_source_failed", "camera_path_failed", "camera_not_selected", guidance.DECLINED,
+                  guidance.STARTING_STATE_NOT_STABLE, guidance.HOLD_NOT_RELEASED]
+        self.assertGreater(len(workers), 4)
+        for name in [*ends, *workers, *others]:
+            with self.subTest(name=name):
+                self.assertNotEqual(words.problem(name), words.UNKNOWN)
+        self.assertEqual((words.problem("something_new"), words.problem(None)), (words.UNKNOWN, words.UNKNOWN))
+        # The longest listed prefix counts, and an exact name before any prefix.
+        self.assertNotEqual(words.problem("helper_not_found"), words.problem("helper_exited"))
+        self.assertEqual(words.problem("scope_manifest_new_reason"), words.problem("scope_manifest_not_verified"))
+
+    def test_the_cause_is_what_stands_behind_a_general_reason(self):
+        for expected, arguments, options in (
+                ("scope_record_expired", ("refused", "fixed_hud_output_not_approved"), {"refusal": "scope_record_expired"}),
+                ("scope_run_id_used", ("refused", "fixed_hud_output_not_approved"),
+                 {"refusal": "fixed_hud_output_not_approved", "scope": "scope_run_id_used"}),
+                ("sdk_error", ("error", "camera_source_failed"), {"source": "sdk_error"}),
+                ("presence_watch_not_armed", ("error", "presence_watch_not_armed"), {"source": "never_started"}),
+                ("fixed_hud_output_not_approved", ("refused", "fixed_hud_output_not_approved"), {}),
+                ("fixed_hud_output_not_approved", ("refused", "fixed_hud_output_not_approved"), {"scope": "scope_revoked"})):
+            with self.subTest(expected=expected, options=options):
+                self.assertEqual(words.cause_of(report(*arguments, **options)), expected)
+
+    def test_each_end_says_what_happened_and_claims_the_boxes_gone_only_when_confirmed(self):
+        for arguments, options, title, begins, planned in (
+                (("completed", "output_bound"), {}, "DONE", "The boxes stopped by themselves after 10 minutes, as set.", True),
+                (("cancelled", "stop_button"), {}, "DONE", "You stopped the boxes after 10 minutes.", True),
+                (("presence_ended", "standby"), {}, "DONE", "The boxes stopped after 10 minutes: the headset came off or the "
+                                                            "camera stopped.", True),
+                (("cancelled", "window_closed"), {}, "DONE", "You closed the app after 10 minutes, so the boxes stopped.",
+                 False),
+                (("cancelled", "signal"), {}, "DONE", "The app was told to close after 10 minutes, so the boxes stopped.",
+                 False),
+                (("error", "camera_source_failed"), {"source": "sdk_error"}, "PROBLEM",
+                 "The camera could not be used, or it stopped.", False)):
+            for clean in (True, False):
+                with self.subTest(end=arguments, clean=clean):
+                    ending = words.ending(report(*arguments, clean=clean, **options), 600)
+                    self.assertEqual((ending.title, ending.planned), (title, planned and clean))
+                    self.assertTrue(ending.happened.startswith(begins), ending.happened)
+                    self.assertEqual((words.GONE in ending.happened, words.NOT_GONE in ending.happened), (clean, not clean))
+        # Nothing was launched: said so, once, and never that boxes are gone that were never there.
+        for arguments, options in ((("refused", "fixed_hud_output_not_approved"), {"refusal": "scope_record_expired"}),
+                                   (("error", guidance.DECLINED), {}), (("error", guidance.STARTING_STATE_NOT_STABLE), {}),
+                                   (("error", guidance.HOLD_NOT_RELEASED), {}), (("cancelled", "signal"), {}),
+                                   (("error", "detector_unavailable"), {})):
+            with self.subTest(unstarted=arguments):
+                ending = words.ending(report(*arguments, launched=False, **options))
+                self.assertEqual((ending.title, ending.planned), ("NOT STARTED", False))
+                self.assertEqual(ending.happened.lower().count("nothing was started"), 1, ending.happened)
+                self.assertNotIn("boxes are gone", ending.happened)
+        self.assertEqual(words.ending(report("refused", "fixed_hud_output_not_approved", launched=False,
+                                             refusal="scope_record_expired")).code,
+                         "refused, fixed_hud_output_not_approved, scope_record_expired")
+
+    def test_the_names_seen_are_plain_and_longest_first(self):
+        seen = report("completed", "output_bound", rows=(
+            ("bottle", 58.3), ("tvmonitor", 44.4), ("cat", 20.2), ("diningtable", 3.6), ("motorbike", 2.2), ("chair", 1.6),
+            ("bird", 1.3), ("person", 0.0)))
+        self.assertEqual(words.names_seen(seen), "Named: bottle, tv, cat, dining table, motorcycle and 2 more.")
+        self.assertEqual(words.names_seen(report("completed", "x", rows=(("chair", 2.0),))), "Named: chair.")
+        self.assertEqual(words.names_seen(report("completed", "x", rows=(("tvmonitor", 1.0), ("bottle", 1.5), ("tv", 1.0)))),
+                         "Named: tv, bottle.")  # One thing under two of the detectors' names is one name.
+        for nothing in ({"labels": None}, {}, {"labels": {"rows": [{"label": "cat", "display_seconds": None}, None]}}):
+            self.assertEqual(words.names_seen(nothing), words.NOTHING_NAMED)
+
+    def test_the_clock_and_the_headsets_line(self):
+        self.assertEqual([words.clock_words(value) for value in (0, 7.9, 372, 1800, -1)],
+                         ["0:00", "0:07", "6:12", "30:00", "0:00"])
+        self.assertEqual(words.headset_line(SAME), "Charger connected. Battery 97 %.")
+        self.assertEqual(words.headset_line(reading(charger_online=False, throttled=True, battery_pct=None)),
+                         "The charger is not connected: plug it in first. The headset is hot and has slowed down: let it "
+                         "rest first.")
+        self.assertEqual((words.headset_line(None), words.headset_line(dict.fromkeys(SAME))), ("", ""))
+
+
+class HeadsetReadingTests(unittest.TestCase):
+    """``runtime.headset``: SteamVR's processes, heat and charger from a made-up ``/proc`` and ``/sys``."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def process(self, pid, name, start):
+        folder = self.root / "proc" / str(pid)
+        folder.mkdir(parents=True)
+        (folder / "comm").write_text(name + "\n")
+        fields = ["S", *["0"] * 18, str(start), *["0"] * 10]  # The state is field 3; the start is field 22.
+        (folder / "stat").write_text(f"{pid} (odd ) name) {' '.join(fields)}\n")
+
+    def supply(self, name, **files):
+        folder = self.root / "sys/class/power_supply" / name
+        folder.mkdir(parents=True)
+        for file, value in files.items():
+            (folder / file).write_text(f"{value}\n")
+
+    def cooling(self, index, kind, state):
+        folder = self.root / f"sys/class/thermal/cooling_device{index}"
+        folder.mkdir(parents=True)
+        (folder / "type").write_text(kind + "\n")
+        (folder / "cur_state").write_text(f"{state}\n")
+
+    def test_it_reads_the_three_processes_with_their_start_and_the_supplies(self):
+        for pid, name, start in ((8254, "vrcompositor", 700), (8138, "vrserver", 650), (88753, "XRService", 9001),
+                                 (5, "vrmonitor", 1)):
+            self.process(pid, name, start)
+        self.supply("battery", type="Battery", capacity=97)
+        self.supply("charger", type="Mains", online=1)
+        self.cooling(0, "cpufreq-cpu0", 0)
+        self.assertEqual(headset.read(self.root), {
+            "processes": {"compositor": "8254-700", "server": "8138-650", "tracking": "88753-9001"},
+            "charger_online": True, "battery_pct": 97.0, "throttled": False, "cpu_temp_max": None})
+
+    def test_what_cannot_be_read_is_none_and_two_of_a_kind_are_not_one(self):
+        self.assertEqual(headset.read(self.root), {
+            "processes": dict.fromkeys(("compositor", "server", "tracking")), "charger_online": None, "battery_pct": None,
+            "throttled": None, "cpu_temp_max": None})
+        self.process(1, "vrserver", 5)
+        self.process(2, "vrserver", 6)
+        self.assertIsNone(headset.processes(self.root)["server"])
+        self.supply("charger", type="Mains", online=0)
+        self.cooling(0, "cpufreq-cpu0", 2)
+        self.assertEqual([headset.read(self.root)[name] for name in ("charger_online", "throttled")], [False, True])
+
+    def test_a_further_start_needs_the_same_compositor_and_server_and_a_headset_that_keeps_up(self):
+        for refusal, first, now in (
+                (None, SAME, SAME),
+                (None, SAME, reading(tracking="99-5")),  # A tracking restart is the wearer's look to judge.
+                (None, SAME, reading(charger_online=None, throttled=None)),
+                ("steamvr_restarted", SAME, reading(compositor="11-101")), ("steamvr_restarted", SAME, reading(server=None)),
+                ("steamvr_not_read", reading(compositor=None), SAME), ("steamvr_not_read", None, SAME),
+                ("steamvr_not_read", SAME, None),
+                ("headset_throttled", SAME, reading(throttled=True)), ("charger_off", SAME, reading(charger_online=False)),
+                ("steamvr_restarted", SAME, reading(compositor="1-1", throttled=True, charger_online=False))):
+            with self.subTest(refusal=refusal, now=now):
+                self.assertEqual(headset.again_refusal(first, now), refusal)
+                self.assertTrue(refusal is None or words.again_words(refusal))
+
+    def test_the_reports_block_holds_values_and_no_process_numbers(self):
+        block = headset.report_block(SAME, reading(tracking="99-5", cpu_temp_max=95.0))
+        self.assertEqual((block["compositor_same"], block["server_same"], block["tracking_same"]), (True, True, False))
+        self.assertEqual((block["before"]["cpu_temp_max"], block["after"]["cpu_temp_max"]), (81.0, 95.0))
+        self.assertNotIn("99-5", json.dumps(block))
+        self.assertIsNone(headset.report_block(None, SAME))
+        self.assertIsNone(headset.report_block(SAME, None)["after"])
+
+
+class LookTests(unittest.TestCase):
+    """The look's promises: legible, Stop the one red shape and the largest, headings in the project's own letters."""
+
+    def test_every_text_is_legible_on_its_ground(self):
+        for ground in (look.NIGHT, look.DUSK):
+            for text in (look.TEXT, look.SOFT, look.CYAN, look.MAGENTA):
+                self.assertGreaterEqual(look.contrast(text, ground), 7, (text, ground))
+            self.assertGreaterEqual(look.contrast(look.UNLIT, ground), 4.5)
+        for role in (look.GO, look.NEXT, look.STOP):  # Dark words on a lit button.
+            self.assertGreaterEqual(look.contrast(look.NIGHT, look.ROLE_COLOUR[role]), 4.5, role)
+        self.assertAlmostEqual(look.contrast("#ffffff", "#000000"), 21.0, places=3)
+
+    def test_stop_is_the_only_red_and_the_largest(self):
+        self.assertEqual([role for role in look.ROLES if look.ROLE_COLOUR[role] == look.RED], [look.STOP])
+        for table in (look.ROLE_HEIGHT, look.ROLE_TEXT):
+            self.assertEqual(max(table, key=table.get), look.STOP)
+            self.assertGreater(table[look.STOP], 1.5 * max(size for role, size in table.items() if role != look.STOP))
+
+    def test_every_heading_can_be_drawn(self):
+        for title in (*words.TITLES, *(words.clock_words(second) for second in range(0, 1801, 59)), "30", "9"):
+            with self.subTest(title=title):
+                self.assertTrue(look.drawable(title))
+                columns, runs = look.cells(title)
+                self.assertGreater(len(runs), 0)
+                self.assertTrue(all(0 <= start and start + length <= columns and 0 <= row < 7 for row, start, length in runs))
+        self.assertFalse(look.drawable("What?"))
+        self.assertEqual(look.cells(""), (0, []))
+
+    def test_the_apps_code_holds_no_image_no_camera_and_no_detector_and_no_gate(self):
+        for path in ("sightcircuit/hud/app_window.py", "sightcircuit/hud/app_words.py", "sightcircuit/hud/app_look.py",
+                     "sightcircuit/runtime/headset.py"):
+            tree = ast.parse((ROOT / path).read_text())
+            names = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+            names |= {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+            imported = {alias.name for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
+                        for alias in node.names}
+            imported |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+            with self.subTest(path=path):
+                self.assertFalse(names & {"QImage", "QPixmap", "QIcon", "QMovie", "QFontDatabase", "imread", "imwrite",
+                                          "VideoCapture", "frombuffer", "QCamera", "write_record", "Popen", "system"})
+                self.assertFalse({name for name in imported if any(part in name for part in (
+                    "detection", "sources", "camera_helper", "export_reader", "cv2", "numpy", "commands",
+                    "observed_frames", "overlay", "scope", "subprocess"))})
+                self.assertFalse({name for name in imported if name in ("gates", "sightcircuit.gates")})
+
+
+@unittest.skipUnless(QT, "Needs PySide6, NumPy and OpenCV")
+class PageTests(window_tests.WindowTests):
+    """The app's pages with a scripted worker and the test's own clock."""
+    __test__ = True
+
+    def app_window(self, **options):
+        options.setdefault("read_headset", lambda: dict(SAME))
+        return self.window(flows.FLOW_LIVE, run_seconds=613.0, **options)
+
+    def running(self, **options):
+        options.setdefault("read_headset", lambda: dict(SAME))
+        window, worker = self.started(flows.FLOW_LIVE, run_seconds=613.0, **options)
+        worker.on_event(("display", "first_frame", self.now))
+        self.advance(50)
+        return window, worker
+
+    def ended(self, final=None, seconds=30, answer="unchanged", **options):
+        """An app window on its last page."""
+        window, worker = self.running(**options)
+        self.advance(seconds * 1000, step=500)
+        worker.on_event(("report", final or report("cancelled", "stop_button", rows=(("tvmonitor", 9.0),))))
+        self.advance(50)
+        if window.phase == "panel":
+            self.press(display_window.TEXT_PANEL_GONE)
+        if window.phase == "watch":
+            if window.watch_started_ns is None:
+                self.press(display_window.TEXT_HEADSET_ON)
+            self.advance(11_000)
+            if answer == "unchanged":
+                self.press(display_window.TEXT_UNCHANGED)
+            else:
+                self.press(display_window.TEXT_CHANGED)
+                self.press(display_window.TEXT_CONFIRM_CHANGED)
+        self.assertEqual(window.phase, "result")
+        return window
+
+    def texts(self, window):
+        return [widget.text() for widget in (window.title, window.tagline, window.big, window.body, window.line, window.hint)]
+
+    def test_home_asks_one_question_and_names_nothing_a_wearer_does_not_know(self):
+        window = self.app_window()
+        self.assertEqual(self.texts(window), ["SIGHTCIRCUIT", words.TAGLINE, words.HOME_QUESTION, "",
+                                              "Charger connected. Battery 97 %.", words.HOME_HINT])
+        self.assertEqual({key: window.buttons[key].text() for key in self.offered()},
+                         {"Colour, stable": "Yes, it looks normal", "Something else": "No"})
+        self.assertEqual((window.windowTitle(), window.reading_before), ("SightCircuit", SAME))
+
+    def test_nothing_from_the_camera_shows_before_the_run_has_ended_and_plain_names_after(self):
+        window, worker = self.running()
+        self.advance(5_000)
+        self.assertNotIn("named", " ".join(self.texts(window)).lower())
+        window = self.ended()
+        self.assertEqual(window.big.text(), "You stopped the boxes after 30 seconds. The boxes are gone from your view.")
+        self.assertEqual(window.body.text(), "Named: tv.\nTo start again, ask the Frame manager.")
+        self.assertEqual(window.hint.text(), "For the Frame manager: cancelled, stop_button")
+        block = window.final["window"]
+        self.assertEqual((block["schema_version"], block["headset"]["compositor_same"], block["headset"]["after"]["battery_pct"]),
+                         (4, True, 97.0))
+        self.assertEqual(set(block), set(flows.WINDOW_KEYS))
+
+    def test_a_tracking_restart_is_named_in_the_small_print_and_the_wearer_judges_the_view(self):
+        readings = [dict(SAME), reading(tracking="99-5")]
+        window = self.ended(read_headset=lambda: readings.pop(0), again=lambda _reading: None)
+        self.assertEqual(window.hint.text(), "For the Frame manager: cancelled, stop_button, tracking_restarted")
+        self.assertIs(window.final["window"]["headset"]["tracking_same"], False)
+        self.advance(4_000)
+        self.assertEqual(self.offered(), ["Close", "Start again"])
+
+    def test_a_refusal_says_the_cause_and_what_to_do_with_its_name_in_small_print(self):
+        window, worker = self.started(flows.FLOW_LIVE)
+        worker.on_event(("report", report("refused", "fixed_hud_output_not_approved", launched=False,
+                                          refusal="scope_record_expired")))
+        self.advance(50)
+        self.assertEqual((window.phase, *self.texts(window)), (
+            "result", "NOT STARTED", "", "The approval for this session has run out. Nothing was started.",
+            "Ask the Frame manager for a new approval.", "",
+            "For the Frame manager: refused, fixed_hud_output_not_approved, scope_record_expired"))
+        self.assertEqual(self.offered(), ["Close"])
+
+    def test_an_unconfirmed_end_asks_about_the_boxes_and_never_says_they_are_gone(self):
+        window, worker = self.running()
+        worker.on_event(("report", report("error", "overlay_bridge_failed", clean=False)))
+        self.advance(50)
+        self.assertEqual((window.phase, window.title.text(), window.big.text()), ("panel", "ONE QUESTION", words.PANEL))
+        self.assertEqual({window.buttons[key].text() for key in self.offered()}, {"Yes, they are gone", "No, I still see them"})
+        window = self.ended(report("cancelled", "stop_button", clean=False), again=lambda _reading: None)
+        self.assertIn(words.NOT_GONE, window.big.text())
+        self.assertNotIn(words.GONE, window.big.text())
+        self.assertEqual(self.offered(), ["Close"])  # No further start on an end like that.
+
+    def test_the_report_is_handed_on_once_as_soon_as_it_is_final(self):
+        kept = []
+        window = self.ended(after=kept.append)  # ``append`` answers None: not False, so it counts as saved.
+        self.assertEqual((len(kept), kept[0] is window.final, window.saved), (1, True, True))
+        self.advance(20_000)
+        self.press(display_window.TEXT_CLOSE)
+        self.assertEqual((len(kept), window.isVisible()), (1, False))
+
+    def test_start_again_is_offered_only_after_a_clean_run_the_wearer_found_unchanged_and_that_was_saved(self):
+        def allowed(_reading):
+            return None
+        for case, options, name in (
+                ("clean", {"again": allowed}, None),
+                ("limit", {"again": allowed, "final": report("completed", "output_bound")}, None),
+                ("headset off", {"again": allowed, "final": report("presence_ended", "standby")}, None),
+                ("no further approval", {}, "no_further_approval"),
+                ("something changed", {"again": allowed, "answer": "changed"}, "view_not_confirmed"),
+                ("not saved", {"again": allowed, "after": lambda _final: False}, "report_not_saved"),
+                ("a problem", {"again": allowed, "final": report("error", "camera_source_failed")}, "run_not_as_planned"),
+                ("the approval ran out", {"again": lambda _reading: "scope_record_expired"}, "scope_record_expired"),
+                ("restarted", {"again": lambda _reading: "steamvr_restarted"}, "steamvr_restarted")):
+            with self.subTest(case=case):
+                window = self.ended(**options)
+                self.assertEqual(window.again_name, name)
+                self.advance(4_000)
+                self.assertEqual(self.offered(), ["Close", "Start again"] if name is None else ["Close"])
+                if name is not None and words.again_words(name):
+                    self.assertIn(words.again_words(name), window.body.text())
+                window.pressed(app_window.TEXT_AGAIN)  # Pressed all the same, it does only what it was offered for.
+                self.assertEqual((window.again, window.isVisible()), (name is None, name is not None))
+
+    def test_a_hot_headset_gives_start_again_back_by_itself_once_it_has_cooled(self):
+        now, asked = {"name": "headset_throttled"}, []
+
+        def again(value):
+            asked.append(value)
+            return now["name"]
+        window = self.ended(again=again)
+        self.assertEqual((self.offered(), len(asked)), (["Close"], 1))
+        self.assertIn("Let it rest off your head", window.body.text())
+        self.advance(20_000)
+        self.assertEqual((self.offered(), 4 <= len(asked) <= 6), (["Close"], True))  # Looked at every five seconds.
+        now["name"] = None
+        self.advance(6_000)
+        self.assertEqual(self.offered(), ["Close", "Start again"])
+        self.assertNotIn("rest", window.body.text())
+        looked = len(asked)
+        self.advance(20_000)
+        self.assertEqual(len(asked), looked)  # Once it is offered it is not taken back.
+
+    def test_a_reading_that_fails_costs_nothing_but_the_reading(self):
+        def broken():
+            raise OSError("no such sensor")
+        window = self.ended(read_headset=broken, again=lambda value: "steamvr_not_read" if value is None else None)
+        self.assertEqual((window.final["window"]["headset"], window.again_name), (None, "steamvr_not_read"))
+
+    def test_the_longest_words_fit_too(self):
+        for size in (*window_tests.SIZES, (640, 480)):
+            for grow in (1.0, 1.25, 1.5):
+                window = self.app_window(size=size, read_headset=lambda: reading(charger_online=False, throttled=True))
+                window.setStyleSheet(re.sub(r"font-size: (\d+)px", lambda m: f"font-size: {round(int(m.group(1)) * grow)}px",
+                                            window.styleSheet()))
+                window.final = report("error", "camera_source_failed", clean=False, source="sdk_error")
+                for state, prepare in (("home", lambda: None), ("last", lambda: window.show_phase("result"))):
+                    prepare()
+                    self.app.processEvents()
+                    for widget in window.findChildren(window_tests.display_window_label_type()):
+                        if widget.isVisible() and not window.notice_area.isAncestorOf(widget):
+                            with self.subTest(size=size, grow=grow, state=state, text=widget.text()[:40]):
+                                self.assertGreaterEqual(widget.height() + 1, widget.heightForWidth(widget.width()))
+                                self.assertLessEqual(widget.mapTo(window, widget.rect().bottomLeft()).y(), size[1])
+                    for text, widget in window.buttons.items():
+                        if widget.isVisible():
+                            corner = widget.mapTo(window, widget.rect().bottomRight())
+                            self.assertTrue(corner.x() <= size[0] and corner.y() <= size[1], (size, grow, text))
+                window.hide()
+
+    def test_a_running_page_is_drawn_again_only_when_its_text_changes(self):
+        window, _worker = self.running()
+        drawn = []
+        with mock.patch.object(type(window.count), "update", lambda *_: drawn.append(1)):
+            self.advance(10_000)
+        self.assertTrue(10 <= len(drawn) <= 11, len(drawn))  # Once a second, for the clock.
+
+
+# ``PageTests`` borrows the shared window tests' helpers, not their tests: those run in their own module.
+if QT:
+    for _name in [name for name in dir(window_tests.WindowTests) if name.startswith("test_")]:
+        if _name not in vars(PageTests):
+            setattr(PageTests, _name, None)
+
+
+@unittest.skipUnless(QT, "Needs PySide6, NumPy and OpenCV")
+class RunAppTests(unittest.TestCase):
+    """``run_app``: one frame, one run after the other, each with its own configuration and report."""
+
+    def config(self, number, kept, again=None):
+        config = PageTests.config(self, flows.FLOW_LIVE, spec={"run": number}, after=lambda final: kept.append((number, final)),
+                                  again=again, read_headset=lambda: dict(SAME))
+        config.guard_seconds, config.start_dwell_seconds, config.close_dwell_seconds = 0.03, 0.05, 0.03
+        config.watch_seconds = 0.1
+        return config
+
+    def setUp(self):
+        self.finished = []
+
+    def drive(self, steps, first, following=None):
+        """``run_app`` with a hand that presses ``steps`` in order, each once its button is live. A step may be a
+        report the worker gives, or a function, which is asked again until it answers something else than False."""
+        from PySide6 import QtCore, QtWidgets
+        QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        window_tests.FakeWorker.made, steps, seen = [], list(steps), []
+        timer = QtCore.QTimer()
+
+        def hand():
+            frame = next((widget for widget in QtWidgets.QApplication.topLevelWidgets()
+                          if type(widget).__name__ == "Frame" and widget.isVisible()), None)
+            if frame is None or not steps:
+                return
+            page, step = frame.page, steps[0]
+            if callable(step):
+                if step(frame) is not False:
+                    steps.pop(0)
+            elif isinstance(step, dict):
+                if page.phase == "run" and window_tests.FakeWorker.made:
+                    steps.pop(0)
+                    worker = window_tests.FakeWorker.made[-1]
+                    worker.on_event(("display", "first_frame", page.clock()))
+                    worker.on_event(("report", step))
+            elif page.buttons[step].isVisible() and page.buttons[step].isEnabled():
+                bar = page.notice_area.verticalScrollBar()
+                bar.setValue(bar.maximum())
+                steps.pop(0)
+                seen.append((id(frame), step))
+                page.buttons[step].click()
+        timer.timeout.connect(hand)
+        timer.start(5)
+        guard = QtCore.QTimer()  # Never a hang: a run that is stuck is closed as a signal would close it.
+        guard.setSingleShot(True)
+        guard.timeout.connect(lambda: os.kill(os.getpid(), 15))
+        guard.start(20_000)
+        try:
+            final = app_window.run_app(first, following, worker_factory=window_tests.FakeWorker)
+        finally:
+            timer.stop()
+            guard.stop()
+        self.assertEqual(steps, [])
+        return final, seen
+
+    START = (display_window.TEXT_COLOUR_STABLE, display_window.TEXT_NEXT, display_window.TEXT_START) if QT else ()
+
+    @staticmethod
+    def told_to_stop(_frame):
+        """The window has passed the stop on to its worker."""
+        return window_tests.FakeWorker.made[-1].stopped > 0
+
+    def test_start_again_runs_the_next_approval_from_the_first_question_in_the_same_frame(self):
+        kept = []
+        one = (*self.START, report("cancelled", "stop_button"), display_window.TEXT_UNCHANGED)
+        final, seen = self.drive((*one, app_window.TEXT_AGAIN, *one, display_window.TEXT_CLOSE),
+                                 self.config(1, kept, again=lambda _reading: None), lambda: self.config(2, kept))
+        self.assertEqual([number for number, _ in kept], [1, 2])
+        self.assertIs(final, kept[-1][1])
+        self.assertEqual([worker.spec for worker in window_tests.FakeWorker.made], [{"run": 1}, {"run": 2}])
+        self.assertEqual(len({frame for frame, _ in seen}), 1)
+        for _, kept_report in kept:  # Each run asked and showed everything of its own.
+            self.assertEqual((kept_report["window"]["starting_state"], kept_report["window"]["notices_shown"]),
+                             ("colour_stable", [1, 2]))
+
+    def test_closing_the_frame_ends_a_run_first_and_its_report_is_kept(self):
+        kept = []
+
+        def close(frame):
+            self.assertFalse(frame.close())  # Not yet: the run's end comes first.
+            self.assertTrue(frame.isVisible())
+        final, _ = self.drive((*self.START, close, self.told_to_stop, report("cancelled", "stop_button")),
+                              self.config(1, kept), lambda: self.fail("no further run"))
+        self.assertEqual((window_tests.FakeWorker.made[0].stopped, len(kept)), (1, 1))
+        self.assertEqual((final["reason"], final["window"]["ended_by"]), ("window_closed", "window_closed"))
+
+    def test_a_signal_ends_the_run_and_the_app_with_the_report_kept(self):
+        kept = []
+        final, _ = self.drive(
+            (*self.START, lambda _frame: os.kill(os.getpid(), 15), self.told_to_stop, report("cancelled", "stop_button")),
+            self.config(1, kept, again=lambda _reading: None), lambda: self.fail("no further run"))
+        self.assertEqual((final["reason"], final["command"]["exit_code"], len(kept)), ("signal", 143, 1))
+
+
+@unittest.skipUnless(QT and hud_tests.RUNNABLE, hud_tests.NEEDS)
+class AppCommandTests(hud_tests.DeviceModeCase):
+    """``camera_hud --window --step LIVE`` with further approvals: one record, one run, one report each."""
+
+    def arguments(self, *records, seconds=600, extra=()):
+        from tests.test_paired_window import L_D_ALIGNMENT, L_D_REGION, PANEL
+        first, *more = records
+        return ["--camera", "--allow-camera-input", "--allow-hud-output", "--scope-record", str(first), "--manifest",
+                str(self.path), "--step", "LIVE", "--seconds", str(seconds), "--fps", "5", "--layout", PANEL.layout_id,
+                "--region", L_D_REGION, "--rotation", "90", "--alignment", L_D_ALIGNMENT, "--window",
+                *(item for record in more for item in ("--next-record", str(record))),
+                "--report", str(self.out / "app.json"), *extra]
+
+    def live_record(self, **options):
+        from tests.test_paired_window import L_D_VIEW, PANEL
+        return self.staged("LIVE", **{"hud_config": PANEL, "max_seconds": 600, **L_D_VIEW, **options})[0]
+
+    def main(self, arguments, app):
+        """``main`` with the app replaced by ``app(first, following)`` and the headset's readings by ``SAME``."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(app_window, "run_app", side_effect=app), \
+                mock.patch.object(headset, "read", side_effect=lambda **_: dict(self.reading)), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = camera_hud.main(arguments)
+            except SystemExit as error:
+                code = error.code
+        return code, out.getvalue(), err.getvalue()
+
+    def setUp(self):
+        super().setUp()
+        self.reading = SAME
+
+    def test_each_run_is_prepared_with_its_own_record_and_saves_its_own_report(self):
+        records = [self.live_record() for _ in range(3)]
+        hold = self.out / "go"
+        specs, answers = [], []
+
+        def app(config, following):
+            for number in range(3):
+                specs.append((config.spec["argv"], config.watch_seconds, config.hold_start))
+                config.read_headset()
+                self.assertTrue(config.after({"command": {"exit_code": number}, "run": number}))
+                answers.append(config.again(dict(self.reading)))
+                if answers[-1] is None:
+                    config = following()
+        code, printed, shown = self.main(self.arguments(*records, extra=("--watch-seconds", "30", "--hold-start", str(hold))),
+                                         app)
+        self.assertEqual((code, answers), (2, [None, None, "no_further_approval"]), shown)  # The highest of the runs'.
+        for (argv, _, _), record in zip(specs, records):
+            self.assertEqual(argv[argv.index("--scope-record") + 1], str(record))
+            self.assertFalse({"--next-record", "--window", "--report", "--hold-start"} & set(argv))
+        self.assertEqual([(watch, hold_start) for _, watch, hold_start in specs], [(30, hold), (10, None), (10, None)])
+        self.assertEqual([json.loads((self.out / name).read_text())["run"] for name in ("app.json", "app-2.json", "app-3.json")],
+                         [0, 1, 2])
+        self.assertEqual(self.ledger(), [])  # The window spends nothing: each run's own worker does, at its Start.
+        self.assertEqual(printed.count('"run":'), 3)
+
+    def test_start_again_is_refused_by_name_when_the_next_approval_or_the_headset_is_not_good(self):
+        cases = (("scope_run_id_used", None, SAME), ("scope_alignment_mismatch", {"alignment": {
+            "scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0}}, SAME),
+            ("scope_duration_over_record", {"max_seconds": 100}, SAME), ("steamvr_restarted", {}, reading(compositor="5-5")),
+            ("headset_throttled", {}, reading(throttled=True)), (None, {}, SAME))
+        for index, (expected, options, now) in enumerate(cases):
+            with self.subTest(expected=expected):
+                record = self.live_record(**(options or {}))
+                if options is None:  # Spent already.
+                    ledger = self.root / "artifacts/scope-ledger"
+                    ledger.mkdir(parents=True, exist_ok=True)
+                    (ledger / f"{json.loads(record.read_text())['run_id']}.json").write_text("{}\n")
+                answers = []
+
+                def app(config, _following, now=now):
+                    config.read_headset()
+                    answers.append(config.again(now))
+                arguments = self.arguments(self.live_record(), record)
+                arguments[arguments.index("--report") + 1] = str(self.out / f"case-{index}.json")
+                self.main(arguments, app)
+                self.assertEqual(answers, [expected])
+
+    def test_the_options_own_rules_come_before_anything_is_asked(self):
+        record, other = self.live_record(), self.live_record()
+        (self.out / "app-2.json").write_text("{}")
+        for arguments, said in (
+                (self.arguments(record, record), "one record serves one run"),
+                (self.arguments(record, other), "app-2.json already exists"),
+                (self.arguments(record, *[self.out / f"r{n}.json" for n in range(10)]), "at most 9 further records"),
+                ([item for item in self.arguments(record, other) if item != "--window"], "--next-record belongs to --window"),
+                ([{"LIVE": "L-D5", "600": "100"}.get(item, item) for item in self.arguments(record, other)],
+                 "--next-record belongs to --window")):
+            with self.subTest(said=said):
+                code, printed, shown = self.main(arguments, lambda *_: self.fail("the app opened"))
+                self.assertEqual((code, printed), (2, ""))
+                self.assertIn(said, shown)
+        self.assertEqual(self.ledger(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

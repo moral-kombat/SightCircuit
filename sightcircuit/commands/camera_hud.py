@@ -158,7 +158,7 @@ from sightcircuit.hud.camera_stage import CAMERA_INPUT_REFUSAL, CameraHudStage
 from sightcircuit.hud.contract import BRIDGE_READY_WAIT_SECONDS, FIXED_LAYOUTS, HUD_CONFIG, fixed_layout
 from sightcircuit.observed_frames import FIXED_HUD_REFUSAL, LAYOUT_REFUSAL, ObservedFrameClient
 from sightcircuit.overlay import DEFAULT_BRIDGE
-from sightcircuit.runtime import coredump, guard, manifest, scope, window_worker
+from sightcircuit.runtime import coredump, guard, headset, manifest, scope, sensors, window_worker
 from sightcircuit.sources import camera_helper
 from sightcircuit.sources.camera_helper import CameraHelperSource
 
@@ -1116,7 +1116,8 @@ def validate(helper=None, bridge=None):
 
 WINDOW_WORKER_FLAG, WINDOW_WORKER_FD_FLAG = "--window-worker", "--window-worker-fd"
 
-WINDOW_ONLY_OPTIONS = ("--hold-start", "--watch-seconds", "--report")  # Each with a value; the worker takes none.
+# Each with a value; the worker takes none.
+WINDOW_ONLY_OPTIONS = ("--hold-start", "--watch-seconds", "--report", "--next-record")
 VALIDATION_WINDOW_LIMITS = {"fps": 5, "max_seconds": 10, "max_frames": 50}
 # The camera flows' timelines, shrunk to fit the validation's run: the same cues in the same order.
 VALIDATION_WINDOW_SCALE = {display_guide.FLOW_L_D4: 0.2, display_guide.FLOW_L_D5: 0.1}
@@ -1375,8 +1376,11 @@ def paired_part(part, config, camera):
 def run_validation_window(display_window, config, flow):
     """Drive one validation window and make its part (``WINDOW_PART``); the final report rides along as
     ``_report`` for a paired flow's further checks."""
+    view = None
+    if flow == display_guide.FLOW_LIVE:  # The app's own window (item L33).
+        from sightcircuit.hud.app_window import view
     try:
-        report = display_window.drive_validation(config, pause_watch=flow == display_guide.FLOW_L_D4)
+        report = display_window.drive_validation(config, pause_watch=flow == display_guide.FLOW_L_D4, view=view)
     except ImportError:  # No Qt here (the decoder-only environment): the window's parts cannot run, by name.
         return {**dict.fromkeys(WINDOW_PART), "status": "error", "flow": flow, "ok": False,
                 "reason": "window_needs_pyside6"}
@@ -1743,6 +1747,95 @@ def run_in_window(args, prepared, flow, worker_argv, hold, camera=None):
     return camera_report_kept(report, config.companion)
 
 
+MAX_NEXT_RECORDS = 9  # Further approvals one app window takes: ten runs in all.
+
+
+def with_record(raw, path):
+    """The command line ``raw`` with its ``--scope-record`` naming ``path``."""
+    changed, take = [], False
+    for token in raw:
+        if take:
+            changed.append(str(path))
+        elif token.startswith("--scope-record="):
+            changed.append(f"--scope-record={path}")
+        else:
+            changed.append(token)
+        take = token == "--scope-record" and not take
+    return changed
+
+
+def run_report_path(path, index):
+    """Where the app window's run ``index`` (0 first) saves its report: ``--report``, then beside it ``-2``, ``-3``."""
+    path = Path(path)
+    return path if index == 0 else path.with_name(f"{path.stem}-{index + 1}{path.suffix}")
+
+
+class AppRuns:
+    """The runs one app window may make (step LIVE, work-order item L33), one after the other.
+
+    Each run has its own one-run scope record, staged by the Frame manager before the command is started:
+    ``--scope-record`` for the first, then every ``--next-record`` in the order given. Nothing here writes, changes
+    or reuses a record. A run is prepared from the same command line with only the record changed (``prepare``), so
+    its record is checked against exactly what it will show, and is spent by its own worker at its own Start. Its
+    report is saved when the run has ended (``after``), beside the first's.
+
+    ``again`` says why no further run can follow: no record is left, the headset's readings forbid it
+    (``headset.again_refusal``, against the reading taken before the first run), or the next record would be refused
+    now (``RunScope.check``, which spends nothing).
+    """
+
+    def __init__(self, parser, args, raw, flow, prepared, hold):
+        self.parser, self.args, self.raw, self.flow, self.prepared, self.hold = parser, args, raw, flow, prepared, hold
+        self.records = (args.scope_record, *(args.next_record or ()))
+        self.index, self.exit_code = 0, 0
+        self.sampler, self.first = sensors.SensorSampler(), None
+
+    def run_args(self, index):
+        return argparse.Namespace(**{**vars(self.args), "scope_record": self.records[index],
+                                     "report": run_report_path(self.args.report, index)})
+
+    def read(self):
+        reading = headset.read(sampler=self.sampler)
+        self.first = self.first or reading
+        return reading
+
+    def config(self):
+        """The window's configuration for the run that is due. The look around is the operator's for the first run and
+        the shorter one after it: a further run follows only a clean one."""
+        first = self.index == 0
+        seconds = self.args.watch_seconds if first and self.args.watch_seconds is not None else None
+        return window_config(
+            self.prepared, self.flow, worker_arguments(with_record(self.raw, self.records[self.index]), self.flow),
+            hold=self.hold if first else None,
+            watch_seconds=display_guide.DEFAULT_WATCH_SECONDS if seconds is None else seconds,
+            read_headset=self.read, after=self.after, again=self.again)
+
+    def after(self, report):
+        """Save and print the ended run's report; whether it was saved. The command's exit code is its runs' highest."""
+        self.exit_code = max(self.exit_code, emit(self.run_args(self.index), report, True))
+        return report["command"]["report_saved_by_operator"] is True
+
+    def again(self, reading):
+        if self.index + 1 >= len(self.records):
+            return "no_further_approval"
+        return (headset.again_refusal(self.first, reading)
+                or prepare(self.parser, self.run_args(self.index + 1)).make_scope().check())
+
+    def following(self):
+        """Start again was pressed: the next run's configuration."""
+        self.index += 1
+        self.prepared = prepare(self.parser, self.run_args(self.index))
+        return self.config()
+
+
+def run_app_window(parser, args, raw, flow, prepared, hold):
+    """``--window --step LIVE``: the app (``hud/app_window.py``) until it is closed; the command's exit code."""
+    from sightcircuit.hud import app_window
+    runs = AppRuns(parser, args, raw, flow, prepared, hold)
+    app_window.run_app(runs.config(), runs.following)
+    return runs.exit_code
+
+
 def camera_report_kept(report, companion):
     """After a paired window: a camera report that could not be written is not lost. It goes to the terminal
     (stderr, after a line saying why; stdout stays the display report) and the command's exit code is at least 1."""
@@ -1829,6 +1922,10 @@ def build_parser():
                         help="Opt in to launching the camera helper (Camera Data); required by --camera, permits nothing by itself")
     parser.add_argument("--scope-record", type=Path, metavar="PATH",
                         help="The one-run scope record the Frame manager staged for this approved step")
+    parser.add_argument("--next-record", type=Path, action="append", metavar="PATH",
+                        help="--window with --step LIVE: a further one-run scope record, for Start again in the app; "
+                             f"repeatable, at most {MAX_NEXT_RECORDS}, used in the order given, each for one run whose "
+                             "report is saved beside --report's with -2, -3 and so on added to its name")
     parser.add_argument("--manifest", type=Path, metavar="PATH",
                         help="The checkpoint manifest the record is bound to; it must carry the camera HUD's group and verify")
     parser.add_argument("--step", choices=CAMERA_STEPS,
@@ -2318,6 +2415,22 @@ def paired_pins(parser, manifest_path, record_path, what="the camera half"):
     return digests
 
 
+def check_next_records(parser, args):
+    """``--next-record``'s own rules, before anything is asked: only the app takes them, each names a run of its own,
+    and every run's report has a free place. The records themselves are checked when their run is due."""
+    if not (args.window and args.camera and args.step == LIVE_STEP):
+        parser.error(f"--next-record belongs to --window with --camera --step {LIVE_STEP}")
+    if len(args.next_record) > MAX_NEXT_RECORDS:
+        parser.error(f"--next-record: at most {MAX_NEXT_RECORDS} further records")
+    records = [os.path.realpath(path) for path in (args.scope_record, *args.next_record) if path is not None]
+    if len(set(records)) != len(records):
+        parser.error("--next-record: one record serves one run; name a different record for each")
+    for index in range(1, len(args.next_record) + 1) if args.report is not None else ():
+        refusal = report_path_refusal(run_report_path(args.report, index))
+        if refusal is not None:
+            parser.error(refusal)
+
+
 def main(argv=None):
     coredump.forbid_core_files()  # First: this process can hold frames from a live source.
     raw = [str(item) for item in (sys.argv[1:] if argv is None else argv)]
@@ -2330,6 +2443,8 @@ def main(argv=None):
     window_only = args.hold_start is not None or args.watch_seconds is not None
     if window_only and not args.window:
         parser.error("--hold-start and --watch-seconds belong to --window")
+    if args.next_record is not None:
+        check_next_records(parser, args)
     camera_half = (args.camera_report, args.camera_seconds, args.camera_region, args.camera_rotation)
     paired = args.window and (args.synthetic_picture or args.synthetic_targets)
     if paired and args.camera_report is None:
@@ -2408,6 +2523,8 @@ def main(argv=None):
             cancelled = window_helper_check(parser, args, prepared, flow, camera)
             if cancelled is not None:
                 return emit(args, cancelled, False)  # Before the window: nothing ran, the record is unspent.
+            if flow == display_guide.FLOW_LIVE:  # The app: its own window, and as many runs as were approved.
+                return run_app_window(parser, args, raw, flow, prepared, hold)
             # The headset window (item L20): its Start in place of the typed answer, the same run in a worker.
             report = run_in_window(args, prepared, flow, worker_arguments(raw, flow), hold, camera)
             return emit(args, report, True)  # The window always saves the report it ends with, its block in it.

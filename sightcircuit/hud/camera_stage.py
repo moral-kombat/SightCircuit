@@ -66,6 +66,7 @@ The report (kind ``camera_hud_stage``) holds counts, labels, timings and
 format metadata. ``check_report`` is its schema; see its docstring for what
 it enforces and what it does not.
 """
+import dataclasses
 import json
 import math
 import numbers
@@ -86,6 +87,7 @@ from ..convert import to_bgr
 from ..detection import POC_THRESHOLD
 from ..frame import Detection
 from ..gates import LIVE_CAMERA_INPUT
+from ..labels import canonical
 from ..observed_frames import BRIDGE_COUNTS, MAX_ACKNOWLEDGEMENTS, ObservedFrameClient
 from ..overlay import BRIDGE_INPUT_POLL_NS, CLOSE_REPORT_FIELDS, bridge_ended_cleanly, rgba_from_bgr
 from ..pipeline import PERCENTILE_METHOD, TIMINGS, Pipeline, TimingSample
@@ -240,6 +242,13 @@ def _check(value, path, key, depth):
                 refuse()
     elif not _leaf(value, key):
         refuse()
+
+
+def plain_names(boxes):
+    """``boxes`` with the names the wearer reads: "tv" for the detector's "tvmonitor", "dining table" for its
+    "diningtable" (``labels.canonical``). For the drawing only: the selection, the display ledger and every report
+    keep the detector's own names, so runs before and after this (work-order item L33) are counted alike."""
+    return tuple(dataclasses.replace(box, label=canonical(box.label)) for box in boxes)
 
 
 def check_report(report, blocks=None, max_bytes=None):
@@ -1039,7 +1048,7 @@ class CameraHudStage:
             selection = camera_boxes(valid, mapping, self.config, threshold=self.threshold,
                                      alignment=self.alignment)
             at_selected = timer()
-            image = draw_boxes(selection.boxes, self.config)
+            image = draw_boxes(plain_names(selection.boxes), self.config)
             labels = tuple(dict.fromkeys(selection.labels))
         else:
             shape = bgr.shape if mapping is None else (mapping.space[1], mapping.space[0])

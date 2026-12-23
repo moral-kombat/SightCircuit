@@ -26,7 +26,7 @@ if hud_tests.NUMPY_CV2:
     from sightcircuit.commands import camera_hud
     from sightcircuit.hud import camera_stage
 if QT:
-    from sightcircuit.hud import display_window
+    from sightcircuit.hud import app_window, display_window
 if hud_tests.NUMPY_CV2:
     from sightcircuit.hud.contract import BOX_PANEL_CONFIG as PANEL
 MS, T0 = part1.MS, part1.T0
@@ -87,7 +87,7 @@ class NoticeAndModelTests(unittest.TestCase):
         self.assertEqual({flow: (flows.STEP_OF[flow], *flows.PAIRED[flow]) for flow in flows.PAIRED_FLOWS},
                          {"canary_picture": ("L-D2", "--synthetic-picture", "canary", "horse"),
                           "alignment_targets": ("B4", "--synthetic-targets", "targets", "bottle")})
-        self.assertEqual(flows.WINDOW_SCHEMA_VERSION, 3)
+        self.assertEqual(flows.WINDOW_SCHEMA_VERSION, 4)  # 4 since item L33: ``headset``, the app window's readings.
         self.assertEqual(flows.WINDOW_KEYS[-2:], ("paired", "watch"))
         # The canary's camera side: the panel alone (no real copy in view), then the real copy shown, inside a 30 s
         # run whose reader is ready within 4 s; its marks are the vocabulary's.
@@ -1337,7 +1337,10 @@ class OldWatcherBeforeTheWindowTests(hud_tests.DeviceModeCase):
         if watcher_range is not None:
             env["FAKE_PRESENCE_MAX_SECONDS"] = str(watcher_range)
         before = self.ledger_state()
+        # Step LIVE opens the app's window (item L33), the others the test procedures'.
         with mock.patch.dict(os.environ, env), \
+                mock.patch.object(app_window, "run_app", side_effect=lambda config, _following: opened.append(config) or
+                                  config.after({"command": {"exit_code": 1}})), \
                 mock.patch.object(display_window, "run_window",
                                   side_effect=lambda config, **_: opened.append(config) or {"command": {"exit_code": 1}}):
             code, printed, shown = hud_tests.run_main(arguments)
