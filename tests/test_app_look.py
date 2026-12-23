@@ -8,7 +8,11 @@ import ast
 import contextlib
 import io
 import math
+import os
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from sightcircuit.hud import app_look as look
@@ -402,6 +406,25 @@ class DrawnTests(app_tests.Pages):
         check("confirm", window)
         self.press(display_window.TEXT_CONFIRM_CHANGED)
         check("last", window)
+
+    def test_letters_have_no_coloured_edges_where_the_desktop_asks_for_them(self):
+        # GitHub's machines ask, and a headset's desktop may. The test above once more, in a process of its own whose
+        # fonts are set so; a plain label shows first that they are.
+        test = f"{type(self).__module__}.{type(self).__name__}.test_red_is_stops_alone_on_every_page_as_it_is_drawn"
+        code = (f"import sys, unittest; sys.path[:0] = {sys.path!r}; import {type(self).__module__} as tests\n"
+                "app = tests.QtWidgets.QApplication([]); label = tests.QtWidgets.QLabel('WAVE')\n"
+                "label.setStyleSheet('background: black; color: white; font-size: 40px'); label.resize(200, 60)\n"
+                "pixels = tests.picture(label); assert (pixels[..., 0] != pixels[..., 2]).any(), 'no coloured edges'\n"
+                f"unittest.main(module=None, argv=['', {test!r}])")
+        with tempfile.TemporaryDirectory() as folder:
+            fonts = Path(folder) / "fonts.conf"
+            fonts.write_text('<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>'
+                             '<include ignore_missing="yes">/etc/fonts/fonts.conf</include><match target="font">'
+                             '<edit name="rgba" mode="assign"><const>rgb</const></edit></match></fontconfig>')
+            ran = subprocess.run([sys.executable, "-c", code], env={**os.environ, "FONTCONFIG_FILE": str(fonts)},
+                                 capture_output=True, text=True, timeout=120)
+        self.assertEqual(ran.returncode, 0, ran.stderr[-2_000:])
+        self.assertIn("Ran 1 test", ran.stderr)
 
     def test_every_text_has_a_legible_colour_on_the_page_and_a_warning_is_lit(self):
         def colour(widget):

@@ -253,6 +253,14 @@ def shapes(QtCore, QtGui, QtWidgets, PointerButton):
             path.addPolygon(QtGui.QPolygonF([Point(x, y) for x, y in line]))
         return path
 
+    def type_of(widget):
+        """The widget's font as the look paints with it: its letters' edges smoothed in shades of their own colour. A
+        desktop may ask for red and blue edges, which suit the rows of dots of a flat monitor. In a headset they would
+        be seen as such, and red is Stop's alone."""
+        font = QtGui.QFont(widget.font())
+        font.setStyleStrategy(QtGui.QFont.StyleStrategy.NoSubpixelAntialias)
+        return font
+
     def painted(paint):
         """A ``paintEvent`` that is handed its painter and always puts it away: one that an error leaves open stays on
         the window's paint device, and can end the process long after."""
@@ -566,7 +574,7 @@ def shapes(QtCore, QtGui, QtWidgets, PointerButton):
 
         def height_at(self, width, size, text=None):
             """How high the text, or ``text`` in its place, stands in ``width`` pixels at a type size of ``size``."""
-            font = QtGui.QFont(self.font())
+            font = type_of(self)
             font.setPixelSize(max(1, size))
             return self.laid(width, font, self.text() if text is None else text)[0]
 
@@ -574,7 +582,7 @@ def shapes(QtCore, QtGui, QtWidgets, PointerButton):
             """``(height, [(a line's layout, the line)])`` of the text in ``width`` pixels. The last few are kept: a
             page asks for the same ones again and again."""
             even = font is None and text is None  # As it is shown, not only measured: broken evenly, just as high.
-            font, text = self.font() if font is None else font, self.text() if text is None else text
+            font, text = type_of(self) if font is None else font, self.text() if text is None else text
             key = (width, font.key(), text, even)
             if key not in self._laid:
                 if len(self._laid) > 7:
@@ -673,7 +681,7 @@ def shapes(QtCore, QtGui, QtWidgets, PointerButton):
             return self.text().upper() if self.role == STOP else self.text()
 
         def shown_font(self):
-            font = QtGui.QFont(self.font())
+            font = type_of(self)
             font.setPixelSize(max(1, round(self.fontInfo().pixelSize() * ROLE_TEXT[self.role])))
             font.setWeight(QtGui.QFont.Weight.DemiBold if self.role != STOP else QtGui.QFont.Weight.Bold)
             if self.role == STOP:
@@ -782,7 +790,7 @@ def shapes(QtCore, QtGui, QtWidgets, PointerButton):
             unit, middle, edge = self.unit, self.height() * 0.45, self.unit * REACH
             hair, high = max(1, round(unit * HAIR)), self.height()
             if self.large:
-                font = QtGui.QFont(self.font())
+                font = type_of(self)
                 font.setPixelSize(unit)
                 font.setWeight(QtGui.QFont.Weight.DemiBold)
                 painter.setFont(font)
@@ -792,7 +800,7 @@ def shapes(QtCore, QtGui, QtWidgets, PointerButton):
             cell = step_size(unit * SMALL * 0.76 / GRID_HIGH)
             for character, at in placed(self.name)[1]:
                 draw_lamp(painter, character, edge + at * cell, round(middle - GRID_HIGH * cell / 2), cell, CYAN)
-            font = QtGui.QFont(self.font())
+            font = type_of(self)
             font.setPixelSize(max(1, round(unit * SMALL)))
             font.setLetterSpacing(QtGui.QFont.SpacingType.PercentageSpacing, 104)
             painter.setFont(font)
