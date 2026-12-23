@@ -170,7 +170,8 @@ class Config:
     # The app's window only (step LIVE, ``hud/app_window.py``); each may be None.
     read_headset: object = None  # One reading of the headset (``runtime.headset.read``).
     after: object = None  # Takes the final report as soon as it is made; False when it could not be saved.
-    again: object = None  # ``again(reading)``: why no further start can follow, by name; None when one can.
+    again: object = None  # ``again(reading, whole)``: why no further start can follow, by name; None when one can.
+    ready: object = None  # ``ready(reading)``: why this run may not start now, by name; None when it may.
 
 
 def result_text(report):

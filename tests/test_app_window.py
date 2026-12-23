@@ -36,6 +36,11 @@ SAME = {"processes": {"compositor": "11-100", "server": "12-100", "tracking": "1
         "battery_pct": 97.0, "throttled": False, "cpu_temp_max": 81.0}
 
 
+def allowed(_reading, _whole=True):
+    """``Config.again`` when nothing keeps a further run from starting."""
+    return None
+
+
 def reading(**changes):
     """``SAME`` with changes; ``compositor``, ``server`` and ``tracking`` change a process."""
     processes = {**SAME["processes"], **{name: changes.pop(name) for name in tuple(changes) if name in SAME["processes"]}}
@@ -176,6 +181,31 @@ class WordTests(unittest.TestCase):
                 self.assertTrue(ending.happened.endswith("The boxes are gone from your view. You said the room looks "
                                                          "different."), ending.happened)
 
+    def test_boxes_that_never_came_on_are_not_said_to_be_gone(self):
+        window = {"watch": {"state": "held", "answer": "unchanged"}, "first_presented_ns": None}
+        for arguments, begins, title, planned in (
+                (("cancelled", "stop_button"), "You pressed Stop before the boxes came on.", "DONE", True),
+                (("cancelled", "window_closed"), "You closed the app before the boxes came on.", "DONE", False),
+                (("cancelled", "signal"), "The app was told to close before the boxes came on.", "DONE", False),
+                (("presence_ended", "standby"), "The headset came off or the camera stopped before the boxes came on.",
+                 "DONE", True),
+                (("completed", "output_bound"), "The time was over before the boxes came on.", "PROBLEM", False),
+                (("error", "overlay_bridge_failed"),
+                 "The part of the app that draws in the headset stopped. No boxes were shown.", "PROBLEM", False)):
+            with self.subTest(end=arguments):
+                ending = words.ending(report(*arguments, window=window))
+                self.assertEqual((ending.happened, ending.title, ending.planned), (begins, title, planned))
+                unconfirmed = words.ending(report(*arguments, clean=False, window=window))
+                self.assertEqual((unconfirmed.title, unconfirmed.planned), ("PROBLEM", False))
+                self.assertIn(words.NOT_GONE, unconfirmed.happened)
+
+    def test_a_run_the_window_had_to_stop_past_its_limit_is_not_the_wearers_stop(self):
+        overran = report("cancelled", "stop_button", window={"ended_by": flows.ENDED_UNRESPONSIVE, "first_presented_ns": 5,
+                                                             "watch": {"state": "held", "answer": "unchanged"}})
+        ending = words.ending(overran, 660)
+        self.assertEqual((ending.title, ending.planned, ending.happened), (
+            "PROBLEM", False, "The boxes went on past their limit, so the app stopped them. The boxes are gone from your view."))
+
     def test_no_advice_asks_for_a_press_that_is_not_there(self):
         # After a fault the last page has Close and nothing else, and an approval serves one start.
         self.assertNotRegex(words.TRY_AGAIN, r"(?i)\btry (once|it|again)\b")
@@ -212,11 +242,11 @@ class HeadsetReadingTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
 
-    def process(self, pid, name, start):
+    def process(self, pid, name, start, state="S"):
         folder = self.root / "proc" / str(pid)
         folder.mkdir(parents=True)
         (folder / "comm").write_text(name + "\n")
-        fields = ["S", *["0"] * 18, str(start), *["0"] * 10]  # The state is field 3; the start is field 22.
+        fields = [state, *["0"] * 18, str(start), *["0"] * 10]  # The state is field 3; the start is field 22.
         (folder / "stat").write_text(f"{pid} (odd ) name) {' '.join(fields)}\n")
 
     def supply(self, name, **files):
@@ -252,6 +282,11 @@ class HeadsetReadingTests(unittest.TestCase):
         self.supply("charger", type="Mains", online=0)
         self.cooling(0, "cpufreq-cpu0", 2)
         self.assertEqual([headset.read(self.root)[name] for name in ("charger_online", "throttled")], [False, True])
+
+    def test_a_process_that_has_ended_and_was_not_collected_is_gone(self):
+        self.process(1, "vrcompositor", 5, state="Z")
+        self.process(2, "vrserver", 6, state="D")
+        self.assertEqual([headset.processes(self.root)[name] for name in ("compositor", "server")], [None, "2-6"])
 
     def test_a_further_start_needs_the_same_compositor_and_server_and_a_headset_that_keeps_up(self):
         for refusal, first, now in (
@@ -390,7 +425,7 @@ class PageTests(window_tests.WindowTests):
         self.assertNotIn("hot", window.line.text())
         self.assertFalse(window.line.property("warning"))
         self.advance(20_000)
-        self.assertEqual(len(taken), 3)  # Home's own: no other page before the run reads anything.
+        self.assertEqual(len(taken), 3)  # The first notice's page reads nothing.
 
     def test_nothing_from_the_camera_shows_before_the_run_has_ended_and_plain_names_after(self):
         window, worker = self.running()
@@ -406,8 +441,8 @@ class PageTests(window_tests.WindowTests):
         self.assertEqual(set(block), set(flows.WINDOW_KEYS))
 
     def test_a_tracking_restart_is_named_in_the_small_print_and_the_wearer_judges_the_view(self):
-        readings = [dict(SAME), reading(tracking="99-5")]
-        window = self.ended(read_headset=lambda: readings.pop(0), again=lambda _reading: None)
+        window = self.ended(read_headset=lambda: reading(tracking="99-5") if window_tests.FakeWorker.made else dict(SAME),
+                            again=allowed)
         self.assertEqual(window.hint.text(), "For the Frame manager: cancelled, stop_button, tracking_restarted")
         self.assertIs(window.final["window"]["headset"]["tracking_same"], False)
         self.advance(4_000)
@@ -445,7 +480,7 @@ class PageTests(window_tests.WindowTests):
         self.assertEqual((window.title.text(), window.big.text()), (
             "PROBLEM", "The part of the app that draws in the headset stopped. You said the boxes are still in your view: "
                        "take the headset off and tell the Frame manager."))
-        window = self.ended(report("cancelled", "stop_button", clean=False), again=lambda _reading: None)
+        window = self.ended(report("cancelled", "stop_button", clean=False), again=allowed)
         self.assertIn(words.NOT_GONE, window.big.text())
         self.assertNotIn(words.GONE, window.big.text())
         self.assertEqual(self.offered(), ["Close"])  # No further start on an end like that.
@@ -453,7 +488,7 @@ class PageTests(window_tests.WindowTests):
     def test_a_run_whose_program_died_is_never_called_not_started(self):
         for case in ("no report", "silent after Stop"):
             with self.subTest(case=case):
-                window, worker = self.running(again=lambda _reading: None)
+                window, worker = self.running(again=allowed)
                 self.advance(60_000, step=500)
                 if case == "no report":
                     worker.on_event(("report", None))
@@ -570,8 +605,6 @@ class PageTests(window_tests.WindowTests):
         self.assertEqual((len(kept), window.isVisible()), (1, False))
 
     def test_start_again_is_offered_only_after_a_clean_run_the_wearer_found_unchanged_and_that_was_saved(self):
-        def allowed(_reading):
-            return None
         for case, options, name in (
                 ("clean", {"again": allowed}, None),
                 ("limit", {"again": allowed, "final": report("completed", "output_bound")}, None),
@@ -580,8 +613,8 @@ class PageTests(window_tests.WindowTests):
                 ("something changed", {"again": allowed, "answer": "changed"}, "run_not_as_planned"),
                 ("not saved", {"again": allowed, "after": lambda _final: False}, "report_not_saved"),
                 ("a problem", {"again": allowed, "final": report("error", "camera_source_failed")}, "run_not_as_planned"),
-                ("the approval ran out", {"again": lambda _reading: "scope_record_expired"}, "scope_record_expired"),
-                ("restarted", {"again": lambda _reading: "steamvr_restarted"}, "steamvr_restarted")):
+                ("the approval ran out", {"again": lambda *_: "scope_record_expired"}, "scope_record_expired"),
+                ("restarted", {"again": lambda *_: "steamvr_restarted"}, "steamvr_restarted")):
             with self.subTest(case=case):
                 window = self.ended(**options)
                 self.assertEqual(window.again_name, name)
@@ -592,10 +625,99 @@ class PageTests(window_tests.WindowTests):
                 window.pressed(app_window.TEXT_AGAIN)  # Pressed all the same, it does only what it was offered for.
                 self.assertEqual((window.again, window.isVisible()), (name is None, name is not None))
 
+    def test_start_is_held_while_the_run_may_not_start_and_comes_back_by_itself(self):
+        now = {"refusal": None}
+        window = self.app_window(read_headset=lambda: reading(charger_online=now["refusal"] != "charger_off"),
+                                 ready=lambda _reading: now["refusal"])
+        self.press(display_window.TEXT_COLOUR_STABLE)
+        self.press(display_window.TEXT_NEXT)
+        self.advance(6_000)
+        self.assertEqual((window.line.text(), window.buttons[display_window.TEXT_START].isEnabled()),
+                         ("You can start now", True))
+        # Between two looks: the press itself looks, starts nothing, and the page says why.
+        now["refusal"] = "steamvr_restarted"
+        window.buttons[display_window.TEXT_START].click()
+        self.advance(50)
+        self.assertEqual((window.phase, window_tests.FakeWorker.made, window.line.text(), window.line.property("warning"),
+                          window.buttons[display_window.TEXT_START].isEnabled()),
+                         ("notice", [], "SteamVR has restarted since the app opened. Tell the Frame manager.", True, False))
+        now["refusal"] = "charger_off"
+        self.advance(6_000)
+        self.assertEqual((window.line.text(), window.buttons[display_window.TEXT_START].isEnabled()),
+                         ("The charger is not connected: plug it in first. Battery 97 %.", False))
+        now["refusal"] = None
+        self.advance(6_000)
+        self.assertEqual((window.line.text(), window.line.property("warning")), ("You can start now", False))
+        self.press(display_window.TEXT_START)
+        self.assertEqual((window.phase, len(window_tests.FakeWorker.made)), ("run", 1))
+        # Home says it too.
+        window = self.app_window(ready=lambda _reading: "steamvr_restarted")
+        self.assertEqual((window.line.text(), window.line.property("warning")),
+                         ("SteamVR has restarted since the app opened. Tell the Frame manager.", True))
+
+    def test_start_again_is_taken_back_when_it_no_longer_holds(self):
+        # It was offered; then SteamVR restarts, the headset turns hot, the charger goes. Seen by itself.
+        for name in ("steamvr_restarted", "headset_throttled", "charger_off"):
+            with self.subTest(name=name):
+                now, asked = {"name": None}, []
+
+                def again(_reading, whole, now=now, asked=asked):
+                    asked.append(whole)
+                    return now["name"]
+                window = self.ended(again=again)
+                self.advance(4_000)
+                self.assertEqual(self.offered(), ["Close", "Start again"])
+                now["name"] = name
+                self.advance(6_000)
+                self.assertEqual((self.offered(), window.again_name), (["Close"], name))
+                self.assertIn(words.again_words(name), window.body.text())
+                self.assertEqual(asked[0:2], [True, False])  # While it is offered, the readings alone are looked at.
+        # Between two looks, or for the record itself: the press looks at everything, and starts nothing.
+        for name in ("steamvr_restarted", "scope_record_expired", "scope_run_id_used", "report_place_taken"):
+            with self.subTest(press=name):
+                now = {"name": None}
+                window = self.ended(again=lambda _reading, _whole, now=now: now["name"])
+                self.advance(4_000)
+                now["name"] = name
+                window.buttons[app_window.TEXT_AGAIN].click()
+                self.assertEqual((window.again, window.isVisible(), self.offered()), (False, True, ["Close"]))
+                self.assertIn(words.again_words(name), window.body.text())
+
+    def test_a_record_that_was_not_saved_is_said_however_the_run_ended(self):
+        for final in (None, report("error", "camera_source_failed"), report("cancelled", "stop_button", clean=False)):
+            window = self.ended(final, again=allowed, after=lambda _final: False)
+            with self.subTest(title=window.title.text()):
+                self.assertIn("The record of this run could not be saved. Tell the Frame manager.", window.body.text())
+                self.assertEqual(self.offered(), ["Close"])
+
+    def test_stop_never_moves_and_a_press_that_straddles_the_first_frame_counts(self):
+        from PySide6 import QtCore, QtTest
+        left = QtCore.Qt.MouseButton.LeftButton
+        for size in (*window_tests.SIZES, (640, 480)):
+            with self.subTest(size=size):
+                window, worker = self.started(flows.FLOW_LIVE, run_seconds=613.0, size=size)
+                self.advance(1_500)
+                stop, places = window.buttons[display_window.TEXT_STOP], set()
+
+                def place(stop=stop, places=places):
+                    self.app.processEvents()
+                    places.add((stop.x(), stop.y(), stop.width(), stop.height()))
+                place()
+                spot = QtCore.QPoint(stop.width() // 2, stop.height() - 8)  # Near its lower edge.
+                QtTest.QTest.mousePress(stop, left, pos=spot)
+                worker.on_event(("display", "first_frame", self.now))
+                self.advance(50)
+                place()
+                QtTest.QTest.mouseRelease(stop, left, pos=stop.mapFrom(window, QtCore.QPoint(*list(places)[0][:2]) + spot))
+                self.assertEqual((worker.stopped, window.title.text()), (1, "STOPPING"))
+                place()
+                self.assertEqual(len(places), 1, places)
+                window.hide()
+
     def test_a_hot_headset_gives_start_again_back_by_itself_once_it_has_cooled(self):
         now, asked = {"name": "headset_throttled"}, []
 
-        def again(value):
+        def again(value, _whole):
             asked.append(value)
             return now["name"]
         window = self.ended(again=again)
@@ -607,14 +729,11 @@ class PageTests(window_tests.WindowTests):
         self.advance(6_000)
         self.assertEqual(self.offered(), ["Close", "Start again"])
         self.assertNotIn("rest", window.body.text())
-        looked = len(asked)
-        self.advance(20_000)
-        self.assertEqual(len(asked), looked)  # Once it is offered it is not taken back.
 
     def test_a_reading_that_fails_costs_nothing_but_the_reading(self):
         def broken():
             raise OSError("no such sensor")
-        window = self.ended(read_headset=broken, again=lambda value: "steamvr_not_read" if value is None else None)
+        window = self.ended(read_headset=broken, again=lambda value, _whole: "steamvr_not_read" if value is None else None)
         self.assertEqual((window.final["window"]["headset"], window.again_name), (None, "steamvr_not_read"))
 
     def test_the_longest_words_fit_too(self):
@@ -724,7 +843,7 @@ class RunAppTests(unittest.TestCase):
         kept = []
         one = (*self.START, report("cancelled", "stop_button"), display_window.TEXT_UNCHANGED)
         final, seen = self.drive((*one, app_window.TEXT_AGAIN, *one, display_window.TEXT_CLOSE),
-                                 self.config(1, kept, again=lambda _reading: None), lambda: self.config(2, kept))
+                                 self.config(1, kept, again=allowed), lambda: self.config(2, kept))
         self.assertEqual([number for number, _ in kept], [1, 2])
         self.assertIs(final, kept[-1][1])
         self.assertEqual([worker.spec for worker in window_tests.FakeWorker.made], [{"run": 1}, {"run": 2}])
@@ -751,16 +870,35 @@ class RunAppTests(unittest.TestCase):
             os.kill(os.getpid(), 15)  # Start again was pressed; the next page is not there yet.
             return self.config(2, kept)
         self.drive((*self.START, report("cancelled", "stop_button"), display_window.TEXT_UNCHANGED, app_window.TEXT_AGAIN),
-                   self.config(1, kept, again=lambda _reading: None), following)
+                   self.config(1, kept, again=allowed), following)
         self.assertEqual([(number, final["reason"]) for number, final in kept], [(1, "stop_button"), (2, "signal")])
         self.assertEqual((kept[1][1]["command"]["exit_code"], kept[1][1]["window"]["started_ns"]), (143, None))
         self.assertEqual(len(window_tests.FakeWorker.made), 1)  # Nothing was launched for the second.
+
+    def test_start_again_with_a_close_or_a_signal_in_the_same_moment_closes_the_app(self):
+        def closed(frame):
+            frame.page.buttons[app_window.TEXT_AGAIN].click()
+            frame.close()
+
+        def told(frame):
+            os.kill(os.getpid(), 15)
+            frame.page.tick()  # The signal is taken up, and then the button is pressed.
+            frame.page.buttons[app_window.TEXT_AGAIN].click()
+
+        def live(frame):
+            return frame.page.phase == "result" and frame.page.buttons[app_window.TEXT_AGAIN].isEnabled()
+        for case, press in (("closed", closed), ("told to close", told)):
+            with self.subTest(case=case):
+                kept = []
+                self.drive((*self.START, report("cancelled", "stop_button"), display_window.TEXT_UNCHANGED, live, press),
+                           self.config(1, kept, again=allowed), lambda: self.fail("a further run"))
+                self.assertEqual([(number, final["reason"]) for number, final in kept], [(1, "stop_button")])
 
     def test_a_signal_ends_the_run_and_the_app_with_the_report_kept(self):
         kept = []
         final, _ = self.drive(
             (*self.START, lambda _frame: os.kill(os.getpid(), 15), self.told_to_stop, report("cancelled", "stop_button")),
-            self.config(1, kept, again=lambda _reading: None), lambda: self.fail("no further run"))
+            self.config(1, kept, again=allowed), lambda: self.fail("no further run"))
         self.assertEqual((final["reason"], final["command"]["exit_code"], len(kept)), ("signal", 143, 1))
 
 
@@ -885,6 +1023,35 @@ class AppCommandTests(hud_tests.DeviceModeCase):
         self.assertIn(f"`{camera_hud.run_report_path(args.report, 1).name}`", guide)
         args.report = None  # Its directory is the Frame's; the rest of the options' own rules hold.
         camera_hud.check_next_records(camera_hud.build_parser(), args)
+
+    def test_a_further_run_whose_report_would_have_no_place_is_not_offered(self):
+        def app(config, _following):
+            config.read_headset()
+            self.assertIsNone(config.again(dict(SAME)))
+            (self.out / "app-2.json").write_text("{}")  # Taken since the window opened.
+            self.assertEqual(config.again(dict(SAME)), "report_place_taken")
+            self.assertIsNone(config.again(dict(SAME), False))  # The readings alone.
+            self.assertEqual(config.again(reading(server="9-9"), False), "steamvr_restarted")
+        code, _, shown = self.main(self.arguments(self.live_record(), self.live_record()), app)
+        self.assertEqual(code, 0, shown)
+
+    def test_no_run_starts_once_steamvr_has_restarted_and_a_further_one_only_on_good_readings(self):
+        asked = {"steamvr_restarted": reading(compositor="7-7"), "headset_throttled": reading(throttled=True),
+                 "charger_off": reading(charger_online=False), "steamvr_not_read": None, None: SAME}
+        answers = []
+
+        def app(config, following):
+            config.read_headset()
+            answers.append({name: config.ready(now) for name, now in asked.items()})
+            answers.append({name: following().ready(now) for name, now in list(asked.items())[:1]})
+            answers.append({name: runs[-1].ready(now) for name, now in asked.items()})
+        runs, made = [], camera_hud.AppRuns
+        with mock.patch.object(camera_hud, "AppRuns", side_effect=lambda *args: runs.append(made(*args)) or runs[-1]):
+            code, _, shown = self.main(self.arguments(self.live_record(), self.live_record()), app)
+        self.assertEqual(code, 0, shown)
+        # The first run: only SteamVR's restart holds it (the Frame manager reads the rest before it).
+        self.assertEqual(answers[0], {**dict.fromkeys(asked), "steamvr_restarted": "steamvr_restarted"})
+        self.assertEqual(answers[2], {name: name for name in asked})
 
     def test_the_options_own_rules_come_before_anything_is_asked(self):
         record, other = self.live_record(), self.live_record()

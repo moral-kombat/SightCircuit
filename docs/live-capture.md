@@ -237,10 +237,10 @@ owner's decisions.
    whether to go on: a pause, not a stop. In session 2 a sampler may also read every 10 seconds during
    the long runs, if that session's click names it. Between two runs started
    from one app window (item L33) the app takes these readings itself: it
-   offers no further start once the compositor or the server is not the
-   process it was, nor while the headset slows itself or the charger is off,
-   and each run's report holds what it read. The Frame manager reads before
-   the window's first run and after its last.
+   offers and starts no further run once the compositor or the server is not
+   the process it was when the app opened, nor while the headset slows itself
+   or the charger is off, and each run's report holds what it read. The Frame
+   manager reads before the window's first run and after its last.
 7. No run longer than 100 seconds starts until two things have been seen on
    the headset, neither of which has been yet: taking the headset off ends a
    displayed camera run, and a camera-boxes run of 100 seconds ends with

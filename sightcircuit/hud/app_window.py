@@ -179,8 +179,18 @@ def view(Window, PointerButton, label):
                 return None
 
         def look_at_headset(self):
-            """The reading before the run: taken as Home opens, and again while Home is up."""
+            """The reading before the run, and whether the run may start by it: taken as Home opens, again while Home
+            or the page with Start is up, and once more as Start is pressed."""
             self.looked_ns, self.reading_before = self.clock(), self.read_headset()
+            ready = self.config.ready
+            self.start_refusal = None if ready is None else ready(self.reading_before)
+
+        def say_headset(self):
+            """Home's line: the charger and the battery, or what keeps the run from starting."""
+            if self.start_refusal is None or self.start_refusal in words.RESTING:
+                self.say_line(*words.headset_line(self.reading_before))
+            else:
+                self.say_line(words.start_words(self.start_refusal, self.reading_before), True)
 
         def say_line(self, text, warning=False):
             """The line above the buttons; a ``warning`` is lit and bold."""
@@ -200,9 +210,9 @@ def view(Window, PointerButton, label):
             if phase == base.PHASE_STATE:
                 self.say(words.APP_NAME, "", words.HOME_QUESTION, words.HOME_HINT)
                 self.tagline.setText(words.TAGLINE)
-                self.say_line(*words.headset_line(self.reading_before))
+                self.say_headset()
             elif phase == base.PHASE_RUN:
-                self.say(words.TITLE_STARTING, words.STARTING)
+                self.say(words.TITLE_STARTING, words.STARTING, "", self.limit())
             elif phase == base.PHASE_PANEL:
                 self.say(words.TITLE_PANEL, words.PANEL_ADVICE, words.PANEL)
             elif phase == base.PHASE_WATCH:
@@ -238,15 +248,19 @@ def view(Window, PointerButton, label):
             self.size_page(unit_for(self.width(), self.height()))
             self.fit_notice()
 
+        def limit(self):
+            """The line under Stop. It is there from the run's first page on, and its room to the last: were it to come
+            or go, Stop would move, and a press that began just before would be lost."""
+            return words.RUNNING_LIMIT.format(limit=flows.limit_words(self.config.plan_seconds))
+
         def show_running(self):
             self.count.setText(words.clock_words(0))
-            self.say(words.TITLE_RUNNING, words.RUNNING, "",
-                     words.RUNNING_LIMIT.format(limit=flows.limit_words(self.config.plan_seconds)))
+            self.say(words.TITLE_RUNNING, words.RUNNING, "", self.limit())
             self.fit_texts()
 
         def show_stopping(self):
             self.boxes_off_ns = self.boxes_off_ns or self.clock()
-            self.say(words.TITLE_STOPPING, words.STOPPING)
+            self.say(words.TITLE_STOPPING, words.STOPPING, "", words.BLANK)
             self.fit_texts()
 
         def show_ending(self):
@@ -258,8 +272,6 @@ def view(Window, PointerButton, label):
             ending = self.ending
             named = [words.names_seen(self.final)] if ending.planned else []
             again = [] if self.again_name is None else [words.again_words(self.again_name)]
-            if self.again_name == "no_further_approval" and not ending.planned:
-                again = []  # The advice already says what to do.
             code = ending.code
             if headset.same(self.reading_before, self.reading_after, "tracking") is False:
                 code += ", tracking_restarted"  # Such a run is not counted; the view is the wearer's to judge.
@@ -274,7 +286,19 @@ def view(Window, PointerButton, label):
             super().tick_once()
             if self.phase == base.PHASE_STATE and (self.clock() - self.looked_ns) / 1e9 >= LOOK_SECONDS:
                 self.look_at_headset()  # The charger may have been plugged in, or taken off, since.
-                self.say_line(*words.headset_line(self.reading_before))
+                self.say_headset()
+
+        def tick_notice(self, now, live):
+            super().tick_notice(now, live)
+            if self.phase != base.PHASE_NOTICE or self.notice_index + 1 < len(self.config.notices):
+                return
+            if (now - self.looked_ns) / 1e9 >= LOOK_SECONDS:
+                self.look_at_headset()
+            if self.start_refusal is None:
+                self.say_line(self.line.text())
+            else:  # Start is held, and the line says why.
+                self.buttons[base.TEXT_START].setEnabled(False)
+                self.say_line(words.start_words(self.start_refusal, self.reading_before), True)
 
         def boxes_on_seconds(self):
             """How long the boxes were on: from the run's first frame to its Stop or its end; a run that ended on its
@@ -298,10 +322,10 @@ def view(Window, PointerButton, label):
 
         def tick_result(self, left):
             self.buttons[base.TEXT_CLOSE].setEnabled(left <= 0)
-            now = self.clock()
-            if self.again_name in words.RESTING and (now - self.again_asked_ns) / 1e9 >= LOOK_SECONDS:
-                was = self.again_name
-                self.look_again(self.read_headset())
+            if ((self.again_name is None or self.again_name in words.RESTING)
+                    and (self.clock() - self.again_asked_ns) / 1e9 >= LOOK_SECONDS):
+                was = self.again_name  # What is offered is looked at by the readings alone; its record, at the press.
+                self.look_again(self.read_headset(), whole=was is not None)
                 if self.again_name != was:
                     self.show_ending()
             self.buttons[TEXT_AGAIN].setEnabled(left <= 0 and self.again_name is None)
@@ -312,22 +336,26 @@ def view(Window, PointerButton, label):
             super().on_event(event)
 
         # ---- a further start -----------------------------------------------------------------------------------------
-        def look_again(self, reading):
+        def look_again(self, reading, whole=True):
             """Whether Start again can be offered now, with ``reading`` of the headset; ``again_name`` says why not."""
             self.again_asked_ns = self.clock()
-            if not self.ending.planned:
+            if not self.saved:  # First: it is said however the run ended.
+                self.again_name = "report_not_saved"
+            elif not self.ending.planned:
                 self.again_name = "run_not_as_planned"
             elif self.watch_answer != guidance.PASSTHROUGH_UNCHANGED:
                 self.again_name = "view_not_confirmed"
-            elif not self.saved:
-                self.again_name = "report_not_saved"
             elif self.config.again is None:
                 self.again_name = "no_further_approval"
             else:
-                self.again_name = self.config.again(reading)
+                self.again_name = self.config.again(reading, whole)
             self.buttons[TEXT_AGAIN].setVisible(self.again_name is None)
 
         def pressed(self, text):
+            if text == base.TEXT_START and self.buttons[text].isEnabled():
+                self.look_at_headset()
+                if self.start_refusal is not None:
+                    return  # Nothing is started; the page's next tick says why.
             if text != TEXT_AGAIN:
                 waiting = self.phase == base.PHASE_WATCH and self.watch_started_ns is None
                 super().pressed(text)
@@ -335,8 +363,12 @@ def view(Window, PointerButton, label):
                     self.say(words.TITLE_WATCH, "", words.WATCH)
                     self.fit_texts()
             elif self.buttons[TEXT_AGAIN].isEnabled() and self.final is not None and self.again_name is None:
-                self.again = True
-                self.hide()
+                self.look_again(self.read_headset())  # Now, and the next record with it.
+                if self.again_name is None:
+                    self.again = True
+                    self.hide()
+                else:
+                    self.show_ending()
 
         # ---- the report ----------------------------------------------------------------------------------------------
         def block(self, ended_by):
@@ -396,6 +428,8 @@ def run_app(first, following=None, *, size=None, **options):
             while page.final is None or (page.isVisibleTo(frame) and frame.isVisible() and not page.leave):
                 app.processEvents()
                 time.sleep(base.TICK_MS / 1000 / 5)
+            if page.leave or not frame.isVisible():  # Closed, or told to close, as Start again was pressed: closed.
+                break
             following_config = following() if page.again and following is not None else None
             if following_config is None:
                 break

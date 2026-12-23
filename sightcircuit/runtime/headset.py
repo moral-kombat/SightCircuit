@@ -23,7 +23,7 @@ def processes(root="/"):
     """``{name: "pid-start"}`` for ``PROCESSES``; ``None`` for one that is not there, or there more than once.
 
     The start is the kernel's own (clock ticks since the boot), so a process that ended and came back under the
-    same number is told apart.
+    same number is told apart. One that has ended and still has its entry (a zombie) is not there.
     """
     found = {name: [] for name in PROCESSES}
     names = {program: name for name, program in PROCESSES.items()}
@@ -39,8 +39,9 @@ def processes(root="/"):
             if name is None:
                 continue
             with open(os.path.join(directory, pid, "stat")) as handle:
-                start = handle.read().rpartition(")")[2].split()[19]  # Field 22; the name may hold spaces.
-            found[name].append(f"{int(pid)}-{int(start)}")
+                fields = handle.read().rpartition(")")[2].split()  # From field 3 on; the name may hold spaces.
+            if fields[0] not in ("Z", "X", "x"):  # Field 3 is the state, field 22 the start.
+                found[name].append(f"{int(pid)}-{int(fields[19])}")
         except (OSError, ValueError, IndexError, UnicodeDecodeError):
             continue  # It ended while it was read, or is not ours to read.
     return {name: values[0] if len(values) == 1 else None for name, values in found.items()}

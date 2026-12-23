@@ -770,7 +770,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual((window.body.text(), window.count.text()), (app_words.RUNNING, "15:00"))
         self.press(display_window.TEXT_STOP)
         # "Press Stop ..." goes when it has been pressed: the screen says only that it is stopping, and the clock stands.
-        stopping = ("STOPPING", app_words.STOPPING, "", "", "15:01")
+        stopping = ("STOPPING", app_words.STOPPING, "", app_words.BLANK, "15:01")
         self.assertEqual((worker.stopped, window.title.text(), window.body.text(), window.big.text(), window.hint.text(),
                           window.count.text(), window.big.isVisible()), (1, *stopping, False))
         self.advance(5_000)

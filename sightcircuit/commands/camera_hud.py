@@ -1785,8 +1785,9 @@ class AppRuns:
     report is saved when the run has ended (``after``), beside the first's.
 
     ``again`` says why no further run can follow: no record is left, the headset's readings forbid it
-    (``headset.again_refusal``, against the reading taken before the first run), or the next record would be refused
-    now (``RunScope.check``, which spends nothing).
+    (``headset.again_refusal``, against the reading taken before the first run), the next report's place is taken, or
+    the next record would be refused now (``RunScope.check``, which spends nothing). ``ready`` says why the run that
+    is due may not start now.
     """
 
     def __init__(self, parser, args, raw, flow, prepared, hold):
@@ -1813,7 +1814,7 @@ class AppRuns:
             self.prepared, self.flow, worker_arguments(with_record(self.raw, self.records[self.index]), self.flow),
             hold=self.hold if first else None,
             watch_seconds=display_guide.DEFAULT_WATCH_SECONDS if seconds is None else seconds,
-            read_headset=self.read, after=self.after, again=self.again)
+            read_headset=self.read, after=self.after, again=self.again, ready=self.ready)
 
     def after(self, report):
         """Save and print the ended run's report; whether it was saved. The command's exit code is its runs' highest."""
@@ -1824,11 +1825,24 @@ class AppRuns:
         self.exit_code = max(self.exit_code, code)
         return report["command"]["report_saved_by_operator"] is True
 
-    def again(self, reading):
+    def again(self, reading, whole=True):
+        """Why no further run can follow now, by name, or None. Without ``whole`` only what ``reading`` says, which
+        costs nothing, for a page that looks every few seconds; the record's check hashes every pinned file."""
         if self.index + 1 >= len(self.records):
             return "no_further_approval"
-        return (headset.again_refusal(self.first, reading)
-                or prepare(self.parser, self.run_args(self.index + 1)).make_scope().check())
+        refusal = headset.again_refusal(self.first, reading)
+        if refusal is not None or not whole:
+            return refusal
+        args = self.run_args(self.index + 1)
+        if report_path_refusal(args.report) is not None:
+            return "report_place_taken"
+        return prepare(self.parser, args).make_scope().check()
+
+    def ready(self, reading):
+        """Why the run that is due may not start now, by name, or None. SteamVR restarted since the app opened stops
+        every run; the rest of ``headset.again_refusal`` a further one: before the first the Frame manager reads."""
+        refusal = headset.again_refusal(self.first, reading)
+        return refusal if self.index > 0 or refusal == "steamvr_restarted" else None
 
     def following(self):
         """Start again was pressed: the next run's configuration."""

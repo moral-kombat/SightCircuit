@@ -1542,10 +1542,17 @@ a run that did not end as planned it says what happened instead):
   the run's report was saved;
 - a further record is there and would be accepted now (the same view, step
   and bound as the command's, not expired, not used, the manifest verifying);
+- the next report's place is still free;
 - by the app's own readings, SteamVR's compositor and server are the
-  processes they were before the first run, the headset is not slowing
-  itself down and the charger is not disconnected. For the last two the page
-  looks again every five seconds and the button comes back by itself.
+  processes they were when the app opened, the headset is not slowing
+  itself down and the charger is not disconnected.
+
+The page looks at the readings every five seconds, so the button goes when
+one of them turns bad, and comes back by itself after heat or a missing
+charger; the press looks at everything once more. The last page before Start
+does the same: Start is held, with the reason above it, once SteamVR has
+restarted since the app opened, and for a further run also while one of the
+other readings forbids it.
 
 Each further run's report is saved beside the first's with `-2`, `-3` and so
 on before the extension (`live-window-panel-2.json`); a name already taken is
