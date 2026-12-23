@@ -819,6 +819,13 @@
       "file": "e117.md",
       "kind": "device_report",
       "reconstructed": false
+    },
+    {
+      "id": "E118",
+      "title": "Session 1 camera boxes on Frame, SteamVR's compositor outlived four run ends, the tracking service was killed before run 1, and the headset-off stop was not exercised",
+      "file": "e118.md",
+      "kind": "device_report",
+      "reconstructed": false
     }
   ]
 }
