@@ -699,10 +699,12 @@ class WindowTests(unittest.TestCase):
     def test_the_live_flow_shows_its_plan_with_the_runs_bound_and_asks_nothing(self):
         window = self.to_start(flows.FLOW_LIVE, plan_seconds=600)
         config = self.config(flows.FLOW_LIVE, plan_seconds=600)  # The same values, to read the page's parts from.
-        # The app shows what will happen first, in the larger type, then the notice word for word and the bounds: the
+        # The app shows what will happen first, and brighter, then the notice word for word and the bounds: the
         # same three texts on the same page, both in the area that is read to its end before Start.
-        self.assertEqual((window.plan.text(), window.notice_label.text()),
-                         (" ".join(flows.plan(flows.FLOW_LIVE, 600)), config.notices[1] + "\n\nBounds: " + config.bounds))
+        # The notice stands in two columns, read one after the other: every word of it, in its order.
+        self.assertEqual((window.plan.text(), f"{window.notice_label.text()} {window.notice_more.text()}".split()),
+                         (" ".join(flows.plan(flows.FLOW_LIVE, 600)),
+                          f"{config.notices[1]}\n\nBounds: {config.bounds}".split()))
         self.assertTrue(window.plan.isVisible() and window.notice_area.isAncestorOf(window.plan)
                         and window.notice_area.isAncestorOf(window.notice_label))
         self.assertIn("it ends by itself after 10 minutes.", window.plan.text())
@@ -718,18 +720,17 @@ class WindowTests(unittest.TestCase):
             texts.extend(widget.text() for widget in (window.title, window.body, window.big, window.line, window.hint,
                                                       window.count, window.tagline))
         # Right after Start, until the first camera frame: the display is starting, and nothing is promised.
-        self.assertEqual((window.phase, window.title.text(), window.body.text(), self.offered()),
-                         ("run", "STARTING", "Getting the camera and the display ready", ["Stop"]))
+        self.assertEqual((window.phase, window.title.text(), window.body.text(), window.hint.text(), self.offered()),
+                         ("run", "", "Getting the camera and the display ready", app_words.BLANK, ["Stop"]))
         seen()
         self.advance(3_500)  # No frame yet: the same words, still.
         self.assertEqual((window.title.text(), window.body.text(), window.count.text()),
-                         ("STARTING", app_words.STARTING, ""))
+                         ("", app_words.STARTING, ""))
         worker.on_event(("display", "first_frame", self.now))  # Content-free: the camera is running.
         self.advance(50)
         seen()
         self.assertEqual((window.title.text(), window.count.text(), window.body.text(), window.hint.text()),
-                         ("BOXES ON", "0:00", app_words.RUNNING, "It stops by itself after 10 minutes, or when the "
-                                                                "headset has been off for about ten seconds."))
+                         ("", "0:00", app_words.RUNNING, app_words.BLANK))
         self.assertEqual(self.shown_rows(window), [])
         for _ in range(6):  # Ten minutes pass: Stop stays, and nothing else is ever offered or asked.
             self.advance(100_000, step=1_000)
@@ -748,7 +749,7 @@ class WindowTests(unittest.TestCase):
         self.press(display_window.TEXT_UNCHANGED)
         # The app's own words for its bound; the other flows keep "on its bound".
         self.assertEqual((window.phase, window.title.text(), window.big.text(), self.offered()),
-                         ("result", "DONE", "The boxes stopped by themselves after 10 minutes, as set. The boxes are gone "
+                         ("result", "DONE", "The boxes stopped by themselves after 10 minutes, as set.\nThe boxes are gone "
                                             "from your view.", ["Close"]))
         seen()
         self.assertEqual([text for text in texts if "question" in text.lower()], [])
@@ -770,7 +771,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual((window.body.text(), window.count.text()), (app_words.RUNNING, "15:00"))
         self.press(display_window.TEXT_STOP)
         # "Press Stop ..." goes when it has been pressed: the screen says only that it is stopping, and the clock stands.
-        stopping = ("STOPPING", app_words.STOPPING, "", app_words.BLANK, "15:01")
+        stopping = ("", app_words.STOPPING, "", app_words.BLANK, "15:01")
         self.assertEqual((worker.stopped, window.title.text(), window.body.text(), window.big.text(), window.hint.text(),
                           window.count.text(), window.big.isVisible()), (1, *stopping, False))
         self.advance(5_000)
@@ -781,7 +782,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual((window.phase, window.watch_started_after), ("watch", "run_end"))
         self.advance(11_000)
         self.press(display_window.TEXT_UNCHANGED)
-        self.assertEqual(window.big.text(), "You stopped the boxes after 15 minutes and 1 second. The boxes are gone from "
+        self.assertEqual(window.big.text(), "You stopped the boxes after 15 minutes and 1 second.\nThe boxes are gone from "
                                             "your view.")
         self.assertEqual(phases, ["notice", "run", "watch", "result"])
         self.assertEqual(window.final["window"]["ended_by"], "stop_button")
@@ -794,7 +795,7 @@ class WindowTests(unittest.TestCase):
         worker.on_event(("display", "first_frame", self.now))
         self.advance(50)
         self.assertEqual((window.title.text(), window.body.text(), window.big.text(), window.count.text()),
-                         ("STOPPING", app_words.STOPPING, "", ""))
+                         ("", app_words.STOPPING, "", ""))
         window, worker = self.started(flows.FLOW_L_D4)
         self.press(display_window.TEXT_STOP)
         worker.on_event(("display", "first_frame", self.now))
@@ -820,7 +821,7 @@ class WindowTests(unittest.TestCase):
                 self.advance(11_000)
                 self.press(display_window.TEXT_UNCHANGED)
                 self.assertEqual(window.big.text(), "The boxes stopped after 30 seconds: the headset came off or the "
-                                                    "camera stopped. The boxes are gone from your view.")
+                                                    "camera stopped.\nThe boxes are gone from your view.")
                 self.assertEqual(phases, ["notice", "run", "watch", "result"])
         self.assertEqual(display_window.TEXT_AFTER_PRESENCE_END,
                          "The camera stopped or the headset came off. If the headset is off, put it back on. Then "
@@ -841,7 +842,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual((window.phase, self.offered(), self.shown_rows(window), window.place),
                          ("run", ["Stop"], [], None))
         self.assertEqual((window.title.text(), window.body.text(), window.big.text(), window.answers.places),
-                         ("BOXES ON", app_words.RUNNING, "", []))
+                         ("", app_words.RUNNING, "", []))
         worker.on_event(("report", run_report("completed", "max_seconds")))
         self.advance(50)
         self.assertEqual((window.phase, window.watch_started_after), ("watch", "run_end"))
@@ -849,6 +850,29 @@ class WindowTests(unittest.TestCase):
         self.advance(11_000)
         self.press(display_window.TEXT_UNCHANGED)
         self.assertEqual(window.final["window"]["cues_shown"], [])
+
+    def test_the_windows_of_the_other_flows_keep_their_own_plain_look(self):
+        for flow in flows.FLOWS:
+            if flow == flows.FLOW_LIVE:  # The app's own (``tests/test_app_look.py``).
+                continue
+            with self.subTest(flow=flow):
+                window = self.window(flow, size=(1280, 800))
+                self.assertEqual(window.styleSheet(), (
+                    "QWidget { background: #10151b; color: #f4f6f8; font-size: 26px; }"
+                    "QLabel#title { font-size: 36px; font-weight: bold; }"
+                    "QLabel#big { font-size: 36px; font-weight: bold; color: #ffd23f; }"
+                    "QLabel#count { font-size: 78px; font-weight: bold; color: #ffd23f; }"
+                    "QLabel#small { font-size: 20px; }"
+                    "QPushButton { font-size: 28px; font-weight: bold; border-radius: 13px; padding: 8px 13px; "
+                    "background: #2c3e50; }"
+                    "QPushButton:checked { background: #ffd23f; color: #10151b; }"
+                    "QPushButton:disabled { color: #5b6b7c; }"))
+                parts = [window.layout().itemAt(index).widget() for index in range(window.layout().count())]
+                self.assertEqual([part for part in parts if part is not None],
+                                 [window.title, window.notice_area, window.body, window.big, window.count, window.questions,
+                                  window.line])
+                self.assertEqual({type(button).__name__ for button in window.buttons.values()}, {"PointerButton"})
+                window.hide()
 
     def test_every_widget_of_the_window_is_owned_by_its_parent_and_not_by_python_as_well(self):
         """A widget with a Qt parent that Python also owns can be destroyed twice at the interpreter's exit. The
