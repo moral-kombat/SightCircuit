@@ -291,8 +291,7 @@ Every run that shows camera-derived boxes or names in the headset holds the
 class the run without display uses, on the watcher the checkpoint manifest
 pins. The watch is asked to outlast the run by 20 s, within the watcher's
 own bound of 1820 s (120 s until work-order item L32: step LIVE's 1800 s and
-that margin; a watcher built before then refuses a longer watch, the watch
-is not armed and the run launches nothing). `CameraHudStage(watch=...)` takes one (anything else is
+that margin; a watcher built before then refuses a longer watch). By window the pinned watcher is checked before the window opens, as the helper is: its file digest against the manifest's pin, then its `--describe`, whose `seconds_range` must reach the run's watch; a watcher built earlier is refused there as a usage error (`presence_watcher_range_too_short`), nothing shown and the record unspent. At the terminal there is no such check: the watch is armed after the record's check, so a run whose watch that watcher cannot hold ends `presence_watch_not_armed` with nothing launched and its record spent. `CameraHudStage(watch=...)` takes one (anything else is
 `camera_hud_presence_watch_invalid`), and `presence_watch` is true exactly
 when the stage holds one. The run's stop event is the watch's own; a caller
 that passes another is refused (`camera_hud_presence_stop_mismatch`),
@@ -378,7 +377,7 @@ operator commands are unchanged.
 
 | Field | Bound to |
 | --- | --- |
-| `step` | `L-D3`, `L-D4`, `L-D5` or `B4` (the panel's alignment targets) |
+| `step` | `L-D2` (the canary's picture), `L-D3`, `L-D4`, `L-D5`, `B4` (the panel's alignment targets) or `LIVE` (camera boxes until Stop, work-order item L32) |
 | `source` | `synthetic` for L-D3 and B4 (the camera is never opened), `arcturus_camera_left` for L-D4, L-D5 and LIVE; the step fixes it |
 | `runner` | `camera_hud`, the only runner a record may name. The caller declares its own name, so this field keeps a record written for another runner from being accepted by a caller that names itself truthfully; it cannot identify the calling program |
 | `hud_config_id`, `hud_config_sha256` | the layout the run may show: the id of one of the contract's fixed layouts (`fixed-edge-hud-v1`, `head-fixed-box-panel-v1`) and the digest of that layout's fields as this checkout computes it. The run's own layout must be the same, by id and by digest |
@@ -683,7 +682,7 @@ no key was removed or changed its meaning.
 | `deadlines` | the cap, the longest deadline after its observation, `within_cap` |
 | `end` | `run_start_ns` (the bridge was ready), `ended_ns` (the watcher saw `stop`), `hide_written_ns` and `bridge_hide_returned_ns` for the final hide with each one's milliseconds after the end, `tile_already_down`, `bridge_ended_first` |
 | `timings` | below |
-| `frame_expired` | the count, the first 32 events with the bridge's fields plus `noticed_after_deadline_ms` and, in real output, `hide_returned_after_deadline_ms`, and the maxima over all events |
+| `frame_expired` | the count, the first 32 events with the bridge's fields plus `noticed_after_deadline_ms` and, in real output, `hide_returned_after_deadline_ms`, and both maxima (`max_noticed_after_deadline_ms`, `max_hide_returned_after_deadline_ms`) taken over every `frame_expired` line of the run, however many (kept as running values since work-order item L32; before, over the first 1,024 lines only, which a 30-minute run exceeds) |
 | `labels` | the run's start and end, `spells_dropped`, and per label: `display_seconds`, `longest_gap_seconds`, `spells` and `intervals` (`start_ms`, `end_ms` from the run's start) |
 | `pipeline` | frame counts, stale skips, the stage timings and the sink cleanup flags |
 | `source` | the source's report: status, counts, the helper's digest, the supervision block, the `ready` and `end` records as the source carries them, and `exposure_minus_acquire_ms` as a timing |
@@ -781,24 +780,28 @@ enforces:
   objects of at most 48 identifier keys; lists of at most 8 integers,
   booleans, identifiers or nulls (never floats) or of at most 256 objects;
   at most eight levels;
-- the whole report, JSON-encoded, is at most 49,152 bytes (40,960 until
-  work-order item L32). A plain run's
-  report is 9 to 11 kB; the cap leaves room for 256 intervals (about 45 bytes
-  each), 32 expiry events (about 400 bytes each) and a row for every name a
-  long run shows (about 120 bytes each). Nothing in the report grows with the
-  run's length beyond those budgets and the width of its counters: a
-  simulated 30-minute run with twenty names and every budget full is 42.7 kB
-  (`tests/test_camera_hud_long_run.py`). A run that names so many classes
-  that the report would still pass the cap (about 80 rows beside every full
-  budget) gives up its stored intervals, all of them, and counts them in
-  `spells_dropped`: the report is still the run's own, with every name's row
-  and exact totals, where before item L32 a report over the cap was replaced
-  by an error.
+- the whole report, JSON-encoded, is at most 65,536 bytes (40,960 until
+  work-order item L32). The cap is sized from the report's parts as measured
+  on real runs with the bridge: about 13.2 kB of counts and metadata (the
+  bridge's native report, the source's export block, the pipeline and boxes
+  blocks among them), 32 expiry events of up to 700 bytes, 256 intervals of
+  up to 52 bytes, and a row for every name shown, up to 135 bytes each (80
+  names, a detector's whole class list): about 60 kB together. Nothing else
+  in the report grows with the run's length. With twenty names a full
+  report of a real 30-minute run was measured at about 49 kB in review; the
+  cloud check's report with a real run's blocks is 47.5 kB, and its report
+  with the scripted bridge alone, which lacks those blocks, 42.7 kB
+  (`tests/test_camera_hud_long_run.py`). A report that would still pass the
+  cap gives up stored intervals, as few as make it fit: the latest first,
+  every other label's before any of the target's, each counted in
+  `spells_dropped` or `target_spells_dropped`. It is still the run's own
+  report, with every name's row and exact totals; before item L32 a report
+  over the cap was replaced by an error.
 
 So bytes, buffers, arrays, tuples, prose, paths and wide integers are refused
 wherever they sit, and no arrangement of fields can carry a tile (163,840
 bytes), a panel update (1,048,576 bytes) or a camera frame: the total is
-under a third of a tile and a twentieth of a panel update.
+two fifths of a tile and a sixteenth of a panel update.
 
 It does not, and cannot, check that a number or an identifier-shaped string
 means what its key says. A few kilobytes of data spelled as numbers inside
@@ -997,9 +1000,9 @@ no camera data)." The scope's ledger entry
 holds `run_id`, `step`, `consumed_utc` and `process_id`.
 
 **`--window`** (work-order item L20) is not a mode but a front end
-of five flows: `--synthetic-boxes`, `--synthetic-picture` and
+of six flows: `--synthetic-boxes`, `--synthetic-picture` and
 `--synthetic-targets` (the last two with their camera run, part 2, below),
-and `--camera --step L-D4` or `L-D5` on the box panel (`display_guide.flow_for`; any other is refused by name,
+and `--camera --step L-D4`, `L-D5` or `LIVE` on the box panel (`display_guide.flow_for`; any other is refused by name,
 `window_flow_unsupported`, before anything is asked). `main` checks the
 arguments with `prepare`, the function the terminal path uses, then opens
 the window (`sightcircuit/hud/display_window.py`, PySide6) instead of
@@ -1118,9 +1121,17 @@ it has no timeline, so the worker is given no cue, the window shows no place
 and no question, and the pages after the run are the watch and the result.
 The last notice page's three plan sentences name the run's own bound, from
 the seconds the run was prepared with ("it ends by itself after 10
-minutes"; `display_guide.plan`, `limit_words`). The run ends at Stop
-(`cancelled`, `stop_button`), on a presence end (`presence_ended`) or on its
-bound (`completed`); `--cue`, `--key-marks`, `--mark-labels` and
+minutes"; `display_guide.plan`, `limit_words`). Its screens use its own
+words where the other flows' would be wrong for it (`display_guide.RUN_HEADING`,
+`WAITING_TEXT`, `BOUND_END_TEXT`): the heading "Live boxes", "Starting the
+display. Please wait" until the first frame (it has no questions to
+promise), and "The run ended by itself at its limit." for an end on the
+bound; a cue that reaches a window whose flow has no timeline is ignored.
+The run ends at Stop
+(`cancelled`, `stop_button`, and exit code 1 as after Stop in every flow:
+Stop is this step's planned end, and that code is not a failure), on a
+presence end (`presence_ended`, exit 0) or on its bound (`completed`, exit
+0); `--cue`, `--key-marks`, `--mark-labels` and
 `--target-label` are refused with `--step LIVE`, by window and at the
 terminal, so its report has no verdict (`target` is null) and no mark.
 
@@ -1340,6 +1351,21 @@ after the one offline `--describe` of the pinned helper. The terminal's `--camer
 check: its record is checked and spent first (#145), and a stale helper
 there still spends it.
 
+For a camera run's window (L-D4, L-D5, LIVE) the pinned presence watcher is
+checked next, in the same way and with the same consequences
+(`pinned_watcher_preflight`, since the review of work-order item L32): its
+file digest against the manifest's pin (`presence_watcher_digest_mismatch`,
+the file never executed), then its `--describe`, which makes no SteamVR or
+SDK call, whose `seconds_range` must reach the watch the run will ask for,
+the run's seconds and 20 (`presence_watcher_range_too_short`). A watcher
+built before its range was raised takes 120 s at most, so a LIVE window for
+more than 100 s is refused there with its record unspent; L-D4, L-D5 and a
+LIVE run of up to 100 s pass with either watcher. The camera half of a
+paired flow asks for 50 s at most and is left to its launch-time checks. At
+the terminal an old watcher is found only when the watch is armed, after the
+record's check: the run ends `presence_watch_not_armed` with nothing
+launched and its record spent.
+
 **The target label's intervals.** With `--target-label` the stage keeps that
 label's display intervals in a budget of their own (128) and every other
 label shares the rest (128), so other labels flickering cannot drop one of
@@ -1357,7 +1383,7 @@ never stands in for one.
 
 The `--camera` report is the stage's report plus `command`, `scope_record`,
 `marks`, `timebase` and `target`, checked by `check_report` with the
-command's field table and a size limit of 69,632 bytes (the stage's 49,152
+command's field table and a size limit of 86,016 bytes (the stage's 65,536
 plus 20,480 for those blocks; still well under one tile). `target` is
 `named_in_window` for `--target-label` with row G10's numbers (60 s, 90%,
 2 s). A report that does not fit its schema, the stage's or the driver's own
@@ -1438,9 +1464,21 @@ cap on stored records overflowing, through the real stage's annotator, sink,
 ledger and report and the client's own line handling, with the bridge
 scripted in the client's place on a simulated clock: the report is valid,
 under the size cap, and each name's displayed time, spells and longest gap
-equal what the script put up (`tests/test_camera_hud_long_run.py`). That
-last check is of the bookkeeping, not of a bridge, a helper or a headset
-over 30 minutes: no LIVE run has been made on a Frame.
+equal what the script put up (`tests/test_camera_hud_long_run.py`). The
+scripted bridge reports an expiry for a tile left up and for a tile taken
+down that no frame followed, refuses some frames, and takes one late expiry
+down much later than the rest, past the first 1,024 the client stores: the
+report's two expiry maxima are that one's. The same module measures the
+report's size on a report with a real run's source, pipeline and bridge
+blocks, the box panel's block, twenty 20-character names and a 16-digit
+clock (47.5 kB, its 256 intervals listed), and tests the size fallback with
+the cap lowered: only as many intervals as needed are given up, the latest
+first and the target's last. The watcher's pre-window check, with a stand-in
+watcher of range 1 to 120, is in `tests/test_paired_window.py`, and the
+scope's deadline rule at the check and at the grant in
+`tests/test_scope_record.py`. In review, real-time LIVE runs of 10 and 30
+minutes were made on the stand-ins. None of this is a bridge, a helper or a
+headset over 30 minutes on a Frame: no LIVE run has been made there.
 
 The validation ledger of the mirror route (`ValidationLedger`) is not reused
 for the deadline check: it requires a mapping candidate and a capture

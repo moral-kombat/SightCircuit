@@ -111,6 +111,14 @@ def main(argv=None):
         print(f"Scope record not written: scope_step_layout_mismatch: {args.step} is never shown on "
               f"{HUD_CONFIG.layout_id}", file=sys.stderr)
         return 1
+    # A record must be valid for longer than the run it bounds: the whole run has to end before the deadline, so a
+    # record valid for 30 minutes could never serve a run of 1800 s (item L32's review).
+    longest = scope.STEPS[args.step][1] if args.max_seconds is None else args.max_seconds
+    if type(args.valid_minutes) is int and type(longest) is int and args.valid_minutes * 60 <= longest:
+        print(f"Scope record not written: scope_validity_not_longer_than_run: a record valid for {args.valid_minutes} "
+              f"minutes cannot serve a run of {longest} seconds; give more --valid-minutes or a lower --max-seconds",
+              file=sys.stderr)
+        return 1
     try:
         record = scope.write_record(args.out, step=args.step, approval=args.approval,
                                     checkpoint_manifest=args.checkpoint_manifest, valid_minutes=args.valid_minutes,

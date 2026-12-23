@@ -706,9 +706,19 @@ class WindowTests(unittest.TestCase):
 
     def test_a_live_run_that_ends_at_its_limit_goes_to_the_watch_with_no_cue_and_no_question_page(self):
         window, worker, phases = self.live()
-        self.assertEqual((window.phase, window.title.text(), self.offered()), ("run", "Step LIVE", ["Stop"]))
+        texts = []  # Every text a LIVE screen shows, from Start to the result: none may speak of a question.
+
+        def seen():
+            texts.extend(widget.text() for widget in (window.title, window.body, window.big, window.line))
+        # Right after Start, until the first camera frame: the display is starting, and nothing is promised.
+        self.assertEqual((window.phase, window.title.text(), window.body.text(), self.offered()),
+                         ("run", "Live boxes", "Starting the display. Please wait", ["Stop"]))
+        seen()
+        self.advance(3_500)  # No frame yet: the same words, still.
+        self.assertEqual(window.body.text(), flows.WAITING_TEXT[flows.FLOW_LIVE])
         worker.on_event(("display", "first_frame", self.now))  # Content-free: the camera is running.
         self.advance(50)
+        seen()
         self.assertEqual((window.body.text(), window.big.text()),
                          (display_window.TEXT_RUNNING, flows.RUN_TEXT[flows.FLOW_LIVE]))
         self.assertEqual(self.shown_rows(window), [])
@@ -717,16 +727,26 @@ class WindowTests(unittest.TestCase):
             self.assertEqual((window.phase, self.offered(), self.shown_rows(window), window.place),
                              ("run", ["Stop"], [], None))
             self.assertTrue(window.buttons[display_window.TEXT_STOP].isEnabled())
+            seen()
         self.assertEqual(worker.stopped, 0)  # Inside the run's own bound and margin the window stops nothing.
         worker.on_event(("report", run_report("completed", "max_seconds")))
         self.advance(50)
         self.assertEqual((window.phase, window.watch_started_after, window.title.text()),
                          ("watch", "run_end", display_window.WATCH_QUESTION))
         self.assertEqual(self.offered(), ["Something changed", "Taking the headset off"])
+        seen()
         self.advance(11_000)
         self.press(display_window.TEXT_UNCHANGED)
+        # LIVE's own words for its bound, the plan sentence's "limit"; the other flows keep "on its bound".
         self.assertEqual((window.phase, window.body.text(), self.offered()),
-                         ("result", "The run ended on its bound. The display was taken down.", ["Close"]))
+                         ("result", "The run ended by itself at its limit. The display was taken down.", ["Close"]))
+        seen()
+        self.assertEqual([text for text in texts if "question" in text.lower()], [])
+        self.assertEqual(display_window.result_text(run_report("completed", "max_seconds")),
+                         "The run ended on its bound. The display was taken down.")
+        self.assertEqual((flows.RUN_HEADING, flows.WAITING_TEXT, flows.BOUND_END_TEXT),
+                         ({"camera_live": "Live boxes"}, {"camera_live": "Starting the display. Please wait"},
+                          {"camera_live": "The run ended by itself at its limit."}))
         self.assertEqual(phases, ["notice", "run", "watch", "result"])  # Never a question page, never a panel page.
         block = window.final["window"]
         self.assertEqual((block["flow"], block["step"], block["ended_by"], block["confirmation"]),
@@ -740,8 +760,13 @@ class WindowTests(unittest.TestCase):
         window, worker, phases = self.live(seconds=1800)
         worker.on_event(("display", "first_frame", self.now))
         self.advance(900_000, step=1_000)  # Fifteen minutes in.
+        self.assertEqual(window.big.text(), flows.RUN_TEXT[flows.FLOW_LIVE])
         self.press(display_window.TEXT_STOP)
-        self.assertEqual((worker.stopped, window.body.text()), (1, display_window.TEXT_STOPPING))
+        # "Press Stop ... to end the run" goes when it has been pressed: the screen says only that it is stopping.
+        self.assertEqual((worker.stopped, window.body.text(), window.big.text(), window.big.isVisible()),
+                         (1, display_window.TEXT_STOPPING, "", False))
+        self.advance(5_000)
+        self.assertEqual((window.body.text(), window.big.text()), (display_window.TEXT_STOPPING, ""))
         worker.on_event(("report", run_report("cancelled", "stop_button")))
         self.advance(50)
         self.assertEqual((window.phase, window.watch_started_after), ("watch", "run_end"))
@@ -755,6 +780,15 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.offered(), ["Stop"])
         self.press(display_window.TEXT_STOP)
         self.assertEqual(worker.stopped, 1)
+        # A first frame announced after Stop does not turn "Stopping" back into "The run is on.", in any flow.
+        worker.on_event(("display", "first_frame", self.now))
+        self.advance(50)
+        self.assertEqual((window.body.text(), window.big.text()), (display_window.TEXT_STOPPING, ""))
+        window, worker = self.started(flows.FLOW_L_D4)
+        self.press(display_window.TEXT_STOP)
+        worker.on_event(("display", "first_frame", self.now))
+        self.advance(50)
+        self.assertEqual(window.body.text(), display_window.TEXT_STOPPING)
 
     def test_a_live_run_ended_by_a_camera_gap_or_by_the_headset_coming_off_says_what_is_true_of_both(self):
         for reason in ("headset_removed", "standby"):  # The helper's end when frames stopped; SteamVR's signal.
@@ -784,8 +818,8 @@ class WindowTests(unittest.TestCase):
             self.assertNotIn("asked you", text)
 
     def test_a_cue_that_reaches_a_live_window_asks_nothing(self):
-        # The LIVE run is given no cue (the command refuses one); should a worker announce one all the same, no
-        # question appears and nothing fails.
+        # The LIVE run is given no cue (the command refuses one); should a worker announce one all the same, the
+        # window ignores it: it is not shown, not recorded, and a "remove" among them does not make the watch wait.
         window, worker, phases = self.live()
         worker.on_event(("display", "first_frame", self.now))
         worker.on_event(("cue", "centre", self.now))
@@ -793,26 +827,33 @@ class WindowTests(unittest.TestCase):
         self.advance(3_000)
         self.assertEqual((window.phase, self.offered(), self.shown_rows(window), window.place),
                          ("run", ["Stop"], [], None))
+        self.assertEqual((window.big.text(), window.answers.places), (flows.RUN_TEXT[flows.FLOW_LIVE], []))
         worker.on_event(("report", run_report("completed", "max_seconds")))
         self.advance(50)
-        self.assertEqual(window.phase, "watch")
+        self.assertEqual((window.phase, window.watch_started_after), ("watch", "run_end"))
         self.assertNotIn("questions", phases)
+        self.advance(11_000)
+        self.press(display_window.TEXT_UNCHANGED)
+        self.assertEqual(window.final["window"]["cues_shown"], [])
 
     def test_every_widget_of_the_window_is_owned_by_its_parent_and_not_by_python_as_well(self):
         """A widget with a Qt parent that Python also owns can be destroyed twice at the interpreter's exit. The
         bottom buttons were such widgets (added to their row before the row had a window); with the LIVE flow, the
-        first without an answer row, that ended the process with a segmentation fault after its tests had passed."""
+        first without an answer row, that ended the process with a segmentation fault after its tests had passed.
+
+        Shiboken is asked before anything else is asked of the widgets: ``findChildren()`` and ``parent()`` hand the
+        widgets they return to their Qt parent themselves (PySide6 6.12), and a check made after either always
+        passes. As written here it fails for every flow with the row added to the window's layout last."""
         import shiboken6
-        from PySide6 import QtCore
         for flow in flows.FLOWS:
             window = self.window(flow)
-            children = window.findChildren(QtCore.QObject)
             with self.subTest(flow=flow):
-                self.assertGreaterEqual(len(children), len(window.buttons) + len(window.answer_buttons))
-                self.assertEqual([type(child).__name__ for child in children if shiboken6.ownedByPython(child)], [])
-                for widget in (*window.buttons.values(), *window.answer_buttons.values()):
-                    self.assertFalse(shiboken6.ownedByPython(widget))
-                    self.assertIsNotNone(widget.parent())
+                # Before findChildren() or parent(): both hand the widgets they return to their Qt parent.
+                owned = [text for text, widget in window.buttons.items() if shiboken6.ownedByPython(widget)]
+                owned += [f"{question}:{answer}" for (question, answer), widget in window.answer_buttons.items()
+                          if shiboken6.ownedByPython(widget)]
+                self.assertEqual(owned, [])
+                self.assertEqual(len(window.buttons), 15)
             window.hide()
         with self.assertRaisesRegex(ValueError, "window_run_seconds_invalid"):  # Refused before any page exists.
             display_window.create_window(self.config(flows.FLOW_LIVE, plan_seconds=None), worker_factory=FakeWorker)
@@ -1135,11 +1176,15 @@ class WindowTests(unittest.TestCase):
                             go.click()
                             self.app.processEvents()
                         worker = FakeWorker.made[-1]
+                        check_page(window, size, "starting")
                         worker.on_event(("display", "first_presented", self.now))
-                        worker.on_event(("cue", "centre", self.now))
+                        if flow in flows.TIMELINES:  # Only a flow with a timeline is given cues.
+                            worker.on_event(("cue", "centre", self.now))
                         self.advance(11_000)
                         check_page(window, size, "run")
-                        worker.on_event(("report", run_report(cleanup_ok=False)))
+                        # LIVE's pass ends as its runs often will, on a presence end: the longer watch text is shown.
+                        ended = ("presence_ended", "standby") if flow == flows.FLOW_LIVE else ("completed", "schedule")
+                        worker.on_event(("report", run_report(*ended, cleanup_ok=False)))
                         self.advance(50)
                         check_page(window, size, "panel")
                         self.press(display_window.TEXT_PANEL_GONE)
@@ -1147,6 +1192,10 @@ class WindowTests(unittest.TestCase):
                             check_page(window, size, "questions")
                             self.press(display_window.TEXT_NEXT)
                         check_page(window, size, "watch")
+                        if window.watch_started_ns is None:  # After a presence end the count waits for the headset.
+                            self.assertEqual(window.body.text(), display_window.TEXT_AFTER_PRESENCE_END)
+                            self.press(display_window.TEXT_HEADSET_ON)
+                            check_page(window, size, "watch counting")
                         self.advance(11_000)
                         self.press(display_window.TEXT_CHANGED)
                         check_page(window, size, "confirm")
@@ -1340,7 +1389,8 @@ class PlanSentenceTests(unittest.TestCase):
                 self.assertIsNone(self.TAKEN.search(text))
                 self.assertNotIn("{", text)
         first, second, third = flows.plan(flows.FLOW_LIVE, 600)
-        self.assertIn("draws a box with a name around the things the camera sees", first)
+        # No more than the approved display notice says ("a box with a name around each detected object").
+        self.assertEqual(first, "Look around. The headset draws a box with a name around each object it detects.")
         self.assertIn("until you press Stop or take the headset off", second)
         self.assertIn("look around", third)
         self.assertIn("whether the view through the headset stayed the same", third)

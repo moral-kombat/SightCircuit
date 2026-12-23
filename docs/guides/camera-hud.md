@@ -53,7 +53,7 @@ configuration value or typed answer opens a gate or creates a record.
 
 | Mode | What it does | Record needed |
 | --- | --- | --- |
-| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher and each ended on its own progress; the strip once more, ended by the helper's own bound as a device run ends; a run that the watch ends; then the synthetic rows, the synthetic boxes, the alignment targets and the canary's picture on the validation bridge with one stop each (the picture's part needs the seed images: `scripts/evaluate_detectors.py --fetch`); then the [headset window](#the-headset-window-item-l20-part-1)'s five flows offscreen, each display worker on the validation bridge and the two paired flows' camera runs on the fake helper with the watcher's stand-in (validation report schema 9). Nothing is displayed and no camera exists. This is what CI runs | none |
+| `--validate` | The helper's fake backend, a scripted detector and the validation bridge, for the strip and for the box panel through a region, each with a presence watch armed on a stand-in for the watcher and each ended on its own progress; the strip once more, ended by the helper's own bound as a device run ends; a run that the watch ends; then the synthetic rows, the synthetic boxes, the alignment targets and the canary's picture on the validation bridge with one stop each (the picture's part needs the seed images: `scripts/evaluate_detectors.py --fetch`); then the [headset window](#the-headset-window-item-l20-part-1)'s six flows offscreen, each display worker on the validation bridge and the two paired flows' camera runs on the fake helper with the watcher's stand-in (validation report schema 10). Nothing is displayed and no camera exists. This is what CI runs | none |
 | `--synthetic-rows` | Step L-D3: one row, `count NNNN`, five times a second on the bridge's `--fixed-hud` mode, with scheduled stops in which no frame and no hide request is sent (the client's keepalive writes one show request per stop, which the bridge answers `no_image`) so that the bridge's own expiry is observed. The camera is never opened and no detector is loaded | source `synthetic`, step L-D3 |
 | `--synthetic-boxes` | Step L-D3 on the box panel: five named boxes (the orientation scene) five times a second, with the same scheduled stops. The camera is never opened, no detector is loaded and no presence watch is held | source `synthetic`, step L-D3, naming the panel |
 | `--synthetic-targets` | Step B4 on the box panel: one plain target at a time (centre, left, right, up, down) five times a second, a stop after each whole cycle; at least one stop. This command opens no camera, loads no detector and holds no presence watch; by window ([part 2](#the-headset-window-part-2-a-camera-run-beside-the-display)) a camera run without display runs beside it | source `synthetic`, step B4, naming the panel |
@@ -121,7 +121,7 @@ All of this is preparation. None of it opens the camera or shows anything.
    name until it is (`contract_digest_mismatch`, before its export is
    launched; a helper built before work-order item L25 is version 2 or 1 and
    is refused as `unsupported_version`). A headset window with a camera half
-   or a camera run (the canary, the alignment targets, L-D4 and L-D5 by
+   or a camera run (the canary, the alignment targets, L-D4, L-D5 and LIVE by
    window) whose record would be granted asks the pinned helper's
    `--describe` once before it opens and refuses such a helper by name there
    (`contract_digest_mismatch`, nothing shown, the record unspent); with a
@@ -1405,7 +1405,10 @@ passthrough watch afterwards. What differs:
   by itself at its bound if nothing ended it earlier. The record's validity
   (`--valid-minutes`) must cover the whole run: a run that would pass the
   record's deadline is refused before anything is launched
-  (`scope_run_would_pass_deadline`).
+  (`scope_run_would_pass_deadline`), and the staging tool refuses to write
+  a record that is not valid for longer than its own bound
+  (`scope_validity_not_longer_than_run`: 30 valid minutes cannot serve
+  1800 s).
 - **Nothing is asked.** There is no timeline: the window shows no cue, no
   place and no question, during the run or after it, and the command
   refuses `--cue`, `--key-marks`, `--mark-labels` and `--target-label` with
@@ -1415,13 +1418,23 @@ passthrough watch afterwards. What differs:
   presence watch, or the helper's own end when camera frames stop coming),
   or its bound (`completed`). After a presence end the window waits for
   "Headset back on" before the watch counts, and says "The camera stopped or
-  the headset came off", which is true of both causes.
+  the headset came off", which is true of both causes. **Stop is this
+  step's planned end, and the command still exits 1 after it**, as after
+  Stop in every flow: the report says `cancelled` with reason `stop_button`,
+  and that is not a failure of the run. The exit code is 0 after a presence
+  end or the limit, with the cleanup confirmed.
+- **What the screen says.** The run screen is headed "Live boxes". It says
+  "Starting the display. Please wait" until the first camera frame, then
+  "The run is on." and "Look around. Press Stop or take the headset off when
+  you want to end the run."; after Stop, "Stopping. Please wait". A run that
+  reached its bound ends with "The run ended by itself at its limit."
+
 
 The helper and the presence watcher must have been rebuilt on the Frame
 from this checkout first (camera export v4, and the watcher's bound of
 1820 s), and a new checkpoint manifest written; a helper built earlier is
 refused by name before the window opens, and a watcher built earlier cannot
-arm the watch of a run longer than 100 s, which then launches nothing.
+arm the watch of a run longer than 100 s. By window the pinned watcher is checked before the window opens, as the helper is: its file digest against the manifest's pin, then its `--describe`, whose `seconds_range` must reach the run's watch; a watcher built earlier is refused there as a usage error (`presence_watcher_range_too_short`), nothing shown and the record unspent. At the terminal there is no such check: the watch is armed after the record's check, so a run whose watch that watcher cannot hold ends `presence_watch_not_armed` with nothing launched and its record spent.
 
 Staged by the Frame manager after the owner's approval, with the same view
 as L-D4 (B4's solve), here for a run of at most ten minutes:
@@ -1467,12 +1480,16 @@ and stays under the same size cap however long the run. Each name's row
 (`labels.rows`) gives its displayed time, its number of spells and its
 longest gap over the whole run; the `intervals` under it are the first ones
 only, 256 over all names, and `labels.spells_dropped` counts the rest (a
-run that names very many classes lists none, to keep the report under its
-cap, and counts them all). The
+report that would still pass its size cap lists fewer, giving up the latest
+first, and counts them). The
 bridge's answers and the visibility requests are counted in full, and the
 figures drawn from stored records say how many they cover
-(`frame_expired.recorded` and `dropped`; `bridge.visibility_latency`'s
-`records_kept` and `records_dropped`); the timings are exact up to 4,096
+(`frame_expired.recorded` and `dropped` for the events listed;
+`bridge.visibility_latency`'s `records_kept` and `records_dropped`). How
+late the latest expired tile was noticed and taken down
+(`frame_expired.max_noticed_after_deadline_ms` and
+`max_hide_returned_after_deadline_ms`) is taken over every expiry of the
+run, not only the stored ones. The timings are exact up to 4,096
 frames and a uniform sample of the run beyond
 ([reference](../reference/camera-hud.md#what-was-on-display)).
 

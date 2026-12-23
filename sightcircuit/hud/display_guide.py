@@ -180,7 +180,7 @@ PLANS = {
                 "Press Stop at any passthrough change, any green input, or if you want to stop."),
     # Step LIVE (item L32). ``{limit}`` is the run's own bound in words (``plan``, ``limit_words``): the record's
     # seconds, never a fixed figure, so one text serves a run of 100 seconds, 10 minutes and 30 minutes.
-    FLOW_LIVE: ("Look around. The headset draws a box with a name around the things the camera sees.",
+    FLOW_LIVE: ("Look around. The headset draws a box with a name around each object it detects.",
                 "The run goes on until you press Stop or take the headset off, and it ends by itself after {limit}. "
                 "Press Stop straight away at any passthrough change or any green input.",
                 "After the run, look around for a short time, counted down on the screen, and say whether the view "
@@ -206,6 +206,12 @@ STEP_OF = {FLOW_BOXES: "L-D3", FLOW_L_D4: "L-D4", FLOW_L_D5: "L-D5", FLOW_LIVE: 
 PLACE_FLOWS = tuple(TIMELINES)
 # What the run screen says, once the display is up, for a flow that has no cue to show.
 RUN_TEXT = {FLOW_LIVE: "Look around. Press Stop or take the headset off when you want to end the run."}
+# Step LIVE's own words where the other flows' would be wrong or a developer's (review of item L32). It asks nothing,
+# so its run screen does not promise questions while the display starts; its heading is what the wearer sees, not
+# the step's name; and its bound is "its limit", as its plan sentence calls it. Every other flow keeps its texts.
+RUN_HEADING = {FLOW_LIVE: "Live boxes"}
+WAITING_TEXT = {FLOW_LIVE: "Starting the display. Please wait"}
+BOUND_END_TEXT = {FLOW_LIVE: "The run ended by itself at its limit."}
 # The steps' bounds the timelines are laid for: L-D4's 40 s (scope.STEPS since 2026-11-29) and L-D5's 100 s, the
 # owner's decision of the same day, which waits for the helper's export contract (its runs end at 90 s).
 STEP_SECONDS = {FLOW_L_D4: 40, FLOW_L_D5: 100}

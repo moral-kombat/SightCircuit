@@ -152,6 +152,47 @@ def watch_seconds(max_seconds):
     return min(MAX_WATCH_SECONDS, int(max_seconds) + WATCH_MARGIN_SECONDS)
 
 
+DESCRIBE_TIMEOUT_SECONDS = 10
+
+
+def described_seconds_range(path):
+    """The ``--seconds`` range the watcher's ``--describe`` record states: ``((low, high), detail)``.
+
+    ``--describe`` writes one JSON line and makes no SteamVR or SDK call. The
+    range is None when the record is missing or malformed, states no range,
+    or the run failed or did not end in ``DESCRIBE_TIMEOUT_SECONDS``;
+    ``detail`` says which. Run in a session of its own and ended with its
+    whole group on any exception, so that no describe outlives the call.
+    """
+    try:
+        process = subprocess.Popen([str(path), "--describe"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as error:
+        return None, f"--describe did not start: {type(error).__name__}"
+    try:
+        stdout, _ = process.communicate(timeout=DESCRIBE_TIMEOUT_SECONDS)
+    except BaseException as error:  # The timeout, Ctrl-C, a signal raised as an exception: its group is ended.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        process.stdout.close()
+        process.wait()
+        if isinstance(error, subprocess.TimeoutExpired):
+            return None, "--describe did not complete in time"
+        raise
+    if process.returncode != 0:
+        return None, f"--describe exited {process.returncode}"
+    try:
+        record = json.loads(stdout[:MAX_LINE_BYTES].decode("utf-8", "replace").splitlines()[0])
+        low, high = record["seconds_range"]
+    except (ValueError, IndexError, KeyError, TypeError):
+        return None, "--describe states no seconds range"
+    if type(low) is not int or type(high) is not int or not 1 <= low <= high:
+        return None, "--describe states no seconds range"
+    return (low, high), f"--describe states {low} to {high} seconds"
+
+
 def _integer(value, maximum=None):
     return type(value) is int and value >= 0 and (maximum is None or value <= maximum)
 

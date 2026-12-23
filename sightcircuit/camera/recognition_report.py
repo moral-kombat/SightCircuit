@@ -28,7 +28,7 @@ REPORT_KIND = "camera_recognition"
 # and the reason ``camera_path_prime_failed``.
 SCHEMA_VERSION = 5
 PRIME_FAILED = "camera_path_prime_failed"
-# The command's bounds (work-order item S7), inside the helper's own (``contract.LIMITS``: 100 s, 1000 frames).
+# The command's bounds (work-order item S7), inside the helper's own (``contract.LIMITS``: 1800 s, 18000 frames).
 MAX_SECONDS, MAX_FRAMES = 30, 300
 MAX_FPS = contract.LIMITS["fps"][1]
 assert MAX_SECONDS <= contract.LIMITS["max_seconds"][1] and MAX_FRAMES <= contract.LIMITS["max_frames"][1]

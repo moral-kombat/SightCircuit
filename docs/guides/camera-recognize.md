@@ -583,9 +583,9 @@ the confirmation; no payload). The helper's stderr carries JSON diagnostic lines
 `sightcircuit/camera/contract.py` is the protocol as data: the prefix layout,
 the bounds, the exact fields of each kind with types and bounds, the end
 reasons, the format vocabulary (the helper's spelling of the SDK enumerators)
-and the helper's run limits (`fps` 1 to 10, `max_seconds` 1 to 100,
-`max_frames` 1 to 1000, the bounds of work-order item S6 as raised by L4 and
-L25; version 1 had 60 and 600, version 2 90 and 900, and the versions refuse each other by the
+and the helper's run limits (`fps` 1 to 10, `max_seconds` 1 to 1800,
+`max_frames` 1 to 18000, the bounds of work-order item S6 as raised by L4,
+L25 and L32; version 1 had 60 and 600, version 2 90 and 900, version 3 100 and 1000, and the versions refuse each other by the
 prefix version, `unsupported_version`). `python3 scripts/camera_contract_header.py --write` generates
 `tools/camera_export_protocol.hpp` for the helper and `--check` fails when it
 is stale (CI runs it; `tests/test_camera_contract.py` pins it). The reader

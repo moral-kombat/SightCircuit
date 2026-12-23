@@ -194,7 +194,7 @@ G10_WINDOW = {"window_seconds": 60.0, "fraction": 0.9, "max_gap_seconds": 2.0}
 FAKE_HELPER = "artifacts/camera-helper-fake/sightcircuit-camera-helper-fake"  # scripts/build_camera_helper.sh --fake
 DESCRIBE_TIMEOUT_SECONDS = 10
 MAX_REPORTED_MARKS = 32  # Marks repeated in the report; the count covers them all.
-# The stage's report is at most ``camera_stage.MAX_REPORT_BYTES`` (49,152 since item L32); this command's blocks may
+# The stage's report is at most ``camera_stage.MAX_REPORT_BYTES`` (65,536 since item L32); this command's blocks may
 # add 20,480 more, so the cap follows the stage's.
 MAX_REPORT_BYTES = camera_stage.MAX_REPORT_BYTES + 20_480
 
@@ -1888,7 +1888,7 @@ def build_parser():
     parser.add_argument("--report", type=Path, help="New .json file for the report; saving it is your action (Camera Data)")
     parser.add_argument("--window", action="store_true",
                         help="--synthetic-boxes, --synthetic-picture or --synthetic-targets (each of the last two with "
-                             "its camera run beside it, --camera-report), or --camera --step L-D4/L-D5 on the box "
+                             "its camera run beside it, --camera-report), or --camera --step L-D4/L-D5/LIVE on the box "
                              "panel: the headset window (item L20) in place of the terminal: Start for the typed yes, "
                              "Stop for Ctrl-C, the wearer's answers as buttons; needs --report")
     parser.add_argument("--hold-start", type=Path, metavar="PATH",
@@ -2212,6 +2212,19 @@ def window_helper_check(parser, args, prepared, flow, camera):
     name, as before. A signal while the describe runs ends its group
     (``described_contract_digest``) and returns a ``cancelled`` report with
     exit 128 + the signal; None otherwise.
+
+    For a camera run (L-D4, L-D5, LIVE) the pinned presence watcher is
+    checked the same way and for the same reason (item L32, review):
+    its file digest against the manifest's pin, then its ``--describe``
+    (no SteamVR or SDK call), whose ``seconds_range`` must reach the watch
+    this run will ask for (``presence.watch_seconds``). A watcher built
+    before the range was raised to 1820 s takes at most 120, and without
+    this check a LIVE run over 100 s would find that out only after its
+    record was spent (``presence_watch_not_armed``). The camera half of a
+    paired flow asks for 50 s at most, which every watcher takes, and is
+    left to its launch-time checks. At the terminal there is no such check:
+    the watch is armed after the record's check, and a run whose watch
+    cannot be armed has spent its record.
     """
     if camera is not None:
         helper, pin, what = camera.helper, camera.helper_sha256, "the camera half"
@@ -2223,9 +2236,12 @@ def window_helper_check(parser, args, prepared, flow, camera):
         return None
     previous = {number: signal.signal(number, guard.stop_on_signal) for number in PRE_WINDOW_SIGNALS}
     try:
+        watcher_pin = None
         if pin is None:
-            pin = paired_pins(parser, args.manifest, args.scope_record, what)[0]
+            pin, watcher_pin = paired_pins(parser, args.manifest, args.scope_record, what)
         pinned_helper_preflight(parser, helper, pin, what)
+        if watcher_pin is not None:
+            pinned_watcher_preflight(parser, pinned(manifest.PRESENCE_WATCHER), watcher_pin, prepared.seconds, what)
     except guard.CANCELLATION as error:
         report = refused_before_start(prepared.mode, "signal", prepared.blocks, prepared.kind)
         report.update(status="cancelled")
@@ -2253,6 +2269,28 @@ def pinned_helper_preflight(parser, helper, pinned_sha256, what):
     if stated != native.contract_digest():
         parser.error(f"{what}: {camera_helper.CONTRACT_DIGEST_MISMATCH} ({detail}); rebuild the helper from this "
                      "checkout before its next use")
+
+
+WATCHER_RANGE_TOO_SHORT = "presence_watcher_range_too_short"
+
+
+def pinned_watcher_preflight(parser, watcher, pinned_sha256, seconds, what):
+    """Before a camera run's window and before the record is spent: the presence watcher must be the one the
+    record's manifest pins (its file digest, compared first, so that no other binary is executed), and its
+    ``--describe`` must state a ``--seconds`` range that reaches the watch a run of ``seconds`` asks for.
+    ``parser.error`` otherwise: a usage error, nothing shown, the record unspent."""
+    try:
+        path = camera_helper.helper_path(watcher)
+    except SightCircuitError as error:
+        parser.error(f"{what}: presence_watcher_{error.reason.removeprefix('helper_')}")
+    if camera_helper.helper_digest(path) != pinned_sha256:
+        parser.error(f"{what}: presence_watcher_digest_mismatch (the presence watcher is not the one the manifest "
+                     "pins; nothing was run)")
+    stated, detail = presence.described_seconds_range(path)  # The pinned watcher's --describe, and only it.
+    needed = presence.watch_seconds(seconds)
+    if stated is None or stated[1] < needed:
+        parser.error(f"{what}: {WATCHER_RANGE_TOO_SHORT} ({detail}; this run's watch is {needed} seconds); rebuild "
+                     "the presence watcher from this checkout before its next use")
 
 
 def paired_pins(parser, manifest_path, record_path, what="the camera half"):

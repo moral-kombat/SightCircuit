@@ -90,6 +90,7 @@ REPORT_KIND = "one_run_scope_record"
 #   A record of version 1 is refused by name (``scope_record_schema_unsupported``), never read leniently.
 SCHEMA_VERSION = 2
 RUNNER = "camera_hud"  # The only runner a record may name.
+LATE_REFUSAL = "scope_run_would_pass_deadline"  # The clock rule's name, at the check and at any later ask.
 CAMERA_LEFT, SYNTHETIC = "arcturus_camera_left", "synthetic"
 HUD_OUTPUT, CAMERA_INPUT = "hud_output", "camera_input"  # The two uses, one per permission site.
 # Step -> (the source its record must name, the longest run it may bound, in seconds). L-D3 is the expiry and
@@ -578,7 +579,13 @@ class RunScope:
         self.status, self.refusal = "not_consulted", None
         self.consumed = False
         self.deadline = None
-        self.granted_monotonic = None  # When the scope was granted: the run's seconds count from here.
+        # Where the run's seconds count from once the scope is granted: the instant its clock rule was applied
+        # (``_checked_monotonic``, sampled with the wall clock in ``_checks``), not the later moment the grant was
+        # written down. The rule "the whole run ends before the deadline" is then one rule at the check and at every
+        # later ask: before item L32's review the seconds counted from after the verification and the ledger write,
+        # so a start in the last seconds a record allowed passed the check, spent the record and was then refused.
+        self.granted_monotonic = None
+        self._checked_monotonic = None
         self.pins = {}  # Checkout-relative path -> the digest the manifest recorded, for ``PINNED_BINARIES``.
         self._holders = {}  # use -> the id of the object it was granted to.
 
@@ -648,7 +655,7 @@ class RunScope:
         if self.seconds > record["max_seconds"]:
             return "scope_duration_over_record"
         self.deadline = _utc(record["deadline_utc"])
-        now = time.time()
+        now, self._checked_monotonic = time.time(), time.monotonic()  # One instant on both clocks.
         if _utc(record["created_utc"]) > now + CLOCK_TOLERANCE_SECONDS:
             return "scope_record_from_the_future"
         if now >= self.deadline:
@@ -672,14 +679,22 @@ class RunScope:
         return None
 
     def remaining_seconds(self):
-        """The run's seconds not yet used, counted from the grant; None before it."""
+        """The run's seconds not yet used, counted from the instant the grant's clock rule was applied; None before
+        the grant."""
         if self.granted_monotonic is None:
             return None
         return max(0.0, self.seconds - (time.monotonic() - self.granted_monotonic))
 
     def _still_good(self, use):
-        """What can have changed since the grant, checked without consuming: the clock and the launched binary."""
-        if time.time() + self.remaining_seconds() > self.deadline:
+        """What can have changed since the grant, checked without consuming: the clock and the launched binary.
+
+        An ask at which the run's remaining seconds no longer end before the deadline is refused by the clock
+        rule's own name, ``scope_run_would_pass_deadline``, which the scope's report then carries; the scope stays
+        granted and its run id spent, and a later ask is judged afresh, as before."""
+        late = time.time() + self.remaining_seconds() > self.deadline
+        if late or self.refusal == LATE_REFUSAL:
+            self.refusal = LATE_REFUSAL if late else None
+        if late:
             return False
         pinned = USE_BINARIES[use]
         return _file_digest_of(Path(ROOT) / pinned) == self.pins.get(pinned)
@@ -697,7 +712,8 @@ class RunScope:
                 self.refusal = "scope_verification_failed"
             self.status = "refused" if self.refusal is not None else "granted"
             if self.status == "granted":
-                self.granted_monotonic = time.monotonic()
+                checked = self._checked_monotonic
+                self.granted_monotonic = time.monotonic() if checked is None else checked
         try:
             if self.status != "granted" or use not in USES[self.source]:
                 return False

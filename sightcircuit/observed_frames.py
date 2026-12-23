@@ -356,6 +356,9 @@ class ObservedFrameClient(OverlayClient):
         self.launched_ns = self.ready_ns = None
         self.frames_sent_before_first_frame_line = None
         self.expiry_events, self.expiry_event_count = [], 0
+        # How late the latest-noticed and the latest-hidden expiry were, in ns after their deadlines, over every
+        # ``frame_expired`` line (not only the kept ones); None until a line carries the times.
+        self.expiry_max_noticed_ns = self.expiry_max_hide_returned_ns = None
         self.visibility_records = []  # The first MAX_VISIBILITY_RECORDS requests, for the latency figures.
         self.visibility_requests_seen = dict.fromkeys(VISIBILITY_KINDS.values(), 0)  # Every request, by kind.
         self._visibility_unkept = collections.deque(maxlen=VISIBILITY_OPEN_RECORDS)  # The latest past the cap.
@@ -496,6 +499,15 @@ class ObservedFrameClient(OverlayClient):
                     break
         elif event == "frame_expired":
             self.expiry_event_count += 1
+            deadline, noticed, hidden = (message.get(name) for name in ("deadline_ns", "observed_ns", "hide_returned_ns"))
+            if type(deadline) is int and type(noticed) is int:
+                late = noticed - deadline
+                self.expiry_max_noticed_ns = late if self.expiry_max_noticed_ns is None else max(
+                    self.expiry_max_noticed_ns, late)
+            if type(deadline) is int and type(hidden) is int:
+                late = hidden - deadline
+                self.expiry_max_hide_returned_ns = late if self.expiry_max_hide_returned_ns is None else max(
+                    self.expiry_max_hide_returned_ns, late)
             if len(self.expiry_events) < MAX_EXPIRY_EVENTS:
                 self.expiry_events.append({name: message[name] for name in EXPIRY_EVENT_FIELDS if name in message})
         elif event in (PRESENTED_LINE, REFUSED_LINE):

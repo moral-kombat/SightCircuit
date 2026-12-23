@@ -137,6 +137,31 @@ class RunExportTests(unittest.TestCase):
         self.assertEqual((report["status"], report["frames_read"], report["stream"]["end"]["reason"]),
                          ("exported", 1000, "max_frames"))
 
+    def test_thirty_minutes_on_the_virtual_clock_end_on_the_time_bound_at_five_and_the_frame_bound_at_ten(self):
+        """Contract v4's full bounds (item L32), read from the contract: 1800 s at 5 frames a second are 9000 frames
+        and the time bound ends the run; at 10 a second the 18000th frame does. The stand-in's virtual clock: about
+        a second each, and nothing here sleeps 1800 s."""
+        limits = {"fps": 5, "max_seconds": contract.LIMITS["max_seconds"][1],
+                  "max_frames": contract.LIMITS["max_frames"][1]}
+        self.assertEqual(limits, {"fps": 5, "max_seconds": 1800, "max_frames": 18000})
+        for fps, frames, reason in ((5, 9000, "max_seconds"), (10, 18000, "max_frames")):
+            with self.subTest(fps=fps):
+                count, last = [0], [0]
+
+                def seen(frame):
+                    count[0] += 1
+                    last[0] = frame.sequence
+                started = time.monotonic()
+                report, _ = self.run_export(limits=dict(limits, fps=fps), cameras=(0,), clock="virtual", on_frame=seen)
+                self.assertLess(time.monotonic() - started, 60)
+                self.assertEqual((report["status"], report["cleanup_ok"], report["frames_read"], count[0], last[0]),
+                                 ("exported", True, frames, frames, frames))
+                self.assertEqual((report["stream"]["end"]["reason"], report["stream"]["end"]["counts"]["exported"]),
+                                 (reason, frames))
+                self.assertEqual(report["stream"]["ready"]["limits"], dict(limits, fps=fps))
+                self.assertEqual(report["helper"]["arguments"][1:7],
+                                 ["--fps", str(fps), "--max-seconds", "1800", "--max-frames", "18000"])
+
     def test_a_version_2_helper_is_refused_by_name_and_stopped(self):
         """A Frame whose helper was not rebuilt after item L25 fails closed: no frame, a named reason, a clean stop."""
         report, frames = self.run_export("invalid:version_2_helper", limits=CATALOGUE_LIMITS)

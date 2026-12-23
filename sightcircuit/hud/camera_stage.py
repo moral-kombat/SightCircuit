@@ -121,13 +121,15 @@ MAX_RECORD_LIST = 256  # Records (spell intervals, per-label rows, ``frame_expir
 MAX_KEYS = 48  # Keys of one object.
 MAX_DEPTH = 8
 INTEGER_RANGE = (-2 ** 63, 2 ** 64)  # What a 64-bit counter or nanosecond clock can hold; nothing wider.
-# The whole report, JSON-encoded: 10.2 to 10.9 kB of counts and metadata (the higher figure on the box panel), up
-# to MAX_SPELLS intervals (about 45 bytes each, 11.5 kB) and up to MAX_REPORTED_EXPIRIES expiry events (about 400
-# bytes each, 12.8 kB), plus margin. Measured in review of item B5 on full runs with 5 labels and every budget
-# filled: 35.9 kB on the strip and 36.7 kB on the panel. Raised from 40,960 by item L32 (step LIVE, up to 1800 s and
-# 18000 frames): a long run fills every budget, names more labels (a row each, about 120 bytes, whether or not any
-# of its intervals was kept) and writes longer counters; nothing in the report grows with the run beyond that.
-MAX_REPORT_BYTES = 49_152
+# The whole report, JSON-encoded. Sized from its parts as measured on a real run with the bridge (review of item
+# L32): about 13.2 kB of counts and metadata (the bridge's native report, the source's export block, the pipeline
+# and boxes blocks among them); up to MAX_REPORTED_EXPIRIES expiry events of up to 700 bytes (22.4 kB); up to
+# MAX_SPELLS intervals of up to 52 bytes (13.3 kB); and a row for every name shown, up to 135 bytes each (80 names,
+# a detector's whole class list: 10.8 kB). Together about 60 kB; nothing else in the report grows with the run. It
+# was 40,960 until item L32 (step LIVE, up to 1800 s and 18000 frames): measured with twenty names on real 30-minute
+# runs a full report is about 49 kB. A report that is still too large gives up stored intervals, as few as it
+# must (``CameraHudStage.report``), and is never replaced for its size alone.
+MAX_REPORT_BYTES = 65_536
 REPORT_TOO_LARGE = "camera_hud_report_field_invalid:report_size"  # ``check_report``'s refusal of a larger one.
 # Display intervals kept over all labels; later ones are counted in ``spells_dropped``. The cap is on the stored
 # intervals only: each label's displayed time, number of spells and longest gap are added up from every interval,
@@ -262,11 +264,11 @@ def check_report(report, blocks=None, max_bytes=None):
       booleans, identifiers or nulls (never floats), or of at most
       ``MAX_RECORD_LIST`` objects; at most ``MAX_DEPTH`` levels;
     * the whole report, JSON-encoded, is at most ``MAX_REPORT_BYTES``
-      (49,152) bytes.
+      (65,536) bytes.
 
     So bytes, buffers, arrays, tuples, prose, paths and wide integers are
     refused wherever they sit, and no arrangement of fields can carry a tile
-    (163,840 bytes), a panel update (1,048,576 bytes) or a camera frame: the total is under a third of a tile.
+    (163,840 bytes), a panel update (1,048,576 bytes) or a camera frame: the total is two fifths of a tile.
     What is not enforced, because no check on shapes can: that a number or
     an identifier-shaped string means what its key says. A few kilobytes of
     data spelled as numbers inside the embedded source or bridge report
@@ -1539,18 +1541,20 @@ class CameraHudStage:
 
     def _expiry(self, validation_only):
         events, poll_ms = [], BRIDGE_INPUT_POLL_NS / 1e6
-        late_notice = late_hide = None
-        for event in self.client.expiry_events:
+        for event in self.client.expiry_events[:MAX_REPORTED_EXPIRIES]:
             deadline, noticed, returned = event.get("deadline_ns"), event.get("observed_ns"), event.get("hide_returned_ns")
             record = dict(event)
             if type(deadline) is int and type(noticed) is int:
                 record["noticed_after_deadline_ms"] = round((noticed - deadline) / 1e6, 3)
-                late_notice = max(late_notice or 0.0, record["noticed_after_deadline_ms"])
             if type(deadline) is int and type(returned) is int:
                 record["hide_returned_after_deadline_ms"] = round((returned - deadline) / 1e6, 3)
-                late_hide = max(late_hide or 0.0, record["hide_returned_after_deadline_ms"])
-            if len(events) < MAX_REPORTED_EXPIRIES:
-                events.append(record)
+            events.append(record)
+
+        def latest(late_ns):
+            """A maximum the client kept over every line (not only the lines it stored), never below zero."""
+            return None if late_ns is None else max(0.0, round(late_ns / 1e6, 3))
+        late_notice = latest(getattr(self.client, "expiry_max_noticed_ns", None))
+        late_hide = latest(getattr(self.client, "expiry_max_hide_returned_ns", None))
         return {"count": self.client.expiry_event_count, "recorded": len(events),
                 "dropped": self.client.expiry_event_count - len(events), "bridge_poll_ms": poll_ms,
                 "max_noticed_after_deadline_ms": late_notice, "max_hide_returned_after_deadline_ms": late_hide,
@@ -1738,15 +1742,35 @@ class CameraHudStage:
         except ValueError as error:
             if str(error) != REPORT_TOO_LARGE or not any(row["intervals"] for row in labels):
                 raise
-        # Too large with every budget full and many names (a long run: about 80 rows beside 256 intervals and 32
-        # expiry events pass the cap). The run must still have its report, so the stored intervals are given up,
-        # all of them, and counted as dropped: each name keeps its row with its exact totals, and a verdict that
-        # needs the intervals is void by the count, as for any report that dropped some.
+        # Still too large with every budget full. The run must have its report, so stored intervals are given up
+        # and counted as dropped, as few as make it fit: the latest first, every other label's before any of the
+        # target's (whose own budget exists so that other labels can never void its verdict). Each name keeps its
+        # row with its exact totals; a verdict that needs a dropped interval is void by the count, as always.
         block = report["labels"]
-        for row in labels:
-            given_up, row["intervals"] = len(row["intervals"]), []
-            if block["target_label"] is not None and row[LABEL_KEY] == block["target_label"]:
-                block["target_spells_dropped"] += given_up
+        target = block["target_label"]
+        kept = [list(row["intervals"]) for row in labels]
+        order = sorted(((row[LABEL_KEY] == target and target is not None, -interval["start_ms"], index)
+                        for index, row in enumerate(labels) for interval in row["intervals"]))
+        dropped = (block["spells_dropped"], block["target_spells_dropped"])
+
+        def give_up(count):
+            """The report with the first ``count`` intervals of ``order`` given up; whether it then fits."""
+            gone = [0] * len(labels)
+            for _, _, index in order[:count]:
+                gone[index] += 1
+            for index, row in enumerate(labels):
+                row["intervals"] = kept[index][:len(kept[index]) - gone[index]]
+            of_target = sum(1 for is_target, _, _ in order[:count] if is_target)
+            block["spells_dropped"] = dropped[0] + count - of_target
+            if target is not None:
+                block["target_spells_dropped"] = dropped[1] + of_target
+            return len(json.dumps(report).encode()) <= MAX_REPORT_BYTES
+        low, high = 1, len(order)  # The smallest count that fits; a report's size only falls as intervals go.
+        while low < high:
+            middle = (low + high) // 2
+            if give_up(middle):
+                high = middle
             else:
-                block["spells_dropped"] += given_up
+                low = middle + 1
+        give_up(low)
         return check_report(report)

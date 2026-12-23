@@ -165,14 +165,15 @@ class Config:
     bounds_prefix: str = "Bounds: "  # The paired page's bounds line names its two runs itself ("Bounds of this run").
 
 
-def result_text(report):
+def result_text(report, flow=None):
     """The run's end in plain words, from the finished report only; it judges nothing. "The display was taken
-    down" is said only when the report's cleanup confirms it."""
+    down" is said only when the report's cleanup confirms it. ``flow`` chooses a flow's own words for an end on
+    the bound (``display_guide.BOUND_END_TEXT``: step LIVE's)."""
     status, reason = report.get("status"), report.get("reason")
     down = (" The display was taken down." if flows.cleanup_confirmed(report)
             else " The run could not confirm that the display was taken down. Tell the Frame manager.")
     if status == "completed":
-        return "The run ended on its bound." + down
+        return flows.BOUND_END_TEXT.get(flow, "The run ended on its bound.") + down
     if flows.planned_removal(report):
         return TEXT_PRESENCE_END + down
     if status == "cancelled" and reason == "stop_button":
@@ -370,8 +371,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             elif phase == PHASE_NOTICE:
                 self.show_notice()
             elif phase == PHASE_RUN:
-                self.title.setText(f"Step {flows.STEP_OF[config.flow]}")
-                self.body.setText(TEXT_WAITING_FOR_DISPLAY)
+                self.title.setText(flows.RUN_HEADING.get(config.flow, f"Step {flows.STEP_OF[config.flow]}"))
+                self.body.setText(flows.WAITING_TEXT.get(config.flow, TEXT_WAITING_FOR_DISPLAY))
                 self.offer(TEXT_STOP)
             elif phase == PHASE_PANEL:
                 self.title.setText(PANEL_QUESTION)
@@ -402,7 +403,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             elif phase == PHASE_RESULT:
                 self.title.setText("Result")
                 paired = (self.final.get("window") or {}).get("paired") if isinstance(self.final, dict) else None
-                self.body.setText("\n".join([result_text(self.final), *flows.paired_lines(
+                self.body.setText("\n".join([result_text(self.final, config.flow), *flows.paired_lines(
                     paired, None if self.camera is None else self.camera.solution)]))
                 self.offer(TEXT_CLOSE)
             self.fit_texts()
@@ -674,6 +675,9 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.stop_ns = now
                 self.ended_by = self.ended_by or flows.ENDED_STOP
                 self.body.setText(TEXT_STOPPING)
+                if config.flow in flows.RUN_TEXT:  # "Press Stop ... to end the run" is over once it is pressed.
+                    self.big.setText("")
+                    self.fit_texts()
                 for widget in (*self.answer_buttons.values(), self.buttons[TEXT_STOP]):
                     widget.setEnabled(False)
                 self.worker.stop()  # The display first: its panel comes down without waiting for the camera.
@@ -726,9 +730,11 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             if event[0] == "display":
                 if self.first_presented_ns is None and self.phase == PHASE_RUN:
                     self.first_presented_ns = event[2]
-                    self.body.setText(TEXT_RUNNING)
-                    if config.flow in flows.RUN_TEXT and self.stop_ns is None:
-                        self.big.setText(flows.RUN_TEXT[config.flow])
+                    if self.stop_ns is None:  # After Stop the screen keeps saying that it is stopping.
+                        self.body.setText(TEXT_RUNNING)
+                        if config.flow in flows.RUN_TEXT:
+                            self.big.setText(flows.RUN_TEXT[config.flow])
+                            self.fit_texts()
                     if self.camera is not None and self.stop_ns is None and not self.camera.started:
                         # The display is up: the camera half starts now, its events tagged for this queue.
                         self.camera.start(lambda inner: self.events.put(("camera", inner)), clock())
@@ -737,6 +743,8 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                         self.show_rows(during + ((flows.PLACE_QUESTION,) if self.place is not None else ()))
                 return
             if event[0] == "cue":
+                if config.flow not in flows.TIMELINES:  # Only a flow with a timeline has cues (the command gives
+                    return  # the others none): one that arrives all the same is not shown and not recorded.
                 _, label_, at = event
                 place = self.answers.cue(label_, at)
                 self.big.setText(self.answers.words(place))

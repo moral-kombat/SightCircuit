@@ -445,7 +445,7 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual((camera_hud.MAX_SECONDS, camera_hud.RUNNER), (1800, "camera_hud"))
         self.assertEqual(camera_hud.CAMERA_STEPS, ("L-D4", "L-D5", "LIVE"))
         self.assertEqual([camera_hud.step_seconds(step) for step in camera_hud.CAMERA_STEPS], [40, 100, 1800])
-        self.assertEqual(camera_hud.MAX_REPORT_BYTES, 49152 + 20480)
+        self.assertEqual(camera_hud.MAX_REPORT_BYTES, 65536 + 20480)
 
 
 @unittest.skipUnless(RUNNABLE, NEEDS)
