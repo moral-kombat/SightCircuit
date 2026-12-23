@@ -128,7 +128,8 @@ All of this is preparation. None of it opens the camera or shows anything.
    record that would not be granted (expired, for another step or layout,
    already spent, a ledger that is not a writable directory, and the like) it
    opens as before and Start refuses by name. Only a ledger that refuses the
-   write itself is found at Start, after that one offline `--describe`. The
+   write itself is found at Start, after those offline `--describe` calls (the
+   helper's and, for a camera run's window, the watcher's). The
    synthetic boxes' window launches no helper. The
    terminal's `--camera` keeps its order: the record is checked first, then
    only `--describe` is launched and nothing is shown, so there a stale helper
@@ -1429,12 +1430,18 @@ passthrough watch afterwards. What differs:
   you want to end the run."; after Stop, "Stopping. Please wait". A run that
   reached its bound ends with "The run ended by itself at its limit."
 
-
-The helper and the presence watcher must have been rebuilt on the Frame
-from this checkout first (camera export v4, and the watcher's bound of
-1820 s), and a new checkpoint manifest written; a helper built earlier is
-refused by name before the window opens, and a watcher built earlier cannot
-arm the watch of a run longer than 100 s. By window the pinned watcher is checked before the window opens, as the helper is: its file digest against the manifest's pin, then its `--describe`, whose `seconds_range` must reach the run's watch; a watcher built earlier is refused there as a usage error (`presence_watcher_range_too_short`), nothing shown and the record unspent. At the terminal there is no such check: the watch is armed after the record's check, so a run whose watch that watcher cannot hold ends `presence_watch_not_armed` with nothing launched and its record spent.
+The helper and the presence watcher must have been rebuilt on the Frame from
+this checkout first ([the operator's rebuild](#the-operators-rebuild); camera
+export v4, and the watcher's bound of 1820 s), and a new checkpoint manifest
+written; a helper built earlier is refused by name before the window opens,
+and a watcher built earlier cannot arm the watch of a run longer than 100 s.
+By window the pinned watcher is checked before the window opens, as the helper
+is: its file digest against the manifest's pin, then its `--describe`, whose
+`seconds_range` must reach the run's watch; a watcher built earlier is refused
+there as a usage error (`presence_watcher_range_too_short`), nothing shown and
+the record unspent. At the terminal there is no such check: the watch is armed
+after the record's check, so a run whose watch that watcher cannot hold ends
+`presence_watch_not_armed` with nothing launched and its record spent.
 
 Staged by the Frame manager after the owner's approval, with the same view
 as L-D4 (B4's solve), here for a run of at most ten minutes:
@@ -1475,6 +1482,22 @@ The last notice page says what will happen, with the run's own bound in
 words ("it ends by itself after 10 minutes"), above the bounds line
 ("3000 frames, 600 seconds, 5 frames a second, cameras 0.").
 
+**Several runs in one session.** `REGION` and `ALIGNMENT` above are the
+worked example's numbers; whatever the session's are, the record and the run
+must name the same region, rotation and alignment. Every run takes names of
+its own: a record path that already exists is refused at staging
+(`scope_record_path_invalid`), and a report or a release file that already
+exists is refused before the window opens (a usage error, exit 2). The first
+run of the step passes `--watch-seconds 30` and, after a clean run, later
+ones pass 10, as for L-D4. The whole run must end before the record's
+deadline, so a record for 1800 s that is valid for 60 minutes has to be
+started within 30 minutes of its staging; a record may be valid for up to
+240 minutes. The terminal gets the report and the exit code only once the
+wearer has answered the watch and pressed Close, and after a presence end
+the window waits for "Headset back on" without a time limit. A Stop pressed
+in the run's last second can be overtaken by the bound: the report then says
+`completed`, with `window.ended_by: stop_button`, and the exit code is 0.
+
 **The report of a long run.** It has the same fields as any camera run's
 and stays under the same size cap however long the run. Each name's row
 (`labels.rows`) gives its displayed time, its number of spells and its
@@ -1485,9 +1508,9 @@ first, and counts them). The
 bridge's answers and the visibility requests are counted in full, and the
 figures drawn from stored records say how many they cover
 (`frame_expired.recorded` and `dropped` for the events listed;
-`bridge.visibility_latency`'s `records_kept` and `records_dropped`). How
-late the latest expired tile was noticed and taken down
-(`frame_expired.max_noticed_after_deadline_ms` and
+`bridge.visibility_latency`'s `records_kept` and `records_dropped`). The
+longest any expired tile took to be noticed, and to be taken down, after
+its deadline (`frame_expired.max_noticed_after_deadline_ms` and
 `max_hide_returned_after_deadline_ms`) is taken over every expiry of the
 run, not only the stored ones. The timings are exact up to 4,096
 frames and a uniform sample of the run beyond
@@ -1912,8 +1935,8 @@ cloud.
 
 ## When something goes wrong
 
-For every displayed step (L-D2, L-D3, B4, L-D4, L-D5), by window or at the
-terminal:
+For every displayed step (L-D2, L-D3, B4, L-D4, L-D5, LIVE), by window or at
+the terminal:
 
 - **A refusal by name.** The report's `status` is `refused` (or `error`) and
   its `reason` names why; nothing was shown and, unless the report says the

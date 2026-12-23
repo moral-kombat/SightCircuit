@@ -286,16 +286,25 @@ refuses the camera source.
 ### The presence watch on the displayed path (items B5 and L17)
 
 Every run that shows camera-derived boxes or names in the headset holds the
-[presence watch](../guides/camera-recognize.md#the-presence-stop---presence-watcher)
+[presence
+watch](../guides/camera-recognize.md#the-presence-stop---presence-watcher)
 (owner decision of 2026-11-25). It is `camera.presence.PresenceWatch`, the
 class the run without display uses, on the watcher the checkpoint manifest
-pins. The watch is asked to outlast the run by 20 s, within the watcher's
-own bound of 1820 s (120 s until work-order item L32: step LIVE's 1800 s and
-that margin; a watcher built before then refuses a longer watch). By window the pinned watcher is checked before the window opens, as the helper is: its file digest against the manifest's pin, then its `--describe`, whose `seconds_range` must reach the run's watch; a watcher built earlier is refused there as a usage error (`presence_watcher_range_too_short`), nothing shown and the record unspent. At the terminal there is no such check: the watch is armed after the record's check, so a run whose watch that watcher cannot hold ends `presence_watch_not_armed` with nothing launched and its record spent. `CameraHudStage(watch=...)` takes one (anything else is
+pins. The watch is asked to outlast the run by 20 s, within the watcher's own
+bound of 1820 s (120 s until work-order item L32: step LIVE's 1800 s and that
+margin; a watcher built before then refuses a longer watch). By window the
+pinned watcher is checked before the window opens, as the helper is: its file
+digest against the manifest's pin, then its `--describe`, whose
+`seconds_range` must reach the run's watch; a watcher built earlier is refused
+there as a usage error (`presence_watcher_range_too_short`), nothing shown and
+the record unspent. At the terminal there is no such check: the watch is armed
+after the record's check, so a run whose watch that watcher cannot hold ends
+`presence_watch_not_armed` with nothing launched and its record spent.
+`CameraHudStage(watch=...)` takes one (anything else is
 `camera_hud_presence_watch_invalid`), and `presence_watch` is true exactly
 when the stage holds one. The run's stop event is the watch's own; a caller
-that passes another is refused (`camera_hud_presence_stop_mismatch`),
-because the watch's signal would then end nothing.
+that passes another is refused (`camera_hud_presence_stop_mismatch`), because
+the watch's signal would then end nothing.
 
 **The order.** In real output the record's check comes first and consumes
 the record, as it always did. The stage then gives the watch the watcher's
@@ -378,7 +387,7 @@ operator commands are unchanged.
 | Field | Bound to |
 | --- | --- |
 | `step` | `L-D2` (the canary's picture), `L-D3`, `L-D4`, `L-D5`, `B4` (the panel's alignment targets) or `LIVE` (camera boxes until Stop, work-order item L32) |
-| `source` | `synthetic` for L-D3 and B4 (the camera is never opened), `arcturus_camera_left` for L-D4, L-D5 and LIVE; the step fixes it |
+| `source` | `synthetic` for L-D2, L-D3 and B4 (the camera is never opened), `arcturus_camera_left` for L-D4, L-D5 and LIVE; the step fixes it |
 | `runner` | `camera_hud`, the only runner a record may name. The caller declares its own name, so this field keeps a record written for another runner from being accepted by a caller that names itself truthfully; it cannot identify the calling program |
 | `hud_config_id`, `hud_config_sha256` | the layout the run may show: the id of one of the contract's fixed layouts (`fixed-edge-hud-v1`, `head-fixed-box-panel-v1`) and the digest of that layout's fields as this checkout computes it. The run's own layout must be the same, by id and by digest |
 | `region`, `rotation` | the view the detector is given: four fractions of the native frame `[x0, y0, x1, y1]` and the clockwise quarter turn (0, 90, 180, 270), by the rules of the [region of view](../guides/camera-recognize.md#a-region-of-view). A camera step's record always states both (the whole frame, unturned, is `[0.0, 0.0, 1.0, 1.0]` and `0`); the synthetic step has no frame and states `null` for both |
@@ -388,7 +397,7 @@ operator commands are unchanged.
 | `manifest_sha256` | the SHA-256 of the [checkpoint manifest](hud-development.md#checkpoint-manifest-identity-and-verification) file, which must be of schema version 4 and carry the `camera_hud` group, and so pins the camera helper, the presence watcher, the bridge, the models, every module, the inference runtime's version and the camera HUD's scripts, and records each fixed layout's digest |
 | `run_id` | 32 random hexadecimal characters; single-use through the ledger |
 | `created_utc`, `deadline_utc` | absolute UTC times; the deadline is at most 240 minutes after creation, and the whole run must fit before it |
-| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 40 s for L-D4, 100 s for L-D5 (30 s and 90 s until the owner's decision of 2026-11-29; L-D5's 100 s needs camera export v3) and 1800 s for LIVE (work-order item L32, the owner's answer of 2026-12-22, "Yes, up to 30 minutes"; it needs camera export v4). A record written with a lower `max_seconds` bounds its run at that: a LIVE record of 600 serves runs of up to ten minutes and refuses a longer one (`scope_duration_over_record`) |
+| `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 180 s for L-D2, 40 s for L-D4, 100 s for L-D5 (30 s and 90 s until the owner's decision of 2026-11-29; L-D5's 100 s needs camera export v3) and 1800 s for LIVE (work-order item L32, the owner's answer of 2026-12-22, "Yes, up to 30 minutes"; it needs camera export v4). A record written with a lower `max_seconds` bounds its run at that: a LIVE record of 600 serves runs of up to ten minutes and refuses a longer one (`scope_duration_over_record`) |
 | `approval` | a reference to the owner's approval: an identifier of at most 64 characters, never free text |
 | `statement` | the fixed sentence that the record is a procedural control, opens no gate and is not an approval |
 
@@ -682,7 +691,7 @@ no key was removed or changed its meaning.
 | `deadlines` | the cap, the longest deadline after its observation, `within_cap` |
 | `end` | `run_start_ns` (the bridge was ready), `ended_ns` (the watcher saw `stop`), `hide_written_ns` and `bridge_hide_returned_ns` for the final hide with each one's milliseconds after the end, `tile_already_down`, `bridge_ended_first` |
 | `timings` | below |
-| `frame_expired` | the count, the first 32 events with the bridge's fields plus `noticed_after_deadline_ms` and, in real output, `hide_returned_after_deadline_ms`, and both maxima (`max_noticed_after_deadline_ms`, `max_hide_returned_after_deadline_ms`) taken over every `frame_expired` line of the run, however many (kept as running values since work-order item L32; before, over the first 1,024 lines only, which a 30-minute run exceeds) |
+| `frame_expired` | the count, the first 32 events with the bridge's fields plus `noticed_after_deadline_ms` and, in real output, `hide_returned_after_deadline_ms`, and both maxima (`max_noticed_after_deadline_ms`, `max_hide_returned_after_deadline_ms`) taken over every `frame_expired` line of the run, however many (kept as running values since work-order item L32; before, over the first 1,024 lines only, which a 30-minute run can exceed) |
 | `labels` | the run's start and end, `spells_dropped`, and per label: `display_seconds`, `longest_gap_seconds`, `spells` and `intervals` (`start_ms`, `end_ms` from the run's start) |
 | `pipeline` | frame counts, stale skips, the stage timings and the sink cleanup flags |
 | `source` | the source's report: status, counts, the helper's digest, the supervision block, the `ready` and `end` records as the source carries them, and `exposure_minus_acquire_ms` as a timing |
@@ -1335,7 +1344,8 @@ that is not a directory, or a ledger (or the directory it would be made in)
 this process may not write to, is `scope_ledger_unavailable`. It writes,
 creates and consumes nothing and is never a grant; `permit` verifies in full
 again at Start, the ledger's write included). Only if it would
-be is the pinned helper checked, the last thing before the window opens: its
+be is the pinned helper checked before the window opens (and, for a camera
+run's window, the pinned watcher after it, below): its
 file digest against the manifest's pin first, so that no other binary is
 executed, then its `--describe` once, offline (no camera, no SteamVR call;
 the same call the preparation makes by hand), against this checkout's
@@ -1347,7 +1357,8 @@ signal, before the window. With a record that would not be granted, or
 none, nothing is launched before the window and Start refuses by name, as
 before this check existed. What only the write itself can show (a ledger
 that refuses the entry: a full disk, a failing filesystem) is found at Start,
-after the one offline `--describe` of the pinned helper. The terminal's `--camera` does not make this
+after the offline `--describe` of the pinned helper and, for a camera run's
+window, of the pinned watcher. The terminal's `--camera` does not make this
 check: its record is checked and spent first (#145), and a stale helper
 there still spends it.
 

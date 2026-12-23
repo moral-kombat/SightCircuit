@@ -759,14 +759,20 @@ bash scripts/build_camera_helper.sh --shader                    # regenerate the
 
 **Rebuild for version 4.** The operator rebuilds the helper on the Frame
 (`--sdk DIR`) before any run with a checkout whose contract is
-`camera-export/4` (work-order item L32): a binary built earlier writes
-version 3 (or an earlier one), its `--describe` states another contract
-digest, and it is refused by name before any frame
-(`contract_digest_mismatch`, `unsupported_version`). The presence watcher is
-rebuilt with it (`scripts/build_presence_watcher.sh`): its `--seconds` range
-is 1 to 1820 since the same item, and a watcher built earlier refuses a
-longer watch as a usage error, so the watch of a run longer than 100 s
-cannot be armed. By window the pinned watcher is checked before the window opens, as the helper is: its file digest against the manifest's pin, then its `--describe`, whose `seconds_range` must reach the run's watch; a watcher built earlier is refused there as a usage error (`presence_watcher_range_too_short`), nothing shown and the record unspent. At the terminal there is no such check: the watch is armed after the record's check, so a run whose watch that watcher cannot hold ends `presence_watch_not_armed` with nothing launched and its record spent.
+`camera-export/4` (work-order item L32): a binary built earlier writes version
+3 (or an earlier one), its `--describe` states another contract digest, and it
+is refused by name before any frame (`contract_digest_mismatch`,
+`unsupported_version`). The presence watcher is rebuilt with it
+(`scripts/build_presence_watcher.sh`): its `--seconds` range is 1 to 1820
+since the same item, and a watcher built earlier refuses a longer watch as a
+usage error, so the watch of a run longer than 100 s cannot be armed. By
+window the pinned watcher is checked before the window opens, as the helper
+is: its file digest against the manifest's pin, then its `--describe`, whose
+`seconds_range` must reach the run's watch; a watcher built earlier is refused
+there as a usage error (`presence_watcher_range_too_short`), nothing shown and
+the record unspent. At the terminal there is no such check: the watch is armed
+after the record's check, so a run whose watch that watcher cannot hold ends
+`presence_watch_not_armed` with nothing launched and its record spent.
 
 **Rebuild for version 3 (history).** The operator rebuilds the helper on the Frame
 (`--sdk DIR`) before any run with a checkout whose contract is
