@@ -346,6 +346,7 @@
           "bridge_ready_ms": null,
           "first_frame_ms": null
         },
+        "headset": null,
         "paired": null,
         "watch": {
           "seconds": null,
@@ -560,6 +561,7 @@
         "panel_gone": null,
         "late_events": null,
         "start_up": null,
+        "headset": null,
         "paired": null,
         "watch": {
           "seconds": null,
@@ -759,6 +761,7 @@
         "panel_gone": null,
         "late_events": null,
         "start_up": null,
+        "headset": null,
         "paired": {
           "camera_script": null,
           "camera_target": null,
@@ -994,6 +997,7 @@
         "panel_gone": null,
         "late_events": null,
         "start_up": null,
+        "headset": null,
         "paired": {
           "camera_script": null,
           "camera_target": null,

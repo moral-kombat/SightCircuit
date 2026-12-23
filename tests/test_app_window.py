@@ -645,6 +645,20 @@ class AppCommandTests(hud_tests.DeviceModeCase):
         code, _, _ = self.main(self.arguments(self.live_record()), app)
         self.assertEqual((code, saved, json.loads((self.out / "app.json").read_text())["run"]), (1, [True], 0))
 
+    def test_a_report_with_the_headsets_readings_passes_the_reports_own_check(self):
+        finals = []
+
+        def app(config, _following):  # The command's own ``finish``, which checks the report it returns.
+            for after in (config.read_headset(), None):
+                block = {**dict.fromkeys(flows.WINDOW_KEYS), "started_ns": 1, "headset": headset.report_block(SAME, after)}
+                ended = dict(config.unstarted("sdk_error"), status="cancelled", reason="stop_button")
+                finals.append((config.finish(ended, block, None), block["headset"]))
+        code, _, shown = self.main(self.arguments(self.live_record()), app)
+        self.assertEqual((code, len(finals)), (0, 2), shown)
+        for final, block in finals:
+            self.assertEqual((final["status"], final["reason"], final["window"]["headset"]),
+                             ("cancelled", "stop_button", block))
+
     def test_start_again_is_refused_by_name_when_the_next_approval_or_the_headset_is_not_good(self):
         cases = (("scope_run_id_used", None, SAME), ("scope_alignment_mismatch", {"alignment": {
             "scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0}}, SAME),
