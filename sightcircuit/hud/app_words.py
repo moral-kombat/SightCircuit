@@ -76,9 +76,9 @@ def headset_line(reading):
         return "", False
     first, rest = [], []
     if reading.get("throttled") is True:
-        first.append("The headset is hot and has slowed down: let it rest off your head first.")
+        first.append("The headset is hot: rest it off your head first.")
     if reading.get("charger_online") is False:
-        first.append("The charger is not connected: plug it in first.")
+        first.append("No charger: plug it in first.")
     elif reading.get("charger_online") is True:
         rest.append("Charger connected.")
     battery = reading.get("battery_pct")

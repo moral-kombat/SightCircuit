@@ -242,8 +242,7 @@ class WordTests(unittest.TestCase):
                          ["0:00", "0:07", "6:12", "30:00", "0:00"])
         self.assertEqual(words.headset_line(SAME), ("Charger connected. Battery 97 %.", False))
         self.assertEqual(words.headset_line(reading(charger_online=False, throttled=True)), (
-            "The headset is hot and has slowed down: let it rest off your head first. The charger is not connected: plug it "
-            "in first. Battery 97 %.", True))
+            "The headset is hot: rest it off your head first. No charger: plug it in first. Battery 97 %.", True))
         self.assertEqual([words.headset_line(value) for value in (None, dict.fromkeys(SAME))], [("", False)] * 2)
 
 
@@ -437,7 +436,7 @@ class PageTests(window_tests.WindowTests):
         window = self.app_window(read_headset=read)
         self.advance(100)
         self.assertEqual((window.line.text(), window.line.property("warning"), len(taken)),
-                         ("The charger is not connected: plug it in first. Battery 97 %.", True, 1))
+                         ("No charger: plug it in first. Battery 97 %.", True, 1))
         now["charger_online"] = True
         self.advance(6_000)
         self.assertEqual((window.line.text(), window.line.property("warning"), len(taken)),
@@ -715,7 +714,7 @@ class PageTests(window_tests.WindowTests):
         now["refusal"] = "charger_off"
         self.advance(6_000)
         self.assertEqual((window.line.text(), window.buttons[display_window.TEXT_START].isEnabled()),
-                         ("The charger is not connected: plug it in first. Battery 97 %.", False))
+                         ("No charger: plug it in first. Battery 97 %.", False))
         now["refusal"] = None
         self.advance(6_000)
         self.assertEqual((window.line.text(), window.line.property("warning")), ("You can start now", False))
@@ -816,28 +815,46 @@ class PageTests(window_tests.WindowTests):
         self.assertEqual((window.final["window"]["headset"], window.again_name), (None, "steamvr_not_read"))
 
     def test_the_longest_words_fit_too(self):
-        for size in (*window_tests.SIZES, (640, 480)):
-            for grow in (1.0, 1.25, 1.5):
-                window = self.app_window(size=size, read_headset=lambda: reading(charger_online=False, throttled=True))
-                window.setStyleSheet(re.sub(r"font-size: (\d+)px", lambda m: f"font-size: {round(int(m.group(1)) * grow)}px",
-                                            window.styleSheet()))
-                window.final = report("error", "camera_source_failed", clean=False, source="sdk_error",
-                                      window={"watch": {"state": "held", "answer": "changed"}, "panel_gone": "no"})
-                window.watch_started_after = "headset_back_on"
-                for state, prepare in (("home", lambda: None), ("boxes off", lambda: window.show_phase("watch")),
-                                       ("last", lambda: window.show_phase("result"))):
-                    prepare()
-                    self.app.processEvents()
-                    for widget in window.findChildren(window_tests.display_window_label_type()):
-                        if widget.isVisible() and not window.notice_area.isAncestorOf(widget):
-                            with self.subTest(size=size, grow=grow, state=state, text=widget.text()[:40]):
-                                self.assertGreaterEqual(widget.height() + 1, widget.heightForWidth(widget.width()))
-                                self.assertLessEqual(widget.mapTo(window, widget.rect().bottomLeft()).y(), size[1])
-                    for text, widget in window.buttons.items():
-                        if widget.isVisible():
-                            corner = widget.mapTo(window, widget.rect().bottomRight())
-                            self.assertTrue(corner.x() <= size[0] and corner.y() <= size[1], (size, grow, text))
-                window.hide()
+        # In every font of these that is installed: the headset's own is not known here, and one is wider than another.
+        from PySide6 import QtGui
+        usual, installed = self.app.font(), QtGui.QFontDatabase.families()
+        self.addCleanup(self.app.setFont, usual)
+        label = window_tests.display_window_label_type()
+        final = report("error", "camera_source_failed", clean=False, source="sdk_error",
+                       window={"watch": {"state": "held", "answer": "changed"}, "panel_gone": "no"})
+
+        def panel(window):
+            window.show_phase("panel")
+            window.say_line(words.ANSWER_IN.format(seconds=3))
+
+        def boxes_off(window):
+            window.watch_started_after = "headset_back_on"
+            window.show_phase("watch")
+        pages = (("home", lambda window: None), ("running", lambda window: window.show_phase("run") or window.show_running()),
+                 ("are they gone", panel), ("boxes off", boxes_off), ("confirm", lambda window: window.show_phase("confirm")),
+                 ("last", lambda window: window.show_phase("result")))
+        for family in (None, *(name for name in ("Inter", "DejaVu Sans", "Liberation Sans", "Noto Sans") if name in installed)):
+            self.app.setFont(usual if family is None else QtGui.QFont(family))
+            for size in (*window_tests.SIZES, (640, 480)):
+                for grow in (1.0, 1.5):
+                    window = self.app_window(size=size, read_headset=lambda: reading(charger_online=False, throttled=True))
+                    window.setStyleSheet(re.sub(r"font-size: (\d+)px",
+                                                lambda m: f"font-size: {round(int(m.group(1)) * grow)}px", window.styleSheet()))
+                    window.final = final
+                    for page, prepare in pages:
+                        prepare(window)
+                        window.fit_texts()
+                        self.app.processEvents()
+                        with self.subTest(font=family, size=size, grow=grow, page=page):
+                            for widget in window.findChildren(label):
+                                if widget.isVisible() and not window.notice_area.isAncestorOf(widget):
+                                    self.assertGreaterEqual(widget.height() + 1, widget.heightForWidth(widget.width()),
+                                                            widget.text()[:40])
+                                    self.assertLessEqual(widget.mapTo(window, widget.rect().bottomLeft()).y(), size[1])
+                            for text, widget in window.buttons.items():
+                                corner = widget.mapTo(window, widget.rect().bottomRight())
+                                self.assertFalse(widget.isVisible() and (corner.x() > size[0] or corner.y() > size[1]), text)
+                    window.hide()
 
     def test_a_running_page_is_drawn_again_only_when_its_text_changes(self):
         window, _worker = self.running()
