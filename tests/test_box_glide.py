@@ -190,21 +190,50 @@ class ComingAndGoingTests(unittest.TestCase):
             run.see(*first[1:], ("cat", 0.99, (200, 60, 300, 160)))
         self.assertEqual(run.names(), ["thing1", "thing2", "thing3", "thing4", "cat"])
 
+    FIVE = [(f"thing{index}", 0.9, (10 + 100 * index, 300, 90 + 100 * index, 400)) for index in range(5)]
+    SIXTH = ("cat", 0.99, (200, 60, 300, 160))
+
     def test_what_is_found_only_weakly_gives_way_to_what_is_found_well_and_then_nothing_changes_places(self):
-        places = [(10 + 100 * index, 300, 90 + 100 * index, 400) for index in range(5)]
-        run, five = Run(), [(f"thing{index}", 0.9, rect) for index, rect in enumerate(places)]
-        run.know(*five)
-        weak, cat = [(name, 0.36, rect) for name, _score, rect in five], ("cat", 0.99, (200, 60, 300, 160))
-        shown = [run.see(*weak, cat) for _ in range(30)]  # Kept up one and all by such sightings, had there been room.
-        self.assertTrue(all(len(names) == CONFIG.max_boxes for names in shown), shown)
-        first = next(look for look, names in enumerate(shown) if "cat" in names)
-        self.assertLess(first, 6)
-        self.assertEqual({names for names in shown[first:]}, {shown[first]})
-        run, sofa = Run(), ("sofa", 0.9, TV)  # The same for two names in one place.
-        run.know(sofa)
-        shown = [run.see(("sofa", 0.36, TV), ("bed", 0.99, moved(TV, 6))) for _ in range(30)]
-        self.assertEqual((shown[0], sorted(set(shown)), shown[-1]), (("sofa",), [("bed",), ("sofa",)], ("bed",)))
-        self.assertEqual(sum(a != b for a, b in zip(shown, shown[1:])), 1)
+        for score in (0.36, 0.49):
+            run = Run()
+            run.know(*self.FIVE)
+            weak = [(name, score, rect) for name, _score, rect in self.FIVE]
+            shown = [run.see(*weak, self.SIXTH) for _ in range(40)]  # They would all stay up, had there been room.
+            self.assertTrue(all(len(names) == CONFIG.max_boxes for names in shown), shown)
+            first = next(look for look, names in enumerate(shown) if "cat" in names)
+            self.assertLess(first * EIGHTH, 1200 * MS)
+            self.assertEqual(set(shown[first:]), {shown[first]})
+            for _ in range(20):  # And found well again, what gave way waits: it does not take its box back.
+                self.assertEqual(run.see(*self.FIVE, self.SIXTH), shown[first])
+            run = Run()  # The same for two names in one place.
+            run.know(("sofa", 0.9, TV))
+            shown = [run.see(("sofa", score, TV), ("bed", 0.99, moved(TV, 6))) for _ in range(40)]
+            self.assertEqual((shown[0], set(shown), shown[-1]), (("sofa",), {("bed",), ("sofa",)}, ("bed",)))
+            self.assertEqual(sum(a != b for a, b in zip(shown, shown[1:])), 1)
+
+    def test_with_more_things_than_boxes_a_miss_now_and_then_costs_none_its_box(self):
+        generator, run = random.Random(6), Run()
+        run.know(*self.FIVE)
+        for _ in range(480):  # A minute; each is missed in one result of ten, and then sometimes in the next too.
+            run.see(*(thing for thing in (*self.FIVE, self.SIXTH) if generator.random() < 0.9))
+            self.assertEqual(run.names(), [name for name, _score, _rect in self.FIVE])
+
+    def test_of_things_found_now_over_and_now_under_the_threshold_the_boxes_seldom_change_hands(self):
+        generator, run, shown = random.Random(8), Run(), []
+        for _ in range(480):  # Six, five boxes, a minute; at each result two in five are under it.
+            shown.append(run.see(*((name, min(0.99, max(0.3, generator.gauss(0.52, 0.1))), rect)
+                                   for name, _score, rect in (*self.FIVE, self.SIXTH))))
+        self.assertLessEqual(sum(set(a) != set(b) for a, b in zip(shown[10:], shown[11:])), 3)
+        self.assertEqual({len(names) for names in shown[10:]}, {CONFIG.max_boxes})
+
+    def test_two_names_for_one_thing_do_not_come_and_go_with_what_the_detector_shakes(self):
+        generator, run, counts = random.Random(7), Run(), []
+        for _ in range(480):  # They overlap by about seven tenths, a little more or less in every result.
+            tv, laptop = (tuple(side + generator.randint(-6, 6) for side in rect) for rect in (TV, moved(TV, 28)))
+            run.see(("tv", generator.uniform(0.6, 0.9), tv), ("laptop", generator.uniform(0.6, 0.9), laptop))
+            counts += [len(run.names(after * MS)) for after in (0, 40, 80)]
+        self.assertLessEqual(sum(a != b for a, b in zip(counts, counts[1:])), 2)
+        self.assertEqual(set(counts[-300:]), {1})
 
     def test_after_a_clearing_nothing_is_known(self):
         run = Run()

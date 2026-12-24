@@ -19,8 +19,8 @@ where. It holds no clock, no thread and no picture: it is told times and boxes i
   was taken more than ``HOLD_NS`` after the last it was found in.
 * **One thing has one box and one name.** What is found where a thing already is, is that thing, whatever its name in
   this result; the name shown changes only when another, found more than once too, has clearly more belief. Of two boxes
-  that cover nearly the same, and of more things than can be shown, those that are up already stay, unless there is
-  clearly more belief in another.
+  that cover nearly the same, and of more things than can be shown, those that are up already stay, unless one of them
+  has for a while been found under the threshold only and another has not.
 * **Small corrections are taken a little at a time, large ones nearly whole.** The detector's boxes shake by a few
   pixels though nothing moves; a thing that has moved is followed.
 * **Everything goes with the picture.** How far the camera's picture moved since the result before (``PictureShift``)
@@ -49,12 +49,16 @@ DOUBT, SURE, SHOWN, AGAIN, GONE, MOST = 0.2, 0.2, 1.4, 1.2, 0.3, 2.0
 # apart they are, so that a slow detector's things come up after as many sightings as those of one that keeps the pace.
 FADES, APART = 0.25 * SECOND, 0.125 * SECOND
 HOLD_NS = 500_000_000  # A thing not found for longer than this is gone, whatever was believed of it.
-CLEARLY = 2.5  # Clearly more belief is this many times as much: for another name of a thing, or another thing's box.
+WELL_NS = 2 * HOLD_NS  # One not found at the threshold or above for longer than this gives its box to one that is.
+CLEARLY = 2.5  # Another name must have this many times the belief of the one shown to take its place.
 
 # Which sighting is which thing, by how much their boxes overlap (the part of both that is in both): one of a name the
 # thing has had needs little, or to be this near (the distance of the middles, as a part of both boxes' diagonals);
-# one of another name must cover nearly the same. Two things that overlap this much are one.
-SAME_OVERLAP, SAME_NEAR, OTHER_OVERLAP, TWINS = 0.15, 0.35, 0.55, 0.7
+# one of another name must cover nearly the same.
+SAME_OVERLAP, SAME_NEAR, OTHER_OVERLAP = 0.15, 0.35, 0.55
+# Two things that overlap by more than this get one box: when both have had one, and when one of them has not. In between
+# nothing changes, or a box would come and go with every shake of the detector's.
+TWINS, NEW_TWINS = 0.75, 0.55
 
 # How much of a correction is taken: a side that is off by about what the detector shakes by (pixels, and a part of the
 # box's size) is moved a little; one that is off by four and a half times as much and more, nearly all the way.
@@ -88,13 +92,13 @@ def distance(a, b):
 
 class Thing:
     """One thing followed from result to result."""
-    __slots__ = ("boxed", "left", "name", "names", "rect", "seen_ns", "stood", "up_ns")
+    __slots__ = ("boxed", "left", "name", "names", "rect", "seen_ns", "stood", "sure_ns", "up_ns")
 
     def __init__(self, box, seen_ns):
         self.name, self.names = box.label, {}  # The name shown, and the belief in each name it was found under.
         self.rect = [float(side) for side in box.box_xyxy]  # Where it was when the last result's picture was taken.
         self.left = [0.0] * 4  # How far from there it was still drawn when that result came.
-        self.seen_ns = seen_ns
+        self.seen_ns = self.sure_ns = seen_ns  # When it was last found, and when at the threshold or above.
         self.up_ns = None  # Since which result its name is believed enough to be shown; None when it is not.
         self.boxed = False  # Whether it had one of the panel's boxes when the last result came.
         self.stood = None  # Where beside its box its name stood in the last picture: the presenter's note.
@@ -193,6 +197,7 @@ class Glide:
         thing.seen_ns = seen_ns
         if box.confidence < self.threshold:
             return  # Such a sighting keeps a name up, but brings none up.
+        thing.sure_ns = seen_ns
         if thing.up_ns is None:
             if belief >= SHOWN:
                 thing.name, thing.up_ns = box.label, seen_ns
@@ -227,19 +232,24 @@ class Glide:
         on, still = AHEAD * min(max(now_ns - self.taken_ns, 0), AHEAD_FOR), self.unsettled(now_ns, SETTLES_ALL)
         return tuple(speed * on + left * still for speed, left in zip(self.speed, self.left))
 
+    def turn(self, thing):
+        """Who gets a box before whom: what has one and is well found, then what is well found, then what has one."""
+        well = self.taken_ns - thing.sure_ns <= WELL_NS
+        return (0 if thing.boxed else 1) if well else (2 if thing.boxed else 3)
+
     def standing(self, now_ns):
-        """Everything shown at ``now_ns``: whole boxes on the panel, the one that is up longest first. Who has a box
-        keeps it before any other thing in which there is not ``CLEARLY`` more belief."""
+        """Everything shown at ``now_ns``: whole boxes on the panel, the one that is up longest first."""
         width, height, least = self.config.width_px, self.config.height_px, self.config.min_box_px
         by, still, kept = self.carried(now_ns), self.unsettled(now_ns, SETTLES_ONE), {}
         up = sorted((thing for thing in self.things if thing.up_ns is not None), key=lambda thing: thing.up_ns)
-        for thing in sorted(up, key=lambda thing: -thing.belief * (CLEARLY if thing.boxed else 1.0)):
+        for thing in sorted(up, key=self.turn):
             x0, y0, x1, y1 = (side + by[index % 2] + thing.left[index] * still for index, side in enumerate(thing.rect))
             if (min(x1, width) - max(x0, 0) < min(least, x1 - x0) or
                     min(y1, height) - max(y0, 0) < min(least, y1 - y0)):
                 continue  # Next to nothing of it is left on the panel.
             (x0, x1), (y0, y1) = whole(x0, x1, width), whole(y0, y1, height)
-            if len(kept) < self.config.max_boxes and all(overlap((x0, y0, x1, y1), other) <= TWINS for other in kept.values()):
+            most = TWINS if thing.boxed else NEW_TWINS
+            if len(kept) < self.config.max_boxes and all(overlap((x0, y0, x1, y1), other) <= most for other in kept.values()):
                 kept[thing] = x0, y0, x1, y1
         up = tuple(thing for thing in up if thing in kept)
         return Shown(tuple(PanelBox(thing.name, thing.belief / MOST, kept[thing]) for thing in up), up,
