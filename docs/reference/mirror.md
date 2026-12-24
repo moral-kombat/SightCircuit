@@ -273,6 +273,11 @@ They are not headset results.
   the nine rooms and to 0.5 in the worst; what grows toward the edges to 1 %
   and 5 %; how late the boxes are to 10 ms and 18 ms, in the eight rooms where
   the true delay could be told.
+- **With boxes of every strength** ([item L39](box-panel.md#how-solid-a-box-is)),
+  in the same nine rooms: a quarter fewer boxes are found, nearly all of them
+  faint ones. Straight ahead is read to 0.1 and 0.7 degrees, what grows toward
+  the edges to 1 % and 6 %, the delay to 11 ms and 44 ms, and in two rooms one
+  number was not known.
 - **How far the room moves** from picture to picture is read to 0.2 %, also in
   quick turns and with our names in the picture. (Read from the pictures as
   wholes, as the first version did, the names spoiled it.)

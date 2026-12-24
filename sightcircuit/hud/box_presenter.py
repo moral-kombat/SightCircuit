@@ -30,11 +30,13 @@ class BoxPresenter:
     nothing to show any more; ``failed(error)`` once, if anything here raises: nothing more is drawn then; and
     ``drawn(milliseconds)`` with what each picture took to draw. All are called on this object's own thread. ``names``
     gives the boxes the names that are written. ``scale`` is how much larger the camera's picture is on the panel,
-    across and down (the wearer's alignment).
+    across and down (the wearer's alignment), and ``fade`` the scores between which a box goes from faint to solid
+    (``Glide``).
     """
 
-    def __init__(self, config, threshold, *, pictures_per_second, scale, names, send, take_down, failed, drawn):
-        self.config, self.glide, self.shift = config, Glide(config, threshold), PictureShift()
+    def __init__(self, config, threshold, *, pictures_per_second, scale, names, send, take_down, failed, drawn,
+                 fade=None):
+        self.config, self.glide, self.shift = config, Glide(config, threshold, fade), PictureShift()
         self.period_ns, self.scale, self.names = round(1e9 / pictures_per_second), scale, names
         self.send, self.take_down, self.failed, self.drawn = send, take_down, failed, drawn
         self.wake = threading.Condition()  # Over everything below.
@@ -110,7 +112,7 @@ class BoxPresenter:
             return
         started = time.perf_counter()
         placed = box_neon.neon_layout(self.names(shown.boxes), self.config, [thing.stood for thing in shown.things])
-        image = box_neon.painted(placed, self.config)
+        image = box_neon.painted(placed, self.config, shown.lights)
         self.drawn((time.perf_counter() - started) * 1e3)
         for thing, box in zip(shown.things, placed):
             thing.stood = box.placement

@@ -52,7 +52,8 @@ strip, as above, or the box panel, for which each result becomes panel
 boxes (``boxes.camera_boxes`` through the run's ``Alignment``) drawn by
 ``box_render.draw_boxes`` and sent as the panel's 512 x 512 RGBA image; with
 ``box_look="neon"``, which step LIVE alone asks for (work-order item L35), they
-are the same boxes in the app's look (``box_neon``).
+are the same boxes in the app's look (``box_neon``), and with ``box_fade`` each
+as solid as its score is high between two scores (work-order item L39).
 Everything else, the deadline, the acknowledgements, the ledger, the end
 and the bridge-death path, is the same code for both. With a ``region``
 (``camera.region.Region``) the detector is given that rectangle of the
@@ -100,7 +101,7 @@ from ..sources import camera_helper
 from ..sources.camera_helper import LEFT_CAMERA, CameraHelperSource
 from . import box_neon
 from .box_render import draw_boxes
-from .box_glide import DOUBT, THINGS, PictureShift
+from .box_glide import DOUBT, THINGS, PictureShift, fade_valid
 from .box_presenter import BoxPresenter
 from .boxes import BOX_REPORT_KEYS, Alignment, boxes_report, camera_boxes
 from .camera import MAX_DETECTIONS, ORIENTATIONS, camera_rows
@@ -175,7 +176,7 @@ REPORT_BLOCKS = {
     "physical_display_observed": None, "fields_withheld": None,
     "config": ("hud_config_id", "hud_config_sha256", "tile_px", "rows", "max_boxes", "box_look", "threshold",
                "directions", "orientation", "alignment", "max_fps", "max_frames", "seconds", "max_display_age_ms",
-               "keepalive_seconds", "update_bytes", "pictures_per_second"),
+               "keepalive_seconds", "update_bytes", "pictures_per_second", "box_fade"),
     # The region of view the detector was given (item L17): fractions of the native frame, the quarter turn, and
     # where that lay in the first frame. ``prepared`` says whether the frame went through ``region.prepare``.
     "view": ("region", "rotation", "whole_frame", "prepared", "box_coordinate_space", "source_space_px",
@@ -905,7 +906,7 @@ class CameraHudStage:
     def __init__(self, source, detector, client, *, threshold=POC_THRESHOLD, directions=True, orientation="identity",
                  max_fps=5, max_frames=0, seconds=None, config=HUD_CONFIG, convert=to_bgr, target_label=None,
                  signalled=None, region=None, alignment=None, on_frame=None, watch=None, box_look=PLAIN,
-                 pictures_per_second=0):
+                 pictures_per_second=0, box_fade=None):
         if not isinstance(source, CameraHelperSource):
             raise ValueError("camera_hud_requires_camera_helper_source")
         if watch is not None and not watch_unused(watch):  # That exact type, unused, with the default waits.
@@ -927,6 +928,9 @@ class CameraHudStage:
         if (type(pictures_per_second) is not int or not 0 <= pictures_per_second <= MAX_PICTURES_PER_SECOND or
                 (pictures_per_second and box_look != NEON)):  # Only the app's own look can keep a name where it stood.
             raise ValueError("camera_hud_pictures_per_second_invalid")
+        if box_fade is not None and not (pictures_per_second and fade_valid(box_fade)):  # Only a gliding box can fade.
+            raise ValueError("camera_hud_box_fade_invalid")
+        self.box_fade = None if box_fade is None else tuple(box_fade)
         # What the permission sites compare with the scope record: set here, read through properties without setters.
         self._config, self._region, self._alignment = config, regions.Region() if region is None else region, alignment
         self._presence = watch  # The presence watch the stage holds, or None: what ``presence_watch`` answers from.
@@ -957,7 +961,7 @@ class CameraHudStage:
         if pictures_per_second:
             self.looks_from = max(min(self.threshold, LOOKS_FROM), self.threshold - DOUBT)
             self._presenter = BoxPresenter(
-                config, self.threshold, pictures_per_second=pictures_per_second,
+                config, self.threshold, fade=self.box_fade, pictures_per_second=pictures_per_second,
                 scale=(alignment.scale_x, alignment.scale_y), names=plain_names, send=self._send_glided,
                 take_down=client.take_down, failed=self._presenter_failed, drawn=self.steps["draw"].add)
         self.pictures_per_second = pictures_per_second
@@ -1816,7 +1820,8 @@ class CameraHudStage:
                        "max_fps": self.max_fps, "max_frames": self.max_frames, "seconds": self.seconds,
                        "max_display_age_ms": MAX_DISPLAY_AGE_MS, "keepalive_seconds": client.keepalive_seconds,
                        "update_bytes": self.config.width_px * self.config.height_px * RGBA_BYTES,
-                       "pictures_per_second": self.pictures_per_second if self.boxed else None},
+                       "pictures_per_second": self.pictures_per_second if self.boxed else None,
+                       "box_fade": None if self.box_fade is None else dict(zip(("faint_score", "solid_score"), self.box_fade))},
             "view": view,
             "boxes": boxes,
             "identities": {"frame_identity": "camera_frame_sequence" if self._presenter is None else

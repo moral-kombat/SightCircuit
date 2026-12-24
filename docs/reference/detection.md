@@ -160,6 +160,43 @@ boxed Frame stills, and an earlier one is the owner's to make. The app takes
 `yolox-nano` by `--detector yolox-nano`
 ([item L37](../live-capture.md#the-running-program-2026-12-22)).
 
+## What a score is worth
+
+The owner on 2026-12-24: "Can the opacity of the box indicate the strength of
+the match 100 percent opacity doesn't equal 100 per certainty". A score is not
+how often a box is right, so that was counted, on the same 725 photographs:
+each recognizer's eight best boxes in each, by their score. A box is right when
+something of its name is labelled where it is (IoU 0.3 or more).
+
+| Score | `yolox-nano`: right | `mobilenet-ssd`: right |
+| --- | --- | --- |
+| 0.45 to 0.5 | 63 % of 220 | 52 % of 60 |
+| 0.5 to 0.6 | 65 % of 341 | 51 % of 108 |
+| 0.6 to 0.7 | 78 % of 356 | 59 % of 95 |
+| 0.7 to 0.8 | 87 % of 415 | 68 % of 95 |
+| 0.8 to 0.9 | 97 % of 540 | 60 % of 131 |
+| 0.9 to 0.95 | 98 % of 190 | 80 % of 113 |
+| 0.95 and over | all of 10 | 87 % of 588 |
+
+So 0.9 is worth more from one recognizer than 0.95 from the other. For each, two
+scores were taken from this table (`detection.sure_scores`), between which the
+app's box goes [from faint to solid](box-panel.md#how-solid-a-box-is):
+
+| Recognizer | Faint at | Solid from | Right from there on |
+| --- | --- | --- | --- |
+| `mobilenet-ssd` | 0.5 | 0.95 | 87 % of 588 |
+| `yolox-nano` | 0.45 | 0.85 | 99 % of 507 |
+
+With the app's gliding boxes and the moving view above (121 pictures, six
+seconds each), by how much of a box's line is opaque:
+
+| | `yolox-nano` | `mobilenet-ssd` |
+| --- | --- | --- |
+| A right name's box, in the middle; a wrong name's | 84 %; 53 % | 95 %; 69 % |
+| Wrong names among the boxes of 95 % and more; among those under 50 % | 1 in 100; 20 in 100 | 11 in 100; 31 in 100 |
+
+Photographs again, not the headset's pictures.
+
 ## Candidate models
 
 MobileNet-SSD and YOLOX-Nano are implemented. The other rows are candidates

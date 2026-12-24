@@ -29,7 +29,7 @@ if np is not None:
     from sightcircuit.hud import box_check
     from sightcircuit.hud.box_check import (DEGREE, HIGH, PANEL, PIXEL, WIDE, BoxCheck, Compared, Travel, boxes_in,
                                             fitted, levelled, without_boxes)
-    from sightcircuit.hud.box_neon import draw_neon_boxes
+    from sightcircuit.hud.box_neon import neon_layout, painted
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "sightcircuit" / "hud" / "box_check.py"
@@ -83,9 +83,11 @@ def in_view(thing, yaw, pitch):
     return *seen.min(axis=0), *seen.max(axis=0)
 
 
-def with_panel(view, boxes, tilt=0.0, light=1.0, pale=1.0):
-    """``view`` with the app's drawing of ``boxes`` over it, both turned by ``tilt`` and shown at ``light``."""
-    drawn = draw_neon_boxes(tuple(boxes), CONFIG).astype(np.float32)
+def with_panel(view, boxes, tilt=0.0, light=1.0, pale=1.0, solid=None):
+    """``view`` with the app's drawing of ``boxes`` over it, each as ``solid`` as that says, 0 to 1; both turned by
+    ``tilt`` and shown at ``light``."""
+    lights = None if solid is None else [(how, 1.0) for how in solid]
+    drawn = painted(neon_layout(tuple(boxes), CONFIG), CONFIG, lights).astype(np.float32)
     alpha = drawn[..., 3:] / 255
     colour = drawn[..., 2::-1]
     colour = (colour.mean(axis=2, keepdims=True) * (1 - pale) + colour * pale) * alpha
@@ -455,6 +457,22 @@ class WholeCheckTests(unittest.TestCase):
         report = self.run_with(Alignment(), 0.45).report()
         self.assertAlmostEqual(report["fit"]["behind_ms"]["value"], 450, delta=60)
         self.assertGreater(report["compared"], 3 * report["pictures"])
+
+    def test_boxes_of_which_some_are_faint_are_measured_by_the_others(self):
+        # As the app draws them since item L39: by the score. Every third box is faint, and is not found.
+        room, check = wall(), BoxCheck(ByColour())
+        for index in range(60):
+            at = index / 5
+            boxes = on_panel(*self.head(at - self.LATE), self.alignment)
+            solid = [(1.0, 0.4, 1.0)[place % 3] for place in range(len(boxes))]
+            check.look(with_panel(seen_from(room, *self.head(at)), boxes, solid=solid), at)
+        report = check.report(self.alignment)
+        self.assertTrue(0.5 * self.report["boxes"] < report["boxes"] < 0.8 * self.report["boxes"], report["boxes"])
+        for name, number in report["fit"].items():
+            if isinstance(number, dict):
+                self.assertTrue(number["known"], name)
+                self.assertAlmostEqual(number["value"], self.report["fit"][name]["value"],
+                                       delta=30 if name == "behind_ms" else 2 if name.endswith("percent") else 0.2, msg=name)
 
     def test_what_was_not_seen_is_not_guessed(self):
         # A head that keeps still, and things in the middle only: nothing is known of delay and edges, and it says so.
