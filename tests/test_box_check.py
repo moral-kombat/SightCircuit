@@ -10,7 +10,10 @@ from functools import lru_cache
 import json
 import math
 from pathlib import Path
+import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from sightcircuit.hud.boxes import Alignment
 from sightcircuit.hud.contract import BOX_PANEL_CONFIG as CONFIG
@@ -44,7 +47,7 @@ def wall():
     for x, y, wide, high in THINGS:
         x0, y0 = EDGE[0] / 2 + (x - wide / 2) * DEGREE, EDGE[1] / 2 + (y - high / 2) * DEGREE
         x1, y1 = x0 + wide * DEGREE, y0 + high * DEGREE
-        cv2.rectangle(image, (round(x0), round(y0)), (round(x1), round(y1)), (40, 45, 190), -1)
+        cv2.rectangle(image, (round(x0), round(y0)), (round(x1) - 1, round(y1) - 1), (40, 45, 190), -1)
     return image
 
 
@@ -53,10 +56,31 @@ def grain():
     return np.random.default_rng(1).normal(0, 2, (HIGH, WIDE, 3)).astype(np.float32)
 
 
+def turned(yaw, pitch):
+    """From directions as the head has them (right, down, ahead) to the room's, the head turned right and down."""
+    a, b = math.radians(yaw), math.radians(pitch)
+    return (np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]) @
+            np.array([[1, 0, 0], [0, math.cos(b), math.sin(b)], [0, -math.sin(b), math.cos(b)]]))
+
+
+def seen_through(wide, high):
+    """What turns directions into the pixels of a picture of that size with the stream's focal length."""
+    return np.array([[box_check.FOCAL, 0, (wide - 1) / 2], [0, box_check.FOCAL, (high - 1) / 2], [0, 0, 1]])
+
+
 def seen_from(room, yaw, pitch):
     """What of the wall is in the picture when the head is turned ``yaw`` right and ``pitch`` down (degrees)."""
-    turn = np.float64([[1, 0, EDGE[0] / 2 - WIDE / 2 + yaw * DEGREE], [0, 1, EDGE[1] / 2 - HIGH / 2 + pitch * DEGREE]])
-    return cv2.warpAffine(room, turn, (WIDE, HIGH), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+    turn = seen_through(*EDGE) @ turned(yaw, pitch) @ np.linalg.inv(seen_through(WIDE, HIGH))
+    return cv2.warpPerspective(room, turn, (WIDE, HIGH), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+
+
+def in_view(thing, yaw, pitch):
+    """A thing's place on the wall, in pixels right and down of the picture's middle when the head is turned so."""
+    x, y, wide, high = (side * DEGREE for side in thing)
+    corners = [(x + a * wide / 2, y + b * high / 2, box_check.FOCAL) for a in (-1, 1) for b in (-1, 1)]
+    seen = np.array(corners) @ turned(yaw, pitch)
+    seen = seen[:, :2] / seen[:, 2:] * box_check.FOCAL
+    return *seen.min(axis=0), *seen.max(axis=0)
 
 
 def with_panel(view, boxes, tilt=0.0, light=1.0, pale=1.0):
@@ -82,12 +106,11 @@ def in_picture(rect):
 def on_panel(yaw, pitch, alignment=Alignment()):
     """The app's boxes for the things as the head is turned so: a camera that sees them exactly, and ``alignment``."""
     boxes = []
-    for x, y, wide, high in THINGS:
-        rect = []
-        for side in (-0.5, 0.5):
-            for at, scale, offset in ((x + side * wide - yaw, alignment.scale_x, alignment.offset_x),
-                                      (y + side * high - pitch, alignment.scale_y, alignment.offset_y)):
-                rect.append((0.5 + at * DEGREE / PANEL * scale + offset) * CONFIG.width_px)
+    for thing in THINGS:
+        x0, y0, x1, y1 = in_view(thing, yaw, pitch)
+        rect = [(0.5 + at / PANEL * scale + offset) * CONFIG.width_px for at, scale, offset in (
+            (x0, alignment.scale_x, alignment.offset_x), (y0, alignment.scale_y, alignment.offset_y),
+            (x1, alignment.scale_x, alignment.offset_x), (y1, alignment.scale_y, alignment.offset_y))]
         x0, y0, x1, y1 = (min(max(round(side), 0), CONFIG.width_px) for side in rect)
         if x1 - x0 >= 30 and y1 - y0 >= 30:
             boxes.append(PanelBox("chair", 0.9, (x0, y0, x1, y1)))
@@ -104,7 +127,7 @@ class ByColour:
     def detect(self, picture, threshold):
         self.pictures.append(picture)
         blue, green, red = (part.astype(np.int16) for part in cv2.split(picture))
-        mask = (red - np.maximum(blue, green) > 60).astype(np.uint8)
+        mask = (3 * (red - np.maximum(blue, green)) > np.maximum(red, 40)).astype(np.uint8)
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
         _count, _labels, stats, _middles = cv2.connectedComponentsWithStats(mask)
         return DetectionResult(tuple(Detection("chair", 0.9, (int(x), int(y), int(x + wide), int(y + high)))
@@ -117,7 +140,8 @@ class OurBoxesTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.view = seen_from(wall(), 0, 0)
+        cls.room = wall()
+        cls.view = seen_from(cls.room, 0, 0)
 
     def check(self, rects, near=1.0, **look):
         found = boxes_in(with_panel(self.view, [PanelBox("chair", 0.9, rect) for rect in rects], **look),
@@ -191,17 +215,29 @@ class OurBoxesTests(unittest.TestCase):
             self.assertLessEqual(len(boxes_in(room).boxes), box_check.MOST_BOXES)
 
     def test_a_dark_and_a_pale_stream(self):
-        rects = [(60, 120, 200, 300), (260, 140, 400, 330)]
         for look in ({"light": 0.4}, {"pale": 0.6}, {"light": 0.6, "pale": 0.7}):
             with self.subTest(look=look):
-                picture = with_panel(self.view, [PanelBox("chair", 0.9, rect) for rect in rects], **look)
-                check = BoxCheck(ByColour())
-                for at in range(4):
-                    check.look(picture, at / 5)
-                self.assertEqual([len(found) for _at, found, *_rest in check.seen], [2] * 4)
+                # Boxes around two of the wall's things. After a few pictures it looks for paler lines, and learns them.
+                boxes, check = on_panel(0, 0)[:2], BoxCheck(ByColour())
+                for at in range(14):
+                    check.look(with_panel(seen_from(self.room, at / 50, 0), boxes, **look), at / 5)
+                self.assertEqual([len(found) for _at, found, *_rest in check.seen[-8:]], [2] * 8)
                 self.assertLess(check.strength, 0.8 * box_check.FULL)
                 shown = check.report()["line_colour_rgb"]
                 self.assertGreater(min(shown[1:]) - shown[0], 40)
+
+    def test_what_our_lines_look_like_is_not_learned_from_the_room(self):
+        # A window with frames in blue-green, paler than our lines, and nothing of ours; then our boxes come up.
+        room, check = self.room.copy(), BoxCheck(ByColour())
+        for x0, y0, x1, y1 in ((1000, 520, 1080, 640), (1110, 520, 1190, 640), (1250, 800, 1400, 900)):
+            cv2.rectangle(room, (x0, y0), (x1, y1), (190, 180, 90), 2)
+        for at in range(12):
+            check.look(with_panel(seen_from(room, at / 50, 0), []), at / 5)
+        self.assertIsNone(check.strength)
+        for at in range(12, 24):
+            check.look(with_panel(seen_from(room, at / 50, 0), on_panel(0, 0)[:2]), at / 5)
+        self.assertEqual([len(found) for _at, found, *_rest in check.seen[-10:]], [2] * 10)
+        self.assertGreater(check.strength, 0.8 * box_check.FULL)
 
 
 @unittest.skipIf(np is None, "needs NumPy and OpenCV")
@@ -245,38 +281,48 @@ def comparisons(count, sideways=0.0, updown=0.0, spread_x=0.0, spread_y=0.0, beh
     return found
 
 
+def steady(pairs):
+    """``Travel.moved`` for made-up comparisons: the room goes by at each picture's own speed."""
+    speeds = {pair.at_s: pair.speed for pair in pairs}
+    return lambda at_s, for_s: None if speeds[at_s] is None else tuple(speed * for_s for speed in speeds[at_s])
+
+
+def fit(pairs, late=0.0):
+    return fitted(pairs, steady(pairs), late)
+
+
 @unittest.skipIf(np is None, "needs NumPy and OpenCV")
 class SumsTests(unittest.TestCase):
     WRONG = {"sideways": 11.0, "updown": -7.0, "spread_x": 0.06, "spread_y": -0.04, "behind_s": 0.12}
 
     def test_what_is_wrong_is_found_again(self):
-        found = fitted(comparisons(120, **self.WRONG))
+        found = fit(comparisons(120, **self.WRONG))
         for name, value in self.WRONG.items():
             self.assertAlmostEqual(found[name], value, delta=0.01 * abs(value) + 1e-3, msg=name)
 
     def test_shaking_boxes_and_some_beside_the_wrong_thing(self):
         pairs = comparisons(150, noise=5.0, **self.WRONG)
         pairs += [pair._replace(box=tuple(side + 60 for side in pair.box)) for pair in comparisons(12, **self.WRONG)]
-        found = fitted(pairs)
+        found = fit(pairs)
         for name, value in self.WRONG.items():
             self.assertLess(abs(found[name] - value), 3 * found["errors"][name], name)
         self.assertLess(found["errors"]["sideways"], 0.3 * DEGREE)
         self.assertLess(abs(found["noise"] - 5.0), 1.5)
 
     def test_things_all_at_one_height_leave_the_spread_to_the_sizes(self):
-        found = fitted(comparisons(120, updown=0.0, spread_y=0.08, height=6.0, noise=3.0))
+        found = fit(comparisons(120, updown=0.0, spread_y=0.08, height=6.0, noise=3.0))
         self.assertLess(abs(found["spread_y"] - 0.08), 0.02)
         self.assertLess(abs(found["updown"]), 1.5)
 
     def test_looks_that_follow_quickly_count_as_few(self):
         slow = comparisons(120, noise=5.0)
         quick = [pair._replace(at_s=pair.at_s / 4) for pair in slow]
-        self.assertGreater(fitted(quick)["errors"]["sideways"], 1.6 * fitted(slow)["errors"]["sideways"])
+        self.assertGreater(fit(quick)["errors"]["sideways"], 1.6 * fit(slow)["errors"]["sideways"])
 
     def test_too_few_say_nothing(self):
-        self.assertIsNone(fitted([]))
-        self.assertIsNone(fitted(comparisons(14)))
-        self.assertIsNone(fitted([pair._replace(speed=None) for pair in comparisons(100)]))
+        self.assertIsNone(fit([]))
+        self.assertIsNone(fit(comparisons(14)))
+        self.assertIsNone(fit([pair._replace(speed=None) for pair in comparisons(100)]))
 
     def test_what_is_cut_off_is_not_asked(self):
         pair = comparisons(1)[0]
@@ -295,10 +341,36 @@ class TravelTests(unittest.TestCase):
         for index in range(6):
             travel.picture(index / 5, seen_from(room, 4.0 * index / 5, -1.5 * index / 5))
         right, down = travel.speed(3 / 5)
-        self.assertAlmostEqual(right / DEGREE, -4.0, delta=0.3)
-        self.assertAlmostEqual(down / DEGREE, 1.5, delta=0.3)
+        self.assertAlmostEqual(right / DEGREE, -4.0, delta=0.1)
+        self.assertAlmostEqual(down / DEGREE, 1.5, delta=0.1)
         self.assertIsNone(travel.speed(0.0))  # Nothing before it,
         self.assertIsNone(travel.speed(1.0))  # nothing after it.
+
+    def test_quick_turns_and_what_our_drawing_does_meanwhile(self):
+        # Signs and lines of ours that come late and move otherwise than the room: they are not followed.
+        room, travel, found = wall(), Travel(), []
+        for index in range(12):
+            yaw, pitch = 8 * math.sin(index * 0.9), 3 * math.sin(index * 0.7)  # Up to 7 degrees from one to the next.
+            boxes = on_panel(8 * math.sin(index * 0.9 - 1.5), 3 * math.sin(index * 0.7 - 1.2))
+            picture = with_panel(seen_from(room, yaw, pitch), boxes)
+            seen = boxes_in(picture)
+            travel.picture(index / 5, without_boxes(levelled(picture, seen), seen), seen.boxes)
+            found.append((yaw, pitch))
+        self.assertEqual(len(travel.paths), 1)
+        for (_at, right, down), (yaw, pitch) in zip(travel.paths[0], found):
+            self.assertAlmostEqual(right / DEGREE, found[0][0] - yaw, delta=0.2)
+            self.assertAlmostEqual(down / DEGREE, found[0][1] - pitch, delta=0.2)
+
+    def test_something_that_moves_by_itself_is_not_the_room(self):
+        room, travel = wall(), Travel()
+        rng = np.random.default_rng(2)
+        cloth = cv2.resize(rng.integers(30, 220, (12, 9, 3), np.uint8), (170, 300), interpolation=cv2.INTER_NEAREST)
+        for index in range(8):
+            view = seen_from(room, 0.5 * index, 0)
+            view[180:480, 80 + 45 * index:250 + 45 * index] = cloth  # Somebody walks through.
+            travel.picture(index / 5, view)
+        self.assertEqual(len(travel.paths), 1)
+        self.assertAlmostEqual(travel.paths[0][-1][1] / DEGREE, -3.5, delta=0.3)
 
     def test_pictures_far_apart_in_time_or_of_another_place_say_nothing(self):
         room, travel = wall(), Travel()
@@ -306,7 +378,25 @@ class TravelTests(unittest.TestCase):
         here = seen_from(room, 1, 0)
         for at, view in ((0.0, seen_from(room, 0, 0)), (1.0, here), (1.2, other), (1.4, here)):
             travel.picture(at, view)
-        self.assertEqual(travel.moves, [])
+        self.assertEqual([len(path) for path in travel.paths], [1, 1, 1, 1])
+        self.assertIsNone(travel.moved(1.2, 0.1))
+        self.assertEqual(travel.moved(1.2, 0.0), (0.0, 0.0))
+
+    def test_how_far_the_room_moved_in_the_last_moments(self):
+        travel = Travel()
+        for at_s, move in ((0.0, None), (0.2, (10.0, 0.0)), (0.5, (30.0, -6.0)), (0.6, (0.0, 0.0)), (1.6, None)):
+            travel.add(at_s, move)
+        self.assertEqual(travel.moved(0.6, 0.1), (0.0, 0.0))
+        for for_s, right, down in ((0.4, 30.0, -6.0), (0.5, 35.0, -6.0), (0.6, 40.0, -6.0), (0.25, 15.0, -3.0)):
+            moved = travel.moved(0.6, for_s)
+            self.assertAlmostEqual(moved[0], right)
+            self.assertAlmostEqual(moved[1], down)
+        self.assertIsNone(travel.moved(0.6, 0.7))  # Before the first picture of the stretch.
+        self.assertAlmostEqual(travel.speed(0.5)[0], 75.0)
+        self.assertAlmostEqual(travel.speed(0.5)[1], -15.0)
+        self.assertEqual(travel.where(0.5), (0, 40.0, -6.0))
+        self.assertEqual(travel.where(1.6), (1, 0.0, 0.0))
+        self.assertIsNone(travel.speed(1.6))
 
 
 @unittest.skipIf(np is None, "needs NumPy and OpenCV")
@@ -364,7 +454,8 @@ class WholeCheckTests(unittest.TestCase):
         check = BoxCheck(ByColour())
         check.seen = [(pair.at_s, [box_check.SeenBox(*pair.box, (1.0,) * 4)], [("chair", 0.9, pair.thing)], 0.0)
                       for pair in comparisons(60, updown=8.0, height=4.0, noise=6.0)]
-        check.travel.moves = [(at / 5, (at + 1) / 5, 0.01 * (at % 3 - 1), 0.0) for at in range(-1, 61)]
+        for at in range(60):
+            check.travel.add(at / 5, (0.01 * (at % 3 - 1), 0.0) if at else None)
         report = check.report(Alignment())
         self.assertFalse(report["fit"]["behind_ms"]["known"])
         self.assertFalse(report["fit"]["spread_updown_percent"]["known"])
@@ -376,11 +467,12 @@ class WholeCheckTests(unittest.TestCase):
 
     def test_boxes_that_are_right_are_said_to_be(self):
         report = self.exact.report(Alignment())
-        self.assertLess(max(abs(report["fit"][name]["value"]) for name in ("sideways_deg", "updown_deg")), 0.1)
+        # A line painted out over a thing's very edge leaves that edge uncertain by about a pixel, a tenth of a degree.
+        self.assertLess(max(abs(report["fit"][name]["value"]) for name in ("sideways_deg", "updown_deg")), 0.2)
         self.assertLess(abs(report["fit"]["behind_ms"]["value"]), 15)
         for block in (report["still"], report["turning"]):
             self.assertEqual((block["on"], block["touching"], block["off"]), (block["compared"], 0, 0))
-        self.assertIn("in the middle sideways", " ".join(report["summary"]))
+        self.assertTrue(all(report["fit"][name]["known"] for name in ("sideways_deg", "updown_deg", "behind_ms")))
 
     def test_the_view_in_nine_parts(self):
         parts = self.report["places"]
@@ -395,8 +487,11 @@ class WholeCheckTests(unittest.TestCase):
         for picture in self.check.detector.pictures[::7]:
             self.assertEqual(int((box_check.cyan_in(picture) > 90).sum() > 400), 0)
 
+    def test_no_name_of_a_thing_is_in_the_report(self):
+        self.assertNotIn("chair", json.dumps(self.report))
+
     def test_only_numbers_are_kept(self):
-        text = json.dumps({name: value for name, value in self.report.items() if name != "comparisons"})
+        text = json.dumps({name: value for name, value in self.report.items() if name not in ("comparisons", "room")})
         self.assertLess(len(text), 4000)
 
         def only_numbers(value):
@@ -411,18 +506,25 @@ class WholeCheckTests(unittest.TestCase):
         lines, again = self.report["comparisons"], []
         self.assertEqual(len(lines), self.report["compared"])
         for line in lines:
-            at, label, score, *sides = line.split()
-            self.assertEqual((label, len(sides)), ("chair", 10))
+            at, thing, score, *sides = line.split()
+            self.assertEqual((thing.isdecimal(), len(sides)), (True, 10))
             speed = None if sides[8] == "-" else (float(sides[8]), float(sides[9]))
             box, thing = tuple(map(float, sides[:4])), tuple(map(float, sides[4:8]))
-            again.append(Compared(float(at), box, thing, label, float(score), speed))
-        self.assertAlmostEqual(fitted(again)["sideways"] / DEGREE, self.report["fit"]["sideways_deg"]["value"],
-                               delta=0.02)
+            again.append(Compared(float(at), box, thing, "", float(score), speed))
+        travel = Travel()
+        way = [tuple(map(float, line.split())) for line in self.report["room"]]
+        self.assertEqual(len(way), self.report["pictures"])
+        for number, at, right, down in way:
+            path = travel.paths[int(number)][-1] if number < len(travel.paths) else None
+            travel.add(at, path and (right - path[1], down - path[2]))
+        fit = fitted(again, travel.moved)
+        self.assertAlmostEqual(fit["sideways"] / DEGREE, self.report["fit"]["sideways_deg"]["value"], delta=0.03)
+        self.assertAlmostEqual(1000 * fit["behind_s"], self.report["fit"]["behind_ms"]["value"], delta=5)
         many = comparisons(100) * 40
-        self.assertLessEqual(len(box_check.listed(many)), box_check.LISTED)
-        self.assertEqual(box_check.listed([]), [])
-        (line,) = box_check.listed([many[0]._replace(speed=None, label="dining table")])
-        self.assertTrue(line.startswith("0.00 dining_table 0.90 ") and line.endswith(" - -"), line)
+        self.assertLessEqual(len(box_check.listed(many, range(len(many)))), box_check.LISTED)
+        self.assertEqual(box_check.listed([], []), [])
+        (line,) = box_check.listed([many[0]._replace(speed=None)], [7])
+        self.assertTrue(line.startswith("0.00 7 0.90 ") and line.endswith(" - -"), line)
 
     def test_plain_sentences(self):
         said = self.report["summary"]
@@ -431,6 +533,32 @@ class WholeCheckTests(unittest.TestCase):
         for words in ("60 pictures", "degrees too far right sideways", "degrees too high up and down", "ms late",
                       "one eye's"):
             self.assertIn(words, text)
+
+    def test_a_stream_that_stands_still_says_nothing_new(self):
+        check, picture = BoxCheck(ByColour()), with_panel(seen_from(wall(), 2, 1), on_panel(1, 1))
+        for index in range(40):
+            check.look(picture, index / 5)
+        report = check.report(Alignment())
+        self.assertEqual((report["pictures"], report["pictures_unchanged"]), (1, 39))
+        self.assertIsNone(report["fit"])
+        self.assertIn("the stream may stand still", " ".join(report["summary"]))
+
+    def test_a_picture_of_another_shape_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "1024 x 1024"):
+            BoxCheck(ByColour()).look(np.zeros((1024, 1024, 3), np.uint8), 0.0)
+
+    def test_a_recognizer_gone_wild_is_no_harm(self):
+        boxes = ((0, 0, float("inf"), 5), (float("nan"), 1, 2, 3), (5, 5, 5, 9), (9, 5, 5, 9), (100, 100, 200, 200))
+
+        class Wild:
+            def detect(self, picture, threshold):
+                return SimpleNamespace(detections=[SimpleNamespace(label="chair", confidence=0.9, box_xyxy=box)
+                                                   for box in boxes])
+        check = BoxCheck(Wild())
+        for index in range(3):
+            check.look(with_panel(seen_from(wall(), index, 0), on_panel(0, 0)), index / 5)
+        self.assertEqual({len(things) for _at, _boxes, things, _tilt in check.seen}, {1})
+        json.dumps(check.report(Alignment()))
 
     def test_nothing_seen_is_a_report_too(self):
         empty = BoxCheck(ByColour()).report(Alignment())
@@ -443,12 +571,95 @@ class WholeCheckTests(unittest.TestCase):
         self.assertEqual(check.report()["pictures_with_boxes"], 0)
 
 
+def looked(things, head, alignment, late, pictures=45):
+    """The report of a check in a room with other ``things``."""
+    with patch.object(sys.modules[__name__], "THINGS", things):
+        room, check = wall(), BoxCheck(ByColour())
+        for index in range(pictures):
+            at = index / 5
+            check.look(with_panel(seen_from(room, *head(at)), on_panel(*head(at - late), alignment)), at)
+        return check.report(alignment)
+
+
+def shifted(right=0.0, down=0.0):
+    return Alignment(1, 1, right * DEGREE / PANEL, down * DEGREE / PANEL, 0)
+
+
+@unittest.skipIf(np is None, "needs NumPy and OpenCV")
+class HardCaseTests(unittest.TestCase):
+    """Cases in which a check could give a wrong number and be sure of it (independent review, 2026-12-24)."""
+
+    def test_alike_things_side_by_side(self):
+        # Each box lies nearer to the next thing than to its own. Another answer explains nearly as many: it says so.
+        report = looked(tuple((-12 + 6 * k, 0, 5, 6) for k in range(5)), WholeCheckTests.head, shifted(right=3.9), 0.2)
+        self.assertFalse(report["only_answer"])
+        self.assertFalse(any(number["known"] for number in report["fit"].values() if isinstance(number, dict)))
+        self.assertIsNone(report["alignment"]["to_try"])
+        self.assertIn("cannot be told which box belongs to which", report["summary"][-1])
+
+    def test_two_alike_things_among_others(self):
+        things = (-6, 2, 5, 7), (0, 2, 5, 7), (12, -6, 9, 6), (-15, -7, 7, 5)
+        report = looked(things, WholeCheckTests.head, shifted(right=5.0), 0.2)
+        self.assertTrue(report["only_answer"])
+        self.assertAlmostEqual(report["fit"]["sideways_deg"]["value"], 5.0, delta=0.25)
+
+    def test_a_swinging_head_and_late_boxes_are_not_boxes_drawn_in(self):
+        def swing(at_s):
+            return 15 * math.sin(1.5 * at_s), 4 * math.sin(0.7 * at_s)
+        report = looked(THINGS, swing, Alignment(), 0.3, 60)
+        self.assertLess(abs(report["fit"]["spread_sideways_percent"]["value"]), 2.0)
+        self.assertAlmostEqual(report["fit"]["behind_ms"]["value"], 300, delta=30)
+
+    def test_too_few_things_say_nothing_of_where_boxes_sit(self):
+        report = looked(THINGS[1:3], WholeCheckTests.head, shifted(right=2.0), 0.2)
+        self.assertEqual(report["things"], 2)
+        self.assertFalse(report["fit"]["sideways_deg"]["known"])
+        self.assertTrue(report["fit"]["behind_ms"]["known"])
+        self.assertIsNone(report["alignment"]["to_try"])
+        self.assertIn("Too few different things", " ".join(report["summary"]))
+
+    def test_errors_allow_for_things_always_seen_a_little_wrong(self):
+        # Five things, each found wrong by the same few pixels in every look, another way in every trial.
+        rng, near, trials = np.random.default_rng(3), 0, 40
+        for _ in range(trials):
+            pairs, wrong = [], rng.normal(0, 5, (5, 2))
+            spots = np.stack([rng.uniform(-220, 220, 5), rng.uniform(-130, 130, 5)], axis=1)
+            for look in range(60):
+                for number, ((x, y), (dx, dy)) in enumerate(zip(spots, wrong)):
+                    thing = WIDE / 2 + x - 40, HIGH / 2 + y - 40, WIDE / 2 + x + 40, HIGH / 2 + y + 40
+                    box = thing[0] + dx, thing[1] + dy, thing[2] + dx, thing[3] + dy
+                    pairs.append((number, Compared(look / 5, box, thing, "chair", 0.9, (0.0, 0.0))))
+            numbers, pairs = zip(*pairs)
+            found = fitted(pairs, steady(pairs), 0.0, numbers)
+            near += abs(found["sideways"]) < 2 * found["errors"]["sideways"]
+        self.assertGreaterEqual(near, 0.8 * trials)  # Not allowing for it, it was half of them.
+
+    def test_which_thing_is_which(self):
+        travel, pairs = Travel(), []
+        for index, move in enumerate((None, (10.0, 0.0), (10.0, 0.0), None, (5.0, 0.0))):
+            travel.add(index / 5, move)
+            for x, wide, label in ((300, 50, "chair"), (420, 50, "chair"), (600, 120, "tv")):
+                left = x + (20 if index > 2 else 10 * index)
+                pairs.append(Compared(index / 5, (0, 0, 1, 1), (left, 200, left + wide, 280), label, 0.9, None))
+        numbers = box_check.numbered(pairs, travel.where)
+        self.assertEqual(numbers[:9], [0, 1, 2] * 3)
+        # After the break the one large thing is known again, and nothing becomes many things.
+        self.assertEqual({numbers[index] for index in (11, 14)}, {2})
+        self.assertLessEqual(set(numbers), {0, 1, 2, 3})
+
+    def test_the_alignment_named(self):
+        fit = {"sideways": 13.0, "updown": -6.5, "spread_x": 0.1, "spread_y": -0.05}
+        better = box_check.better(Alignment(1.1, 0.95, 0.05, -0.02, 90), fit)
+        self.assertEqual(better, {"scale_x": 1.0, "scale_y": 1.0, "offset_x": round((0.05 - 13 / PANEL) / 1.1, 4),
+                                  "offset_y": round((-0.02 + 6.5 / PANEL) / 0.95, 4), "turn": 90})
+
+
 class ModuleTests(unittest.TestCase):
     def test_it_opens_nothing_and_saves_nothing(self):
         tree = ast.parse(MODULE.read_text())
         names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import)
                  for alias in node.names}
-        self.assertLessEqual(names, {"cv2", "math", "numpy"})
+        self.assertLessEqual(names, {"cv2", "hashlib", "math", "numpy"})
         self.assertLessEqual({node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)},
                              {"box_neon", "collections", "contract"})
         calls = {node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")

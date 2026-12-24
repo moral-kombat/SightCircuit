@@ -201,13 +201,22 @@ on the Frame in November ([E89](../evidence/e089.md),
    names another; it need not be the app's.
 4. **A box and a thing are compared** when they are of about the same size and
    near each other. Names play no part. Each is compared once in a picture.
-5. **How fast the room moves** through the picture is read from one picture to
-   the next. Under 4 degrees a second the head counts as still, from 12 on as
-   turning.
+5. **How far the room moves** from one picture to the next is read from points
+   in it that are followed, none of them on our drawing, as the turn of the
+   head that most of them agree on. Under 4 degrees a second the head counts as
+   still, from 12 on as turning.
 6. **The errors are worked out from all comparisons together** (`fitted`): a
    fixed distance, one that grows from the middle outward, and what the room
    moved in the time a box is behind it. What lies far from the rest, such as a
    box compared with the wrong thing, loses its say.
+7. **It says so when it cannot tell.** A box that is far off lies beside the
+   next thing where alike things stand in a row, and a late one while the head
+   turns. So the search begins at several places, and when another answer
+   explains nearly as many boxes, no number counts as known. Nor does one whose
+   error is too large, a delay when the head hardly turned, or where boxes sit
+   when fewer than three different things had one. In the errors counts how much
+   each number changes when one of the things is left out, since the recognizer
+   sees the same thing wrong in the same way every time.
 
 ### The report of a check
 
@@ -218,18 +227,19 @@ command, the read loop's own report (`capture`), the time one look took
 
 | Field under `boxes` | Meaning |
 | --- | --- |
-| `pictures`, `pictures_with_boxes`, `compared` | Pictures looked at, those with a box of ours in them, and how often a box was compared with its thing |
+| `pictures`, `pictures_unchanged`, `pictures_with_boxes` | Pictures looked at; those that were the same as the one before and only counted; and those looked at with a box of ours in them |
+| `compared`, `things`, `only_answer` | How often a box was compared with its thing; how many different things that were; and whether no other answer explains nearly as many boxes |
 | `boxes` | Boxes seen, counted anew in every picture. One that lacks a side is not among them |
 | `clear_things`, `clear_things_with_a_box` | Things the recognizer is sure of, not at the panel's edge, counted anew in every picture; and those of them that had a box |
 | `still`, `turning` | How many were `compared`, and of these `on` (the thing's middle is in the box), `touching` and `off`; `apart_deg`, how far the two middles are apart (`p50`, `p90`). `turning` also has `behind_deg`: how far a box trails its thing, without what it is off anyway. Speeds between 4 and 12 degrees a second are in neither |
-| `fit` | What is wrong with the boxes, each as `value`, `error` and `known`, whether the error is small enough to rely on it (0.6 degrees, 3.5 %, 60 ms): `sideways_deg` (positive: too far right), `updown_deg` (too low), `spread_sideways_percent` and `spread_updown_percent` (too far out), `behind_ms`. With them `one_comparison_deg`, how uncertain one comparison is, and `values`, how many went in. Null when they are too few |
+| `fit` | What is wrong with the boxes, each as `value`, `error` and `known`, whether it can be relied on: the error is at most 0.6 degrees, 3.5 % or 60 ms, it is the only answer, and it comes from at least three different things (the delay from any): `sideways_deg` (positive: too far right), `updown_deg` (too low), `spread_sideways_percent` and `spread_updown_percent` (too far out), `behind_ms`. With them `one_comparison_deg`, how uncertain one comparison is, and `values`, how many went in. Null when they are too few |
 | `places` | Three rows of three parts of the panel, each with `values`, `sideways_deg` and `updown_deg`: where in the view the boxes are off, without what comes from the head's turning |
 | `size` | How large the boxes are against their things, `wide` and `high`: 1.05 is 5 % too large |
 | `line_colour_rgb`, `line_colour_drawn_rgb` | Our line's colour as the stream shows it, and as we drew it |
 | `tilt_deg` | How far the picture is turned against the panel (`p50`, `p90`) |
 | `pixels_per_degree` | Of the picture looked at, near its middle |
 | `alignment` | `used`, and `to_try`, under which the boxes would lie where the things were ([the five numbers](box-panel.md#the-alignment)). `to_try` is null when one of the four numbers it needs is not known. All of it is null without `--alignment`, or when the comparisons are too few |
-| `comparisons` | The comparisons themselves, at most 1,200 spread over the time, one line each: seconds, the recognizer's name and score, the box and the thing (left, top, right, bottom) and the room's speed (right, down), in pixels of the picture looked at. With them the sums can be done anew without another look |
+| `comparisons`, `room` | The comparisons themselves, at most 1,200 spread over the time, one line each: seconds, the thing's number (never its name), the recognizer's score, the box and the thing (left, top, right, bottom) and the room's speed (right, down), in pixels of the picture looked at; and how far the room had moved at each picture. With them the sums can be done anew without another look |
 | `summary` | The plain sentences, which are also printed on stderr |
 
 **The sideways number is one eye's.** The panel hangs 0.75 m ahead. Beside a
@@ -252,16 +262,20 @@ They are not headset results.
   with them painted out 93 %; in the same pictures without our drawing 99 %.
 - **The whole check.** A made-up head looks around for 20 seconds in each of
   nine rooms, with the app's own gliding boxes, put wrong by a random amount
-  (up to 2.6 degrees, up to 8 % too far out or in) and 120 to 390 ms late. The
-  check reads the distance straight ahead to 0.3 degrees in the middle one of
-  the nine rooms and to 0.8 in the worst; what grows toward the edges to 2 %
-  and 7 %; how late the boxes are to 30 ms and 72 ms.
+  (up to 2.6 degrees, up to 8 % too far out or in) and up to 410 ms late. The
+  check reads the distance straight ahead to 0.1 degrees in the middle one of
+  the nine rooms and to 0.5 in the worst; what grows toward the edges to 1 %
+  and 5 %; how late the boxes are to 10 ms and 28 ms, in the eight rooms where
+  the true delay could be told.
+- **How far the room moves** from picture to picture is read to 0.2 %, also in
+  quick turns and with our names in the picture. (Read from the pictures as
+  wholes, as the first version did, the names spoiled it.)
 - **Beside the real app.** The app's whole path and the command ran side by
   side, each in its own processes, with stand-ins for the camera and for
   SteamVR's stream, in three rooms. The app's alignment was wrong by 3.8
   degrees too low, 5 % too far out sideways and 10 % up and down. The check
-  read 3.2 to 4.2 degrees, 3 to 5 % and 7 to 11 %, from 90 to 140 pictures in
-  20 to 25 seconds, and the app kept its pace.
+  read 3.1 to 3.5 degrees, 3 to 7 % and 7 to 9 %, from 88 to 110 pictures in
+  18 to 20 seconds, and the app kept its pace.
 
 ```bash
 .venv-replay/bin/python -m unittest tests.test_box_check tests.test_box_check_command -v
