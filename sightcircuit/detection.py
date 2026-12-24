@@ -100,6 +100,7 @@ class MobileNetSSD:
     """
     name, runtime = "mobilenet-ssd", "opencv-dnn"
     classes = tuple(CLASSES[1:])
+    sure_scores = (0.5, 0.95)  # See ``sure_scores``: at the first 5 of 10 boxes were right, from the second on 9 of 10.
     INPUT_SIZE, SCALE, MEAN = 300, 0.007843, (127.5, 127.5, 127.5)
 
     def __init__(self, name="mobilenet-ssd"):
@@ -164,6 +165,7 @@ class YoloxDetector:
     STRIDES = (8, 16, 32)
     PADDING_VALUE = 114
     classes = COCO_CLASSES
+    sure_scores = (0.45, 0.85)  # See ``sure_scores``: at the first 6 of 10 boxes were right, from the second on 99 of 100.
 
     def __init__(self, name="yolox-nano", runtime="auto", nms_threshold=0.45, threads=2):
         filename, self.size = self._model(name)
@@ -303,6 +305,17 @@ def model_files(name):
 def preprocessing(name):
     """Structured model-input description of detector ``name``: size, resize, order, normalization."""
     return registered(name).preprocessing(name)
+
+
+def sure_scores(name):
+    """The scores between which a box of detector ``name`` goes from hardly better than a guess to as sure as it gets.
+
+    A score is not how often a box is right: what 0.9 is worth differs from model to model, and 1 is no certainty.
+    These two were read from how often the boxes of each score were right on 725 public photographs of rooms
+    (docs/reference/detection.md#what-a-score-is-worth). The app draws a box between them the more solid, the nearer
+    its score is to the second (``hud/box_glide.py``).
+    """
+    return registered(name).sure_scores
 
 
 def describe(detector):

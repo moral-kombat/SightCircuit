@@ -27,8 +27,14 @@ them here too. The drawing differs:
   its buttons. They are taller than the plain look's small letters and stand on a lower plate, which touches its box's
   line and takes a little of its light. A name is cut short only when there is no room for all of it, and it stays on the
   side of its box where it stood in the picture before while it can (``stood``).
-* **Light falls only on what is opaque.** How the headset reads a half-clear pixel is not known, so there is none: a
-  pixel is ``(0, 0, 0, 0)`` or has alpha 255. The glow lies on the glass and in the casing, never over the room.
+* **A box is as solid as its match is strong** (work-order item L39). The owner on 2026-12-24: "Can the opacity of the
+  box indicate the strength of the match 100 percent opacity doesn't equal 100 per certainty". ``painted`` is told each
+  box's light and lets the room through its line and its name's plate accordingly; the colours stay what they are. A
+  name stays more solid than its box's line, so that it can still be read. ``draw_neon_boxes`` draws every box solid.
+* **Nothing else is half clear.** A pixel is ``(0, 0, 0, 0)`` or has its box's one alpha; no edge is softened, and the glow
+  lies on the glass and in the casing, never over the room. How the headset reads a half-clear pixel is not known. As
+  the runtime's documentation has it (the colour is not multiplied beforehand), it looks as drawn here; otherwise a
+  faint box is lighter than it should be, and still there.
 * **No green, red or amber.** Nothing drawn is greener than it is blue, so that a green view can only be the fault it
   is a sign of (the wearer stops at once then); red is Stop's and amber the warnings'. The magenta is the window's.
 
@@ -68,6 +74,7 @@ CAPITAL = 13  # A letter's height with its stroke.
 WORD = 8  # How much further apart two words stand than two letters.
 PAD_X, PAD_Y = 6, 3  # Glass beside a name, and above and below it.
 PLATE_CUT = 5  # Less than would bring the rim up to a letter.
+FAINT_LINE, FAINT_NAME = 0.3, 0.6  # How opaque the line and the plate of the faintest box are; both are 1 of a solid one.
 # On which of its edges a plate stands on its box's line, and how much of the line's light falls on the glass there, of
 # 100, from the first row on.
 STANDS = {"above": ("lower",), "above_right": ("lower",), "below": ("upper",), "below_right": ("upper",), "right": ("left",),
@@ -265,14 +272,14 @@ def neon_layout(boxes, config, stood=()):
     return layout(boxes, config, lettering, closed=True, stood=stood)
 
 
-def put(image, tile, x0, y0, right=False, bottom=False):
+def put(image, tile, x0, y0, alpha, right=False, bottom=False):
     """``tile``'s drawn pixels onto ``image`` at ``x0``, ``y0``: mirrored where it is a corner on the right or below."""
     drawn, colour = (part[::-1 if bottom else 1, ::-1 if right else 1] for part in tile)
     spot = image[y0:y0 + drawn.shape[0], x0:x0 + drawn.shape[1]]
-    spot[drawn, :3], spot[drawn, 3] = colour[drawn], 255
+    spot[drawn, :3], spot[drawn, 3] = colour[drawn], alpha
 
 
-def outline(image, box, config, light):
+def outline(image, box, config, light, alpha=255):
     """Draw one box's outline: its four sides, each up to the next side or a cut corner's light, then those corners."""
     x0, y0, x1, y1 = box.rect
     short, cut = min(x1 - x0, y1 - y0), cut_off(box.rect)
@@ -284,22 +291,22 @@ def outline(image, box, config, light):
                            (x1 - inset - thick, y0 + (reach or inset), x1 - inset, y1 - inset),
                            (x0 + (reach or inset), y1 - inset - thick, x1 - inset, y1 - inset),
                            (x0 + inset, y0 + inset, x0 + inset + thick, y1 - (reach or inset))):
-            image[b:d, a:c] = (*colour, 255)
+            image[b:d, a:c] = (*colour, alpha)
     if corner:
-        put(image, corner, x1 - reach, y0, right=True)
-        put(image, corner, x0, y1 - reach, bottom=True)
+        put(image, corner, x1 - reach, y0, alpha, right=True)
+        put(image, corner, x0, y1 - reach, alpha, bottom=True)
 
 
 def back_to_front(boxes):
-    """The boxes in the order their outlines are drawn: a larger one lies behind a smaller, and of two as large the
-    later one behind the earlier."""
+    """The places of ``boxes`` in the order their outlines are drawn: a larger one lies behind a smaller, and of two as
+    large the later one behind the earlier."""
     def size(index):
         x0, y0, x1, y1 = boxes[index].rect
         return (x1 - x0) * (y1 - y0), index
-    return [boxes[index] for index in sorted(range(len(boxes)), key=size, reverse=True)]
+    return sorted(range(len(boxes)), key=size, reverse=True)
 
 
-def draw_through(image, box, front, config):
+def draw_through(image, box, front, config, alpha):
     """Draw ``box``'s line in magenta where it runs through any box of ``front``, whose cut corners are not part of it."""
     import numpy as np
 
@@ -308,7 +315,7 @@ def draw_through(image, box, front, config):
     if not front:
         return
     line = np.zeros_like(image)
-    outline(line, box, config, MAGENTA)
+    outline(line, box, config, MAGENTA, alpha)
     for other in front:
         x0, y0, x1, y1 = other.rect
         spot, through = image[y0:y1, x0:x1], line[y0:y1, x0:x1]
@@ -325,17 +332,26 @@ def draw_neon_boxes(boxes, config):
     return painted(neon_layout(boxes, config), config)
 
 
-def painted(boxes, config):
-    """The image of ``draw_neon_boxes`` for boxes already laid out by ``neon_layout``."""
+def opaque(faintest, light):
+    """The alpha, 1 to 255, of a box's line or plate: ``faintest`` opaque where the box is as faint as one gets."""
+    solid, there = (min(max(part, 0.0), 1.0) for part in light)
+    return max(1, round(255 * there * (faintest + (1 - faintest) * solid)))
+
+
+def painted(boxes, config, lights=None):
+    """The image of ``draw_neon_boxes`` for boxes already laid out by ``neon_layout``. ``lights`` has for each box how
+    solid it is and how much of it is there, both 0 to 1 (``box_glide.Shown``); without it every box is solid."""
     import numpy as np
 
     image = np.zeros((config.height_px, config.width_px, 4), dtype=np.uint8)
+    lights = [(1.0, 1.0)] * len(boxes) if lights is None else lights
     order = back_to_front(boxes)
-    for index, box in enumerate(order):
-        outline(image, box, config, CYAN)
-        draw_through(image, box, order[index + 1:], config)
-    for box in reversed(boxes):
-        put(image, sign(box.text, free_corners(box), STANDS[box.placement]), *box.plate[:2])
+    for place, index in enumerate(order):
+        box, alpha = boxes[index], opaque(FAINT_LINE, lights[index])
+        outline(image, box, config, CYAN, alpha)
+        draw_through(image, box, [boxes[other] for other in order[place + 1:]], config, alpha)
+    for box, light in reversed(list(zip(boxes, lights))):
+        put(image, sign(box.text, free_corners(box), STANDS[box.placement]), *box.plate[:2], opaque(FAINT_NAME, light))
     image.flags.writeable = False
     return image
 

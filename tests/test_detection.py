@@ -103,6 +103,17 @@ class DetectorOwnershipTests(unittest.TestCase):
             detection.MobileNetSSD("yolox-nano")
 
 
+    def test_every_detector_says_from_which_score_its_boxes_are_worth_most(self):
+        # Read from how often its boxes were right on photographs; the reference has the table (item L39).
+        text = " ".join((ROOT / "docs/reference/detection.md").read_text().split())
+        for name in detection.DETECTORS:
+            faint, solid = detection.sure_scores(name)
+            self.assertTrue(0 < faint <= detection.POC_THRESHOLD < solid < 1, name)
+            self.assertIn(f"| `{name}` | {faint} | {solid} |", text)
+        with self.assertRaisesRegex(ValueError, "Unknown detector"):
+            detection.sure_scores("yolox-huge")
+
+
 class LabelAndTransformTests(unittest.TestCase):
     def test_voc_names_map_onto_coco_vocabulary(self):
         self.assertEqual(len(COCO_CLASSES), 80)

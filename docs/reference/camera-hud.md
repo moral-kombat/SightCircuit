@@ -279,7 +279,8 @@ is a frame like any other. What is particular to it:
 | What is looked at | detections from 0.2 under the threshold (`box_glide.DOUBT`), but not under 0.05 unless the threshold is (`LOOKS_FROM`: at 0 a detector may return every candidate it has), and up to 16 things a result where five are drawn: `boxes.boxes_selected` counts those, `boxes.boxes_sent` the boxes of each result's first picture. The run's threshold is in `config.threshold` as before; `boxes.threshold` is the lower one, so `boxes.detections` does not compare with a report from before item L36 |
 | A result with no boxes | does not take the panel down by itself: what is up stays as long as [its rules](box-panel.md#how-the-apps-boxes-move) keep it, and the panel is taken down once, when nothing is left to show. Nor does a thing's first result bring it up: it counts under `results_without_rows` |
 | Order | one thread sends everything; a picture made for one result is dropped when the next result, a clearing or the end came before it could go out. `clear` (standby, a stall, the end) forgets every thing and takes the panel down |
-| In the report | `config.pictures_per_second`; `frames.between`, how many of the `submitted` were drawn between two results; ages (`output_age_ms`, `capture_to_display_age_ms`) of the results' first pictures alone, since a later picture of the same frame is older by design; `steps_ms.draw`, `pack` and `queue` per picture; `processing_ms` ends at `boxes_selected`. A result whose own picture was overtaken by the next result, or came too late, is under `results_with_rows` and in neither `boxes.results_sent` nor `results_after_end` |
+| How solid a box is | with `box_fade`, two scores, [each box by its own](box-panel.md#how-solid-a-box-is); null, and every box solid, without gliding boxes (`camera_hud_box_fade_invalid`) and with `--solid-boxes` |
+| In the report | `config.pictures_per_second` and `config.box_fade`; `frames.between`, how many of the `submitted` were drawn between two results; ages (`output_age_ms`, `capture_to_display_age_ms`) of the results' first pictures alone, since a later picture of the same frame is older by design; `steps_ms.draw`, `pack` and `queue` per picture; `processing_ms` ends at `boxes_selected`. A result whose own picture was overtaken by the next result, or came too late, is under `results_with_rows` and in neither `boxes.results_sent` nor `results_after_end` |
 | A failure while drawing | ends the run by its name, as one on the pipeline's thread does |
 
 **The pace.** The helper paces its frames at the run's rate, and each is to be
@@ -732,15 +733,16 @@ The records that verify there are test fixture records.
 
 `report()` returns kind `camera_hud_stage`, schema version 1. Three blocks
 and three keys of `config` (`max_boxes`, `alignment`, `update_bytes`) were added with the box layout (items B5 and L17),
-`config.box_look` with item L35, and `config.pictures_per_second` and
-`frames.between` with item L36; no key was removed. With gliding boxes
+`config.box_look` with item L35, `config.pictures_per_second` and
+`frames.between` with item L36, and `config.box_fade` with item L39; no key was
+removed. With gliding boxes
 `boxes`, `steps_ms`, `frames`, `processing_ms` and the two display ages count
 what [the table above](#gliding-boxes-step-live) says.
 
 | Block | Holds |
 | --- | --- |
 | top level | `status`, `reason`, `error_type`, the three gate claims (all false), `validation_only`, `bridge_mode`, `images_saved`, `pixels_in_report` and `physical_display_observed` (all false), `fields_withheld` |
-| `config` | the layout's id and digest, the tile size and `update_bytes` (its RGBA bytes: 163,840 or 1,048,576), `rows` (the strip) or `max_boxes` and `box_look` (the panel: `plain`, or `neon` in step `LIVE`), the threshold, `directions` and `orientation` (null on the panel), `alignment` (the five numbers; null on the strip), the bounds, the maximum display age, the keepalive interval and `pictures_per_second` (the most drawn while boxes glide, 0 when each result is drawn once; null on the strip) |
+| `config` | the layout's id and digest, the tile size and `update_bytes` (its RGBA bytes: 163,840 or 1,048,576), `rows` (the strip) or `max_boxes` and `box_look` (the panel: `plain`, or `neon` in step `LIVE`), the threshold, `directions` and `orientation` (null on the panel), `alignment` (the five numbers; null on the strip), the bounds, the maximum display age, the keepalive interval and `pictures_per_second` (the most drawn while boxes glide, 0 when each result is drawn once; null on the strip), and `box_fade` (`faint_score` and `solid_score`; null where every box is solid) |
 | `view` | the region as `{x0, y0, x1, y1}` (a report holds no list of fractions), the rotation, `whole_frame`, `prepared` (whether frames went through `region.prepare`), the box space's name and size, where the region lay in the first frame (`crop_native_xyxy`, `resized_px`), `geometry_constant`, and `invalid_detections`: detections dropped before mapping because their box was not a valid box in the detector's input |
 | `boxes` | the panel only (null on the strip): [`boxes_report`](box-panel.md#the-report-block) of every counted result, the metadata from the first and the counts summed (`detections`, `boxes_selected`, `boxes_dropped`, `dropped` per reason), with `results_counted`. `boxes_selected` is that block's `boxes_shown` under the name of what it counts here: boxes selected and drawn, whether or not the result was then sent (a result too old or after the end is drawn and not sent). `results_sent` and `boxes_sent` count the results the client accepted and the boxes in them. No label, score, box or pixel |
 | `steps_ms` | this side's own work per result: `map`, `select`, `draw` for every result drawn, `pack` for every result packed and `queue` for every result the client accepted (a submit it refused is not timed), each with count, p50, p95 and max on this host's `perf_counter` |
@@ -1432,8 +1434,8 @@ and must be the record's step; `--seconds` is at most the step's bound (40,
 bounds the run further. LIVE takes no `--cue`, `--key-marks`,
 `--mark-labels` or `--target-label`. `--fps` is 5 unless given, and 8 in LIVE
 (the owner's choice on the headset, [E119](../evidence/e119.md));
-`--pictures-per-second` (0 to 60, 30 unless given) is LIVE's on the box panel
-alone. `--directions` or `--names-only` and
+`--pictures-per-second` (0 to 60, 30 unless given) and `--solid-boxes` are
+LIVE's on the box panel alone. `--directions` or `--names-only` and
 `--orientation` are required and passed to the stage. `--layout` names the
 fixed layout (the strip unless given); the box panel requires `--alignment`
 (five numbers, no default) and refuses the strip's three options, and the

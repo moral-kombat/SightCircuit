@@ -227,7 +227,7 @@ class NeonPixelTests(unittest.TestCase):
                 self.assertEqual(digest(draw_neon_boxes(list(boxes), CONFIG)), SCENE_DIGESTS[name])
 
     def test_any_scene_keeps_the_panels_rules(self):
-        """Alpha is 0 or 255, a clear pixel is all zero, nothing drawn is green, red or amber, and nothing lies outside
+        """Alpha is 0 or 255 where every box is solid, a clear pixel is all zero, nothing drawn is green, red or amber, and nothing lies outside
         the boxes' own rectangles but their names; inside them it is clear beyond the outline."""
         generator = random.Random(351)
         for _ in range(250):
@@ -247,6 +247,37 @@ class NeonPixelTests(unittest.TestCase):
                 allowed[y0:y1, x0:x1] |= inner
                 allowed[box.plate[1]:box.plate[3], box.plate[0]:box.plate[2]] = True
             self.assertFalse((drawn & ~allowed).any(), boxes)
+
+    def test_a_box_is_as_solid_as_its_light_says_and_nothing_else_of_it_changes(self):
+        generator = random.Random(39)
+        for _ in range(60):
+            boxes = random_boxes(generator)
+            placed, solid = neon_layout(boxes, CONFIG), draw_neon_boxes(boxes, CONFIG)
+            self.assertEqual(digest(box_neon.painted(placed, CONFIG, [(1.0, 1.0)] * len(boxes))), digest(solid))
+            lights = [(generator.random(), generator.uniform(0.2, 1)) for _ in boxes]
+            image = box_neon.painted(placed, CONFIG, lights)
+            self.assertTrue((image[..., :3] == solid[..., :3]).all())  # The same picture in the same colours,
+            self.assertTrue(((image[..., 3] > 0) == (solid[..., 3] > 0)).all())
+            alphas = {box_neon.opaque(least, light) for least in (box_neon.FAINT_LINE, box_neon.FAINT_NAME) for light in lights}
+            self.assertLessEqual(set(map(int, np.unique(image[..., 3]))), {0, *alphas})  # and one alpha for each part.
+            # The first name lies over all else: all of its plate that is drawn has that name's alpha.
+            left, upper, right, lower = placed[0].plate
+            plate = box_neon.sign(placed[0].text, box_neon.free_corners(placed[0]), box_neon.STANDS[placed[0].placement])[0]
+            self.assertEqual(set(map(int, np.unique(image[upper:lower, left:right, 3][plate]))),
+                             {box_neon.opaque(box_neon.FAINT_NAME, lights[0])})
+        one = neon_layout(SCENES["one"], CONFIG)
+        for light, line, name in (((1.0, 1.0), 255, 255), ((0.5, 1.0), 166, 204), ((0.0, 1.0), 76, 153), ((0.0, 0.2), 15, 31),
+                                  ((1.0, 0.4), 102, 102), ((-1.0, 0.0), 1, 1), ((7.0, 7.0), 255, 255)):
+            image = box_neon.painted(one, CONFIG, [light])
+            x0, y0, _x1, y1 = one[0].rect
+            self.assertEqual((int(image[(y0 + y1) // 2, x0 + 1, 3]), int(image[one[0].plate[1] + 4, one[0].plate[0] + 4, 3])),
+                             (line, name), light)
+
+    def test_the_name_of_the_faintest_box_can_be_read_before_any_wall(self):
+        alpha = box_neon.opaque(box_neon.FAINT_NAME, (0.0, 1.0)) / 255
+        for wall in range(0, 256, 5):
+            letter, glass = ([round(alpha * part + (1 - alpha) * wall) for part in colour] for colour in (box_neon.INK, box_neon.GLASS))
+            self.assertGreaterEqual(contrast(letter, glass), 4.5, wall)
 
     def test_an_outline_is_one_even_line_in_a_dark_casing_whose_light_gathers_in_two_cut_corners(self):
         x0, y0, x1, y1 = SCENES["one"][0].box_xyxy  # 100 wide and 250 high.

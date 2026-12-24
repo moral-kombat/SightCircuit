@@ -244,9 +244,9 @@ checkpoint manifest, which pins every module of the package. The look's line
 and letters are made for this one panel, and any other configuration is
 refused (`box_panel_config_invalid`).
 
-What is the same: the input, the panel, its transparency (alpha 0 or 255; how
-the headset reads a half-clear pixel is unproven) and the smallest
-box. Names lie over every outline, and the first name is whole. One rule,
+What is the same: the input, the panel and the smallest box. Its transparency
+is the same where every box is solid (alpha 0 or 255); a gliding box can be
+[less than solid](#how-solid-a-box-is). Names lie over every outline, and the first name is whole. One rule,
 `layout`, finds the places of the names of both looks; `Lettering` tells it
 their sizes, so that a name can stand elsewhere than in the plain look. What
 differs:
@@ -276,6 +276,32 @@ Six reference scenes are pinned by their digests here too.
 
 The look was seen in the headset on 2026-12-24 ([E119](../evidence/e119.md)),
 with sides still open; how its names read there was asked and not answered.
+
+### How solid a box is
+
+Work-order item L39, on the owner's words of 2026-12-24: "Can the opacity of
+the box indicate the strength of the match 100 percent opacity doesn't equal
+100 per certainty". In step `LIVE`, while boxes glide, the room shows through
+a box the more, the less sure the recognizer is of what it found.
+
+| Rule | How |
+| --- | --- |
+| By the score, each recognizer's own | faint at one score and solid from another, evenly in between: 0.45 and 0.85 for `yolox-nano`, 0.5 and 0.95 for `mobilenet-ssd`, read from [how often boxes of each score were right](detection.md#what-a-score-is-worth). A solid box is as sure as this recognizer gets, not certain |
+| The line more than the name | the faintest box's line is 30 % opaque and its name's plate 60 %, so that the name can still be read: 4.5:1 or more before any wall. Colours stay what they are, and a box has one alpha for all of its line, the magenta pieces too |
+| No flicker | the score is evened out: what was before a look counts for a third after 0.4 s. A look that calls the thing something else counts as a score of nothing for the name shown. What a look changes is drawn within about a fifth of a second |
+| Coming and going | a new box begins at 40 % of its light and has all of it about a fifth of a second later. One whose thing is not found again fades from the second missed look on (at 8 a second), and is gone when [its rules](#how-the-apps-boxes-move) take it away |
+| Solid on request | `--solid-boxes` draws every box solid, as before this item; so do `--pictures-per-second 0` and every other step. The report states the two scores as `config.box_fade`, null where every box is solid |
+
+It costs next to nothing: on the photographs below about 19 pictures a second
+are drawn instead of 18, at the same 2 ms each.
+
+**Not known: how the headset shows a half-clear pixel.** Until this item the
+panel had none. The picture's colours are not multiplied by their alpha
+beforehand, which is what OpenVR's documentation says an overlay without the
+flag for it is read as. If the Frame's compositor reads it the other way, a
+faint box is lighter than it should be; it is still there, and nothing drawn
+turns green, since every colour drawn has as much blue as green. The first run
+that shows it says so, and `--solid-boxes` is the way back.
 
 ### How the app's boxes move
 
@@ -719,7 +745,9 @@ whether row 0 is displayed at the top of the panel and column 0 at its left
 (no test here or earlier was built to show it), and whether the Frame's
 compositor honours per-pixel alpha for a raw overlay (every image this
 bridge has been given so far, the test pattern, the marker and the strip's
-tile, is opaque throughout).
+tile, is opaque throughout). Both were seen on 2026-12-05: the right way up, and
+transparent where nothing is drawn ([E108](../evidence/e108.md)). How a
+half-clear pixel looks is still unproven ([how solid a box is](#how-solid-a-box-is)).
 
 `box_scenes.orientation_scene(BOX_PANEL_CONFIG)` is the scene of the
 synthetic displayed step that is to settle both

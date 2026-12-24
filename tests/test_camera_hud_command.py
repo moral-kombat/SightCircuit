@@ -28,6 +28,7 @@ from unittest import mock
 from sightcircuit import gates
 from sightcircuit.camera import confirmation, contract
 from sightcircuit.commands import COMMANDS
+from sightcircuit.detection import sure_scores
 from sightcircuit.overlay import DEFAULT_BRIDGE
 from sightcircuit.runtime import manifest, scope
 from sightcircuit.runtime.supervision import RECORD_AND_POLL
@@ -45,6 +46,7 @@ if NUMPY_CV2:
 ALL_CLOSED = scope_tests.ALL_CLOSED
 LIMITS = {"fps": 5, "max_seconds": 3, "max_frames": 15}
 MS = 1_000_000
+FADE = dict(zip(("faint_score", "solid_score"), sure_scores("mobilenet-ssd")))  # As a report states it.
 HOST_MARGIN_MS = 150  # This host's scheduling of the bridge; never a claim about the bridge or a headset.
 
 
@@ -368,6 +370,7 @@ class ArgumentTests(unittest.TestCase):
             (("--synthetic-rows", *self.DEVICE[:-1], "111"), "--seconds must be 1..110 for --synthetic-rows"),
             (("--synthetic-rows", *self.DEVICE, "--fps", "5"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--pictures-per-second", "30"), "never opens the camera"),
+            (("--synthetic-rows", *self.DEVICE, "--solid-boxes"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--detector", "mobilenet-ssd"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--threshold", "0.5"), "never opens the camera"),
             ((*self.CAMERA, "--stops", "2"), "--stops and --stop-seconds belong to --synthetic-rows, --synthetic-boxes "
@@ -415,6 +418,11 @@ class ArgumentTests(unittest.TestCase):
             ((*self.CAMERA, "--pictures-per-second", "61"), "invalid choice"),
             (("--validate", "--pictures-per-second", "30"), "--validate takes no run arguments"),
             (("--solve-alignment", "a.json", "b.json", "--pictures-per-second", "30"), "--solve-alignment reads two reports"),
+            # And only there can they be anything but solid (item L39).
+            ((*self.CAMERA, "--solid-boxes"), "--solid-boxes belongs to --step LIVE on the box panel"),
+            ((*self.CAMERA[:-1], "LIVE", "--solid-boxes"), "--solid-boxes belongs to --step LIVE on the box panel"),
+            (("--validate", "--solid-boxes"), "--validate takes no run arguments"),
+            (("--solve-alignment", "a.json", "b.json", "--solid-boxes"), "--solve-alignment reads two reports"),
         )
         for arguments, message in cases:
             with self.subTest(arguments=arguments[:4], message=message), \
@@ -431,11 +439,17 @@ class ArgumentTests(unittest.TestCase):
         # And only the app looks at the camera 8 times a second unless it is told otherwise (item L36).
         panel = ["--layout", "head-fixed-box-panel-v1", "--alignment", "1,1,0,0,0"]
         strip = ["--names-only", "--orientation", "identity"]
-        for step, display, look, pictures, fps in (
-                ("LIVE", panel, "neon", 30, 8), ("L-D4", panel, "plain", 0, 5), ("L-D5", panel, "plain", 0, 5),
-                ("LIVE", strip, "plain", 0, 8), ("L-D5", strip, "plain", 0, 5),
-                ("LIVE", [*panel, "--pictures-per-second", "0"], "neon", 0, 8),
-                ("LIVE", [*panel, "--pictures-per-second", "15", "--fps", "5"], "neon", 15, 5)):
+        # There a box is as solid as its score says, by the recognizer that is running, unless told otherwise (item L39).
+        ssd, yolox = sure_scores("mobilenet-ssd"), sure_scores("yolox-nano")
+        self.assertNotEqual(ssd, yolox)
+        for step, display, look, pictures, fps, fade in (
+                ("LIVE", panel, "neon", 30, 8, ssd), ("L-D4", panel, "plain", 0, 5, None),
+                ("L-D5", panel, "plain", 0, 5, None),
+                ("LIVE", strip, "plain", 0, 8, None), ("L-D5", strip, "plain", 0, 5, None),
+                ("LIVE", [*panel, "--pictures-per-second", "0"], "neon", 0, 8, None),
+                ("LIVE", [*panel, "--detector", "yolox-nano"], "neon", 30, 8, yolox),
+                ("LIVE", [*panel, "--detector", "yolox-nano", "--solid-boxes"], "neon", 30, 8, None),
+                ("LIVE", [*panel, "--pictures-per-second", "15", "--fps", "5"], "neon", 15, 5, ssd)):
             parser = camera_hud.build_parser()
             args = parser.parse_args(["--camera", "--allow-camera-input", "--allow-hud-output", "--manifest", "m",
                                       "--scope-record", "r", "--seconds", "20", "--step", step, *display])
@@ -443,7 +457,7 @@ class ArgumentTests(unittest.TestCase):
                     mock.patch.object(camera_hud, "run_camera", return_value={}) as run:
                 camera_hud.prepare(parser, args).execute([])
                 asked = run.call_args.kwargs
-                self.assertEqual((asked["box_look"], asked["pictures_per_second"]), (look, pictures))
+                self.assertEqual((asked["box_look"], asked["pictures_per_second"], asked["box_fade"]), (look, pictures, fade))
                 self.assertEqual(run.call_args.args[0], {"fps": fps, "max_seconds": 20, "max_frames": fps * 20})
 
     def test_the_command_has_no_option_that_names_another_binary_camera_or_source_for_a_device_mode(self):
@@ -1386,7 +1400,8 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
 
         def camera(limits, **options):
             report = run_camera(limits, **options)
-            looks.append((report["config"]["box_look"], report["config"]["pictures_per_second"]))
+            looks.append((report["config"]["box_look"], report["config"]["pictures_per_second"],
+                          report["config"]["box_fade"]))
             if limits is camera_hud.VALIDATION_END_LIMITS:
                 kept.append(copy.deepcopy(report))
                 report["source"].update(status="stopped", end_reason="stop_signal")
@@ -1404,7 +1419,7 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
         self.assertEqual(camera_hud.failed_parts(report), ["camera_end_failed"])
         camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
         # The panel's own pass draws the boxes as the app does, gliding.
-        self.assertEqual(looks, [(None, None), ("neon", 30), (None, None), (None, None)])
+        self.assertEqual(looks, [(None,) * 3, ("neon", 30, FADE), (None,) * 3, (None,) * 3])
         bounded, = kept
         self.assertIs(camera_hud.end_part(copy.deepcopy(bounded))["ok"], True)  # As it came, the pass passes.
 
@@ -2199,7 +2214,7 @@ class FixedHudCommandTests(DeviceModeCase):
     def test_from_the_command_line_live_is_drawn_in_the_apps_look_and_another_step_plain(self):
         from sightcircuit.hud.contract import BOX_PANEL_CONFIG as PANEL
         neutral = {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0}
-        for step, look, pictures, fps in (("LIVE", "neon", 30, 8), ("L-D4", "plain", 0, 5)):
+        for step, look, pictures, fps, fade in (("LIVE", "neon", 30, 8, FADE), ("L-D4", "plain", 0, 5, None)):
             path, _ = self.staged(step, hud_config=PANEL, alignment=neutral, presence_watch=True)
             with mock.patch.dict(os.environ, self.runtime_env), \
                     mock.patch.object(camera_hud, "create_detector", return_value=camera_hud.ValidationDetector()):
@@ -2208,8 +2223,8 @@ class FixedHudCommandTests(DeviceModeCase):
                                             PANEL.layout_id, "--alignment", "1,1,0,0,0", "--report", self.out / f"{step}.json"],
                                            Terminal())
             config = report["config"]
-            self.assertEqual((code, report["status"], config["box_look"], config["pictures_per_second"], config["max_fps"]),
-                             (0, "completed", look, pictures, fps))
+            self.assertEqual((code, report["status"], config["box_look"], config["pictures_per_second"], config["max_fps"],
+                              config["box_fade"]), (0, "completed", look, pictures, fps, fade))
 
     def test_a_headset_removal_ends_the_camera_run_with_the_tile_down_and_exit_zero(self):
         path, _ = self.staged("L-D4")

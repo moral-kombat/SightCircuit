@@ -1442,6 +1442,12 @@ passthrough watch afterwards. What differs:
   four sides on every box, also at the panel's edge.
   L-D4 and L-D5 draw them green, with small letters, as `LIVE` did in builds
   before item L35 (#204).
+- **How solid a box is.** On the box panel a box is the more solid, the surer
+  the detector is ([reference](../reference/box-panel.md#how-solid-a-box-is)).
+  Solid means as sure as this detector gets, not certain: in photographs
+  `yolox-nano` was then right 99 times in 100, `mobilenet-ssd` 87 times. A
+  faint box is little better than a guess. `--solid-boxes` draws all of them
+  solid, as before item L39.
 - **How the boxes move.** On the box panel they glide from one place to the
   next, in up to 30 pictures a second (`--pictures-per-second`; 0 draws each
   result once, as the other steps do and as `LIVE` did before item L36). A
