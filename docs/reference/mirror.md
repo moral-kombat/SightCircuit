@@ -207,14 +207,14 @@ was given (`alignment_given`).
 
 | Field under `boxes` | Meaning |
 | --- | --- |
-| `still`, `turning` | How often a box was `on` its thing (the thing's middle is in the box), `touching` it or `off` it, and how far the two middles were apart (`apart_deg`). `turning` also has `behind_deg`: how far a box trails, without what it is off anyway. Speeds from 4 to 12 degrees a second are in neither |
+| `still`, `turning` | How often a box was `on` its thing (the thing's middle is in the box), `touching` it or `off` it, and how far the two middles were apart (`apart_deg`). `turning` also has `behind_deg`: how far a box trails, without what it is off anyway. Speeds from 4 to 12 degrees a second are in neither. `apart_deg`, `behind_deg` and `tilt_deg` each have `p50`, the middle value, and `p90`, which nine of ten do not exceed |
 | `fit` | [What is wrong with the boxes](#what-counts-as-known). Null when there were too few comparisons |
-| `places` | How far off the boxes are in nine parts of the panel, three rows of three, without what comes from the head's turning. Each part has `sideways_deg`, `updown_deg` and `values`, how many went in, but no `error` and no `known` |
+| `places` | How far off the boxes are in nine parts of the panel, three rows of three, without what comes from the head's turning. Each part has `sideways_deg`, `updown_deg` and `values`, how many sideways distances went in (those up or down are not counted), but no `error` and no `known` |
 | `size` | How large the boxes are against their things: `wide` 1.05 is 5 % too wide |
 | `alignment` | `used`, and `to_try`: [the five numbers](box-panel.md#the-alignment) that would put the boxes where the things were. `to_try` is null when one of the four numbers it needs is not known. All of it is null without `--alignment` or without `fit` |
 | `line_colour_rgb`, `line_colour_drawn_rgb` | Our line's colour as the mirror shows it, and as we drew it |
 | `tilt_deg`, `pixels_per_degree` | How far the picture is turned against the panel; its scale near the middle |
-| `comparisons`, `room` | The comparisons themselves, at most 1,200, and how far the room had moved at each picture. With them the sums can be done again without another look. A comparison holds the thing's number and never its name |
+| `comparisons`, `room` | The comparisons themselves, at most 1,200 spread over the time, and how far the room had moved at each picture. With them the sums can be done again without another look. A comparison holds the thing's number and never its name |
 | `summary` | The plain sentences, also printed on stderr |
 
 **`comparisons` and `room` are lists of lines, and each line holds only numbers.** Places are in pixels

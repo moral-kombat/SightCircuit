@@ -121,7 +121,7 @@ command line skips a test, so a broken setup step cannot pass as a row of skips.
 **With `--all`, a green run can still hold skips.** Read the lines that count them.
 
 **Time limits.** `tests/time_budget.json` has a limit for each slow module, with the reason. Any other
-module gets 30 seconds, and the whole run 2,600. The first limits were about three times what was
+module gets 30 seconds, and the whole run 2,800. The first limits were about three times what was
 measured on 7 November 2026, when the whole suite took 308 seconds. **A limit is never a reason to skip
 or shorten a test.** If a module has to grow, raise its limit and write down the measurement there.
 

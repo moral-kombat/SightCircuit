@@ -85,7 +85,7 @@ pictures, and others count results:
 | `boxes.detections`, `boxes.boxes_selected` | Counted from the lower threshold, with up to 16 things a result. They do not compare with a report from before #207 |
 | `boxes.boxes_sent`, `boxes.results_sent` | Each result's first picture only |
 | `results.results_with_rows`, `results.results_without_rows` | Whether a box is up after the result, whatever that result found. A new thing has no box yet, and one that was missed can keep its box. They do not compare with a report from before #207 |
-| A result whose own picture came too late, or was overtaken by the next result | Is counted in one of those two, but in neither `boxes.results_sent` nor `results.results_after_end` |
+| A result whose own picture came too late, or was overtaken by the next result | Is counted in `results.results_with_rows`, but in neither `boxes.results_sent` nor `results.results_after_end` |
 | `frames` | Every picture |
 | `output_age_ms`, `capture_to_display_age_ms` | Each result's first picture only. A later one of the same camera frame is older by design |
 | `processing_ms` | Ends when the boxes are selected, before they are drawn |

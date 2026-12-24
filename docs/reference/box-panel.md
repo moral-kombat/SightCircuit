@@ -12,8 +12,8 @@ From the detector to the view:
 
 1. [`camera_boxes`](#camera_boxes) chooses which detections get a box and places them on the panel, using the wearer's
    [alignment](#the-alignment).
-2. [`draw_boxes`](#the-renderer) draws one picture of 512 × 512 pixels. In step `LIVE`,
-   [`draw_neon_boxes`](#the-apps-look) does, many times a second, while [the boxes glide](#how-the-apps-boxes-move).
+2. [`draw_boxes`](#the-renderer) draws one picture of 512 × 512 pixels. In step `LIVE` it is drawn in [the app's
+   look](#the-apps-look), many times a second, while [the boxes glide](#how-the-apps-boxes-move).
 3. The [overlay bridge](#the-bridge-and-the-panel) hands it to SteamVR.
 
 **Where it stands.** The headset has shown the panel in [seventeen
@@ -311,7 +311,7 @@ not answer.
 | Boxes that overlap | The smaller one is in front and stays cyan. The larger one's line is magenta, (255, 116, 223), where it runs through it. Contrast 7.4:1 |
 | A name | In capitals, 13 pixels tall (1.7 degrees), with strokes of two pixels, nearly white. Contrast at least 9:1 |
 | A name plate | Dark glass, 19 pixels tall (24 in the plain look) and as wide as the name plus 6 pixels each side |
-| A name cut short | Only where it can stand whole nowhere clear of the names before it |
+| A name cut short | Only if there is no place where it can stand whole and clear of the names before it |
 | Where a name stands | On the side of its box where it stood in the picture before, while it can stand there whole and clear of the names before it (`layout(stood=…)`). So a gliding box's name does not jump from side to side |
 
 **Which box is in front depends on size, not on confidence**, because the confidence changes from one result to the
@@ -349,10 +349,10 @@ headset.
 
 | Rule | How it works |
 | --- | --- |
-| A box comes up after more than one look | Each time a thing is found, that adds belief in its name: nothing at a score 0.2 under the threshold, 1 at 0.2 over it, and never more than 1. Belief falls to a third in a quarter of a second, but between two results for an eighth of a second at most, so a slow detector needs no more looks. The box comes up when one name reaches 1.4 with a score at the threshold or above |
-| It stays through a few misses | As long as 0.3 of belief is left: through three misses at 8 results a second, two at 5. At the latest it goes at the first result whose picture was taken more than half a second after the last one that had its thing. With stand-ins that was 0.6 to 0.7 seconds after that picture |
+| A box comes up after more than one look | Each time a thing is found, that adds belief in its name, 1 at most. Between looks belief fades. The box comes up when one name reaches 1.4 with a score at the threshold or above |
+| It stays through a few misses | As long as 0.3 of belief is left: through three misses at 8 results a second, two at 5. At the latest it goes at the first result whose picture was taken more than half a second after the last picture with its thing. With stand-ins the box was gone 0.6 to 0.7 seconds after that last picture |
 | One thing, one box, one name | What is found where a thing already is, is that thing, whatever its name in that result. The name changes when another was found twice within about half a second and has 2.5 times the belief |
-| Small corrections come a little at a time | A side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) moves by three tenths of that. One off by four and a half times as much, or more, moves by 85 % |
+| Small corrections come a little at a time | A side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) moves three tenths of the way to its new place. One off by four and a half times as much, or more, moves 85 % of the way |
 | Everything moves with the picture | How far the camera's picture moved since the last result says how far the head turned. Every box moves by it, also one that the detector missed, and goes on at half its speed until 0.22 seconds after the picture was taken |
 | Nothing jumps | What a result changes is not drawn at once. What is still missing falls to a third in 30 ms for a move of the whole picture, and in 80 ms for a move of one box |
 
@@ -370,11 +370,15 @@ shown.
 
 Some details:
 
+- **How belief is counted.** A look adds nothing at a score 0.2 under the threshold, and 1 at 0.2 over it or more.
+  Belief falls to a third in a quarter of a second. Between two results it falls for an eighth of a second at most, so
+  a slow detector needs no more looks.
 - **Weak detections keep a box up and bring none up.** So the detector's boxes are looked at from 0.2 under the
   threshold, but not under 0.05 unless the threshold is.
-- **Who gets a box.** Of more than five things, those that have a box keep it. The same goes for two things that cover
-  nearly the same place: an overlap of 75 % if both have a box, of 55 % if one has none yet. A thing gives its box up
-  when it has been found only under the threshold for a second and another has not.
+- **Who gets a box.** Of more than five things, those that have a box keep it. Of two that cover nearly the same place
+  only one gets a box: the one that already has one, or, if that does not decide it, the one that came up first.
+  Nearly the same place means an overlap of more than 75 % if both have a box, and of more than 55 % otherwise. A
+  thing gives its box up when it has been found only under the threshold for a second and another has not.
 - **The move of the picture** (`PictureShift`) is read by phase correlation of two grey copies of 128 × 128 pixels. A
   move slower than 25 pixels a second is not carried on. A move of 10 pixels or more does not count when the boxes
   found contradict it. With a turned alignment it is not read.

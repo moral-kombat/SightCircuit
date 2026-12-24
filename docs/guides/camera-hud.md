@@ -76,8 +76,9 @@ Nothing in this section shows anything in the headset, and only the camera check
 ### The operator's rebuild
 
 A helper built from an earlier revision must be rebuilt before its next use, unless nothing that it is built from has
-changed since. The same holds for the overlay bridge and the presence watcher. For session 3 none of them is rebuilt:
-nothing that they are built from has changed since #204. A new revision always needs a new manifest.
+changed since. The same holds for the overlay bridge and the presence watcher. For session 3 none of them is rebuilt,
+because nothing that they are built from has changed since #204: leave out step 2. A new revision always needs a new
+manifest.
 
 1. **Check out the approved revision,** with a clean tree.
 2. **Build the programs.** `DIR` is your own copy of the camera SDK, outside the checkout
@@ -121,6 +122,8 @@ nothing that they are built from has changed since #204. A new revision always n
    first.
 5. **Validate** with the last two lines of the block in the [next section](#validate-in-the-cloud-or-on-the-frame). Leave
    out its first line: it would build the bridge again, and the manifest holds the checksum of the bridge from step 2.
+
+<a id="after-an-update"></a>
 
 **After an update** of SteamOS, SteamVR, Mesa or the Arcturus application, four checks come before any other camera run or
 displayed step:
@@ -183,7 +186,7 @@ Every run also ends by itself. Its limit stands in the record and in the command
 - **The first run of a build that draws or sends the boxes in a new way is one of 100 seconds** ([session rule
   7](../live-capture.md#the-running-program-2026-12-22)). The build of session 3 is such a build. The program does not
   enforce the rule.
-- **In session 3 no longer run follows that first one until two things are in order:** the memory that SteamVR's
+- **In session 3 a longer run may follow that first one only when two things are in order:** the memory that SteamVR's
   compositor and server use, and the wearer's word that the boxes still moved at its end. Read the memory before the
   session's click, right before the run and after it ([the plan](../live-capture.md#what-comes-next)).
 - `--valid-minutes` must be longer than the run, and at most 240. The whole run must fit into that time.
@@ -257,14 +260,15 @@ of your run](#set-the-time-limit) into `--max-seconds` and `--seconds`.
 
 5. **The wearer presses Start** and looks around. Stop ends the run, and so does taking the headset off for about ten
    seconds.
-6. **The wearer watches the view** for 30 seconds, answers and presses Close. The report is saved and printed as the
-   last page opens. The command ends after Close.
+6. **The wearer watches the view** for as long as `--watch-seconds` says, answers and presses Close. The report is
+   saved and printed as the last page opens. The command ends after Close.
 7. **Ask the [five questions](#the-questions-after-close)**, read the [report](#the-report) and take the readings
    again. Only then is anything else staged. After the first run of session 3 [two more things](#set-the-time-limit)
    have to be in order first.
 
-**For the next run,** give the record, the report and the release file new names. After a clean run of this step, pass
-`--watch-seconds 10`.
+**For the next run,** give the record, the report and the release file new names. After a clean run of this step
+`--watch-seconds 10` is enough. `LIVE` had its first on 24 December, so this holds from session 3 on ([the
+rule](#the-passthrough-watch)).
 
 <a id="the-apps-window"></a>
 
@@ -399,7 +403,7 @@ They hold for step `LIVE` and for every [acceptance step](camera-hud-steps.md).
 - The record is bound to the commit, the manifest, the step, the layout, the longest time and a deadline. For a camera
   step it is also bound to the region, the rotation, the alignment and the presence watch. If one of them does not fit any
   more, the record is refused. So is a second run.
-- A camera step needs `--presence-watch required`. There is no default, and `none` is refused.
+- The staging command of a camera step needs `--presence-watch required`. There is no default, and `none` is refused.
 - **The record is spent at Start,** or at the typed `yes` in a terminal, before anything is launched
   ([what costs a record](#is-the-record-spent)).
 
@@ -430,7 +434,9 @@ The alignment has no default. `1,1,0,0,0` changes nothing. An alignment belongs 
 - **The wearer is seated and the charger is connected.**
 - **You have the readings** of [session rule 6](../live-capture.md#the-running-program-2026-12-22): temperature,
   throttling, battery, charger, and the process numbers and start times of SteamVR's compositor, server and tracking
-  service. While the headset is slowing itself down, no run starts.
+  service. On the headset the tracking service's main thread is named `XRServiceLoopTh`, so a search for `XRService`
+  alone can miss it. In session 3 also read how much memory the compositor and the server use
+  ([when](#set-the-time-limit)). While the headset is slowing itself down, no run starts.
 - **Paired gamepads and keyboards are off.** The controller points at the window only to answer or to press Stop. A
   click of unknown origin has pressed Stop before ([E115](../evidence/e115.md)). Nothing has been changed since, and
   which inputs can click the window is unknown. Keys cannot.
@@ -542,8 +548,8 @@ example.
 - The journal says `SIGXCPU handler called on thread TrackingCamPoll`.
 - SteamVR starts the service again by itself after about 15 seconds. The compositor and the server stay the same
   processes.
-- Discard the run in progress. If the kill came during the watch after a run, discard that run. Either way its record is
-  spent. No rule says that the session's click also covers making that run again, so ask the owner in the same dialog.
+- Discard the run in progress. If the kill came during the watch after a run, discard that run. Either way its record
+  is spent. Unless the click's text already allows making that run again, ask the owner in the same dialog.
 - It has happened four times around our sessions, never during a run ([E116](../evidence/e116.md),
   [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in session 2. The cause is unknown.
 

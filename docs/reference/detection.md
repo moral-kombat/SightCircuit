@@ -74,11 +74,12 @@ repeats them:
 | Constant | Value | Meaning |
 | --- | --- | --- |
 | `POC_THRESHOLD` | 0.5 | The lowest score a detection needs |
-| `LIVE_INFERENCE_P95_BUDGET_MS` | 200 | The longest time the model may take, in milliseconds: five pictures a second |
+| `LIVE_INFERENCE_P95_BUDGET_MS` | 200 | In 95 of 100 pictures the model may take this many milliseconds at most: enough for five pictures a second |
 
 - **The threshold** is the default of every command that has `--threshold`, of `Pipeline`, of the smoke
-  check and of the mask fill evaluation. The seed pin was recorded at it.
-- **Two programs also use weaker detections.** The app's [gliding
+  check and of the mask fill evaluation. The [pinned results](detector-evaluation.md#pinned-seed-counts)
+  for the public test pictures were recorded at it.
+- **In two programs weaker detections count too.** The app's [gliding
   boxes](box-panel.md#how-the-apps-boxes-move) look at those from 0.2 under the threshold, which keep a
   box up and bring none up. The [box check](../guides/box-check.md) has no `--threshold`. It compares a
   box with a thing from a score of 0.45.
@@ -118,9 +119,10 @@ In session 2 the owner found "a lot of false detects" ([E119](../evidence/e119.m
 that comes from the recognizer, four of them were compared. This was done in a cloud container on public
 photographs, not on pictures from the headset.
 
-**The default has not changed.** Decision D6 makes a change wait for stills from the headset with boxes
-drawn on them; an earlier one is the owner's to make. The app takes the other recognizer with
-`--detector yolox-nano` ([current work](../live-capture.md#what-comes-next)).
+**The default has not changed.** By [the rule for choosing it](#poc-threshold-and-live-budget) (D6), a
+change waits for stills from the headset with boxes drawn on them, unless the owner decides sooner. The
+app takes the other recognizer with `--detector yolox-nano` ([current
+work](../live-capture.md#what-comes-next)).
 
 **One look at each photograph:**
 

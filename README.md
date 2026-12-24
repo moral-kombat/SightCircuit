@@ -72,11 +72,11 @@ failed.
                 saved)        processor)                  after its frame)
 ```
 
-The **camera helper** reads the left camera for a limited time. A small
-**detector** finds the objects, in about 35 to 55 ms a picture. The default one knows 20
-kinds of object. The **overlay bridge** shows at most five boxes at a time, with names,
-on a transparent panel fixed in the middle of your view. Afterwards a report holds
-counts, labels, boxes and times, but no picture.
+The **camera helper** reads the left camera for a limited time. A small **detector**
+finds the objects, usually in less than a tenth of a second a picture. The default one
+knows 20 kinds of object. The **overlay bridge** shows at most five boxes at a time,
+with names, on a transparent panel fixed in the middle of your view. Afterwards a report
+holds counts, labels, boxes and times, but no picture.
 
 Three rules hold for the camera and for the display:
 
@@ -90,11 +90,11 @@ Three rules hold for the camera and for the display:
 - **Nothing stale.** An object that is no longer found loses its box, at the latest one
   second after the last camera frame in which it was found. If no newer result comes, every
   box disappears by then.
-- **Closed until proven.** Live display stays behind
-  [software gates](sightcircuit/gates.py) that open only after recorded results on
-  the headset. All of them are closed today. So each run that shows something needs the
-  approval of the project's owner, and a file written for that run which lets it through
-  once.
+- **Closed until proven.** Live display stays behind [software
+  gates](sightcircuit/gates.py) that open only after recorded results on the headset.
+  All of them are closed today. So each run that shows something needs the approval of
+  the project's owner, and a file written for that run which lets it through once. A
+  camera run that shows nothing needs the approval too.
 
 <a id="quick-start"></a>
 <a id="in-the-cloud-or-on-linux-x86_64-development-smoke-check"></a>

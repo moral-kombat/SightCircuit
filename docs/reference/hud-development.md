@@ -198,9 +198,9 @@ The manifest still verifies after these changes:
 - a change of PySide6, which the headset window uses, or of any other Python package that the table does not name
 - a SteamVR update that keeps the version of its package
 
-So `verified` does not mean that nothing on the headset changed. After an update of SteamOS, SteamVR, Mesa or the Arcturus
-application, [four checks](../guides/camera-hud.md#the-operators-rebuild) come before any other camera run or displayed
-step.
+So `verified` does not mean that nothing on the headset changed. After an update of SteamOS, SteamVR, Mesa or the
+Arcturus application, [four checks](../guides/camera-hud.md#after-an-update) come before any other camera run or
+displayed step.
 
 ### Add a file or a package
 

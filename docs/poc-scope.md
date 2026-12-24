@@ -122,8 +122,9 @@ evidence records E111 to E117 they mean the list of [stable version
   alignment, and whether the presence watch is required. A run that differs is refused, and its
   record stays unused. The record guards against mistakes; it is not an approval.
 - **The record is used up before the presence watch is armed** (25 November, accepted for now). If
-  the watch cannot be armed, nothing is shown, and another try needs a new approval and a new
-  record. So check first that the headset is worn and awake.
+  the watch cannot be armed, nothing is shown, and another try needs a new record, and a new
+  approval unless the click's text already allows the repeat. So check first that the headset is
+  worn and awake.
 - **Runs without a record** (6 December): not now. The coordinator asks again after the stable
   version is tagged.
 - **Starting a run** (19, 20 and 28 November). The wearer presses Start under the full notice, in a
@@ -236,12 +237,12 @@ work](live-capture.md#the-running-program-2026-12-22) says whose each rule is.
 - **The input** (16 November) is the left camera of the Arcturus Vision Camera, an add-on for the
   headset, through its maker's SDK. The SteamVR mirror stays a diagnostic, and its gate stays closed
   even when the camera's opens.
-- **The mirror as a check of the boxes** (24 December). The owner asked whether the mirror can show
-  how well the boxes are drawn. The question set the direction for work in the cloud and approves
-  nothing on the headset. The mirror is still no input of the app.
+- **The mirror as a check of the boxes** (24 December). The owner asked whether the mirror can
+  show how well the boxes are drawn. The question set the direction for work in the cloud and
+  approves nothing on the headset. The mirror is still no input of the app.
   [`box_check`](guides/box-check.md) reads it beside the app, for at most 60 seconds, and keeps
-  numbers only. To run it on the headset takes a click of the owner's own, because the picture shows
-  their room. To keep a picture would take another one.
+  numbers only. To run it on the headset takes the owner's click for that check, because the
+  picture shows their room. To keep a picture would take another one.
 - **The SDK agreement** (8 November) is accepted, version 2026-11-08. Its text and two public
   headers are [in the repository](../third_party/arcturus-camera-sdk/README.md). The client library
   is never committed, fetched or linked in CI. Whoever builds against it gets their own copy from

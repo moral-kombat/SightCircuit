@@ -41,7 +41,7 @@ The camera was on in eleven of the seventeen. The longest run lasted 4 min 53 s.
 - In [E81](e081.md) all 400 frames of a real-time run were submitted, and the panel kept changing
   to the end. Others report that such panels freeze after about 200 updates. One run on one
   headset does not settle that. The box panel has since taken 838 updates in one run, and none was
-  refused ([E119](e119.md)).
+  refused ([E119](e119.md)). That does not settle it either.
 - The replay's headset output was retired on 29 November. The bridge itself lives on in the box
   panel. Its later way of connecting ([E84](e084.md)) has worked in every displayed run above.
 

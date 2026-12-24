@@ -293,8 +293,9 @@ The picture (L-D2) and the targets (B4) run by window together with a camera run
 ## The app's window
 
 `--window --camera --step LIVE` opens the app's window. It ran on the headset for the first time in session 2
-([E119](../evidence/e119.md)): its pages, Stop and "Start again" worked. The wearer said nothing about how it looks.
-In a build from before #202 `LIVE` has the plain headset window and plain boxes. The guide says [what the wearer
+([E119](../evidence/e119.md)): its pages, Stop and "Start again" worked, and its readings of the charger and the heat
+had values on that SteamOS (0.5.12). The wearer said nothing about how it looks. In a build from before #202 `LIVE`
+has the plain headset window and plain boxes. The guide says [what the wearer
 sees](../guides/camera-hud.md#the-apps-window) and when "Start again" is offered.
 
 The app is a view of the same window (`create_window(view=...)`). Start, Stop, the end and the report have one copy, in

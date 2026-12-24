@@ -187,7 +187,7 @@ judging by earlier camera checks on the headset.
 
 With stand-ins in the cloud, at 8 frames a second and with a detector that takes 60 ms, the change cut the time from
 frame to box from 125 to 65 ms. On the headset it has not been measured yet. There looking and finding alone took 70
-to 78 ms in session 2 (medians). With gliding boxes this is the time to the result's own picture:
+to 78 ms in session 2 (medians). With gliding boxes the 65 ms are the time to the result's own picture:
 
 - A box that was up already still stands where it was, and reaches its new place within the next fifth of a second.
 - A new thing gets its box with the second result that finds it, an eighth of a second later, if it is recognized

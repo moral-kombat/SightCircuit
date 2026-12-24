@@ -238,9 +238,9 @@ python3 scripts/sample_run_context.py --interval 5 --samples 720 --output NEW_CS
 - Ctrl-C or SIGTERM ends it after the current row, with exit code 0. The summary goes to standard error.
   Exit code 64 means a value out of range, and 1 (`output_refused`) that the file could not be created.
 
-**On the headset** it ran beside one run of session 2, on SteamOS 0.5.12. Its columns for temperature,
-throttling, battery and charger had values there ([E119](../evidence/e119.md)). About the other columns
-no record says anything. The sensor paths come from [two other
+**On the headset** it ran beside one app window of session 2, on SteamOS 0.5.12. Its columns for
+temperature, throttling, battery and charger had values there ([E119](../evidence/e119.md)). About the
+other columns no record says anything. The sensor paths come from [two other
 projects](../../THIRD_PARTY.md#run-context-sensor-sampler). The sampler is never a task of the guarded
 agent.
 

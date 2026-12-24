@@ -14,9 +14,9 @@ names the probe ([the rules of a session](../live-capture.md#the-running-program
 a procedure, not an approval.
 
 **When to use a probe.** When the camera path fails and you need to know where. It is not part of the
-current route. After an update of SteamOS, SteamVR, Mesa or the Arcturus application,
-[four checks](camera-hud.md#the-operators-rebuild) come before any other camera run, a probe included. The last
-of them is the [10-second camera check](camera-recognize.md#the-10-second-camera-check).
+current route. After an update of SteamOS, SteamVR, Mesa or the Arcturus application, [four
+checks](camera-hud.md#after-an-update) come before any other camera run, a probe included. The last of them
+is the [10-second camera check](camera-recognize.md#the-10-second-camera-check).
 
 | Probe | What the helper does | Its frame reader |
 | --- | --- | --- |

@@ -472,9 +472,10 @@ A second signal does not shorten the waits. Nothing is uploaded or shown once th
 is 1. The run's own report has `cleanup.bridge_ok` false, and **the Frame manager asks the wearer whether the panel is
 gone**. An error that ended the run keeps its own status and name.
 
-The client waits 13 s for the bridge to exit after its stop (`BRIDGE_EXIT_SECONDS`). It then sends SIGTERM and waits 4 s
-(`BRIDGE_TERMINATE_SECONDS`), then SIGKILL and waits 2 s. A forced end is reported and leaves the cleanup unconfirmed.
-`bridge_closed_cleanly` in `sightcircuit/overlay.py` is the one check for a clean close.
+The client waits 13 s for the bridge to exit after its stop, or after its final report if that came first
+(`BRIDGE_EXIT_SECONDS`). It then sends SIGTERM and waits 4 s (`BRIDGE_TERMINATE_SECONDS`), then SIGKILL and waits 2 s. A
+forced end is reported and leaves the cleanup unconfirmed. `bridge_closed_cleanly` in `sightcircuit/overlay.py` is the
+one check for a clean close.
 
 #### The final report
 

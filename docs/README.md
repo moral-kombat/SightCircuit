@@ -33,8 +33,9 @@ headset and not in the cloud. **A guide is a procedure, not a permission:** ever
 the camera or draws over the wearer's view needs the owner's approval, and [all of them are
 stopped](live-capture.md#current-work-order) between sessions. Replaying a recording does neither,
 so it is not stopped. The [box check](guides/box-check.md) also does neither. But it looks at the
-wearer's view of the room, so every check on the headset needs a click of the owner's own. Before
-a run of [mirror recognition](guides/mirror-recognition.md), ask the coordinator.
+wearer's view of the room, so every check on the headset needs the owner's click for that check. A
+click for the app's run alone is not enough. Before a run of [mirror
+recognition](guides/mirror-recognition.md), ask the coordinator.
 
 | Task | Guide |
 | --- | --- |

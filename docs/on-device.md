@@ -111,11 +111,10 @@ On a headset that is new to you, first check in the [Arcturus Camera application
 live view and recording work. The vendor has [instructions][arcturus-howto]. Finished recordings are useful
 for the [replay guide](guides/replay.md).
 
-**On the project's headset only the owner opens that application.** Opening it also installs an update that is
-waiting. After that, no camera run of ours may start until the application has been
-[closed for five minutes](live-capture.md#the-running-program-2026-12-22) and the owner says that the view
-looks normal. If an update was installed, [four checks](guides/camera-hud.md#the-operators-rebuild) come first
-as well.
+**On the project's headset only the owner opens that application.** Opening it also installs an update that
+is waiting. After that, no camera run of ours may start until the application has been [closed for five
+minutes](live-capture.md#the-running-program-2026-12-22) and the owner says that the view looks normal. If
+an update was installed, [four checks](guides/camera-hud.md#after-an-update) come first as well.
 
 <a id="confirmed-public-probe-result"></a>
 
@@ -136,7 +135,7 @@ Read a guide's requirements and expected results before its first command. The
 - [Camera recognition](guides/camera-recognize.md) and its [window](guides/camera-guide.md): the camera is on,
   nothing is shown in the headset.
 - [Camera HUD](guides/camera-hud.md): boxes in the wearer's view. The [box check](guides/box-check.md)
-  measures how well they sit. Each check needs a click of the owner's own.
+  measures how well they sit. Each check needs the owner's click for it.
 - [Paused capture track](reference/capture-device-checks.md): its build checks, kept for reference.
 
 ## Earlier section links

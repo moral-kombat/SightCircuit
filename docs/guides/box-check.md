@@ -8,8 +8,8 @@ It is a second program beside the app, at lower priority, and it only reads. It 
 and shows nothing in the headset. It saves no picture and has no option to.
 
 - **This guide is a procedure, not an approval.** The mirror shows the owner's room. So every check on the
-  headset needs a click of the owner's own in the Frame manager's session. A click for the app's run is not
-  enough. Keeping a picture would need yet another one.
+  headset needs the owner's click for it, in the Frame manager's session. A click for the app's run alone is
+  not enough. Keeping a picture would need yet another one.
 - **It has never run on the headset.** Everything here comes from the cloud.
 
 [How it measures, and the report](../reference/mirror.md#checking-the-apps-boxes) · [The app, step

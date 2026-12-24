@@ -10,7 +10,7 @@
     {
       "capability": "Arcturus SDK camera input, bounded recognition without display",
       "state": "Works on the headset in short runs; accuracy not measured",
-      "evidence": "Camera frames reach the detector through the GPU with passthrough undisturbed, and detection took 39 ms at the 95th percentile ([E99](evidence/e099.md)). The detector has to look at a part of the picture, turned 90 degrees ([E103](evidence/e103.md), [E105](evidence/e105.md)). A bottle at about arm's length was found in 11 of the 13 seconds in which it was in view ([E106](evidence/e106.md)), later in 50 of 50 frames ([E118](evidence/e118.md)), and on 2026-12-24 in 33 of 50 ([E119](evidence/e119.md)). Detection at a true 1 m is still to be shown."
+      "evidence": "Camera frames reach the detector through the GPU with passthrough undisturbed, and detection took 39 ms at the 95th percentile ([E99](evidence/e099.md)). The detector has to look at a part of the picture, turned 90 degrees ([E103](evidence/e103.md), [E105](evidence/e105.md)). A bottle at about arm's length was found in 11 of the 13 seconds in which it was in view ([E106](evidence/e106.md)) and later in 50 of 50 frames ([E118](evidence/e118.md)). On 2026-12-24 a bottle was found in 33 of 50 frames; how far away it was is not recorded ([E119](evidence/e119.md)). Detection at a true 1 m is still to be shown."
     },
     {
       "capability": "Guided window for bounded camera runs",
@@ -25,7 +25,7 @@
     {
       "capability": "Camera label display (`camera_hud`)",
       "state": "Shown on Frame on three days, in runs of up to 4 min 53 s, none of them an acceptance run; its rows G8, G9 and G10 are open",
-      "evidence": "On 2026-11-28 a box overlapped the bottle but sat too high, and SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). On 2026-12-22 the box on a bottle straight ahead was right, and boxes toward the edges sat too near the centre ([E118](evidence/e118.md)). On 2026-12-24 the app ran six times and nothing crashed. The wearer found the boxes jittery, often without a bottom line, and with many false names ([E119](evidence/e119.md)). The changes made for this since have been tested in the cloud only. [All displayed runs](evidence/capability-notes.md#displayed-runs-so-far)."
+      "evidence": "2026-11-28: the box overlapped the bottle but sat too high, and SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). 2026-12-22: right on a bottle straight ahead, too near the centre toward the edges ([E118](evidence/e118.md)). 2026-12-24, the app: no crash, but jittery boxes, often without a bottom line, and many false names ([E119](evidence/e119.md)). The changes made since have been tested in the cloud only. [All displayed runs](evidence/capability-notes.md#displayed-runs-so-far)."
     },
     {
       "capability": "Linux development setup and smoke check",
