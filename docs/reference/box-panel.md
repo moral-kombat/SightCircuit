@@ -7,24 +7,24 @@ the head-fixed box panel (Level 1 of the
 A box and a name are drawn around each recognised object on a transparent
 panel fixed in front of the head.
 
-**Status: cloud-checked only.** These
-are a contract, a pure renderer, a pure mapping and, since item B3, a second
-fixed layout of the bridge's `--fixed-hud` mode, tested on generated boxes
-against a fake runtime. Since the first part of item B5 a one-run scope
-record can name the panel, and the one permission site admits a client
-with the panel if and only if such a record verifies. Since its second
+**Status: checked in the cloud; shown on the Frame since 2026-11-28, in
+attended sessions ([E108](../evidence/e108.md) to [E119](../evidence/e119.md)),
+not accepted.** These are a contract, a pure renderer, a pure mapping and,
+since item B3, a second fixed layout of the bridge's `--fixed-hud` mode, tested
+on generated boxes against a fake runtime. Since the first part of item B5 a
+one-run scope record can name the panel, and the one permission site admits a
+client with the panel if and only if such a record verifies. Since its second
 part `CameraHudStage` draws the panel and `camera_hud --camera --layout
-head-fixed-box-panel-v1` names it
-([two layouts](camera-hud.md#two-layouts-and-a-region-of-view-items-b5-and-l17)).
-No record exists on any
-device, and every gate is closed, so its callers can show it only to the
-fake runtime of the tests and to the validation bridge, which displays
-nothing. That is a property of the repository's callers and of the
+head-fixed-box-panel-v1` names it ([two
+layouts](camera-hud.md#two-layouts-and-a-region-of-view-items-b5-and-l17)).
+Every gate is closed: without a record that verifies, its callers can show it
+only to the fake runtime of the tests and to the validation bridge, which
+displays nothing. That is a property of the repository's callers and of the
 procedure, not of the bridge binary, which takes the layout from whoever
-launches it ([who may show it](#who-may-show-it)). The wearer's
-alignment step is B4 ([finding the alignment](#finding-the-alignment-by-matching-item-b4)). Nothing here has
-displayed anything on a headset, opens a gate or reads calibration data. The
-strip (`fixed-edge-hud-v1`, [row selection](hud-runtime.md#row-selection)) is
+launches it ([who may show it](#who-may-show-it)). The wearer's alignment step
+is B4 ([finding the alignment](#finding-the-alignment-by-matching-item-b4)).
+Nothing here opens a gate or reads calibration data. The strip
+(`fixed-edge-hud-v1`, [row selection](hud-runtime.md#row-selection)) is
 unchanged, byte for byte, and stays the names-only fallback.
 
 | Piece | Where |
@@ -33,11 +33,12 @@ unchanged, byte for byte, and stays the names-only fallback.
 | The name font: hand-drawn glyph bitmaps for the 65 characters a label can hold | `sightcircuit/hud/box_font.py` |
 | Renderer `draw_boxes(boxes, config)` and its geometry `layout(boxes, config)` | `sightcircuit/hud/box_render.py` |
 | The same boxes in the app window's look, `draw_neon_boxes(boxes, config)`, for step `LIVE` ([the app's look](#the-apps-look)) | `sightcircuit/hud/box_neon.py` |
+| What of them is up at any moment and where, and the thread that draws it ([how they move](#how-the-apps-boxes-move)) | `sightcircuit/hud/box_glide.py`, `sightcircuit/hud/box_presenter.py` |
 | `Alignment`, `camera_boxes`, `panel_point`, `boxes_report` | `sightcircuit/hud/boxes.py` |
 | The bridge's fixed layouts (`FIXED_LAYOUTS`, `fixed_layout`), and the header's copy of the panel | `sightcircuit/hud/contract.py`, `sightcircuit/hud/native.py`, `tools/hud_contract.hpp`, `tools/overlay_frame.hpp` |
 | The client's `layout`, and the comparison of it with the layout a scope record binds (`layout_bound`, inside the one permission site) | `sightcircuit/observed_frames.py`, `sightcircuit/runtime/scope.py` |
 | `orientation_scene`: five boxes named by where they are drawn | `sightcircuit/hud/box_scenes.py` |
-| Tests | `tests/test_hud_box_panel.py`, `tests/test_box_neon.py`, `tests/test_hud_camera_boxes.py`, `tests/test_box_panel_bridge.py` |
+| Tests | `tests/test_hud_box_panel.py`, `tests/test_box_neon.py`, `tests/test_box_glide.py`, `tests/test_box_presenter.py`, `tests/test_hud_camera_boxes.py`, `tests/test_box_panel_bridge.py` |
 
 ## The geometry
 
@@ -244,7 +245,7 @@ and letters are made for this one panel, and any other configuration is
 refused (`box_panel_config_invalid`).
 
 What is the same: the input, the panel, its transparency (alpha 0 or 255; how
-the headset reads a half-clear pixel is unproven), open sides and the smallest
+the headset reads a half-clear pixel is unproven) and the smallest
 box. Names lie over every outline, and the first name is whole. One rule,
 `layout`, finds the places of the names of both looks; `Lettering` tells it
 their sizes, so that a name can stand elsewhere than in the plain look. What
@@ -254,14 +255,16 @@ differs:
 | --- | --- |
 | A line | two pixels of the window's cyan, (42, 240, 255), in a dark blue casing, (6, 38, 56), one pixel on either hand; contrast 11.2:1. It has this width along every side |
 | Upper right and lower left corner | cut off at 45 degrees, as the window's panel and buttons are: 12 pixels, or a seventh of a small box's shorter side, and nothing under 3. The light gathers there: the slanted piece is a pixel wider than the sides, with a pale thread in its middle, and its light fades along both sides within 24 pixels |
-| Upper left and lower right corner | square and plain; so is every corner of a tiny box, and one beside an open side, which runs out to the panel's edge |
+| Upper left and lower right corner | square and plain; so is every corner of a tiny box |
+| A side on the panel's edge | closed, like any other (`layout(closed=True)`). The plain look leaves it open, since the thing may go on beyond it; in the headset that looked like a box "cut off at the bottom", with "no bottom uh, boundary" (the owner, [E119](../evidence/e119.md)) |
 | Boxes that overlap | the smaller one stands in front: its frame stays whole and cyan, and the larger one's line is magenta, (255, 116, 223) in a dark violet casing, contrast 7.4:1, where it runs through it. So each frame can be followed around, and a magenta line inside a frame is not its own. A box inside another, clear of its edge and corners, crosses nothing, and all stays cyan. Of two as large the more confident is in front. The plain look puts the more confident box on top; here the sizes decide, because the confidence changes from one result to the next and the colours would change with it. Two boxes of nearly the same size can still change places |
 | A name | in capitals, in the window's tube letters: 13 pixels tall (1.7° at the centre; the plain look's small letters are 10, its capitals 14), strokes of two pixels, nearly white, with cyan light around them |
 | A plate | dark glass, 19 pixels tall (24 in the plain look) and as wide as the name plus 6 pixels each side, with a thin rim. It touches its box's line and takes a little of its light there; its upper right and lower left corner are cut where they stand clear of the box. Inside its box it keeps off the slanted corners too. A name's contrast is at least 9:1 on the brightest glass beside its letters |
 | A name cut short | only when it can stand whole nowhere clear of the names before it; the plain look cuts a name inside its box sooner than it lays a whole one over another box's line |
+| Where a name stands | on the side of its box where it stood in the picture before, while it can stand there whole and clear of the names before it (`layout(stood=…)`). Chosen anew for each picture, a gliding box's name would change sides about once in two seconds on the bench below; kept, one name did so once in 81 seconds |
 | Colours | the window's cyan and magenta. Nothing drawn is greener than it is blue, and nothing is red or amber: a green view can then only be the fault at which the wearer stops at once, and red and amber stay Stop's and the warnings' |
 
-It covers about as much of the panel as the plain look (5.7 % against 6.5 %
+It covers about as much of the panel as the plain look (5.8 % against 6.5 %
 in the made-up room it was designed in, five boxes) and takes three to
 four times as long to draw (1.4 ms against 0.4 ms for five boxes, three of them
 overlapping, in a cloud container). A
@@ -271,11 +274,74 @@ on every machine and no library draws anything. `CameraHudStage.prime` draws
 every letter before the run, so that no name's first box waits for its own.
 Six reference scenes are pinned by their digests here too.
 
-Cloud pictures only: how it reads in the headset is unseen.
+The look was seen in the headset on 2026-12-24 ([E119](../evidence/e119.md)),
+with sides still open; how its names read there was asked and not answered.
+
+### How the app's boxes move
+
+Work-order item L36, on the owner's words of 2026-12-24 in the headset: "I
+think we need to tighten the detection threshold a little bit. There's a lot
+of false detects. Also, I'd like to make the boxes move a little bit
+smoother. They seem jittery right now. Could they flow from one position to
+the next?" The reports of that session show what they saw: a box stood where
+the last result had it until the next one came, and at 8 results a second
+names came up 238 times in 100 seconds, 171 of them for one result or two
+([E119](../evidence/e119.md)). A stricter threshold (0.6) made "No difference"
+to them, and in its report 80 of 110 were as short.
+
+In step `LIVE` a result is therefore not drawn as it comes. `Glide`
+(`sightcircuit/hud/box_glide.py`) follows the things from result to result and
+says, for any moment, which boxes to draw and where; `BoxPresenter`
+(`sightcircuit/hud/box_presenter.py`) draws that on a thread of its own, up to
+30 pictures a second while something moves (`--pictures-per-second`; 0 draws
+each result once, as every other step does).
+
+| Rule | How |
+| --- | --- |
+| A box comes up once the detector has been sure enough of the thing, and never for one look alone | every sighting adds belief, from nothing at 0.2 under the threshold to one, the most it can, at 0.2 over it. Belief fades to a third in a quarter of a second, between two results for 0.15 s at most, and a thing is up from 1.4. So one found with 0.65 or more is up at its second look, an eighth of a second after the first; with 0.6 at the third, with 0.55 at the fifth; one that never gets above the threshold itself, and a name found once and not again, never (8 results a second) |
+| It stays through three missed results | what is up stays while at least 0.3 of belief is left: through three results that miss it at 8 a second, two at 5; and it is gone at the first result whose picture was taken more than half a second after the last one its thing was seen in. For this the detector's boxes are looked at from 0.2 under the threshold: weak ones keep a box up and bring none up |
+| One thing, one box, one name | a box found where a thing is, is that thing, whatever its name in that result; the name changes when another has 2.5 times its belief. Of two that cover nearly the same (70 %) the one that is up already stays, and so it does when there are more things than the five that are drawn |
+| Small corrections are taken a little at a time | a side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) is moved by three tenths of it; one four and a half times as far off, or more, by 85 % |
+| Everything goes with the picture | how far the camera's picture moved since the result before (`PictureShift`: phase correlation of two grey copies of 128 × 128 pixels) says how far the head turned. Every box is moved by it, those the detector missed too, and goes on at half its speed until 0.22 s after the picture was taken, unless it moved slower than 25 pixels a second. A movement of 10 pixels or more counts only when the boxes found bear it out. With a quarter turn in the alignment the movement is not read |
+| Nothing jumps | what a result changes is what a box is still short of: that falls to a third in 30 ms for what the whole picture did and in 80 ms for what one box did |
+
+What stays as it was: a picture's deadline is one second after its camera
+frame, and no box is up longer than that after its own thing was last seen;
+between two results the same frame's deadline stands, so a detector that stops
+takes the panel down as before. Every picture is packed, sent, acknowledged and
+counted like a result's, with an identity of its own ([the
+stage](camera-hud.md#gliding-boxes-step-live)). Of the camera's picture only the
+grey copy is kept, in memory, until the next result; nothing of it is drawn,
+saved or sent.
+
+Two benches in the cloud, both with the app's real detector at 8 results a
+second and threshold 0.5. *The room*: a made-up room, while a made-up head looks
+around and turns, sways, or rests (four runs, 81 seconds). *The photographs*:
+the six public ones of the seed set, seen through a view that moves and zooms
+as a head would, with noise added (twelve runs, 360 seconds). Session 2's way is
+drawn with a delay like session 2's (165 ms from picture to result, p50),
+gliding with the new pace's (102 ms):
+
+| | Session 2's way | Gliding |
+| --- | --- | --- |
+| The photographs: wrong names up, seconds; how often they came | 54.1; 156 | 25.3; 25 |
+| the same at threshold 0.6 | 41.6; 123 | not measured |
+| the right names up, seconds | 401.8 | 400.4 |
+| The room: how often a name came up, run by run | 100, 98, 48, 71 | 16, 17, 7, 10 |
+| how much of the time a thing in view had its box, run by run | 44, 44, 60, 62 % | 59, 59, 65, 82 % |
+| how often a second a box moved by more than two pixels within a sixtieth of a second: the run with the head at rest; the other three | 5.0; 4.2 to 6.0 | 0.5; 1.8 to 3.8 |
+| how far a box is from its thing in a head turn (the middle value), pixels | 46 to 55 | 48 to 52 |
+
+Two things this does not solve. A name the detector gives a thing in every
+picture stays, right or wrong: in the photographs a giraffe, which it has no name
+for, was a "bird" for 59 seconds either way, and the first row leaves that one
+out. And a box is drawn where its thing was
+when the camera looked, which in a head turn is behind by what the head did in the
+meantime. Cloud numbers; how it looks in the headset is unseen.
 
 ## `camera_boxes`
 
-`camera_boxes(detections, mapping, config, *, threshold, alignment=NEUTRAL)`
+`camera_boxes(detections, mapping, config, *, threshold, alignment=NEUTRAL, limit=0)`
 in `sightcircuit/hud/boxes.py` stands beside
 [`camera_rows`](hud-runtime.md#row-selection) and returns a `BoxSelection`:
 the `PanelBox` values for the renderer and a count of every detection that
@@ -383,9 +449,10 @@ point, for tests and for item B4.
 
 With the neutral alignment the region's rectangle lands exactly on the
 panel's rectangle, for every frame size, region and rotation. A box on the
-region's edge therefore lies on the panel's edge and is drawn with that side
-open, as a box cut by the panel is: in both cases the object may continue
-where the picture ends.
+region's edge therefore lies on the panel's edge, and the plain look draws it
+with that side open, as it does a box cut by the panel: in both cases the
+object may continue where the picture ends. Step `LIVE` closes it ([the app's
+look](#the-apps-look)).
 
 The two drop rules are one rule used twice: a box is kept by its centre and
 then cut. So a sliver of an object that is mostly out of the region or off
@@ -423,7 +490,7 @@ In this order, each detection counted under exactly one reason
 | `unnamed` | `row_label` leaves nothing printable: the vocabulary handling of `camera_rows` (ASCII letters, digits, space, `_` and `-`, at most 20 characters) |
 | `outside_region`, `off_panel` | the mapping's two rules |
 | `duplicate` | the same name and panel rectangle as a box ordered before it. Two objects of one name are two boxes |
-| `over_cap` | beyond `max_boxes` |
+| `over_cap` | beyond `limit`, or `max_boxes` without one |
 
 The order is descending score, then name, then rectangle
 (`contract.select_boxes`), so the cap keeps the most confident boxes and a
@@ -712,17 +779,16 @@ binds, alone; the record's first schema; and the site's comparison, also
 against subclasses that would part the layout judged from the layout
 launched.
 
-Unproven, all of it device work that needs its own approval: that names at
+Shown since on the Frame, by device reports: the panel is upright and see-through
+([E108](../evidence/e108.md)); a one-megabyte update takes about a millisecond
+there, and one run made 838 of them ([E119](../evidence/e119.md)). Unproven, all
+of it device work that needs its own approval: that names at
 7.5 pixels per degree (capitals 1.9°) are readable in the headset; that 0.75 m is a
 comfortable distance for a box around a hand-held object; that 62° holds the
-region L-D1b chooses; that the Frame's compositor honours per-pixel alpha
-for a raw overlay, and which way up it shows the image; what a one-megabyte
-`SetOverlayRaw` costs on the Frame at 5 a second, inside the proposed 400 ms,
-and whether the third-party reports of a freeze after many raw updates
-([risks](../live-capture.md#risks)) apply at this size; whether a
+region L-D1b chooses; whether the third-party reports of a freeze after many raw updates
+([risks](../live-capture.md#risks)) apply at this size and at the up to 30 a
+second of gliding boxes; whether a
 compositor that filters the texture darkens the border of a mark by blending
 it with transparent black (the outermost drawn pixel of every mark is
-already dark); and row G8, on which showing anything over the scene depends.
-The Frame's bridge predates the layout and has to be rebuilt inside an
-approved device step before any of this. Whether the
+already dark); and row G8. Whether the
 hand-drawn font reads well in the headset is likewise unseen.

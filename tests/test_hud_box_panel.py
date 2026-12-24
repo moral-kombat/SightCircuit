@@ -290,6 +290,8 @@ class BoxPanelContractTests(unittest.TestCase):
                        "sightcircuit/hud/box_font.py", "sightcircuit/hud/__init__.py", "sightcircuit/hud/native.py",
                        "sightcircuit/hud/box_scenes.py", "tools/hud_contract.hpp", "tools/overlay_frame.hpp",
                        "sightcircuit/hud/box_neon.py",  # Since item L35: the same boxes in the app's look.
+                       # Since item L36: how those glide from one result to the next, and the thread that draws them.
+                       "sightcircuit/hud/box_glide.py", "sightcircuit/hud/box_presenter.py",
                        "sightcircuit/hud/camera_stage.py",  # Since B5's second part: the stage draws the panel,
                        # and the synthetic step's driver draws its orientation scene (no camera, a record that
                        # names the panel like any other run).
@@ -302,7 +304,7 @@ class BoxPanelContractTests(unittest.TestCase):
                        "sightcircuit/hud/synthetic_picture.py"}
         panel_words = ("BOX_PANEL_CONFIG", "BoxPanelConfig", "box_render", "draw_boxes", "camera_boxes", "PanelBox",
                        "head-fixed-box-panel", "box_font", "kBoxPanel", "box_scenes", "orientation_scene",
-                       "draw_neon_boxes", "neon_layout")
+                       "draw_neon_boxes", "neon_layout", "BoxPresenter")
         # The panel as "the second fixed layout": the contract's list, the bridge's table and the units that read
         # a layout from it, the observed-frame client, and since item B5 the three that bind a layout to a run:
         # the scope record, the checkpoint manifest and the staging tool. None of them names the panel itself.
@@ -339,7 +341,7 @@ class BoxPanelContractTests(unittest.TestCase):
                     for alias in node.names}
         imported |= {node.module for node in ast.walk(package) if isinstance(node, ast.ImportFrom)}
         self.assertFalse(imported & {"BOX_PANEL_CONFIG", "BoxPanelConfig", "PanelBox", "box_render", "boxes",
-                                     "box_neon", "draw_neon_boxes", "neon_layout",
+                                     "box_neon", "draw_neon_boxes", "neon_layout", "box_glide", "box_presenter",
                                      "box_font", "draw_boxes", "camera_boxes", "box_scenes", "orientation_scene",
                                      "FIXED_LAYOUTS", "fixed_layout", "BOX_PANEL_LIMITS", "BOX_PANEL_PIXELS",
                                      "panel_box_valid", "select_boxes", "observed_frames", "*"})
@@ -548,6 +550,33 @@ class BoxPanelLayoutTests(unittest.TestCase):
             for other in crowded[:index]:
                 self.assertFalse(touch(box.plate, other.plate), (box, other))
             self.assertFalse(any(touch(box.plate, strip) for strip in box.casing))
+
+    def test_a_look_can_close_every_side_also_on_the_panels_edge(self):
+        for rect in ((0, 100, 80, 200), (100, 400, 200, H), (0, 0, W, H), (200, 200, 300, 300)):
+            with self.subTest(rect=rect):
+                (placed,) = layout((PanelBox("bottle", .9, rect),), CONFIG, closed=True)
+                self.assertEqual((placed.rect, placed.opened, len(placed.casing), len(placed.core)), (rect, (False,) * 4, 4, 4))
+                self.assertFalse(any(touch(placed.plate, strip) for strip in placed.casing))
+
+    def test_a_name_stays_where_it_stood_while_it_can(self):
+        def places(stood, *boxes):
+            return [(box.placement, box.text) for box in layout(boxes, CONFIG, stood=stood)]
+        cup = PanelBox("cup", .9, (200, 200, 300, 300))
+        self.assertEqual(places((), cup), [("above", "cup")])  # Where it would be put with nothing before it.
+        for before in ("below", "right", "left", "inside", "below_right"):
+            with self.subTest(before=before):
+                self.assertEqual(places((before,), cup), [(before, "cup")])
+        for none in ((None,), (), ("nowhere",)):
+            self.assertEqual(places(none, cup), [("above", "cup")])
+        # Not where there is no room for all of it any more: a box at the panel's top has nothing above it, ...
+        self.assertEqual(places(("above",), PanelBox("cup", .9, (200, 0, 300, 100)))[0][0], "below")
+        self.assertEqual(places(("right",), PanelBox("cup", .9, (400, 200, W - 20, 300))), [("above", "cup")])
+        # ... nor where the name of a box before it stands. One box's outline there is no reason to move.
+        vase = PanelBox("vase", .8, (200, 200, 280, 360))
+        self.assertEqual(places((None, "above"), cup, vase), [("above", "cup"), ("below", "vase")])
+        table = PanelBox("dining table", .8, (100, 190, 400, 400))
+        self.assertEqual(places((), cup, table)[0], ("below", "cup"))  # The table's upper side runs where it would stand.
+        self.assertEqual(places(("above",), cup, table)[0], ("above", "cup"))
 
     def test_layouts_keep_own_outlines_clear_for_random_scenes(self):
         import random

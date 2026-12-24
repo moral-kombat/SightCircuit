@@ -20,7 +20,7 @@ device run. Each step needs the owner's explicit approval, staged by the Frame
 manager, which confirms in its own session. A re-run after any failure is a
 new approval with a new record.
 
-**What has run on the Frame.** Only the first-light shortcut of
+**What has run on the Frame.** The first-light shortcut of
 2026-11-28, outside the acceptance order and counting toward no row
 ([E107](../evidence/e107.md) to [E109](../evidence/e109.md)): the camera
 checks, 30 s of the synthetic boxes from the terminal under an L-D3 record,
@@ -30,8 +30,14 @@ L-D3 record on the rebuilt bridge, counting toward no row either
 ([E110](../evidence/e110.md)); and the pause observation of 2026-12-06,
 110 s of the synthetic boxes with eight pauses from the terminal under an
 L-D3 record on the same bridge, counting toward no row
-([E112](../evidence/e112.md)). Everything
-else here (the headset window, the canary, the alignment targets, L-D5 and
+([E112](../evidence/e112.md)); the synthetic boxes twice more and a short run
+ended by Stop, from the headset window, on 2026-12-12 and 2026-12-20
+([E116](../evidence/e116.md), [E117](../evidence/e117.md)); four runs of
+camera boxes of at most 84 s from the headset window under L-D5 records on
+2026-12-22 ([E118](../evidence/e118.md)); and step `LIVE` from the app's window
+in six runs on 2026-12-24, the longest 4 min 53 s
+([E119](../evidence/e119.md)). None of it is accepted. Everything
+else here (the canary, the alignment targets, L-D5's own timeline and
 the strip) has been checked in the cloud only, against the camera
 stand-in, the helper's fake backend, the validation bridge and a fake
 OpenVR runtime, and no time on this page is a Frame measurement unless it
@@ -59,7 +65,7 @@ configuration value or typed answer opens a gate or creates a record.
 | `--synthetic-targets` | Step B4 on the box panel: one plain target at a time (centre, left, right, up, down) five times a second, a stop after each whole cycle; at least one stop. This command opens no camera, loads no detector and holds no presence watch; by window ([part 2](#the-headset-window-part-2-a-camera-run-beside-the-display)) a camera run without display runs beside it | source `synthetic`, step B4, naming the panel |
 | `--synthetic-picture` | Step L-D2's canary on the box panel: the letterboxed public seed picture (always `darknet-horses`, the one the L-D2 record serves; verified by its SHA-256 before it is decoded) five times a second, a megabyte per update, each with its one-second deadline; stops allowed, none by default. Opaque over the middle of the view: the wearer sits. This command opens no camera, loads no detector and holds no presence watch; by window ([part 2](#the-headset-window-part-2-a-camera-run-beside-the-display)) a camera run without display runs beside it | source `synthetic`, step L-D2, naming the panel |
 | `--solve-alignment` | Offline: the alignment from a `--synthetic-targets` report and the `camera_guide --script targets` report made beside it. Launches nothing | none |
-| `--camera` | Steps L-D4, L-D5 and [LIVE](#step-live-the-running-program): the left camera through the stage (detector, rows or boxes, one observed frame per result), at most the step's bound (40 s, 100 s and 1800 s) and within it the record's own, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4, L-D5 or LIVE, presence watch required |
+| `--camera` | Steps L-D4, L-D5 and [LIVE](#step-live-the-running-program): the left camera through the stage (detector, rows or boxes, one observed frame per result, in LIVE several while the boxes glide), at most the step's bound (40 s, 100 s and 1800 s) and within it the record's own, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4, L-D5 or LIVE, presence watch required |
 
 A device mode has no option to name another bridge, helper, watcher, camera
 or source, and none that turns the presence watch off. It launches only the
@@ -623,8 +629,9 @@ run draws a box with a name around each detected object. Its steps are the
 strip's steps with another layout in the record and on the command line.
 Everything above applies unchanged: the preparation, one record per run,
 the informed start, the passthrough watch, Ctrl-C, the removal sub-step and
-the report. Apart from the first light above, nothing on the panel has run
-on the Frame.
+the report. What of it has run on the Frame is
+[at the top of this page](#show-camera-derived-names-on-the-fixed-hud-camera_hud);
+no step on the panel has been accepted.
 
 ### The synthetic step (L-D3, no camera)
 
@@ -1431,9 +1438,21 @@ passthrough watch afterwards. What differs:
 - **How the boxes look.** By window or at the terminal, on the box panel, they
   are drawn in the app window's look
   ([reference](../reference/box-panel.md#the-apps-look)): cyan frames, the
-  names in capitals, and magenta where a line runs through a smaller box.
+  names in capitals, magenta where a line runs through a smaller box, and all
+  four sides on every box, also at the panel's edge.
   L-D4 and L-D5 draw them green, with small letters, as `LIVE` did in builds
   before item L35 (#204).
+- **How the boxes move.** On the box panel they glide from one place to the
+  next, in up to 30 pictures a second (`--pictures-per-second`; 0 draws each
+  result once, as the other steps do and as `LIVE` did before item L36). A
+  box appears once the detector has found its object twice in a row, an
+  eighth of a second apart, or a few times more when it is less sure of it;
+  a name that turns up once does not show. The box stays while the detector
+  misses the object for about half a second
+  ([reference](../reference/box-panel.md#how-the-apps-boxes-move)). When the
+  head turns fast, a box still lags: it is drawn where its object was when
+  the picture was taken. `--fps` is how often the camera is looked
+  at: 8 times a second here unless it is given, 5 in the other steps.
 
 The helper and the presence watcher must have been rebuilt on the Frame from
 this checkout first ([the operator's rebuild](#the-operators-rebuild); camera
@@ -1474,7 +1493,7 @@ ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
   --allow-camera-input --allow-hud-output \
   --scope-record artifacts/camera-hud/scope-LIVE-panel.json \
   --manifest artifacts/camera-hud/checkpoint-manifest.json \
-  --step LIVE --seconds 600 --fps 5 \
+  --step LIVE --seconds 600 --fps 8 \
   --layout head-fixed-box-panel-v1 \
   --region "$REGION" --rotation 90 --alignment "$ALIGNMENT" \
   --window --watch-seconds 30 --hold-start artifacts/camera-hud/live-window-panel.go \
@@ -1485,7 +1504,7 @@ For 30 minutes the record is staged without `--max-seconds` (the step's
 1800 s) and the run names `--seconds 1800`; for 100 seconds both name 100.
 The last notice page says what will happen, with the run's own bound in
 words ("it ends by itself after 10 minutes"), and has the bounds line
-("3000 frames, 600 seconds, 5 frames a second, cameras 0.").
+("4800 frames, 600 seconds, 8 frames a second, cameras 0.").
 
 <a id="the-apps-window"></a>
 **The app's window** (work-order items L33 and L34, on the owner's words of
@@ -1533,7 +1552,8 @@ once a second. What the wearer sees:
    the first moment and can be pressed after about a second. Above it stands
    first "Getting the camera and the display ready"; then, with the boxes, the
    time they have been on and "Press Stop at once if the room turns green,
-   grey or black, or freezes." The boxes are cyan, in the window's look; where
+   grey or black, or freezes." The boxes are cyan, in the window's look, and
+   glide along with their things; where
    two overlap, the larger one's line is magenta inside the smaller. Nothing
    the app draws is green. After Stop, "Taking the boxes down. Please wait".
 4. **One question**, only when the run did not confirm that its boxes were
@@ -1634,15 +1654,19 @@ run, not only the stored ones. The timings are exact up to 4,096
 frames and a uniform sample of the run beyond
 ([reference](../reference/camera-hud.md#what-was-on-display)).
 
-**What is shown and what is not.** Step LIVE is checked in the cloud only:
-the record's bounds, the window's flow with a scripted worker, the step on
+**What is shown and what is not.** On 2026-12-24 the app was built on a Frame
+at the revision merged with #204 and used in six runs, the longest 4 min 53 s
+([E119](../evidence/e119.md), a device report): both of the wearer's stops
+ended a run, Start again worked, and its readings of the charger and the heat
+were found on that SteamOS (0.5.12). In the cloud: the record's bounds, the
+window's flow with a scripted worker, the step on
 the camera stand-in and the fake OpenVR runtime, 30 minutes of simulated
-frames through the stage's bookkeeping, and the app's pages drawn offscreen
-at 640 by 480 to 1920 by 1080. No LIVE run has been made on a
-Frame, and nothing here says how the headset, the helper or SteamVR behave
-over 30 minutes, how the app and its boxes read through the headset's
-lenses, or that its readings of the charger and the heat are found on every
-SteamOS (a value that cannot be read is left out of the strip).
+frames through the stage's bookkeeping (each result drawn once, not with
+gliding boxes), and the app's pages drawn offscreen
+at 640 by 480 to 1920 by 1080. Not shown: how the headset, the helper or
+SteamVR behave over 30 minutes, how the window and the names read through the
+headset's lenses (the wearer was not asked about the one and did not answer
+on the other), and anything of the gliding boxes (item L36) on a headset.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:

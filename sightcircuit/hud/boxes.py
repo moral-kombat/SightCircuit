@@ -44,7 +44,8 @@ import numbers
 
 from ..camera.region import FRAME_PIXELS, ROTATIONS, Mapping
 from ..frame import Detection
-from .contract import BOX_PANEL_PIXELS, BoxPanelConfig, PanelBox, config_digest, row_label, select_boxes
+from .contract import (BOX_PANEL_PIXELS, MAX_PANEL_BOXES, BoxPanelConfig, PanelBox, config_digest, row_label,
+                       select_boxes)
 
 __all__ = ("ALIGNMENT_FIELDS", "BOX_REPORT_KEYS", "DROP_REASONS", "MAX_DETECTIONS", "NEUTRAL", "OFFSET_LIMIT",
            "SCALE_LIMITS", "Alignment", "BoxSelection", "boxes_report", "camera_boxes", "panel_point", "turned")
@@ -197,6 +198,7 @@ class BoxSelection:
     rotation: int
     threshold: float
     alignment: Alignment
+    limit: int = 0  # The most boxes that were to be kept; 0 is the configuration's ``max_boxes``.
 
     @property
     def labels(self):
@@ -209,8 +211,12 @@ def _pixels(low, high, limit):
     return low, min(max(math.floor(high + Fraction(1, 2)), low + 1), limit)
 
 
-def camera_boxes(detections, mapping, config, *, threshold, alignment=NEUTRAL):
+def camera_boxes(detections, mapping, config, *, threshold, alignment=NEUTRAL, limit=0):
     """A ``BoxSelection``: at most ``config.max_boxes`` ``PanelBox`` values for one camera frame's detections.
+
+    ``limit`` keeps another number of them, for a caller that chooses itself
+    which are drawn (``box_glide``); no more than the configuration's own are
+    ever drawn.
 
     ``detections`` are ``Detection`` values whose boxes are in
     ``FRAME_PIXELS`` of ``mapping.space`` (``mapping.result`` produces
@@ -231,6 +237,8 @@ def camera_boxes(detections, mapping, config, *, threshold, alignment=NEUTRAL):
     if not isinstance(alignment, Alignment):
         raise ValueError("box_alignment_invalid")
     threshold = _check_threshold(threshold)
+    if type(limit) is not int or not 0 <= limit <= MAX_PANEL_BOXES:
+        raise ValueError("box_limit_invalid")
     if not isinstance(detections, (list, tuple)) or len(detections) > MAX_DETECTIONS:
         raise ValueError("hud_detection_budget_exceeded")
     dropped = dict.fromkeys(DROP_REASONS, 0)
@@ -267,9 +275,9 @@ def camera_boxes(detections, mapping, config, *, threshold, alignment=NEUTRAL):
         x0, x1 = _pixels(max(px0, 0), min(px1, width), width)
         y0, y1 = _pixels(max(py0, 0), min(py1, height), height)
         mapped.append(PanelBox(name, float(score), (x0, y0, x1, y1)))
-    kept, dropped["duplicate"], dropped["over_cap"] = select_boxes(mapped, config.max_boxes)
+    kept, dropped["duplicate"], dropped["over_cap"] = select_boxes(mapped, limit or config.max_boxes)
     return BoxSelection(kept, len(detections), tuple(dropped.items()), config_digest(config), mapping.space,
-                        mapping.crop, mapping.rotation, threshold, alignment)
+                        mapping.crop, mapping.rotation, threshold, alignment, limit)
 
 
 # Keys of the report block of one displayed frame: counts and format metadata only. No label, no box and no
@@ -293,7 +301,7 @@ def boxes_report(selection, config):
     _check_config(config)
     if (not isinstance(selection, BoxSelection) or tuple(name for name, _count in selection.dropped) != DROP_REASONS or
             any(type(count) is not int or count < 0 for _name, count in selection.dropped) or
-            type(selection.detections) is not int or len(selection.boxes) > config.max_boxes or
+            type(selection.detections) is not int or len(selection.boxes) > (selection.limit or config.max_boxes) or
             len(selection.boxes) + sum(count for _name, count in selection.dropped) != selection.detections or
             not isinstance(selection.alignment, Alignment) or type(selection.threshold) is not float):
         raise ValueError("box_selection_invalid")

@@ -31,8 +31,8 @@ NAMES = sorted({canonical(name) for detector in ("mobilenet-ssd", "yolox-nano") 
 SCENE_DIGESTS = {
     "empty": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
     "one": "6c9e7a9cbdeb2bb3915ce75dcb202e33ddaf3a285ce16406af5ac596d2f92cd2",
-    "edges": "fee54f5f73a4007fe78a943a2a61d33ecccf7e7c771947464c98782ead58c6c4",
-    "tiny": "97c4effb2712971ba8822ae9622192577b9466b166acd22adf7c583c0160479a",
+    "edges": "31929a3cb4f58eb071a8afbe734328cd4b2a353f3a7dbd6db112573231b8872e",
+    "tiny": "343fdda55456f0f01c84f2f7fca693aabe7402a2a07c42caf69ec609efdb5f3d",
     "full": "028e2aed8747584a215fb0c841e69ea31ce498e1f30f92851b01db2761f31d24",
     "alphabet": "c2791cdd6ebeb487b3c7c91748069f327a8cd46db20fd04e20d2d2ef3f277cf8",
 }
@@ -65,8 +65,11 @@ class NeonLayoutTests(unittest.TestCase):
         for name, boxes in SCENES.items():
             with self.subTest(scene=name):
                 plain, neon = layout(boxes, CONFIG), neon_layout(boxes, CONFIG)
-                self.assertEqual([(box.rect, box.opened, box.casing, box.core) for box in neon],
-                                 [(box.rect, box.opened, box.casing, box.core) for box in plain])
+                self.assertEqual([box.rect for box in neon], [box.rect for box in plain])
+                # But for the sides on the panel's edge: the plain look leaves them open.
+                self.assertEqual({box.opened for box in neon} - {(False,) * 4}, set())
+                self.assertEqual([(box.casing, box.core) for box in neon],
+                                 [(box.casing, box.core) for box in layout(boxes, CONFIG, closed=True)])
         (box,) = neon_layout(SCENES["one"], CONFIG)
         self.assertEqual((box.text, box.placement, box.plate), ("bottle", "above", (200, 131, 200 + 76, 150)))
 
@@ -144,6 +147,20 @@ class NeonLayoutTests(unittest.TestCase):
                     break
             else:
                 self.fail(placement)
+
+    def test_a_name_stays_where_it_stood_while_it_can_stand_there_whole_and_clear_of_the_others(self):
+        tall = PanelBox("tv", 0.9, (200, 150, 300, 300))
+        self.assertEqual(neon_layout((tall,), CONFIG)[0].placement, "above")
+        for stood in PLACEMENTS:  # Anywhere it has room: it moves only when it has none.
+            self.assertEqual(neon_layout((tall,), CONFIG, (stood,))[0].placement, stood)
+        low = PanelBox("tv", 0.9, (200, 150, 300, H))
+        self.assertEqual(neon_layout((low,), CONFIG, ("below",))[0].placement, "above")
+        beside = PanelBox("cup", 0.8, (200, 40, 300, 125))  # Its name below would lie over the first one's above.
+        for stood, places in ((("above", "below"), ("above", "above")), ((None, "below"), ("above", "above")),
+                              (("below", "below"), ("below", "below")), ((), ("above", "above")), (("above",), ("above", "above"))):
+            self.assertEqual(tuple(box.placement for box in neon_layout((tall, beside), CONFIG, stood)), places, stood)
+        wide = PanelBox("W" * 20, 0.9, (190, 5, 322, 500))  # A name that was cut stays cut only while it must.
+        self.assertEqual(neon_layout((wide,), CONFIG, ("inside",))[0].placement, "inside")
 
     def test_letters_are_the_windows_and_every_character_a_label_can_hold_has_one(self):
         possible = {chr(code) for code in range(128) if row_label("x" + chr(code) + "x") == "x" + chr(code) + "x"}
@@ -270,18 +287,17 @@ class NeonPixelTests(unittest.TestCase):
                 self.assertTrue((np.diff(along) <= 0).all() and np.diff(along).min() > -10, along)  # In small steps.
                 self.assertEqual(set(along[reach - cut - BAND - 1:]), {box_neon.CYAN.line[0]})
 
-    def test_open_sides_run_out_to_the_panels_edge_and_a_corner_beside_one_is_none(self):
-        image = draw_neon_boxes((PanelBox("a", 0.9, (0, 100, 80, 200)),), CONFIG)
-        self.assertFalse(image[120:190, 0].any())  # The left side is open;
-        for y in (100, 199):  # upper and lower side reach the edge, uncut and unlit.
-            self.assertEqual(tuple(image[y, 0]), (*box_neon.CYAN.casing, 255))
-        for y in (101, 198):
-            self.assertEqual(tuple(image[y, 0]), (*box_neon.CYAN.line, 255))
-        whole = draw_neon_boxes((PanelBox("a", 0.9, (0, 0, W, H)),), CONFIG)
-        (box,) = neon_layout((PanelBox("a", 0.9, (0, 0, W, H)),), CONFIG)
-        rest = np.array(whole)
-        rest[box.plate[1]:box.plate[3], box.plate[0]:box.plate[2]] = 0
-        self.assertFalse(rest.any())  # A box that fills the panel is its name alone.
+    def test_a_box_at_the_panels_edge_is_drawn_as_whole_as_any_other(self):
+        """The owner, in the headset (2026-12-24): "I see vertical lines down and no bottom uh, boundary"."""
+        for wide, high in ((80, 100), (13, 40), (300, 200)):
+            middle = self.alone(neon_layout((PanelBox("a", 0.9, (200, 200, 200 + wide, 200 + high)),), CONFIG)[0], box_neon.CYAN)
+            for x0 in (0, W - wide):
+                for y0 in (0, H - high):
+                    (box,) = neon_layout((PanelBox("a", 0.9, (x0, y0, x0 + wide, y0 + high)),), CONFIG)
+                    there = self.alone(box, box_neon.CYAN)[y0:y0 + high, x0:x0 + wide]
+                    self.assertTrue((there == middle[200:200 + high, 200:200 + wide]).all(), box.rect)
+        whole = draw_neon_boxes((PanelBox("a", 0.9, (0, 0, W, H)),), CONFIG)  # Also one that fills the panel.
+        self.assertTrue(whole[BAND // 2, 40:-40].any(axis=1).all() and whole[-BAND // 2, 40:-40].any(axis=1).all())
 
     def test_a_line_lies_where_the_plain_looks_does_but_for_its_two_cut_corners(self):
         rects = [(x, y, x + 100, y + 90) for x in (0, 200, W - 100) for y in (0, 200, H - 90)]  # At every edge and corner,
@@ -289,10 +305,10 @@ class NeonPixelTests(unittest.TestCase):
         rects += [(200, 200, 212, 212), (200, 200, 220, 260), (200, 200, 221, 260)]  # and at and under the least cut.
         for rect in rects:
             (box,) = neon_layout((PanelBox("tv", 0.9, rect),), CONFIG)
-            (x0, y0, x1, y1), (left, top, right, bottom) = box.rect, box.opened
-            image, cut = self.alone(box, box_neon.CYAN), min(x1 - x0, y1 - y0) >= 21
-            corners = [corner for closed, corner in ((not (top or right), np.s_[y0:y0 + 24, max(x0, x1 - 24):x1]),
-                                                     (not (bottom or left), np.s_[max(y0, y1 - 24):y1, x0:x0 + 24])) if cut and closed]
+            x0, y0, x1, y1 = box.rect
+            image = self.alone(box, box_neon.CYAN)
+            corners = [np.s_[y0:y0 + 24, max(x0, x1 - 24):x1], np.s_[max(y0, y1 - 24):y1, x0:x0 + 24]]
+            corners = corners if min(x1 - x0, y1 - y0) >= 21 else []
             for found, laid_out in ((image[..., 3] > 0, box.casing), (image[..., :3].astype(int).sum(axis=2) > 380, box.core)):
                 strips = np.zeros((H, W), dtype=bool)
                 for a, b, c, d in laid_out:
@@ -410,9 +426,9 @@ class NeonPixelTests(unittest.TestCase):
         """Where a box's frame reaches: its rectangle without what is cut off two of its corners."""
         x0, y0, x1, y1 = box.rect
         down, across = np.mgrid[0:H, 0:W]
-        upper, lower = box_neon.cuts(box.rect, box.opened)
-        return ((x0 <= across) & (across < x1) & (y0 <= down) & (down < y1) & (x1 - 1 - across + down - y0 >= upper) &
-                (across - x0 + y1 - 1 - down >= lower))
+        cut = box_neon.cut_off(box.rect)
+        return ((x0 <= across) & (across < x1) & (y0 <= down) & (down < y1) & (x1 - 1 - across + down - y0 >= cut) &
+                (across - x0 + y1 - 1 - down >= cut))
 
     def alone(self, box, light):
         image = np.zeros((H, W, 4), dtype=np.uint8)

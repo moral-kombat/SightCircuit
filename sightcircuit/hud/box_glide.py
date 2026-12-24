@@ -1,0 +1,284 @@
+"""How the app's boxes move and when they come and go, from one result to the next (work-order item L36).
+
+The owner, in the headset on 2026-12-24 (session 2, E119): "I think we need to tighten the detection threshold a
+little bit. There's a lot of false detects. Also, I'd like to make the boxes move a little bit smoother. They seem
+jittery right now. Could they flow from one position to the next?" The session's reports show what they saw: a box
+stood where the last result had it until the next one came, 5 or 8 times a second, and at 8 a second the names came up
+238 times in 100 seconds, most of them for one result or two.
+
+``Glide`` follows the things the detector finds from result to result and says, for any moment, which boxes to draw and
+where. It holds no clock, no thread and no picture: it is told times and boxes in panel pixels, and answers in the same.
+``box_presenter`` draws what it says, between the results too. Its rules:
+
+* **A thing is shown once the detector has been sure enough of it, and never for one look alone.** Every sighting adds
+  belief, more for a better score; belief fades within a fraction of a second. A thing recognized well is up at its
+  second look, one recognized less well after a few more, and a name found once and not again is never shown.
+* **It stays until it has been missed for a while.** A shown thing is kept by weaker sightings than it needed to come,
+  and one that is not found for a moment is not taken away at once, but never later than ``HOLD`` after it was last
+  seen.
+* **One thing has one box and one name.** What is found where a thing already is, is that thing, whatever its name in
+  this result; the name shown changes only when another has clearly more belief. Of two boxes that cover nearly the
+  same, and of more things than can be shown, those that are up already stay.
+* **Small corrections are taken a little at a time, large ones nearly whole.** The detector's boxes shake by a few
+  pixels though nothing moves; a thing that has moved is followed.
+* **Everything goes with the picture.** How far the camera's picture moved since the result before (``PictureShift``)
+  says how far the head turned: every box is moved by it, those the detector missed too, and goes on moving a little
+  while the next result is awaited. A picture can be misread, so more than a small movement counts only when the boxes
+  found bear it out.
+* **Nothing jumps.** What a result changes is not drawn at once: a box glides to its new place, quickly where the head
+  turned and more gently where only its own sides are corrected.
+"""
+from dataclasses import dataclass
+import math
+
+from .contract import MAX_PANEL_BOXES, PanelBox
+
+__all__ = ("DOUBT", "HOLD_NS", "THINGS", "Glide", "PictureShift", "Shown")
+
+SECOND = 1e9  # Times are in nanoseconds of the host's monotonic clock.
+THINGS = MAX_PANEL_BOXES  # The most things of one result that are followed: more than are drawn.
+
+# Belief, in sightings of a well recognized thing. A score ``DOUBT`` under the threshold adds nothing and one ``SURE``
+# over it adds one, the most a sighting can; a thing is shown from ``SHOWN`` on, so never for one sighting, and gone
+# under ``GONE``.
+DOUBT, SURE, SHOWN, GONE, MOST = 0.2, 0.2, 1.4, 0.3, 2.0
+# Belief falls to a third (1/e) of what it was in ``FADES``. Between two results it fades for ``APART`` at most, however far
+# apart they are: two good sightings one after the other are enough also when the detector is slow.
+FADES, APART = 0.25 * SECOND, 0.15 * SECOND
+HOLD_NS = 500_000_000  # A thing not found for longer than this is gone, whatever was believed of it.
+RENAMED = 2.5  # Another name is shown when it has this many times the belief of the one shown: not for one result.
+
+# Which sighting is which thing, by how much their boxes overlap (the part of both that is in both): one of a name the
+# thing has had needs little, or to be this near (the distance of the middles, as a part of both boxes' diagonals);
+# one of another name must cover nearly the same. Two things that overlap this much are one.
+SAME_OVERLAP, SAME_NEAR, OTHER_OVERLAP, TWINS = 0.15, 0.35, 0.55, 0.7
+
+# How much of a correction is taken: a side that is off by about what the detector shakes by (pixels, and a part of the
+# box's size) is moved a little; one that is off by four and a half times as much and more, nearly all the way.
+SHAKE_PX, SHAKE_PART = 1.5, 0.03
+A_LITTLE, NEARLY_ALL = 0.3, 0.85
+
+# How a correction is drawn: what is left of it falls to a third in this time, for what the whole picture did and for
+# what one box did.
+SETTLES_ALL, SETTLES_ONE = 0.03 * SECOND, 0.08 * SECOND
+# While the next result is awaited the boxes go on with the picture at a part of its speed, for a while; a slow sway
+# of the head is not followed so, or the boxes would sway with every error in it.
+AHEAD, AHEAD_FOR, SWAY = 0.5, 0.22 * SECOND, 25 / SECOND
+UNASKED_PX = 10.0  # A movement of the picture by less than this is taken without asking the boxes.
+SEEN_PX = 1.0  # A picture is worth drawing again when a side of a box is this far from where it was drawn.
+
+
+def overlap(a, b):
+    """The part of two boxes together that is in both, 0 to 1."""
+    wide, high = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    if wide <= 0 or high <= 0:
+        return 0.0
+    both = wide * high
+    return both / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both)
+
+
+def distance(a, b):
+    """How far apart the middles of two boxes are, as a part of the two diagonals together."""
+    return math.hypot(b[0] + b[2] - a[0] - a[2], b[1] + b[3] - a[1] - a[3]) / (
+        math.hypot(a[2] - a[0], a[3] - a[1]) + math.hypot(b[2] - b[0], b[3] - b[1]))
+
+
+class Thing:
+    """One thing followed from result to result."""
+    __slots__ = ("belief", "left", "name", "names", "rect", "seen_ns", "stood", "up_ns")
+
+    def __init__(self, box, seen_ns):
+        self.name, self.names = box.label, {}  # The name shown, and the belief in each name it was found under.
+        self.rect = [float(side) for side in box.box_xyxy]  # Where it was when the last result's picture was taken.
+        self.left = [0.0] * 4  # How far from there it was still drawn when that result came.
+        self.belief, self.seen_ns = 0.0, seen_ns
+        self.up_ns = None  # Since which result it is believed enough to be shown; None when it is not.
+        self.stood = None  # Where beside its box its name stood in the last picture: the presenter's note.
+
+
+@dataclass(frozen=True)
+class Shown:
+    """What one picture shows: the boxes, the ``Thing`` behind each, and when the one seen longest ago was seen."""
+    boxes: tuple
+    things: tuple
+    seen_ns: int
+
+
+class Glide:
+    """Follows things from result to result; see the module's rules. ``threshold`` is the run's detection threshold."""
+
+    def __init__(self, config, threshold):
+        self.config, self.threshold = config, threshold
+        self.clear()
+
+    def clear(self):
+        """Forget everything: nothing is shown until something is found again."""
+        self.things = []
+        self.taken_ns = self.told_ns = None  # When the last result's picture was taken, and when the result came.
+        self.speed = self.left = (0.0, 0.0)  # Pixels a nanosecond, and what is left of the last turn to be drawn.
+        self.drawn = None  # The sides of the boxes last drawn.
+
+    # -- a result ------------------------------------------------------------------------------------------------
+
+    def result(self, boxes, taken_ns, now_ns, shift=None):
+        """Take in one result: its ``PanelBox`` values, when its picture was taken and when it is told; and, if it is
+        known, how far the picture moved since the last result's, in panel pixels. Returns the names now shown."""
+        since = None if self.taken_ns is None else max(0, taken_ns - self.taken_ns)
+        moved = shift if shift is not None and since is not None and self.agree(boxes, shift) else (0.0, 0.0)
+        # Where everything is drawn at this moment is where it glides on from.
+        going, settled = self.carried(now_ns), self.unsettled(now_ns, SETTLES_ONE)
+        speed = (moved[0] / since, moved[1] / since) if since else (0.0, 0.0)
+        self.speed = speed if math.hypot(*speed) >= SWAY else (0.0, 0.0)
+        self.taken_ns, self.told_ns, self.left = taken_ns, now_ns, (0.0, 0.0)
+        ahead = self.carried(now_ns)
+        self.left = tuple(was - by - now for was, by, now in zip(going, moved, ahead))
+        faded = math.exp(-min(since or 0, APART) / FADES)
+        for thing in self.things:
+            thing.rect = [side + moved[index % 2] for index, side in enumerate(thing.rect)]
+            thing.left = [part * settled for part in thing.left]
+            thing.belief *= faded
+            thing.names = {name: belief * faded for name, belief in thing.names.items()}
+        for box, thing in self.matched(boxes):
+            if thing is None:
+                self.things.append(thing := Thing(box, taken_ns))
+            else:
+                self.correct(thing, box.box_xyxy)
+            self.believe(thing, box, taken_ns)
+        self.things = [thing for thing in self.things if taken_ns - thing.seen_ns <= HOLD_NS]
+        for thing in self.things:
+            if thing.belief < (SHOWN if thing.up_ns is None else GONE):
+                thing.up_ns = None
+            elif thing.up_ns is None:
+                thing.up_ns = taken_ns
+        self.drawn = None  # A new result is always drawn: it renews how long the picture may stand.
+        return tuple(dict.fromkeys(box.label for box in self.standing(now_ns).boxes))
+
+    def agree(self, boxes, shift):
+        """Whether the boxes found lie on the things as well when all have moved by ``shift`` as when none has."""
+        def covered(by):
+            return sum(max((overlap([side + by[index % 2] for index, side in enumerate(thing.rect)], box.box_xyxy)
+                            for thing in self.things if box.label in thing.names), default=0.0) for box in boxes)
+        return math.hypot(*shift) < UNASKED_PX or covered(shift) >= covered((0.0, 0.0))
+
+    def matched(self, boxes):
+        """``(box, its thing or None)`` for every box: the nearest first, a name the thing has had before any other."""
+        pairs = []
+        for index, box in enumerate(boxes):
+            for number, thing in enumerate(self.things):
+                same = box.label == thing.name or box.label in thing.names
+                common, apart = overlap(thing.rect, box.box_xyxy), distance(thing.rect, box.box_xyxy)
+                if (same and (common > SAME_OVERLAP or apart < SAME_NEAR)) or common > OTHER_OVERLAP:
+                    pairs.append((same, common - apart, -index, -number))
+        found, taken = {}, set()
+        for _same, _near, index, number in sorted(pairs, reverse=True):
+            if index not in found and number not in taken:
+                found[index] = self.things[-number]
+                taken.add(number)
+        return [(box, found.get(-index)) for index, box in enumerate(boxes)]
+
+    def believe(self, thing, box, seen_ns):
+        """One more sighting of ``thing``, under the box's name."""
+        much = min(1.0, max(0.0, (box.confidence - self.threshold + DOUBT) / (DOUBT + SURE)))
+        thing.belief = min(MOST, thing.belief + much)
+        thing.names[box.label] = min(MOST, thing.names.get(box.label, 0.0) + much)
+        thing.seen_ns = seen_ns
+        if thing.names[box.label] >= RENAMED * thing.names.get(thing.name, 0.0):
+            thing.name = box.label
+
+    def correct(self, thing, found):
+        """Move ``thing``'s sides toward where they were found. What it is moved by, it is still drawn short of."""
+        for low, high, end in ((0, 2, self.config.width_px), (1, 3, self.config.height_px)):
+            off = [found[low] - thing.rect[low], found[high] - thing.rect[high]]
+            # A side found on the panel's edge says only that the thing goes on beyond it.
+            if found[low] <= 0 and thing.rect[low] <= 0:
+                off[0] = 0.0
+            if found[high] >= end and thing.rect[high] >= end:
+                off[1] = 0.0
+            shakes = max(map(abs, off)) / (SHAKE_PX + SHAKE_PART * (found[high] - found[low]))
+            much = A_LITTLE + (NEARLY_ALL - A_LITTLE) * min(1.0, max(0.0, shakes / 3 - 0.5))
+            for side, by in zip((low, high), off):
+                thing.rect[side] += much * by
+                thing.left[side] -= much * by
+
+    # -- a moment ------------------------------------------------------------------------------------------------
+
+    def unsettled(self, now_ns, settles):
+        """The part of a correction still to be drawn at ``now_ns``."""
+        return 0.0 if self.told_ns is None else math.exp(-max(0, now_ns - self.told_ns) / settles)
+
+    def carried(self, now_ns):
+        """How far everything is drawn at ``now_ns`` from where it was in the last result's picture."""
+        if self.taken_ns is None:
+            return 0.0, 0.0
+        on, still = AHEAD * min(max(now_ns - self.taken_ns, 0), AHEAD_FOR), self.unsettled(now_ns, SETTLES_ALL)
+        return tuple(speed * on + left * still for speed, left in zip(self.speed, self.left))
+
+    def standing(self, now_ns):
+        """Everything shown at ``now_ns``: whole boxes on the panel. What is up longest comes first, so a thing that is
+        shown keeps its place before any that comes later."""
+        width, height, least = self.config.width_px, self.config.height_px, self.config.min_box_px
+        by, still, kept = self.carried(now_ns), self.unsettled(now_ns, SETTLES_ONE), []
+        for thing in sorted((thing for thing in self.things if thing.up_ns is not None), key=lambda thing: thing.up_ns):
+            x0, y0, x1, y1 = (side + by[index % 2] + thing.left[index] * still for index, side in enumerate(thing.rect))
+            if (min(x1, width) - max(x0, 0) < min(least, x1 - x0) or
+                    min(y1, height) - max(y0, 0) < min(least, y1 - y0)):
+                continue  # Next to nothing of it is left on the panel.
+            (x0, x1), (y0, y1) = whole(x0, x1, width), whole(y0, y1, height)
+            if len(kept) < self.config.max_boxes and all(overlap((x0, y0, x1, y1), other) <= TWINS for _thing, other in kept):
+                kept.append((thing, (x0, y0, x1, y1)))
+        return Shown(tuple(PanelBox(thing.name, thing.belief / MOST, rect) for thing, rect in kept),
+                     tuple(thing for thing, _rect in kept), min((thing.seen_ns for thing, _rect in kept), default=now_ns))
+
+    def picture(self, now_ns):
+        """What to draw at ``now_ns``, or None when it is what was last drawn as far as can be seen."""
+        shown = self.standing(now_ns)
+        sides = [(box.label, box.box_xyxy) for box in shown.boxes]
+        if self.drawn is not None and [name for name, _rect in sides] == [name for name, _rect in self.drawn] and all(
+                abs(new - old) <= SEEN_PX for (_n, rect), (_m, was) in zip(sides, self.drawn) for new, old in zip(rect, was)):
+            return None
+        self.drawn = sides
+        return shown
+
+
+def whole(low, high, end):
+    """An interval as whole pixels of the panel: halves up, inside it, and at least one wide."""
+    low = min(max(math.floor(low + 0.5), 0), end - 1)
+    return low, min(max(math.floor(high + 0.5), low + 1), end)
+
+
+class PictureShift:
+    """How far the camera's picture moved between two results, from the pictures alone (phase correlation).
+
+    Of each picture only a grey copy of ``SIDE`` x ``SIDE`` is kept, in memory, until the next result's; what comes out
+    is two numbers.
+    """
+    SIDE = 128
+    SURE = 0.2  # How much of the picture must agree on one movement: the same picture gives about 1, another about 0.
+    FAR = 0.35  # A movement by more than this part of the picture is not believed.
+
+    def __init__(self):
+        self.window = self.last = None
+
+    @classmethod
+    def small(cls, image):
+        """The grey copy of ``image`` (BGR) that is compared."""
+        import cv2
+        import numpy as np
+
+        grey = cv2.cvtColor(cv2.resize(image, (cls.SIDE, cls.SIDE), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        return grey.astype(np.float32)
+
+    def since_last(self, small):
+        """``(right, down)`` as parts of the picture's width and height, or None when it cannot be told. ``small`` is then
+        what the next is compared with."""
+        import cv2
+
+        last, self.last = self.last, small
+        if last is None:
+            return None
+        if self.window is None:
+            self.window = cv2.createHanningWindow((self.SIDE, self.SIDE), cv2.CV_32F)
+        (right, down), sure = cv2.phaseCorrelate(last, small, self.window)
+        right, down = right / self.SIDE, down / self.SIDE
+        # A blank picture has no movement to find: the comparisons are written so that "not a number" fails them.
+        return (right, down) if sure >= self.SURE and abs(right) <= self.FAR and abs(down) <= self.FAR else None

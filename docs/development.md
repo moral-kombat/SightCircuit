@@ -90,11 +90,11 @@ day, `fallback_measure`, the
 [fallback measurement](guides/fallback-measurement.md), for F3b the same day,
 and `camera_recognize`, the
 [bounded recognition on camera-helper frames](guides/camera-recognize.md), for
-lane S's S7 on 2026-11-09, cloud-checked against a fake producer only, and
+lane S's S7 on 2026-11-09, and
 `camera_hud`, the gated [camera HUD](guides/camera-hud.md), for work-order item
-L9 on 2026-11-16, cloud-checked only, and `camera_guide`, the
+L9 on 2026-11-16, and `camera_guide`, the
 [guided window](guides/camera-guide.md) for a bounded camera recognition run,
-on 2026-11-19, cloud-checked only). Each `scripts/<name>.py` is a thin wrapper: run as
+on 2026-11-19; what of them has run on the Frame is in their guides). Each `scripts/<name>.py` is a thin wrapper: run as
 a file it adds the checkout root to `sys.path` and calls the body's `main`, so
 every documented `python3 scripts/<name>.py` command keeps working on the Frame
 without installation; imported as `scripts.<name>` it is the body module

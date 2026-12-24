@@ -80,8 +80,9 @@ VISIBILITY_EVENTS = {"overlay_hidden": "hide", "overlay_shown": "show"}
 # The bridge's answer to each observed frame: presented (its calls returned) or refused, with the reason.
 PRESENTED_LINE, REFUSED_LINE = "frame_presented", "frame_refused"
 REFUSAL_REASONS = ("stale", "expired_on_arrival", "retransmission", "expired_before_show")
-# Presented and refused lines kept, each: the first of a run, which is at most 18000 frames (step LIVE; 1000
-# before item L32). ``presented_count``, ``refused_count`` and ``refused_reasons`` count every line.
+# Presented and refused lines kept, each: the first of a run, which is at most 18000 results (step LIVE; 1000 before
+# item L32) and, with gliding boxes, some 57000 pictures (item L36). ``presented_count``, ``refused_count`` and
+# ``refused_reasons`` count every line.
 MAX_ACKNOWLEDGEMENTS = 4096
 # The bridge's lines handed to the listener as they are read (``bridge_line``): what was presented, refused,
 # expired, hidden or shown, in the bridge's own order and on its clock.
