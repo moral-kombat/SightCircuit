@@ -21,7 +21,8 @@ LIVE = frozenset((
     "sightcircuit/commands/camera_recognize.py", "sightcircuit/commands/camera_guide.py",
     "sightcircuit/commands/camera_hud.py", "sightcircuit/commands/mirror_check.py",
     "sightcircuit/commands/mirror_recognize.py", "sightcircuit/commands/hud_marker_observer.py",
-    "sightcircuit/commands/fallback_measure.py", "scripts/shm_capture_check.py",
+    "sightcircuit/commands/fallback_measure.py", "sightcircuit/commands/box_check.py",
+    "scripts/shm_capture_check.py",
 ))
 # What decodes an image or a recording: OpenCV's decoders, Qt's image loaders and PyAV. A command that calls one, or
 # reaches a library module that does (the replay decoder, the evaluation and observer still loaders), makes the same

@@ -301,7 +301,10 @@ class BoxPanelContractTests(unittest.TestCase):
                        "sightcircuit/hud/synthetic_targets.py",
                        # Since item L21: the canary's driver shows the public seed picture on the panel (no camera,
                        # an L-D2 record that names the panel like any other run).
-                       "sightcircuit/hud/synthetic_picture.py"}
+                       "sightcircuit/hud/synthetic_picture.py",
+                       # Since item L38: the check of the app's boxes reads the panel's size and distance, to know
+                       # where it lies in SteamVR's picture; it draws nothing.
+                       "sightcircuit/hud/box_check.py"}
         panel_words = ("BOX_PANEL_CONFIG", "BoxPanelConfig", "box_render", "draw_boxes", "camera_boxes", "PanelBox",
                        "head-fixed-box-panel", "box_font", "kBoxPanel", "box_scenes", "orientation_scene",
                        "draw_neon_boxes", "neon_layout", "BoxPresenter")

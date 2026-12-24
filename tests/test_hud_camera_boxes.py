@@ -574,12 +574,14 @@ class BoundaryTests(unittest.TestCase):
                      "overlay", "gates", "open(", "numpy", "cv2"):
             self.assertNotIn(word, text, word)
 
-    def test_only_the_camera_stage_selects_boxes_and_only_its_command_builds_an_alignment(self):
+    def test_only_the_camera_stage_selects_boxes_and_only_two_commands_read_an_alignment(self):
         # Since item B5 the camera stage is the one caller of ``camera_boxes`` and ``boxes_report``, and the
         # ``camera_hud`` command the one module beside it that imports this one (for ``Alignment``, which it
         # builds from the operator's five numbers). No script, source or other command reaches either. Since
         # item B4 the offline alignment solver imports ``Alignment`` (to hold its numbers to the limits) and
-        # ``turned`` (the mapping's own quarter-turn convention); it selects no box.
+        # ``turned`` (the mapping's own quarter-turn convention); it selects no box. Since item L38 the five
+        # numbers are read here (``parse_alignment``) for ``camera_hud`` and for ``box_check``, which is told
+        # the app's and names some to try next; it selects and draws no box either.
         users = {}
         for path in [*(ROOT / "sightcircuit").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")]:
             name = path.relative_to(ROOT).as_posix()
@@ -591,9 +593,12 @@ class BoundaryTests(unittest.TestCase):
                     users[name] = found
         self.assertEqual(users, {"sightcircuit/hud/camera_stage.py": ["camera_boxes", "boxes_report", "from .boxes import"],
                                  "sightcircuit/commands/camera_hud.py": ["hud.boxes"],
+                                 "sightcircuit/commands/box_check.py": ["hud.boxes"],
                                  "sightcircuit/hud/alignment_solver.py": ["from .boxes import"]})
-        command = (ROOT / "sightcircuit/commands/camera_hud.py").read_text()
-        self.assertIn("from sightcircuit.hud.boxes import ALIGNMENT_FIELDS, Alignment\n", command)
+        for name in ("camera_hud", "box_check"):
+            command = (ROOT / f"sightcircuit/commands/{name}.py").read_text()
+            self.assertIn("from sightcircuit.hud.boxes import Alignment, parse_alignment\n", command)
+            self.assertNotIn("def parse_alignment", command)
 
 
 @unittest.skipUnless(DRAWING, "NumPy and OpenCV are required to draw the panel and prepare a frame")

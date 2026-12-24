@@ -117,10 +117,11 @@ class BoundaryTests(unittest.TestCase):
 
     def test_it_is_the_sixteenth_command_with_a_wrapper_and_an_entry_point(self):
         import tomllib
-        self.assertEqual((len(COMMANDS), COMMANDS[-1], COMMANDS[-2]), (16, "camera_guide", "camera_hud"))
+        # Seventeen commands since ``box_check`` (2026-12-24) took the place after it; this one is still the sixteenth.
+        self.assertEqual((len(COMMANDS), COMMANDS[15], COMMANDS[14]), (17, "camera_guide", "camera_hud"))
         entry_points = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
         self.assertEqual(entry_points["sightcircuit-camera-guide"], "sightcircuit.commands.camera_guide:main")
-        self.assertEqual(len(entry_points), 16)
+        self.assertEqual(len(entry_points), 17)
         self.assertTrue((ROOT / "scripts/camera_guide.py").is_file())
 
     def test_it_never_reaches_the_bridge_steamvr_the_pipeline_or_a_gate_check(self):

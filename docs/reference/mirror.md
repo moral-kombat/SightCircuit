@@ -1,6 +1,7 @@
 # Mirror acquisition and recognition reference
 
-Use [the mirror guide](../guides/mirror-recognition.md) for device commands.
+Use [the mirror guide](../guides/mirror-recognition.md) for device commands,
+and [its own guide](../guides/box-check.md) for the check of the app's boxes.
 This reference describes source validation, bounded acquisition, output
 publication, report fields, and offline regression tests.
 
@@ -57,7 +58,7 @@ then one second each for SIGTERM and SIGKILL on the worker's group
 that has not yet armed.
 
 The launcher is the shared `sightcircuit/sources/mirror.py` `launch`, which mirror
-recognition also uses. An unsuitable `--preview` path stops it before the worker
+recognition and the [box check](#checking-the-apps-boxes) also use. An unsuitable `--preview` path stops it before the worker
 starts. The worker writes the reserved grayscale PNG after capture has closed,
 and the launcher links it into place only after a `captured` run with confirmed
 cleanup. A clean run that produced no preview fails with `requested_output_missing`.
@@ -155,3 +156,137 @@ and completion, then bounded cleanup. File output is opt-in and published only
 after capture/inference finishes. Read [the device procedure](../guides/mirror-recognition.md#run-bounded-recognition-from-the-mirror)
 before the first Frame trial; [status](../status.md#e16-bounded-mirror-recognition-cloud-checks)
 records cloud-only validation and the model-quality limitation.
+
+## Checking the app's boxes
+
+`scripts/box_check.py` (work-order item L38) measures how well the boxes of
+step `LIVE` sit on the things. What made the mirror useless as the app's input
+is what is needed here: the room and our boxes in one picture, at the same
+moment, as the wearer sees them. [The guide](../guides/box-check.md) has the
+device procedure, how to read the numbers and the limits. Nothing of it has
+run on the Frame.
+
+Without flags it only discovers, like the other two mirror commands, and opens
+nothing. `--capture` opts in: the same launcher and guarded read loop then read
+the verified node, read-only, for 1 to 60 seconds and at most 10 times a
+second. Its worker steps back behind the app (`worker_nice`; where the system
+shares the processor by session first, that does little). A slow look means
+fewer reads, never a queue of old pictures. For loading the recognizer and for
+the sums at the end it has 30 seconds beyond the look; it needs a few. It shows
+nothing and saves no picture; there is no option that would. It ends with
+status `checked` and exit 0. It is the bounded mirror recognition without
+display that `sightcircuit/gates.py` names as a confirmed use, and it opens no
+gate.
+
+### How it measures
+
+`BoxCheck` (`sightcircuit/hud/box_check.py`) takes one picture after the
+other, each at 960 × 540 pixels, half the mirror's size, and keeps numbers
+only. The picture's scale, 9.5 pixels per degree near the middle and about 83
+by 53 degrees in all, is worked out from the marker tile's size in the mirror
+on the Frame in November ([E89](../evidence/e089.md),
+[E90](../evidence/e090.md)).
+
+1. **Our boxes are found by their light:** thin straight lines in the app's
+   cyan, or magenta where one box runs through another
+   ([the app's look](box-panel.md#the-apps-look)), that meet as a box's sides
+   do, two corners whole and two cut off. The picture is turned level first; it
+   may be turned by up to 12 degrees against the panel. A box may go on above
+   or below the picture. One that lacks a side the picture should show is not
+   found at all. Colour and cut are taken from the code that draws them (`box_neon`).
+2. **They are painted out:** lines and cut corners are filled in from what is
+   beside them. Otherwise the recognizer takes our line for the thing's edge,
+   and a box that is off looks nearly right. The names stay in; they made no
+   difference.
+3. **The recognizer looks for the things** in what is left, where the panel is
+   and a little beyond on either side. It is `yolox-nano` unless `--detector`
+   names another; it need not be the app's.
+4. **A box and a thing are compared** when they are of about the same size and
+   near each other. Names play no part. Each is compared once in a picture.
+5. **How far the room moves** from one picture to the next is read from points
+   in it that are followed, none of them on our drawing, as the turn of the
+   head that most of them agree on. Under 4 degrees a second the head counts as
+   still, from 12 on as turning.
+6. **The errors are worked out from all comparisons together** (`fitted`): a
+   fixed distance, one that grows from the middle outward, and what the room
+   moved in the time a box is behind it. What lies far from the rest, such as a
+   box compared with the wrong thing, loses its say.
+7. **It says so when it cannot tell.** A box that is far off lies beside the
+   next thing where alike things stand in a row, and a late one while the head
+   turns. So the search begins at several places, and when another answer
+   explains nearly as many boxes, no number counts as known. Nor does one whose
+   error is too large, a delay when the head hardly turned, or where boxes sit
+   when fewer than three different things had one. Something that moves through
+   the room by itself, such as a person the wearer looks after, is left out,
+   and when that is most of what had a box, no number counts as known. In the
+   errors counts how much each number changes when one of the things is left
+   out, since the recognizer sees the same thing wrong in the same way every
+   time.
+
+### The report of a check
+
+The numbers stand under `boxes`. Beside it are the fields of every mirror
+command, the read loop's own report (`capture`), the time one look took
+(`look_ms`), the recognizer (`detector`) and the alignment it was told
+(`alignment_given`).
+
+| Field under `boxes` | Meaning |
+| --- | --- |
+| `pictures`, `pictures_unchanged`, `pictures_with_boxes` | Pictures looked at; those that were the same as the one before and only counted; and those looked at with a box of ours in them |
+| `compared`, `compared_with_what_moves` | How often a box was compared with its thing; and how often of these with one that moves by itself, which is left out of `still`, `turning`, `fit`, `places` and `size` |
+| `things`, `only_answer` | How many different things the sums are from, without those seen only a few times; and whether no other answer explains nearly as many boxes |
+| `boxes` | Boxes seen, counted anew in every picture. One that lacks a side is not among them |
+| `clear_things`, `clear_things_with_a_box` | Things the recognizer is sure of, not at the panel's edge, counted anew in every picture; and those of them that had a box |
+| `still`, `turning` | How many were `compared`, and of these `on` (the thing's middle is in the box), `touching` and `off`; `apart_deg`, how far the two middles are apart (`p50`, `p90`). `turning` also has `behind_deg`: how far a box trails its thing, without what it is off anyway. Speeds between 4 and 12 degrees a second are in neither |
+| `fit` | What is wrong with the boxes, each as `value`, `error` and `known`, whether it can be relied on: the error is at most 0.6 degrees, 3.5 % or 60 ms, it is the only answer, most of what had a box stood still, and it comes from at least three different things (the delay from any, and it is shorter than 600 ms): `sideways_deg` (positive: too far right), `updown_deg` (too low), `spread_sideways_percent` and `spread_updown_percent` (too far out), `behind_ms`. With them `one_comparison_deg`, how uncertain one comparison is, and `values`, how many went in. Null when they are too few |
+| `places` | Three rows of three parts of the panel, each with `values`, `sideways_deg` and `updown_deg`: where in the view the boxes are off, without what comes from the head's turning |
+| `size` | How large the boxes are against their things, `wide` and `high`: 1.05 is 5 % too large |
+| `line_colour_rgb`, `line_colour_drawn_rgb` | Our line's colour as the stream shows it, and as we drew it |
+| `tilt_deg` | How far the picture is turned against the panel (`p50`, `p90`) |
+| `pixels_per_degree` | Of the picture looked at, near its middle |
+| `alignment` | `used`, and `to_try`, under which the boxes would lie where the things were ([the five numbers](box-panel.md#the-alignment)). `to_try` is null when one of the four numbers it needs is not known. All of it is null without `--alignment`, or when the comparisons are too few |
+| `comparisons`, `room` | The comparisons themselves, at most 1,200 spread over the time, one line each: seconds, the thing's number (never its name), the recognizer's score, the box and the thing (left, top, right, bottom) and the room's speed (right, down), in pixels of the picture looked at; and how far the room had moved at each picture. With them the sums can be done anew without another look |
+| `summary` | The plain sentences, which are also printed on stderr |
+
+**The sideways number is one eye's.** The panel hangs 0.75 m ahead. Beside a
+thing 1 m away one eye sees a box 0.6 degrees to one side, at 2 m 1.5, and
+beside a far thing 2.4, and the other eye as much to the other side; at the
+panel's own distance there is no difference. (Worked out for eyes 63 mm apart,
+not measured.) Which eye the mirror shows is not known, so `sideways_deg`, and
+`offset_x` in `to_try`, cannot be taken as they are.
+
+### What the cloud tests show
+
+Measured in the cloud on 2026-12-24, on pictures made to look like the
+mirror's: public photographs of rooms with the app's own drawing over them.
+They are not headset results.
+
+- **Boxes found again.** Random boxes drawn at known places: 93 to 98 of 100
+  are found, to 0.03 degrees. In a dark or pale picture it is the same.
+- **Why the lines are painted out.** Boxes drawn off by a known amount in 240
+  photographs: with our lines left in, the recognizer gave back 51 % of it;
+  with them painted out 93 %; in the same pictures without our drawing 99 %.
+- **The whole check.** A made-up head looks around for 20 seconds in each of
+  nine rooms, with the app's own gliding boxes, put wrong by a random amount
+  (up to 2.6 degrees, up to 8 % too far out or in) and up to 410 ms late. The
+  check reads the distance straight ahead to 0.1 degrees in the middle one of
+  the nine rooms and to 0.5 in the worst; what grows toward the edges to 1 %
+  and 5 %; how late the boxes are to 10 ms and 18 ms, in the eight rooms where
+  the true delay could be told.
+- **How far the room moves** from picture to picture is read to 0.2 %, also in
+  quick turns and with our names in the picture. (Read from the pictures as
+  wholes, as the first version did, the names spoiled it.)
+- **Beside the real app.** The app's whole path and the command ran side by
+  side, each in its own processes, with stand-ins for the camera and for
+  SteamVR's stream, in three rooms. The app's alignment was wrong by 3.8
+  degrees too low, 5 % too far out sideways and 10 % up and down. The check
+  read 3.3 to 3.7 degrees, 3 to 8 % and 8 to 10 %, from 104 to 114 pictures in
+  20 seconds each; in one of the rooms it called the first and the last of
+  these not known. The app kept its pace.
+
+```bash
+.venv-replay/bin/python -m unittest tests.test_box_check tests.test_box_check_command -v
+```
+
+`tests/test_box_check.py` covers finding, painting out, comparing and the
+numbers; `tests/test_box_check_command.py` covers the command.

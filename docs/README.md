@@ -38,6 +38,7 @@ still display a cloud terminal: confirm where commands run before proceeding.
 | Run bounded recognition on frames the camera helper exports (`camera_recognize`; it has run on the Frame, and each device run needs approval) | [Camera recognition](guides/camera-recognize.md) |
 | Walk the wearer through a bounded camera recognition run in a window, with no keyboard, bell or counting (`camera_guide`; it has run on the Frame, and each device run needs approval) | [Camera guide window](guides/camera-guide.md) |
 | Show camera-derived names on the fixed HUD under a one-run scope record (`camera_hud`; shown on the Frame in attended sessions, nothing accepted, and each device step needs its own approval) | [Camera HUD](guides/camera-hud.md) |
+| Measure how well the app's boxes sit on things, in SteamVR's mirror (`box_check`; numbers only, nothing of it has run on the Frame, approval needed) | [Box check](guides/box-check.md) |
 
 The checkpoint is experimental. It does not enable the production live HUD.
 Each device guide describes prerequisites, operating limits, and shutdown.
