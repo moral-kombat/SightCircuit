@@ -56,8 +56,8 @@ CLEARLY = 2.5  # Another name must have this many times the belief of the one sh
 # thing has had needs little, or to be this near (the distance of the middles, as a part of both boxes' diagonals);
 # one of another name must cover nearly the same.
 SAME_OVERLAP, SAME_NEAR, OTHER_OVERLAP = 0.15, 0.35, 0.55
-# Two things that overlap by more than this get one box: when both have had one, and when one of them has not. In between
-# nothing changes, or a box would come and go with every shake of the detector's.
+# Two things that overlap by more than this get one box: when both have one already, and when one of them has not. In
+# between nothing changes, or a box would come and go with every shake of the detector's.
 TWINS, NEW_TWINS = 0.75, 0.55
 
 # How much of a correction is taken: a side that is off by about what the detector shakes by (pixels, and a part of the
@@ -248,8 +248,9 @@ class Glide:
                     min(y1, height) - max(y0, 0) < min(least, y1 - y0)):
                 continue  # Next to nothing of it is left on the panel.
             (x0, x1), (y0, y1) = whole(x0, x1, width), whole(y0, y1, height)
-            most = TWINS if thing.boxed else NEW_TWINS
-            if len(kept) < self.config.max_boxes and all(overlap((x0, y0, x1, y1), other) <= most for other in kept.values()):
+            if len(kept) < self.config.max_boxes and all(
+                    overlap((x0, y0, x1, y1), rect) <= (TWINS if thing.boxed and other.boxed else NEW_TWINS)
+                    for other, rect in kept.items()):
                 kept[thing] = x0, y0, x1, y1
         up = tuple(thing for thing in up if thing in kept)
         return Shown(tuple(PanelBox(thing.name, thing.belief / MOST, kept[thing]) for thing in up), up,

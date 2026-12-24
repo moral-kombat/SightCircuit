@@ -205,11 +205,12 @@ class ComingAndGoingTests(unittest.TestCase):
             self.assertEqual(set(shown[first:]), {shown[first]})
             for _ in range(20):  # And found well again, what gave way waits: it does not take its box back.
                 self.assertEqual(run.see(*self.FIVE, self.SIXTH), shown[first])
-            run = Run()  # The same for two names in one place.
-            run.know(("sofa", 0.9, TV))
-            shown = [run.see(("sofa", score, TV), ("bed", 0.99, moved(TV, 6))) for _ in range(40)]
-            self.assertEqual((shown[0], set(shown), shown[-1]), (("sofa",), {("bed",), ("sofa",)}, ("bed",)))
-            self.assertEqual(sum(a != b for a, b in zip(shown, shown[1:])), 1)
+            for right in (6, 36):  # The same for two names in one place, the second nearly there or with six tenths in common.
+                run = Run()
+                run.know(("sofa", 0.9, TV))
+                shown = [run.see(("sofa", score, TV), ("bed", 0.99, moved(TV, right))) for _ in range(40)]
+                self.assertEqual((shown[0], set(shown), shown[-1]), (("sofa",), {("bed",), ("sofa",)}, ("bed",)))
+                self.assertEqual(sum(a != b for a, b in zip(shown, shown[1:])), 1)
 
     def test_with_more_things_than_boxes_a_miss_now_and_then_costs_none_its_box(self):
         generator, run = random.Random(6), Run()
@@ -234,6 +235,14 @@ class ComingAndGoingTests(unittest.TestCase):
             counts += [len(run.names(after * MS)) for after in (0, 40, 80)]
         self.assertLessEqual(sum(a != b for a, b in zip(counts, counts[1:])), 2)
         self.assertEqual(set(counts[-300:]), {1})
+
+    def test_two_things_that_each_have_a_box_keep_it_while_one_stands_half_before_the_other(self):
+        generator, run = random.Random(9), Run()
+        run.know(("cat", 0.9, TV), ("dog", 0.9, moved(TV, 120)))
+        for right in (90, 70, 50, *[40] * 200):  # In the end they overlap by six tenths, a little more or less.
+            cat, dog = (tuple(side + generator.randint(-5, 5) for side in rect) for rect in (TV, moved(TV, right)))
+            run.see(("cat", 0.9, cat), ("dog", 0.9, dog))
+            self.assertEqual([run.names(after * MS) for after in (0, 40, 80)], [["cat", "dog"]] * 3)
 
     def test_after_a_clearing_nothing_is_known(self):
         run = Run()
