@@ -222,13 +222,14 @@ command, the read loop's own report (`capture`), the time one look took
 | `boxes` | Boxes seen, counted anew in every picture. One that lacks a side is not among them |
 | `clear_things`, `clear_things_with_a_box` | Things the recognizer is sure of, not at the panel's edge, counted anew in every picture; and those of them that had a box |
 | `still`, `turning` | How many were `compared`, and of these `on` (the thing's middle is in the box), `touching` and `off`; `apart_deg`, how far the two middles are apart (`p50`, `p90`). `turning` also has `behind_deg`: how far a box trails its thing, without what it is off anyway. Speeds between 4 and 12 degrees a second are in neither |
-| `fit` | What is wrong with the boxes, each as `value` and `error`: `sideways_deg` (positive: too far right), `updown_deg` (too low), `spread_sideways_percent` and `spread_updown_percent` (too far out), `behind_ms`. With them `one_comparison_deg`, how uncertain one comparison is, and `values`, how many went in. Null when they are too few |
+| `fit` | What is wrong with the boxes, each as `value`, `error` and `known`, whether the error is small enough to rely on it (0.6 degrees, 3.5 %, 60 ms): `sideways_deg` (positive: too far right), `updown_deg` (too low), `spread_sideways_percent` and `spread_updown_percent` (too far out), `behind_ms`. With them `one_comparison_deg`, how uncertain one comparison is, and `values`, how many went in. Null when they are too few |
 | `places` | Three rows of three parts of the panel, each with `values`, `sideways_deg` and `updown_deg`: where in the view the boxes are off, without what comes from the head's turning |
 | `size` | How large the boxes are against their things, `wide` and `high`: 1.05 is 5 % too large |
 | `line_colour_rgb`, `line_colour_drawn_rgb` | Our line's colour as the stream shows it, and as we drew it |
 | `tilt_deg` | How far the picture is turned against the panel (`p50`, `p90`) |
 | `pixels_per_degree` | Of the picture looked at, near its middle |
-| `alignment` | `used`, and `to_try`, under which the boxes would lie where the things were ([the five numbers](box-panel.md#the-alignment)). Null without `--alignment`, or when the comparisons are too few |
+| `alignment` | `used`, and `to_try`, under which the boxes would lie where the things were ([the five numbers](box-panel.md#the-alignment)). `to_try` is null when one of the four numbers it needs is not known. All of it is null without `--alignment`, or when the comparisons are too few |
+| `comparisons` | The comparisons themselves, at most 1,200 spread over the time, one line each: seconds, the recognizer's name and score, the box and the thing (left, top, right, bottom) and the room's speed (right, down), in pixels of the picture looked at. With them the sums can be done anew without another look |
 | `summary` | The plain sentences, which are also printed on stderr |
 
 **The sideways number is one eye's.** The panel hangs 0.75 m ahead. Beside a
@@ -255,6 +256,12 @@ They are not headset results.
   check reads the distance straight ahead to 0.3 degrees in the middle one of
   the nine rooms and to 0.8 in the worst; what grows toward the edges to 2 %
   and 7 %; how late the boxes are to 30 ms and 72 ms.
+- **Beside the real app.** The app's whole path and the command ran side by
+  side, each in its own processes, with stand-ins for the camera and for
+  SteamVR's stream, in three rooms. The app's alignment was wrong by 3.8
+  degrees too low, 5 % too far out sideways and 10 % up and down. The check
+  read 3.2 to 4.2 degrees, 3 to 5 % and 7 to 11 %, from 90 to 140 pictures in
+  20 to 25 seconds, and the app kept its pace.
 
 ```bash
 .venv-replay/bin/python -m unittest tests.test_box_check tests.test_box_check_command -v

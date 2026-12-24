@@ -96,9 +96,11 @@ table are made up:
 | Toward the left and right edge they are 6 % too far out. | Nothing in the middle, and more the further out: 20 degrees from the middle, about 1 degree |
 | When the head turns they are drawn about 180 ms late. | A box gets to where its thing is that much later |
 | Too few comparisons to say what is wrong. | It saw too little: look longer, at more things |
+| Not enough was seen near the upper and lower edge to say how the boxes sit there. | The same for one number alone. It says so rather than guess, and then names no alignment to try |
 
-In the JSON each number under `boxes.fit` has its `error` beside it. Trust a
-number that is at least twice its error.
+In the JSON each number under `boxes.fit` has its `error` beside it, and
+whether it is `known`: whether that error is small enough. Act on a number
+that is known and at least twice its error.
 
 ## What to do with it
 

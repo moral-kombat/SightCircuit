@@ -179,6 +179,17 @@ class OurBoxesTests(unittest.TestCase):
         cv2.line(room, (640, 200), (900, 200), (255, 240, 42), 3)
         self.assertEqual(boxes_in(room).boxes, ())
 
+    def test_a_room_full_of_such_lines_takes_no_longer(self):
+        for step in (60, 24, 14):
+            room = np.full((HIGH, WIDE, 3), 90, np.uint8)
+            for at in range(5, WIDE, step):
+                cv2.line(room, (at, 0), (at, HIGH - 1), (255, 240, 42), 2)
+                cv2.line(room, (0, at), (WIDE - 1, at), (255, 240, 42), 2)
+            lines = box_check.Lines(room, box_check.FULL)
+            self.assertLessEqual(max(len(lines.rows), len(lines.columns)), box_check.MOST_LINES)
+            self.assertLessEqual(len(box_check.corners(lines, True)), box_check.MOST_CORNERS)
+            self.assertLessEqual(len(boxes_in(room).boxes), box_check.MOST_BOXES)
+
     def test_a_dark_and_a_pale_stream(self):
         rects = [(60, 120, 200, 300), (260, 140, 400, 330)]
         for look in ({"light": 0.4}, {"pale": 0.6}, {"light": 0.6, "pale": 0.7}):
@@ -348,6 +359,21 @@ class WholeCheckTests(unittest.TestCase):
         self.assertAlmostEqual(report["fit"]["behind_ms"]["value"], 450, delta=60)
         self.assertGreater(report["compared"], 3 * report["pictures"])
 
+    def test_what_was_not_seen_is_not_guessed(self):
+        # A head that keeps still, and things in the middle only: nothing is known of delay and edges, and it says so.
+        check = BoxCheck(ByColour())
+        check.seen = [(pair.at_s, [box_check.SeenBox(*pair.box, (1.0,) * 4)], [("chair", 0.9, pair.thing)], 0.0)
+                      for pair in comparisons(60, updown=8.0, height=4.0, noise=6.0)]
+        check.travel.moves = [(at / 5, (at + 1) / 5, 0.01 * (at % 3 - 1), 0.0) for at in range(-1, 61)]
+        report = check.report(Alignment())
+        self.assertFalse(report["fit"]["behind_ms"]["known"])
+        self.assertFalse(report["fit"]["spread_updown_percent"]["known"])
+        self.assertIsNone(report["alignment"]["to_try"])
+        said = " ".join(report["summary"])
+        self.assertIn("The head turned too little to say how late they are.", said)
+        self.assertIn("Not enough was seen near the upper and lower edge", said)
+        self.assertNotIn("ms late", said)
+
     def test_boxes_that_are_right_are_said_to_be(self):
         report = self.exact.report(Alignment())
         self.assertLess(max(abs(report["fit"][name]["value"]) for name in ("sideways_deg", "updown_deg")), 0.1)
@@ -370,16 +396,33 @@ class WholeCheckTests(unittest.TestCase):
             self.assertEqual(int((box_check.cyan_in(picture) > 90).sum() > 400), 0)
 
     def test_only_numbers_are_kept(self):
-        text = json.dumps(self.report)
-        self.assertLess(len(text), 6000)
+        text = json.dumps({name: value for name, value in self.report.items() if name != "comparisons"})
+        self.assertLess(len(text), 4000)
 
         def only_numbers(value):
             if isinstance(value, dict):
                 return all(isinstance(key, str) and only_numbers(item) for key, item in value.items())
             return all(map(only_numbers, value)) if isinstance(value, (list, tuple)) else (
-                value is None or type(value) in (int, float, str))
+                value is None or type(value) in (bool, int, float, str))
         self.assertTrue(only_numbers(self.report))
         self.assertFalse([item for seen in self.check.seen for item in seen if isinstance(item, np.ndarray)])
+
+    def test_the_comparisons_are_listed_so_that_the_sums_can_be_done_anew(self):
+        lines, again = self.report["comparisons"], []
+        self.assertEqual(len(lines), self.report["compared"])
+        for line in lines:
+            at, label, score, *sides = line.split()
+            self.assertEqual((label, len(sides)), ("chair", 10))
+            speed = None if sides[8] == "-" else (float(sides[8]), float(sides[9]))
+            box, thing = tuple(map(float, sides[:4])), tuple(map(float, sides[4:8]))
+            again.append(Compared(float(at), box, thing, label, float(score), speed))
+        self.assertAlmostEqual(fitted(again)["sideways"] / DEGREE, self.report["fit"]["sideways_deg"]["value"],
+                               delta=0.02)
+        many = comparisons(100) * 40
+        self.assertLessEqual(len(box_check.listed(many)), box_check.LISTED)
+        self.assertEqual(box_check.listed([]), [])
+        (line,) = box_check.listed([many[0]._replace(speed=None, label="dining table")])
+        self.assertTrue(line.startswith("0.00 dining_table 0.90 ") and line.endswith(" - -"), line)
 
     def test_plain_sentences(self):
         said = self.report["summary"]

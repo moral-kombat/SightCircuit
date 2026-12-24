@@ -50,6 +50,8 @@ PIECE, LONGER = 13, 30  # The shortest pieces of line looked for: all cyan, and 
 LEAST = 16  # The smallest side of a box that is looked for.
 MOST_TILT = 12.0  # Degrees.
 CORNER = 13  # How much of both lines must be there at a whole corner.
+MOST_LINES, MOST_CORNERS = 60, 60  # Of lines each way, and of corners of either kind, no more are looked at.
+MOST_BOXES = 8  # The app shows five; its own window, if the wearer has it in view, has such lines too.
 BEYOND = 200.0  # Where a side is put that lies above or below the picture.
 WHOLE, SIDE = 0.88, 0.7  # How much of a box's lines must be there: on average, and of each side.
 # From a box's edge to the middle of its line.
@@ -61,7 +63,11 @@ CLEAR = 0.65  # and from which it should have one.
 LIKE = 0.6  # How different in size a box and its thing may be: the logarithms of both ratios together.
 DELAYS_S = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5)  # How late the boxes could be, to begin with.
 TOGETHER_S = 2.0  # Looks this close in time say one thing about a thing, not many.
+LISTED = 1200  # The most comparisons a report lists.
 SIZE_SAYS = 0.04  # How exactly the boxes' size tells how much they are spread.
+# A number is said to be known when its error is no more than this. (The boxes' size alone tells a spread to 4 %.)
+KNOWN = {"sideways_deg": 0.6, "updown_deg": 0.6, "spread_sideways_percent": 3.5, "spread_updown_percent": 3.5,
+         "behind_ms": 60}
 STILL, TURNING = 4 * DEGREE, 12 * DEGREE  # Pixels a second: slower is a still head, faster a turning one.
 MOVED = (240, 136)  # The size in which two pictures are compared for how far the room moved between them.
 MOVED_SURE, APART_S = 0.15, 0.6  # How much of it must agree; and pictures further apart in time are not compared.
@@ -127,7 +133,7 @@ def pieces(mask, lying, least):
 
 
 def joined(found):
-    """Pieces that lie in one line, put together: ``[(where, [(from, to), ...]), ...]``."""
+    """Pieces that lie in one line, put together: ``[(where, [(from, to), ...]), ...]``, the ``MOST_LINES`` longest."""
     lines = []
     for at, start, end in sorted(found):
         if lines and at - lines[-1][0] <= 2.5:
@@ -136,7 +142,7 @@ def joined(found):
             lines[-1] = (before * length + at * (end - start)) / (length + end - start), [*spans, (start, end)]
         else:
             lines.append((at, [(start, end)]))
-    return lines
+    return sorted(lines, key=lambda line: sum(a - b for a, b in line[1]))[:MOST_LINES]
 
 
 def cyan_in(picture):
@@ -232,8 +238,10 @@ def corners(lines, upper):
     def goes_on(lying, at, end):
         start, stop = (end - 12, end - 4) if upper else (end + 4, end + 12)
         return (lines.part(lying, at, start, stop) or 0) >= 0.6
-    return {(x, y): goes_on(True, y, x) + goes_on(False, x, y)
-            for y, across in lines.rows for x, down in lines.columns if reaches(across, x) and reaches(down, y)}
+    found = {(x, y): goes_on(True, y, x) + goes_on(False, x, y)
+             for y, across in lines.rows for x, down in lines.columns if reaches(across, x) and reaches(down, y)}
+    # A room full of such lines (a grid, a blind in blue light) has more crossings than five boxes ever have.
+    return dict(sorted(found.items(), key=lambda item: item[1])[:MOST_CORNERS])
 
 
 def boxes_in(picture, strength=FULL):
@@ -270,7 +278,9 @@ def boxes_in(picture, strength=FULL):
     # Two boxes that cross make further boxes out of parts of both: the likeliest are taken first, and one that is
     # mostly made of lines already explained is none.
     kept, explained = [], np.zeros((HIGH, WIDE), np.uint8)
-    for odd, _sides, _there, box in sorted(good, key=lambda item: item[:3])[:60]:
+    for odd, _sides, _there, box in sorted(good, key=lambda item: item[:3])[:MOST_LINES]:
+        if len(kept) == MOST_BOXES:
+            break
         own = np.zeros_like(explained)
         top, bottom = max(-20, round(box.y0)), min(HIGH + 20, round(box.y1))
         cv2.rectangle(own, (round(box.x0), top), (round(box.x1), bottom), 1, 5)
@@ -550,9 +560,11 @@ class BoxCheck:
                 round(float(part)) for part in np.median(self.colours, axis=0)[::-1]],
             "line_colour_drawn_rgb": list(LINE.line),
             "tilt_deg": quantiles([abs(tilt) for _at, found, _things, tilt in self.seen if found]),
-            "pixels_per_degree": round(DEGREE, 3), "alignment": None}
+            "pixels_per_degree": round(DEGREE, 3), "alignment": None, "comparisons": listed(pairs)}
         if fit is not None and alignment is not None:
-            report["alignment"] = {"used": alignment.report(), "to_try": better(alignment, fit)}
+            known = all(number["known"] for name, number in report["fit"].items() if name.endswith(("_deg", "_percent"))
+                        and isinstance(number, dict))
+            report["alignment"] = {"used": alignment.report(), "to_try": better(alignment, fit) if known else None}
         report["summary"] = summary(report)
         return report
 
@@ -598,20 +610,35 @@ def places(pairs, fit):
         if pair.speed is None:
             continue
         x, y = ((at - half) / (PANEL / 2) for at, half in zip(middle(pair.thing), (WIDE / 2, HIGH / 2)))
-        part = parts[(y > -1 / 3) + (y > 1 / 3)][(x > -1 / 3) + (x > 1 / 3)]
+        part = parts[int(y > -1 / 3) + int(y > 1 / 3)][int(x > -1 / 3) + int(x > 1 / 3)]
         for axis, off, _place in offsets(pair):
             part[axis].append(off + (fit["behind_s"] * pair.speed[axis] if fit else 0.0))
     return [[{"values": len(x), "sideways_deg": round(float(np.median(x)) / DEGREE, 2) if x else None,
               "updown_deg": round(float(np.median(y)) / DEGREE, 2) if y else None} for x, y in row] for row in parts]
 
 
+def listed(pairs):
+    """The comparisons themselves, at most ``LISTED`` spread over the time, one line each: when (seconds from the
+    first), the recognizer's name and score, the box, the thing (left, top, right, bottom) and the room's speed (right,
+    down), in pixels of the level picture. With them the sums can be done anew without another look."""
+    if not pairs:
+        return []
+    began, step = pairs[0].at_s, max(1, math.ceil(len(pairs) / LISTED))
+    return [" ".join((f"{pair.at_s - began:.2f}", pair.label.replace(" ", "_"), f"{pair.score:.2f}",
+                      *(f"{side:.1f}" for side in (*pair.box, *pair.thing)),
+                      *(("-", "-") if pair.speed is None else (f"{part:.0f}" for part in pair.speed))))
+            for pair in pairs[::step]]
+
+
 def in_degrees(fit):
-    """``fitted``'s numbers as reported: degrees near the middle, percent and milliseconds, each with its error."""
+    """``fitted``'s numbers as reported: degrees near the middle, percent and milliseconds, each with its error and
+    whether that is small enough to rely on it."""
     units = {"sideways": ("sideways_deg", 1 / DEGREE, 2), "updown": ("updown_deg", 1 / DEGREE, 2),
              "spread_x": ("spread_sideways_percent", 100, 1), "spread_y": ("spread_updown_percent", 100, 1),
              "behind_s": ("behind_ms", 1000, 0)}
     numbers = {name: {"value": round(fit[key] * unit, digits),
-                      "error": round(fit["errors"][key] * unit, max(digits, 1))}
+                      "error": round(fit["errors"][key] * unit, max(digits, 1)),
+                      "known": fit["errors"][key] * unit <= KNOWN[name]}
                for key, (name, unit, digits) in units.items()}
     return {**numbers, "one_comparison_deg": round(fit["noise"] / DEGREE, 2), "values": fit["values"]}
 
@@ -644,13 +671,18 @@ def summary(report):
         said.append(looks("Head turning", turning, turning.get("behind_deg"), "behind"))
     if fit is None:
         return [*said, "Too few comparisons to say what is wrong."]
-    across, down = (fit[name]["value"] for name in ("sideways_deg", "updown_deg"))
-    said.append(f"Straight ahead the boxes sit {sided(across, 'far left', 'far right')} sideways, "
-                f"{sided(down, 'high', 'low')} up and down.")
+    across, down = fit["sideways_deg"], fit["updown_deg"]
+    if across["known"] and down["known"]:
+        said.append(f"Straight ahead the boxes sit {sided(across['value'], 'far left', 'far right')} sideways, "
+                    f"{sided(down['value'], 'high', 'low')} up and down.")
+    else:
+        said.append("Not enough was seen to say where the boxes sit straight ahead.")
     for name, way in (("spread_sideways_percent", "left and right"), ("spread_updown_percent", "upper and lower")):
         value = fit[name]["value"]
         far = "in place" if abs(value) < 1 else f"{abs(value):.0f} % too far {'out' if value > 0 else 'in'}"
-        said.append(f"Toward the {way} edge they are {far}.")
-    said.append(f"When the head turns they are drawn about {max(0, fit['behind_ms']['value']):.0f} ms late.")
+        said.append(f"Toward the {way} edge they are {far}." if fit[name]["known"] else
+                    f"Not enough was seen near the {way} edge to say how the boxes sit there.")
+    said.append(f"When the head turns they are drawn about {max(0, fit['behind_ms']['value']):.0f} ms late."
+                if fit["behind_ms"]["known"] else "The head turned too little to say how late they are.")
     return [*said, "The picture is one eye's: sideways that eye sees a box up to 2.4 degrees beside a far thing, the "
                    "other eye as much on the other side."]
