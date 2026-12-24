@@ -306,9 +306,10 @@ boxes](live-capture.md#the-steps-on-the-headset) in full.
   had gone well. That session was on 22 December ([E118](evidence/e118.md)), and the build was made on
   24 December ([E119](evidence/e119.md)), in a second checkout.
 - **Scheduled checks on the headset** (6 December). Wanted: a read-only check twice a day that
-  pulls, updates and starts nothing. It ended with the reboot of 20 December and returns only on the
-  owner's word ([E117](evidence/e117.md)). Not wanted: the old task "Frame update check", which may
-  pull code. Switching it off is left to the owner, and no record says it is done.
+  pulls, updates and starts nothing. It ended with the reboot of 20 December and returns only on
+  the owner's word ([E117](evidence/e117.md)). Not wanted: the old task "Frame update check",
+  which could pull code. It last ran on 7 December and is switched off; the list of scheduled
+  tasks showed that on 24 December.
 
 ### The detector
 

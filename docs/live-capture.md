@@ -285,8 +285,6 @@ the Frame manager presses Ctrl-C. The guide has the
 - Whether the G9 run of 12 December ([E116](evidence/e116.md)) meets its row. For stable version 1
   the step has to run again in any case.
 - When the acceptance of stable version 1 is taken up again.
-- Switching off the old scheduled task "Frame update check". This is left to the owner, and no
-  record says that it is done. If the task still runs, it can pull new code onto the headset.
 - Whether our own code should watch the tracking service. It would cost a code change, a
   rebuild and a review.
 - Whether the read-only check of the headset, twice a day, is set up again. It ended when the
