@@ -568,7 +568,9 @@ class CameraHudStageTests(StageCase):
                 self.assertEqual((end["hide_written_ns"], end["tile_already_down"], end["bridge_ended_first"]),
                                  (down["sent_ns"], False, False))
                 self.assertLess(end["hide_written_after_end_ms"], MARGIN_NS / 1e6)
-                self.assertGreaterEqual(end["bridge_hide_returned_ns"], end["hide_written_ns"] - MS)
+                # The end caused the hide, so it came after the end. Not "after ``hide_written_ns``": that clock is read
+                # once the write has returned, and on a busy host the bridge can have hidden the tile by then.
+                self.assertGreaterEqual(end["bridge_hide_returned_ns"], end["ended_ns"])
                 self.assertLess(end["bridge_hide_after_end_ms"], MARGIN_NS / 1e6)
                 if len(detector.returned_ns) > 1:  # The call was in flight: the hide did not wait for it.
                     self.assertLess(down["sent_ns"], detector.returned_ns[1] - 400 * MS)
@@ -1799,8 +1801,9 @@ class FixedHudStageTests(StageCase):
         self.assertEqual(report["bridge"]["first_frame"]["event"], "frame_submitted")
         down, shown = self.named("taken_down")[0], self.named("shown")[0]
         self.assertLess(down["sent_ns"] - detector.returned_ns[2], PERIOD_S * 1e9)
-        # The runtime was told to hide right after the hide request was written, and to show after the show request.
-        hide = next(call for call in self.calls("HideOverlay") if call["start_ns"] >= down["sent_ns"] - MS)
+        # The runtime was told to hide for the first empty result, right after the hide request was written, and to show
+        # after the show request.
+        hide = next(call for call in self.calls("HideOverlay") if call["start_ns"] >= detector.returned_ns[2])
         self.assertLess(hide["start_ns"] - down["sent_ns"], MARGIN_NS)
         self.assertIs(hide["visible"], False)
         self.assertLess(hide["end_ns"], sent[1]["expires_ns"] - 400 * MS)  # Well before its deadline would have.
@@ -1832,10 +1835,10 @@ class FixedHudStageTests(StageCase):
         # By itself: the detector was still in its call and no hide request had been written.
         self.assertLess(event["hide_returned_ns"], detector.returned_ns[1])
         self.assertTrue(all(fields["sent_ns"] > event["hide_returned_ns"] for fields in self.named("taken_down")))
-        # Nothing was uploaded or shown between that hide and the next frame written.
-        following = min(fields["sent_ns"] for fields in self.named("frame_sent") if fields["frame_id"] > 1)
+        # Nothing was uploaded or shown between that hide and the next frame handed to the client.
+        following = min(item["at_ns"] for item in self.queued if item["frame_id"] > 1)
         self.assertEqual([call["call"] for call in self.calls("SetOverlayRaw", "ShowOverlay")
-                          if event["hide_returned_ns"] < call["start_ns"] < following - MS], [])
+                          if event["hide_returned_ns"] < call["start_ns"] < following], [])
         self.assertNotIn(2, [item["frame_id"] for item in self.queued])
         self.assert_nothing_shown_past_its_deadline(report)
         self.assert_retired(report)
@@ -1868,8 +1871,8 @@ class FixedHudStageTests(StageCase):
         self.assert_both_children_closed(report)
         report = self.stage(ScriptedDetector(fail_on=3), limits=long_run).run()
         self.assertEqual((report["status"], report["error_type"]), ("error", "RuntimeError"))
-        down, = self.named("taken_down")
-        hide = next(call for call in self.calls("HideOverlay") if call["start_ns"] >= down["sent_ns"] - MS)
+        self.assertEqual(len(self.named("taken_down")), 1)
+        hide = next(call for call in self.calls("HideOverlay") if call["start_ns"] >= self.detector.called_ns[2])
         self.assertLess(hide["start_ns"] - self.detector.called_ns[2], MARGIN_NS)
         self.assert_nothing_shown_past_its_deadline(report)
         self.assert_retired(report)
@@ -1978,7 +1981,7 @@ class FixedHudStageTests(StageCase):
         down = self.named("taken_down")[-1]
         self.assertEqual(end["hide_written_ns"], down["sent_ns"])
         self.assertGreaterEqual(end["hide_written_after_end_ms"], 0)
-        self.assertGreaterEqual(end["bridge_hide_after_end_ms"], end["hide_written_after_end_ms"])
+        self.assertGreaterEqual(end["bridge_hide_after_end_ms"], 0)
         # Bounded by one frame's write and the uploads the bridge still had to finish, never open-ended.
         self.assertLess(end["bridge_hide_after_end_ms"], 2 * 600 + MARGIN_NS / 1e6)
         hide = [call for call in self.calls("HideOverlay") if call["end_ns"] <= end["bridge_hide_returned_ns"]][-1]
@@ -1995,7 +1998,7 @@ class FixedHudStageTests(StageCase):
         self.assertEqual((report["status"], len(calls), report["results"]["results_after_end"]), ("stopped", 3, 1))
         self.assertEqual([fields["frame_id"] for fields in self.named("frame_sent")], [1, 2])
         end = report["end"]
-        hide = next(call for call in self.calls("HideOverlay") if call["start_ns"] >= end["hide_written_ns"] - MS)
+        hide = next(call for call in self.calls("HideOverlay") if call["start_ns"] >= end["ended_ns"])
         self.assertLess(hide["start_ns"] - end["ended_ns"], MARGIN_NS)
         self.assertEqual([call["call"] for call in self.calls("SetOverlayRaw", "ShowOverlay")
                           if call["start_ns"] > hide["start_ns"]], [])
@@ -2036,9 +2039,9 @@ class FixedHudStageTests(StageCase):
         self.assertEqual({(line["ok"], line["call"], line["reason"]) for line in before + after},
                          {(False, "HideOverlay", "no_image")})
         # Nothing was uploaded or shown between the expiry and the next frame, and the label's spell ends there.
-        following = min(fields["sent_ns"] for fields in self.named("frame_sent") if fields["frame_id"] > 1)
+        following = min(item["at_ns"] for item in self.queued if item["frame_id"] > 1)
         self.assertEqual([call["call"] for call in self.calls("SetOverlayRaw", "ShowOverlay")
-                          if event["hide_returned_ns"] < call["start_ns"] < following - MS], [])
+                          if event["hide_returned_ns"] < call["start_ns"] < following], [])
         row, = report["labels"]["rows"]
         self.assertAlmostEqual(row["intervals"][0]["end_ms"],
                                (event["hide_returned_ns"] - report["labels"]["run_start_ns"]) / 1e6, places=2)
