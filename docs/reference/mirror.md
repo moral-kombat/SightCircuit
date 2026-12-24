@@ -268,8 +268,9 @@ They are not headset results.
   (up to 2.6 degrees, up to 8 % too far out or in) and up to 410 ms late. The
   check reads the distance straight ahead to 0.1 degrees in the middle one of
   the nine rooms and to 0.5 in the worst; what grows toward the edges to 1 %
-  and 5 %; how late the boxes are to 10 ms and 28 ms, in the eight rooms where
-  the true delay could be told.
+  and 3 %; how late the boxes are to 12 ms and 18 ms, in the eight rooms where
+  the true delay could be told. In two rooms it called two of the numbers not
+  known; one of these was 5 % off.
 - **How far the room moves** from picture to picture is read to 0.2 %, also in
   quick turns and with our names in the picture. (Read from the pictures as
   wholes, as the first version did, the names spoiled it.)
@@ -277,8 +278,9 @@ They are not headset results.
   side, each in its own processes, with stand-ins for the camera and for
   SteamVR's stream, in three rooms. The app's alignment was wrong by 3.8
   degrees too low, 5 % too far out sideways and 10 % up and down. The check
-  read 3.1 to 3.5 degrees, 3 to 7 % and 7 to 9 %, from 88 to 110 pictures in
-  18 to 20 seconds, and the app kept its pace.
+  read 3.4 to 3.7 degrees, 3 to 6 % and 8 to 12 %, from 110 to 114 pictures in
+  20 seconds each; in the room with only three things it called the first and
+  the last of these not known. The app kept its pace.
 
 ```bash
 .venv-replay/bin/python -m unittest tests.test_box_check tests.test_box_check_command -v
