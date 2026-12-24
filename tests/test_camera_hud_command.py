@@ -1070,10 +1070,12 @@ class ValidateTests(unittest.TestCase):
                          ("completed", "--validate-stdin", "head-fixed-box-panel-v1", 1_048_576, 90, True, True, True))
         self.assertGreaterEqual(panel["frames_emitted"], camera_hud.VALIDATION_FRAMES)
         self.assertEqual(panel["acknowledged_presented"], panel["frames_sent"])
-        # One box in every result the client accepted. (A result accepted as the run ends can be withdrawn
-        # unwritten by the final take-down, so that count is at least, not exactly, the frames written.)
+        # One box in every result the client accepted, and the few pictures between them with which it comes on. (A
+        # picture accepted as the run ends can be withdrawn unwritten by the final take-down, so that count is at
+        # least, not exactly, the frames written.)
         self.assertEqual(panel["boxes_sent"], panel["results_sent"])
-        self.assertGreaterEqual(panel["results_sent"], panel["frames_sent"])
+        self.assertGreater(panel["frames_between"], 0)
+        self.assertGreaterEqual(panel["results_sent"] + panel["frames_between"], panel["frames_sent"])
         self.assertGreater(panel["frames_sent"], 0)
         self.assertEqual(panel["labels"], [{"label": "bottle", "spells": panel["labels"][0]["spells"]}])
         self.assertIs(panel["presence_armed"], True)

@@ -940,8 +940,9 @@ signal are reported there and are not a pass criterion on a loaded runner. The
 panel's pass is judged on its `boxes` block as well: the block must be
 there, with a positive `results_sent` equal to the frames handed to the
 client (`frames.submitted`; the run's last may be withdrawn unwritten, so
-not the frames written), one box for each (`boxes_sent`) and one selected
-for each counted result; otherwise
+not the frames written) less those drawn between two results
+(`frames_between`: its box stands still, but comes on), one box for each
+(`boxes_sent`) and one selected for each counted result; otherwise
 the validation fails with `camera_panel_path_failed`. Before asking the helper to export anything
 it reads the helper's `--describe` record (no connect, no camera) and refuses
 unless it says `backend: fake` with no SDK release. It needs no record and no
