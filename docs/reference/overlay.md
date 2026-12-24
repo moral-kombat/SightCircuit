@@ -159,7 +159,7 @@ deadline passes. It exists for the
 [camera display work order](../live-capture.md#camera-display-work-order-adopted-2026-11-16);
 it is checked against a fake runtime in tests, has shown boxes on the Frame in
 attended sessions since 2026-11-28 ([E108](../evidence/e108.md) to
-[E119](../evidence/e119.md)), nothing of it accepted, and no gate changes.
+[E120](../evidence/e120.md)), nothing of it accepted, and no gate changes.
 
 | Rule | In `--fixed-hud` |
 | --- | --- |

@@ -622,9 +622,9 @@ class GuideAndTemplateTests(unittest.TestCase):
                          (manifest.CAMERA_HELPER, manifest.PRESENCE_WATCHER))  # The pinned files, at their paths.
         text = " ".join(self.GUIDE.read_text().split())
         for sentence in ("This guide is a procedure, not an approval.",
-                         # What has run on the headset, and that none of it is accepted (up to E119).
+                         # What has run on the headset, and that none of it is accepted (up to E120).
                          "**What has run on the Frame.** The first-light shortcut of 2026-11-28, outside the acceptance order",
-                         "the longest 4 min 53 s ([E119](../evidence/e119.md)). None of it is accepted.",
+                         "the longest 4 min 53 s ([E119](../evidence/e119.md), [E120](../evidence/e120.md)). None of it is accepted.",
                          "not a cryptographic one", "No screen showing the Frame's desktop, the replay window or the "
                          "SteamVR mirror may be in the cameras' view", "no software path in this checkout touches it",
                          "white service LED", "its seconds count from then", "G2 recovery ready",

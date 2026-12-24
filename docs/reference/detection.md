@@ -99,7 +99,8 @@ detector-default decision: WP2 remains open, and thresholds/defaults are unchang
 ## Recognizers compared in rooms (cloud, 2026-12-24)
 
 In session 2 ([E119](../evidence/e119.md)) the owner found "a lot of false
-detects". To see how much of that is the recognizer's, four were run in a cloud
+detects"; in session 3, with `yolox-nano` and boxes that wait for a second
+sighting, they clicked "Fewer" ([E120](../evidence/e120.md)). To see how much of that is the recognizer's, four were run in a cloud
 container on public photographs of rooms: the 725 pictures of COCO val2017 that
 show a home by their own labels (one of couch, bed, tv, laptop, microwave, oven,
 refrigerator, sink, toilet, keyboard, mouse, remote or toaster, at least two

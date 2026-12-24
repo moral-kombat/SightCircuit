@@ -35,8 +35,9 @@ ended by Stop, from the headset window, on 2026-12-12 and 2026-12-20
 ([E116](../evidence/e116.md), [E117](../evidence/e117.md)); four runs of
 camera boxes of at most 84 s from the headset window under L-D5 records on
 2026-12-22 ([E118](../evidence/e118.md)); and step `LIVE` from the app's window
-in six runs on 2026-12-24, the longest 4 min 53 s
-([E119](../evidence/e119.md)). None of it is accepted. Everything
+in seven runs on 2026-12-24, the longest 4 min 53 s
+([E119](../evidence/e119.md), [E120](../evidence/e120.md)). None of it is
+accepted. Everything
 else here (the canary, the alignment targets, L-D5's own timeline and
 the strip) has been checked in the cloud only, against the camera
 stand-in, the helper's fake backend, the validation bridge and a fake
@@ -1666,7 +1667,9 @@ frames and a uniform sample of the run beyond
 at the revision merged with #204 and used in six runs, the longest 4 min 53 s
 ([E119](../evidence/e119.md), a device report): both of the wearer's stops
 ended a run, Start again worked, and its readings of the charger and the heat
-were found on that SteamOS (0.5.12). In the cloud: the record's bounds, the
+were found on that SteamOS (0.5.12). Later that day the version merged with
+#209, its boxes gliding, ran there for 100 seconds
+([E120](../evidence/e120.md)). In the cloud: the record's bounds, the
 window's flow with a scripted worker, the step on
 the camera stand-in and the fake OpenVR runtime, 30 minutes of simulated
 frames through the stage's bookkeeping (each result drawn once, not with
