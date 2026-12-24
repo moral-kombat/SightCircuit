@@ -40,7 +40,8 @@ TITLES = (APP_NAME, *TITLE_NOTICES, TITLE_PANEL, TITLE_WATCH, TITLE_BOXES_OFF, T
           TITLE_NOT_STARTED, TITLE_PROBLEM)
 # While the run is on, a page has no heading and one line under the dial: the owner asked for as little as possible then.
 STARTING = "Getting the camera and the display ready"
-# The line on when Stop is urgent stands where it is needed. Nothing the app draws is green (``box_neon``).
+# The line on when Stop is urgent stands where it is needed. Nothing the app draws is green, and a faint box is drawn
+# bluer so that it does not look green over the room either (``box_neon``).
 RUNNING = "Press Stop at once if the room turns green, grey or black, or freezes."
 RUNNING_LEGEND = "BOXES ON"  # In the dial, over the time: what it counts.
 STOPPING = "Taking the boxes down. Please wait"

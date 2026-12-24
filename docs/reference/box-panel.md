@@ -18,7 +18,7 @@ From the detector to the view:
 
 **Where it stands.** The headset has shown the panel in [seventeen
 runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, eleven of them with the camera.
-No final alignment has been chosen, and the gliding boxes have not been seen there yet.
+No final alignment has been chosen, and boxes that glide or are not quite solid have not been seen there yet.
 
 **Nothing on this page approves a run.** Every gate is closed. [Current work](../live-capture.md#current-work-order)
 says what is stopped and what comes next.
@@ -36,6 +36,7 @@ The older [edge strip](hud-runtime.md#row-selection), layout `fixed-edge-hud-v1`
 | An object that gets its box late | In step `LIVE` a box comes up only after [more than one look](#how-the-apps-boxes-move) |
 | A box that ends before its object | It was cut to [the region](#the-mapping), whose edge can lie inside the panel |
 | A magenta line inside a box | In step `LIVE`: the line of a larger box [behind this one](#the-apps-look) |
+| A faint, bluer box | In step `LIVE`: the recognizer is [not so sure of it](#how-solid-a-box-is) |
 | A cut name | It is wider than 190 pixels, or it had to go [inside a narrow box](#where-a-name-plate-goes) |
 | No box | The model did not find the object, or its detection was dropped for [one of seven reasons](#selection). In step `LIVE` it may also have been found [too rarely or too weakly](#how-the-apps-boxes-move) |
 | All boxes vanish | Nothing in the newest camera picture got a box, so the panel goes at once. In step `LIVE` a box stays through [a few misses](#how-the-apps-boxes-move) |
@@ -50,7 +51,7 @@ The older [edge strip](hud-runtime.md#row-selection), layout `fixed-edge-hud-v1`
 | `camera_boxes`, `Alignment`, `parse_alignment`, `panel_point`, `boxes_report` | `sightcircuit/hud/boxes.py` |
 | `draw_boxes`, `layout` | `sightcircuit/hud/box_render.py` |
 | `draw_neon_boxes`, the look of step `LIVE` | `sightcircuit/hud/box_neon.py` |
-| Which boxes of step `LIVE` are up at any moment and where, and the thread that draws them | `sightcircuit/hud/box_glide.py`, `sightcircuit/hud/box_presenter.py` |
+| Which boxes of step `LIVE` are up at any moment, where and how solid, and the thread that draws them | `sightcircuit/hud/box_glide.py`, `sightcircuit/hud/box_presenter.py` |
 | The test picture, `orientation_scene` | `sightcircuit/hud/box_scenes.py` |
 | The bridge's copy of the geometry | `sightcircuit/hud/native.py`, `tools/hud_contract.hpp`, `tools/overlay_frame.hpp` |
 | The check of who may show it, `layout_bound` | `sightcircuit/observed_frames.py`, `sightcircuit/runtime/scope.py` |
@@ -106,7 +107,7 @@ Each is a choice with a reason. None is a measurement.
   degrees), a small letter's body 10 (1.3 degrees). A box's outline is 4 pixels wide, about half a degree.
 - **Five boxes** leave room for the object and a few neighbours.
 - **Every pixel is fully transparent or fully opaque**, so it does not matter whether SteamVR reads transparency as
-  straight or premultiplied.
+  straight or premultiplied. The boxes of step `LIVE` are [the exception](#how-solid-a-box-is).
 - **No library draws a line or a letter**, so the picture does not depend on a library's version.
 - **Each mark carries its own contrast**, for bright and dark rooms: about 12:1 for the bright line on its dark edges,
   about 16:1 for a name on its plate. A test asks for at least 7:1.
@@ -319,11 +320,13 @@ next. Of two gliding boxes of one size, the one that came up first is in front; 
 A box inside another, clear of its line, crosses nothing, and both stay cyan.
 
 **Nothing in this look is green, red or amber.** So a green view can only be the fault at which the wearer stops at
-once. Red stays the colour of Stop, amber that of the warnings.
+once. Red stays the colour of Stop, amber that of the warnings. A faint box is [bluer](#how-solid-a-box-is), so that
+it does not look green either.
 
-The transparency, the smallest box and the order of places for a name are as in the plain look. The letters have other
-sizes, so a name can stand elsewhere. With gliding boxes, the one that came up first chooses its place first. [The
-next section](#how-the-apps-boxes-move) says which boxes are up.
+The smallest box and the order of places for a name are as in the plain look. So is the transparency, unless a box is
+[less than solid](#how-solid-a-box-is). The letters have other sizes, so a name can stand elsewhere. With gliding
+boxes, the one that came up first chooses its place first. [The next section](#how-the-apps-boxes-move) says which
+boxes are up.
 
 **The look is not part of the geometry.** `BOX_PANEL_CONFIG` holds the plain look's colours, so no bridge is rebuilt for
 this one. The checkpoint manifest binds it to a run, because it pins every module. Any other configuration is refused
@@ -419,6 +422,35 @@ Some details:
 - A small thing that moves by itself about three quarters of its own width or more from one result to the next has no
   box while it does.
 
+### How solid a box is
+
+In step `LIVE`, while the boxes glide, the room shows through a box the more, the less sure the recognizer is. **A
+solid box is as sure as this recognizer gets. It is not certain.** This was built after the [owner's words of 24
+December](../poc-scope.md#what-may-be-shown). The headset has not shown it yet.
+
+| Rule | How it works |
+| --- | --- |
+| The score decides, for each recognizer by scores of its own | A box is faint at one score and solid from another, evenly in between: 0.45 and 0.85 for `yolox-nano`, 0.5 and 0.95 for `mobilenet-ssd` (`sure_scores` in `sightcircuit/detection.py`). They were read from [how often boxes of each score were right](detection.md#what-a-score-is-worth) |
+| The name stays more solid than the line | The faintest box's line is 30 % opaque, its name's plate 80 %. So the name can be read before a wall of any colour: contrast 4.5:1 or more, or 3:1 if the headset mixes the light and not the numbers. All of a box's line is equally opaque, its magenta pieces too |
+| Never green | In front of wood, cardboard or cream paint a half-clear cyan line looks pale green, the colour at which the wearer stops. So the fainter a box, the bluer it is: (42, 113, 255) at its faintest, and the window's cyan from about 80 % opaque on |
+| No flicker | The score is evened out: what was before a look counts for a third after 0.4 seconds. A look that calls the thing something else counts as a score of nothing for the name shown. What a look changes is drawn within about a fifth of a second |
+| A box comes on, and fades before it goes | A new box begins at 40 % of its light and has all of it about a fifth of a second later. A box whose thing is missed fades from the second miss on, at 8 results a second. [The rules above](#how-the-apps-boxes-move) say when it goes |
+| All of them solid on request | With `--solid-boxes`, with `--pictures-per-second 0`, and in every other step |
+
+The report has the two scores in `config.box_fade`, or null where every box is solid.
+
+**How green a faint line still looks** was tried on 182 photographs of rooms. Without the blue the faintest line would
+have looked plainly green in 23 places of 100. Now it does in 1 of 200. The worst is a line that is 40 % opaque: 2 of
+100, in front of things of a strong yellow.
+
+It costs next to nothing. On the photographs of the section above about 19 pictures a second are drawn instead of 18,
+at the same 2 ms each.
+
+**Not known: how the headset shows a half-clear pixel.** The panel never had one before. The picture's colours are not
+multiplied by their opacity beforehand, and OpenVR's documentation says that such an overlay is read that way. If the
+headset reads it the other way, a faint box is lighter than it should be. It is still there, and no greener. The first
+run that shows it will tell, and `--solid-boxes` is the way back.
+
 ## The report block
 
 `boxes_report(selection, config)` describes one frame, with exactly the keys of `BOX_REPORT_KEYS`. It holds counts and
@@ -511,9 +543,10 @@ write (medians). The stand-in for SteamVR copies nothing, so this is only the br
 
 ### Which way up, and transparency
 
-**Both are settled on the headset** ([E108](../evidence/e108.md)). The panel is the right way up and not mirrored: row 0
-of the picture is at the top, column 0 at the left. The room is visible where nothing is drawn, so transparency works
-pixel by pixel. The names are readable.
+**Both are settled on the headset** ([E108](../evidence/e108.md)). The panel is the right way up and not mirrored: row
+0 of the picture is at the top, column 0 at the left. The room is visible where nothing is drawn, so transparency
+works pixel by pixel. The names are readable. A pixel that is only half clear has not been seen there ([how solid a
+box is](#how-solid-a-box-is)).
 
 The test picture is `orientation_scene`: five boxes named by where they are drawn, `top left`, `top right`,
 `bottom left`, `bottom right` and `centre`. **The largest box, wider than tall, is the picture's top left.** Any flip or
@@ -644,7 +677,7 @@ These tests run in the cloud and in CI, without a headset:
 | --- | --- |
 | `tests/test_hud_box_panel.py` | The geometry, the font, the drawing and its digests |
 | `tests/test_box_neon.py` | The app's look: its rules, sizes, contrasts, colours and digests |
-| `tests/test_box_glide.py`, `tests/test_box_presenter.py` | How the app's boxes come, move and go, and the thread that draws them |
+| `tests/test_box_glide.py`, `tests/test_box_presenter.py` | How the app's boxes come, move and go, how solid they are, and the thread that draws them |
 | `tests/test_hud_camera_boxes.py` | The alignment, the mapping, the choice of boxes, the report block |
 | `tests/test_box_panel_bridge.py` | The real bridge with the panel on a stand-in for SteamVR, the client, the permission, the test picture. It also runs the strip's whole suite on the panel |
 | `tests/test_camera_hud_stage_panel.py` | The camera stage with the panel |
@@ -657,6 +690,7 @@ millisecond](#one-megabyte-per-update). Still open there:
 - a final alignment, and matching with targets;
 - whether the names in the app's look can be read;
 - [the gliding boxes](#how-the-apps-boxes-move), and up to 30 updates a second;
+- how [a box that is not quite solid](#how-solid-a-box-is) looks, and whether that helps the wearer;
 - whether 0.75 m is comfortable;
 - whether 62 degrees are enough. The wearer missed the bottom line of boxes that reach the panel's lower edge
   ([E118](../evidence/e118.md), [E119](../evidence/e119.md)). Since then the app closes them, but what lies below the

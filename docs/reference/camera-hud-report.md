@@ -12,7 +12,7 @@ the run was refused, and `cleanup.ok`.
 | Block | What to know |
 | --- | --- |
 | Top level | Always false: the four gate claims `production_live_input_enabled`, `production_camera_input_enabled`, `mapping_qualified` and `production_hud_enabled`, and also `images_saved`, `pixels_in_report` and `physical_display_observed` |
-| `config` | The layout, its digest and the run's limits. Null on the panel: `rows`, `directions`, `orientation`. Null on the strip: `max_boxes`, `alignment`, `box_look`, `pictures_per_second` |
+| `config` | The layout, its digest and the run's limits. Null on the panel: `rows`, `directions`, `orientation`. Null on the strip: `max_boxes`, `alignment`, `box_look`, `pictures_per_second`. `box_fade` is null wherever every box is solid |
 | `view` | Region, rotation, and where the region lay in the first frame. `geometry_constant` false: a later frame gave another place |
 | `boxes` | Panel only. `boxes_selected` were drawn, sent or not; [with gliding boxes](#a-run-with-gliding-boxes) they were only followed. `boxes_sent` and `results_sent` were taken by the client |
 | `results` | Results with and without something to show, too old, and after the end. The names say "rows" on the panel too |
@@ -27,9 +27,10 @@ the run was refused, and `cleanup.ok`.
 
 `identities`, `deadlines` and `pipeline` mean what they say.
 
-**Which build wrote a `camera_hud_stage` report:** one without `config.pictures_per_second` comes from a build from
-before #207, and its boxes do not glide. One without `config.box_look` comes from before #204. Such a build draws
-plain boxes, and before #202 also the detector's own names.
+**Which build wrote a `camera_hud_stage` report:** one without `config.box_fade` comes from a build from before #209,
+and its boxes are all solid. One without `config.pictures_per_second` comes from a build from before #207, and its
+boxes do not glide. One without `config.box_look` comes from before #204. Such a build draws plain boxes, and before
+#202 also the detector's own names.
 
 The command adds `command`, `scope_record`, `marks`, `timebase` and `target`:
 
@@ -81,6 +82,7 @@ pictures, and others count results:
 | Field | With gliding boxes |
 | --- | --- |
 | `config.pictures_per_second` | The most that are drawn a second. 0 means that each result is drawn once |
+| `config.box_fade` | `faint_score` and `solid_score`: the two scores between which a box goes [from faint to solid](box-panel.md#how-solid-a-box-is). Null means that every box is solid |
 | `config.threshold`, `boxes.threshold` | The run's threshold, and the lower one from which detections are looked at |
 | `boxes.detections`, `boxes.boxes_selected` | Counted from the lower threshold, with up to 16 things a result. They do not compare with a report from before #207 |
 | `boxes.boxes_sent`, `boxes.results_sent` | Each result's first picture only |

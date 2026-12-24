@@ -42,9 +42,9 @@ Camera boxes have been shown in the headset on three days: first light on 28 Nov
 December 2026 ([E119](../evidence/e119.md)). In session 2 the app, step `LIVE`, made six runs, the longest 4 min 53 s
 ([E119](../evidence/e119.md)). None of it is accepted.
 
-**Never seen on the headset:** [boxes that glide](#what-the-wearer-sees), boxes with all four sides at the panel's
-edge, and a run of 10 minutes or more. A duration on this page was measured on the headset only if an evidence record
-is named beside it.
+**Never seen on the headset:** [boxes that glide or are not quite solid](#what-the-wearer-sees), boxes with all four
+sides at the panel's edge, and a run of 10 minutes or more. A duration on this page was measured on the headset only
+if an evidence record is named beside it.
 
 ## The modes
 
@@ -62,6 +62,8 @@ For a camera run:
   you give another number. The most is 10.
 - `--pictures-per-second` belongs to step `LIVE` on the box panel. It is how many pictures a second are drawn at most
   while the boxes glide: 30, unless you give a number from 0 to 60. With 0 each result is drawn once, as before #207.
+- `--solid-boxes` belongs there too. It draws every box solid, as before #209. Without it a box is [the fainter, the
+  less sure the recognizer is](../reference/box-panel.md#how-solid-a-box-is).
 - `--detector` is `mobilenet-ssd`, or `yolox-nano` if the session's click says so. The lowest score (`--threshold`) is
   0.5.
 - Only the left camera is used, and only the three programs that the manifest lists are started. No option names
@@ -266,9 +268,9 @@ of your run](#set-the-time-limit) into `--max-seconds` and `--seconds`.
    again. Only then is anything else staged. After the first run of session 3 [two more things](#set-the-time-limit)
    have to be in order first.
 
-**For the next run,** give the record, the report and the release file new names. After a clean run of this step
-`--watch-seconds 10` is enough. `LIVE` had its first on 24 December, so this holds from session 3 on ([the
-rule](#the-passthrough-watch)).
+**For the next run,** give the record, the report and the release file new names. `LIVE` had its first clean run on 24
+December, so its watch takes 10 seconds: pass `--watch-seconds 10`, also in the first run of session 3. The 30 in the
+block is for a step that has had none ([the rule](#the-passthrough-watch)).
 
 <a id="the-apps-window"></a>
 
@@ -301,11 +303,15 @@ window reads there.
 - **The boxes are cyan,** with plain names in capitals, such as "TV". Where two overlap, the larger one's line turns
   magenta where it runs through the smaller one. Nothing the app draws is green. The report keeps the detector's names.
 - **Every box has four sides,** also at the panel's edge.
+- **A box is the more solid, the surer the recognizer is** ([how](../reference/box-panel.md#how-solid-a-box-is)). A
+  solid box is as sure as this recognizer gets, not certain: on photographs `yolox-nano` was then right 99 times in
+  100, `mobilenet-ssd` 87 times. Of the boxes under half their strength one in five had a wrong name, with
+  `mobilenet-ssd` one in three. A faint box is also bluer. How the headset shows it is not known.
 - **The boxes glide** from one place to the next ([how](../reference/box-panel.md#how-the-apps-boxes-move)). A box
   comes up when its thing has been found twice in a row, or a few times more when the detector is less sure. A name
   that turns up only once does not show.
 - **A box goes** 0.6 to 0.7 seconds after the last picture in which its thing was found, and at the latest after one
-  second. The first two numbers come from the cloud.
+  second. It fades before it goes. The first two numbers come from the cloud.
 - **A box sits right only while the head is still.** In a fast turn it trails.
 - **A button works only with a click,** never with a key. A new one does nothing for the first 1.2 seconds.
 - During a run the app warns of heat, a missing charger or a battery under 20 %. That stops nothing.
@@ -435,8 +441,7 @@ The alignment has no default. `1,1,0,0,0` changes nothing. An alignment belongs 
 - **You have the readings** of [session rule 6](../live-capture.md#the-running-program-2026-12-22): temperature,
   throttling, battery, charger, and the process numbers and start times of SteamVR's compositor, server and tracking
   service. On the headset the tracking service's main thread is named `XRServiceLoopTh`, so a search for `XRService`
-  alone can miss it. In session 3 also read how much memory the compositor and the server use
-  ([when](#set-the-time-limit)). While the headset is slowing itself down, no run starts.
+  alone can miss it. While the headset is slowing itself down, no run starts.
 - **Paired gamepads and keyboards are off.** The controller points at the window only to answer or to press Stop. A
   click of unknown origin has pressed Stop before ([E115](../evidence/e115.md)). Nothing has been changed since, and
   which inputs can click the window is unknown. Keys cannot.
@@ -549,7 +554,7 @@ example.
 - SteamVR starts the service again by itself after about 15 seconds. The compositor and the server stay the same
   processes.
 - Discard the run in progress. If the kill came during the watch after a run, discard that run. Either way its record
-  is spent. Unless the click's text already allows making that run again, ask the owner in the same dialog.
+  is spent. Unless the session's click already allows making that run again, ask the owner in the same dialog.
 - It has happened four times around our sessions, never during a run ([E116](../evidence/e116.md),
   [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in session 2. The cause is unknown.
 
@@ -679,8 +684,9 @@ session must say whether you ask once or for each run.
 - **Record a Yes as `true`.** The fifth is the other way round: a No is `true`.
 - **What the run shows does not count:** the boxes with their green outlines, or the picture of horses. If an answer is
   about those, say so and ask again in the same words.
-- **If the report says `neon` in `config.box_look`,** ask the third without its brackets. Nothing the app draws is green,
-  so any green over the room counts.
+- **If the report says `neon` in `config.box_look`,** ask the third without its brackets. Nothing the app draws is
+  green, so any green over the room counts. One thing to tell apart: the thin line of a faint box can look greenish in
+  front of something of a strong yellow. That is the box and not the room, so ask which of the two it was.
 - **Ask the fourth only after a run that used the camera.** Its answer is recorded, not acted on.
 - **A No to the first or a Yes to the third** is a change of the view:
   [see what to do](#when-something-goes-wrong).

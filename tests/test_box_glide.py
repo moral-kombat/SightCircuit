@@ -1,4 +1,5 @@
-"""How the app's boxes come, go and move between results (work-order item L36): the rules, on scripted sightings.
+"""How the app's boxes come, go and move between results, and how solid they are (work-order items L36 and L39): the
+rules, on scripted sightings.
 
 Times are written here and nothing sleeps. Cloud checks only: how it looks in the headset is the wearer's to say.
 """
@@ -27,8 +28,8 @@ def moved(rect, right, down=0):
 class Run:
     """A ``Glide`` told one result after another, an eighth of a second apart unless said otherwise."""
 
-    def __init__(self, threshold=0.5):
-        self.glide, self.taken = Glide(CONFIG, threshold), START - EIGHTH
+    def __init__(self, threshold=0.5, fade=None):
+        self.glide, self.taken = Glide(CONFIG, threshold, fade), START - EIGHTH
 
     def see(self, *boxes, shift=None, after=EIGHTH):
         """One result: ``(name, score, rectangle)`` each; returns the names shown once it has been told."""
@@ -50,6 +51,10 @@ class Run:
 
     def names(self, after=0):
         return [box.label for box in self.glide.standing(self.told + after).boxes]
+
+    def light(self, after=0):
+        """The first box's light so long after the last result was told: how solid it is, and how much of it is there."""
+        return self.glide.standing(self.told + after).lights[0]
 
 
 class ComingAndGoingTests(unittest.TestCase):
@@ -250,6 +255,120 @@ class ComingAndGoingTests(unittest.TestCase):
         run.glide.clear()
         self.assertEqual((run.glide.standing(run.told).boxes, run.glide.things), ((), []))
         self.assertEqual(run.see(("tv", 0.9, TV), shift=(300, 0)), ())  # Its earlier sightings count no more.
+
+
+class LightTests(unittest.TestCase):
+    """How solid a box is (work-order item L39), with the scores of ``FADE`` for the faintest and the solid one."""
+    FADE, SETTLED = (0.45, 0.85), 124 * MS
+
+    def settled(self, *looks, fade=FADE):
+        """The light after these scores of a cup, a look each, just before the next result would come."""
+        run = Run(fade=fade)
+        for score in looks:
+            run.see(("cup", score, CUP))
+        return run.light(self.SETTLED)
+
+    def test_a_box_is_as_solid_as_its_score_is_high_and_solid_before_the_score_is_one(self):
+        for score, solid in ((0.55, 0.25), (0.65, 0.5), (0.75, 0.75), (0.85, 1.0), (0.95, 1.0), (1.0, 1.0)):
+            is_solid, there = self.settled(*[score] * 30)
+            self.assertAlmostEqual(is_solid, solid, places=6, msg=score)
+            self.assertAlmostEqual(there, 1.0, delta=1e-6)
+        # A box that is kept by weaker sightings than bring one up is as faint as one gets, and still there.
+        self.assertAlmostEqual(self.settled(*[0.9] * 5, *[0.44] * 60)[0], 0.0, places=6)
+
+    def test_without_these_scores_every_box_is_solid_whatever_happens(self):
+        run = Run()
+        for score in (0.9, 0.9, 0.5, 0.35, 0.95):
+            run.see(("cup", score, CUP))
+            for after in (0, 50 * MS, 300 * MS):
+                self.assertEqual(self.lights_of(run, after), {(1.0, 1.0)} if run.names() else set())
+        run.see()
+        self.assertEqual(run.light(), (1.0, 1.0))
+
+    @staticmethod
+    def lights_of(run, after):
+        return set(run.glide.standing(run.told + after).lights)
+
+    def test_a_score_that_shakes_makes_no_flicker(self):
+        rng, run, drawn = random.Random(5), Run(fade=self.FADE), []
+        for look in range(200):
+            run.see(("cup", 0.7 + rng.uniform(-0.12, 0.12), CUP))
+            if look > 20:
+                drawn += [run.light(after * MS)[0] for after in range(0, 125, 25)]
+        self.assertLess(max(drawn) - min(drawn), 0.45)  # The score itself goes over 0.6 of the range,
+        self.assertLess(max(abs(b - a) for a, b in zip(drawn, drawn[1:])), 0.05)  # and no step of it is to be seen.
+        self.assertAlmostEqual(sum(drawn) / len(drawn), (0.7 - 0.45) / 0.4, delta=0.03)
+
+    def test_a_new_box_comes_on_and_one_that_is_lost_fades_before_it_goes_but_not_for_one_missed_look(self):
+        run = Run(fade=self.FADE)
+        run.know(("cup", 0.9, CUP))
+        self.assertEqual(run.light(), (1.0, box_glide.COMES_ON))
+        self.assertGreater(run.light(200 * MS)[1], 0.9)
+        run.see(("cup", 0.9, CUP))
+        run.see()
+        self.assertGreater(run.light(self.SETTLED)[1], 0.95)
+        there = []
+        while run.see() and run.names():
+            there.append(run.light(self.SETTLED)[1])
+        self.assertEqual(len(there), 2)
+        self.assertTrue(0.85 > there[0] > there[1] + 0.2 > 0.4, there)
+        # Found again it comes back.
+        run.see(("cup", 0.9, CUP))
+        run.see(("cup", 0.9, CUP))
+        self.assertGreater(run.light(300 * MS)[1], 0.95)
+
+    def test_a_box_that_waited_for_its_place_comes_on_like_any_other(self):
+        six = [(f"thing{index}", 0.95, moved((10, 300, 90, 480), 100 * index)) for index in range(5)] + [("cup", 0.95, CUP)]
+        run = Run(fade=self.FADE)
+        for _ in range(10):  # All six are known, and there are five boxes.
+            run.see(*six)
+        self.assertNotIn("cup", run.names())
+        while "cup" not in run.names():
+            run.see(*six[1:])
+        shown = run.glide.standing(run.told)
+        lights = dict(zip((box.label for box in shown.boxes), shown.lights))
+        self.assertAlmostEqual(lights.pop("cup")[1], box_glide.COMES_ON)
+        self.assertGreater(min(there for _solid, there in lights.values()), 0.999)  # The others stay as they were.
+        self.assertGreater(min(there for _solid, there in run.glide.standing(run.told + 300 * MS).lights), 0.95)
+
+    def test_what_is_shown_can_always_be_seen(self):
+        rng = random.Random(8)
+        for trial in range(30):
+            run = Run(fade=self.FADE)
+            for _ in range(60):
+                boxes = [(name, rng.uniform(0.3, 1), moved(rect, rng.randrange(20))) for name, rect in (("cup", CUP), ("tv", TV))
+                         if rng.random() < 0.6]
+                run.see(*boxes, after=rng.choice((50, 125, 200, 400)) * MS)
+                for after in (0, 40 * MS, 500 * MS):
+                    for solid, there in self.lights_of(run, after):
+                        self.assertTrue(0 <= solid <= 1 and box_glide.GOES_AT <= there <= 1, (trial, solid, there))
+
+    def test_a_look_that_calls_it_something_else_speaks_against_the_name(self):
+        run = Run(fade=self.FADE)
+        run.know(("cup", 0.9, CUP))
+        for _ in range(20):
+            run.see(("cup", 0.9, CUP))
+            run.see(("cup", 0.9, CUP))
+            run.see(("bowl", 0.9, CUP))
+        self.assertEqual(run.names(), ["cup"])
+        self.assertLess(run.light(self.SETTLED)[0], 0.6)
+        self.assertEqual(self.settled(*[0.9] * 60)[0], 1.0)
+
+    def test_a_picture_is_drawn_again_when_the_light_has_changed_enough_to_see(self):
+        run = Run(fade=self.FADE)
+        run.know(("cup", 0.9, CUP))
+        self.assertIsNotNone(run.glide.picture(run.told))
+        self.assertIsNone(run.glide.picture(run.told + 1 * MS))
+        drawn = [run.glide.picture(run.told + after * MS) is not None for after in range(33, 1000, 33)]
+        self.assertTrue(all(drawn[:5]), drawn)  # It comes on,
+        self.assertFalse(any(drawn[12:]), drawn)  # and then nothing changes any more.
+
+    def test_only_two_scores_in_order_are_taken(self):
+        for fade in ((0.45, 0.85), [0, 1], (0.5, 0.95)):
+            self.assertTrue(box_glide.fade_valid(fade), fade)
+        for fade in (None, 0.5, (0.5,), (0.5, 0.5), (0.9, 0.5), (-0.1, 0.5), (0.5, 1.1), (0.1, 0.5, 0.9), (True, 0.5),
+                     ("0.4", "0.9"), (float("nan"), 0.5), (0.5, float("nan"))):
+            self.assertFalse(box_glide.fade_valid(fade), fade)
 
 
 class MovingTests(unittest.TestCase):

@@ -167,6 +167,7 @@ rules. To the client, the bridge and the report, each such picture is a frame li
 | `frame_id` | The camera frame's sequence number × 64, plus the picture's number: 0 for the result's own, then 1, 2 and so on for those drawn before the next result. `identities.frame_identity` says `camera_frame_sequence_x64_plus_picture` |
 | Deadline | The camera frame's, for every picture made from it, or earlier: no box is up for longer than a second after its own thing was last seen. A picture whose deadline has passed is not sent |
 | Which detections are looked at | Those from 0.2 under the threshold, but not under 0.05 unless the threshold is lower. Up to 16 things a result are followed, and five are drawn |
+| How solid a box is | `box_fade` holds two scores: a box is faint at the first and solid from the second ([rules](box-panel.md#how-solid-a-box-is)). Null means that every box is solid, as with `--solid-boxes`. Without gliding boxes it has to be null (`camera_hud_box_fade_invalid`) |
 | A result with nothing to show | Does not take the panel down by itself. What is up stays as long as its rules keep it. When nothing is left, the panel is taken down once |
 | Order | One thread sends everything. A picture made for one result is dropped if the next result, a clearing or the end came before it was sent. A clearing (standby, a stall, the end) forgets every thing and takes the panel down |
 | A failure while drawing | Ends the run by its name, as one on the pipeline's thread does |

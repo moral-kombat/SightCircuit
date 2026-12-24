@@ -25,7 +25,7 @@
     {
       "capability": "Camera label display (`camera_hud`)",
       "state": "Shown on Frame on three days, in runs of up to 4 min 53 s, none of them an acceptance run; its rows G8, G9 and G10 are open",
-      "evidence": "2026-11-28: the box overlapped the bottle but sat too high, and SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). 2026-12-22: right on a bottle straight ahead, too near the centre toward the edges ([E118](evidence/e118.md)). 2026-12-24, the app: no crash, but jittery boxes, often without a bottom line, and many false names ([E119](evidence/e119.md)). The changes made since have been tested in the cloud only. [All displayed runs](evidence/capability-notes.md#displayed-runs-so-far)."
+      "evidence": "2026-11-28: the box overlapped the bottle but sat too high, and SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). 2026-12-22: the box on a bottle straight ahead was right, and boxes toward the edges sat too near the centre ([E118](evidence/e118.md)). 2026-12-24: the app ran six times without a crash. The wearer found the boxes jittery, often without a bottom line, and with many false names ([E119](evidence/e119.md)). The changes made since have been tested in the cloud only. [All displayed runs](evidence/capability-notes.md#displayed-runs-so-far)."
     },
     {
       "capability": "Linux development setup and smoke check",

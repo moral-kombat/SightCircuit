@@ -270,6 +270,11 @@ in), and were up to 410 ms late:
 | What grows toward the edges | To 1 % | To 5 % |
 | How late the boxes are, in the eight rooms where the true delay could be told | To 10 ms | To 18 ms |
 
+**With boxes of every strength** ([how solid a box is](box-panel.md#how-solid-a-box-is)), in the same
+nine rooms, a quarter fewer boxes are found, nearly all of them faint ones. In the middle room and in
+the worst, the check reads straight ahead to 0.1 and 0.7 degrees, what grows toward the edges to 1 % and
+6 %, and the delay to 11 ms and 44 ms. In two rooms one number was not known.
+
 **Beside the real app,** with stand-ins for the camera and for SteamVR's stream, in three rooms. The
 app's alignment was wrong by 3.8 degrees too low, 5 % too far out sideways and 10 % up and down. The
 check read 3.3 to 3.7 degrees, 3 to 8 % and 8 to 10 %, from 104 to 114 pictures in 20 seconds each. In

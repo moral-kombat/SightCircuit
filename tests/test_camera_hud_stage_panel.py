@@ -90,7 +90,7 @@ class BoxPanelStageTests(PanelCase, strip.CameraHudStageTests):
             "alignment": {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0},
             "max_fps": 10.0, "max_frames": 0, "seconds": None, "max_display_age_ms": report["config"]["max_display_age_ms"],
             "keepalive_seconds": report["config"]["keepalive_seconds"], "update_bytes": 1_048_576,
-            "pictures_per_second": 0})
+            "pictures_per_second": 0, "box_fade": None})
         self.assertEqual(report["view"], {
             "region": {"x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0}, "rotation": 0, "whole_frame": True, "prepared": True,
             "box_coordinate_space": FRAME_PIXELS, "source_space_px": [64, 48], "crop_native_xyxy": [0, 0, 64, 48],
@@ -237,9 +237,9 @@ class GlidingCase(PanelCase):
 
     def sent(self):
         """The identities of the pictures that went to the bridge: all that were handed over, but for the few that on a
-        busy machine still waited to be written when the next came and took their place."""
+        busy machine still waited to be written when the next came and took their place, or when the panel went."""
         lost = self.named("frame_not_sent")
-        self.assertLessEqual({fields["reason"] for fields in lost}, {"replaced_before_send"})
+        self.assertLessEqual({fields["reason"] for fields in lost}, {"replaced_before_send", "taken_down_before_send"})
         self.assertLess(len(lost), 5)
         return [item["frame_id"] for item in self.queued if item["frame_id"] not in {fields["frame_id"] for fields in lost}]
 
@@ -290,8 +290,11 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
             self.assertEqual(report["timings"][name]["count"], sum(frame_id % 64 == 0 for frame_id in sent), name)
         self.assertEqual(report["timings"]["capture_to_display_age_ms"]["frames_without_acknowledgement"], 0)
         self.assertEqual(report["timings"]["processing_ms"]["to"], "boxes_selected")
-        self.assertEqual({name: report["steps_ms"][name]["count"] for name in ("select", "draw", "pack")},
-                         {"select": 8, "draw": 7 + between, "pack": 7 + between})
+        steps = {name: report["steps_ms"][name]["count"] for name in ("select", "draw", "pack")}
+        self.assertEqual((steps["select"], steps["pack"]), (8, 7 + between))
+        # On a busy machine the next result can come while a picture is still being drawn, one for each result at most:
+        # that picture is not sent (``BoxPresenter``; its own tests hold it to that).
+        self.assertTrue(0 <= steps["draw"] - steps["pack"] <= 8, steps)
         self.assertEqual((report["config"]["pictures_per_second"], report["config"]["threshold"], report["boxes"]["threshold"]),
                          (30, 0.5, 0.3))
         self.assertEqual((report["identities"]["frame_identity"], report["identities"]["first_frame_id"]),
@@ -305,15 +308,24 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         from sightcircuit.hud import box_neon
         from sightcircuit.hud.camera_stage import CameraHudStage, plain_names
         self.still.stop()
-        send, made = CameraHudStage._send_glided, []
+        send = CameraHudStage._send_glided
 
         def noted(stage, image, shown, result, first):
             again = box_neon.neon_layout(plain_names(shown.boxes), PANEL, [thing.stood for thing in shown.things])
-            made.append((image.tobytes(), box_neon.painted(again, PANEL).tobytes()))
+            made.append((image.tobytes(), box_neon.painted(again, PANEL, shown.lights).tobytes()))
+            lights.update(shown.lights)
             return send(stage, image, shown, result, first)
-        with mock.patch.object(CameraHudStage, "_send_glided", noted):
-            report = self.stage(Moving()).run()
-        self.assertEqual(report["status"], "completed")
+        for fade in (None, (0.45, 0.99)):
+            with self.subTest(fade=fade):
+                made, lights = [], set()
+                with mock.patch.object(CameraHudStage, "_send_glided", noted):
+                    report = self.stage(Moving(), box_fade=fade).run()
+                self.assertEqual((report["status"], report["config"]["box_fade"]),
+                                 ("completed", fade and {"faint_score": 0.45, "solid_score": 0.99}))
+                self.assertEqual({solid for solid, _there in lights} == {1.0}, fade is None)
+                self.check_made(made)
+
+    def check_made(self, made):
         self.assertGreater(len(made), 8)
         self.assertTrue(all(drawn == boxes_alone for drawn, boxes_alone in made))
         self.assertEqual([item["rgba"] for item in self.queued], [drawn for drawn, _ in made])
@@ -348,7 +360,7 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         with mock.patch.object(stage, "_send", side_effect=lambda frame_id, *_rest: sent.append(divmod(frame_id, 64)) or True):
             # The second result's own picture showed nothing and was not sent, nor was the fourth's.
             for sequence, first in ((1, True), (1, False), (1, False), (2, False), (2, False), (3, True), (4, False)):
-                stage._send_glided(None, Shown((), (), now), (sequence, now, now + 10**9), first)
+                stage._send_glided(None, Shown((), (), now, ()), (sequence, now, now + 10**9), first)
         self.assertEqual(sent, [(1, 0), (1, 1), (1, 2), (2, 1), (2, 2), (3, 0), (4, 1)])
 
     def test_weaker_sightings_are_looked_at_but_never_everything_a_detector_has(self):
@@ -471,6 +483,13 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         with self.assertRaisesRegex(ValueError, "camera_hud_pictures_per_second_invalid"):
             self.stage(box_look="plain")
         self.assertEqual([self.stage(pictures_per_second=number).pictures_per_second for number in (0, 1, 60)], [0, 1, 60])
+
+    def test_only_a_gliding_box_goes_from_faint_to_solid_and_between_two_scores(self):
+        for fade, options in (((0.9, 0.5), {}), ((0.5,), {}), (True, {}), ((0.45, 0.85), {"pictures_per_second": 0}),
+                              ((0.45, 0.85), {"box_look": "plain", "pictures_per_second": 0})):
+            with self.subTest(fade=fade, options=options), self.assertRaisesRegex(ValueError, "camera_hud_box_fade_invalid"):
+                self.stage(box_fade=fade, **options)
+        self.assertEqual([self.stage(box_fade=fade).box_fade for fade in (None, (0.45, 0.85), [0, 1])], [None, (0.45, 0.85), (0, 1)])
 
 
 @unittest.skipUnless(strip.RUNNABLE and strip.fake_vrclient.available(), "Needs the bridge, its SDK checkout and g++")

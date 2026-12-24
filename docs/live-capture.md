@@ -47,9 +47,9 @@ run of 10 minutes or more, "the program is running".
 
 ### What comes next
 
-**Session 3** (item RP5) runs the app again. Its boxes have been changed after what the wearer
-said (item L36). The changes are merged and tested in the cloud, and none of them has run on the
-headset:
+**Session 3** (item RP5) runs the app again. Its boxes have been changed after what the owner said
+(items L36 and L39). The changes are merged and tested in the cloud, and none of them has run on
+the headset:
 
 - **Boxes glide** from one place to the next, and move with the camera's picture while the head
   turns.
@@ -57,10 +57,15 @@ headset:
   twice in a row, or a few times more when the detector is less sure. It stays through about half
   a second of misses.
 - **Every box has all four sides,** also at the panel's edge.
+- **A box is the more solid, the surer the recognizer is.** A solid box is as sure as this
+  recognizer gets, which is not certain. How the headset shows a box that lets the room through is
+  not known. `--solid-boxes` draws them all solid again.
 - **The app looks at the camera 8 times a second,** as the wearer preferred in session 2. It now
   looks at each of these pictures as soon as it arrives. Before, they had to wait.
 
-[How the boxes move](reference/box-panel.md#how-the-apps-boxes-move) has the details.
+The box panel page has the details: [how the boxes
+move](reference/box-panel.md#how-the-apps-boxes-move) and [how solid a box
+is](reference/box-panel.md#how-solid-a-box-is).
 
 **The recognizer** (item L37) is the owner's choice for this session. `mobilenet-ssd` has been
 used so far. `yolox-nano` knows more kinds of things. On public photographs of rooms, 8 in 100 of
@@ -75,8 +80,8 @@ Before the session:
 1. The coordinator writes one page for the session and rehearses its commands in the cloud. The
    Frame manager works from that page. It also says where the second checkout lies.
 2. On the owner's word, the Frame manager brings the second checkout, the one session 2 used, to
-   the revision merged with #207 (commit `93e0580`). No program is built again, because only
-   Python files have changed.
+   the main branch as it is then. No program is built again, because only Python files have
+   changed.
 3. The Frame manager writes and verifies a new checkpoint manifest there, and validates.
 4. The first checkout, with the build made from commit `779f0e7`, stays untouched. It is the way
    back.
@@ -90,11 +95,12 @@ Before the session:
 
 The runs, once the owner has clicked:
 
-1. **One run of 100 seconds,** to look at the boxes. It is also the first look at how SteamVR
-   takes three to four times as many panel updates as before ([risks](#risks)). The Frame manager
-   reads the same memory again before and after it, and the wearer says whether the boxes still
-   moved at its end. A longer run follows only if both are in order. Nothing says how much the
-   memory may grow: when in doubt, the Frame manager stages nothing more and asks the coordinator.
+1. **One run of 100 seconds,** to look at the boxes. The wearer says whether faint boxes look
+   faint, and whether that helps. The run is also the first look at how SteamVR takes three to
+   four times as many panel updates as before ([risks](#risks)). The Frame manager reads the same
+   memory again before and after it, and the wearer says whether the boxes still moved at its end.
+   A longer run follows only if both are in order. Nothing says how much the memory may grow: when
+   in doubt, the Frame manager stages nothing more and asks the coordinator.
 2. **Free use,** in runs of up to 30 minutes. The wearer ends each of them.
 
 No camera check comes before them, unless the platform has changed since session 2.
@@ -112,8 +118,8 @@ often than not, and the wearer's Stop has ended a run of 10 minutes or more with
 things. It is a second program beside the app, and it reads the SteamVR mirror, SteamVR's own
 picture of the wearer's view, for up to a minute. It saves no picture. It has been tested in the
 cloud only. The owner's click has to name it, because that picture shows their room
-([guide](guides/box-check.md)). To use it in session 3, the second checkout would have to be at
-the revision merged with #208 or a later one; #207 does not have it.
+([guide](guides/box-check.md)). So the click for session 3 also says whether it runs beside the
+long run.
 
 **The app** has plain pages, one large Stop and plain names on the boxes. The
 [guide](guides/camera-hud.md#the-apps-window) describes its pages.
@@ -220,10 +226,11 @@ the Frame manager presses Ctrl-C. The guide has the
 
 | Item | What is open | Who | Waits for |
 | --- | --- | --- | --- |
-| Set-up for session 3 (RP5) | The second checkout at the revision merged with #207, a new manifest, the validation | Frame manager | The coordinator's page, and the owner's word for the pull |
+| Set-up for session 3 (RP5) | The second checkout at the main branch as it is then, a new manifest, the validation | Frame manager | The coordinator's page, and the owner's word for the pull |
 | Session 3 (RP5) | The runs above | Owner, Frame manager | The set-up and the owner's click |
 | The app's recognizer (L37) | Whether `yolox-nano` names things right more often on the headset. It becomes the default of step `LIVE` only on the owner's word, with an entry on the scope page | Owner | Session 3, if the owner chooses it there |
-| Box check (L38) | One check of 30 to 60 seconds during a run of the app. An alignment it names is tried only in a later run, and the wearer says whether it is better | Owner, Frame manager | The owner's click for this check, and a checkout at #208 or later |
+| Box check (L38) | One check of 30 to 60 seconds during a run of the app. An alignment it names is tried only in a later run, and the wearer says whether it is better | Owner, Frame manager | The owner's click for session 3, if it names this check |
+| How solid a box is (L39) | Whether faint boxes look faint in the headset, and whether that helps | Owner | Session 3 |
 | Kills of the tracking service (L31) | Why it happens; whether it is a pattern that the last two came about 80 seconds after a run of ours had ended; whether our own code should watch for it. Session 2 had none | Coordinator | Nothing. Rule 4 covers it meanwhile |
 | Acceptance rows G8, G9, G10 | The acceptance runs of [stable version 1](#stable-version-1) | Owner, Frame manager | The owner taking the acceptance up again |
 | Opening the gates (L13) | A reviewed change of the gate table; not prepared | Coder session, owner | G7 to G10 accepted, then the owner |
@@ -244,8 +251,8 @@ the Frame manager presses Ctrl-C. The guide has the
 - The session click: which runs it names, how many runs the window may start, and whether the sampler
   takes readings during the long runs.
 - In that click, the recognizer: `mobilenet-ssd`, used so far, or `yolox-nano`.
-- Whether the box check may look at the wearer's view. A click for the app's run alone does not
-  cover it.
+- In that click too, whether the box check may look at the wearer's view during the long run. A
+  click for the app's run alone does not cover it.
 - The final alignment, from what the wearer sees.
 
 **Whenever the owner wants**
@@ -581,8 +588,10 @@ It never holds a pixel, a still, a preview or a calibration value. The
   so a run of 30 minutes could reach more than 50,000. How SteamVR takes that is not known, so
   session 3 starts with a short run. `--pictures-per-second` lowers the number without a new
   build. An update that SteamVR refuses, or that hangs, ends the run by name.
-- **A worn headset kept very still** might look to SteamVR like one that is off, which would end the
-  run ([E101](evidence/e101.md)). It has not happened in a displayed run so far.
+- **Half-clear boxes are untried.** Until #209 every pixel of a box was solid. If the headset
+  shows a faint box wrongly, `--solid-boxes` is the way back, without a new build.
+- **A worn headset kept very still** might look to SteamVR like one that is off, which would end
+  the run ([E101](evidence/e101.md)). It has not happened in a displayed run so far.
 - **A camera run was once ended by a click on Stop** that the wearer says they did not make, on 7
   December ([E115](evidence/e115.md)). Which inputs can click the window is unknown. It has not
   happened again.

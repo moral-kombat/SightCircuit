@@ -72,7 +72,7 @@ The library's top level:
 | `camera.py` | Picks the names for the edge strip |
 | `boxes.py`, `box_render.py`, `box_font.py`, `box_scenes.py` | The [box panel](box-panel.md): picks the boxes, draws them, and holds its test scenes |
 | `box_neon.py` | Draws the boxes of step `LIVE` in [the app's look](box-panel.md#the-apps-look) |
-| `box_glide.py`, `box_presenter.py` | [How the app's boxes move](box-panel.md#how-the-apps-boxes-move): the rules, and the thread that draws them |
+| `box_glide.py`, `box_presenter.py` | [How the app's boxes move](box-panel.md#how-the-apps-boxes-move) and [how solid they are](box-panel.md#how-solid-a-box-is): the rules, and the thread that draws them |
 | `box_check.py` | Measures in the SteamVR mirror [how well the app's boxes sit](mirror.md#checking-the-apps-boxes) |
 | `alignment_solver.py` | Works out the wearer's alignment from two reports |
 | `synthetic_rows.py`, `synthetic_boxes.py`, `synthetic_targets.py`, `synthetic_picture.py` | The displayed runs of `camera_hud` that open no camera |

@@ -31,7 +31,7 @@ It does not say whether the names are right.
 ## Before you start
 
 1. **The owner has clicked** for a check that reads the mirror.
-2. **The checkout has the command.** It came with #208, so the revision merged with #207 does not have it.
+2. **The checkout has the command.** It came with #208.
 3. **The app is running in step `LIVE`, and its boxes are up.** The check looks for that step's cyan lines;
    the other steps draw green ones. It starts neither the app nor SteamVR.
 4. **There are things to look at:** at least three different ones that get a box and stay where they are.
@@ -116,6 +116,10 @@ whether it can be relied on. Act only on a number that is known and at least twi
   one is not counted; its thing then shows as a thing without a box (`clear_things` against
   `clear_things_with_a_box`). And the panel's lower edge, where the wearer missed the bottom line in session
   2, is outside the picture. The check cannot say whether that line is there now.
+- **It finds the solid boxes, and few of the faint ones.** The app draws a box [the fainter, the less sure
+  it is](../reference/box-panel.md#how-solid-a-box-is). One whose line is less than about three quarters
+  opaque is seldom found, and counts as no box. The others are enough: in made-up rooms the numbers were
+  nearly as good. For the most exact ones, run the app with `--solid-boxes`.
 - **Whether the mirror is smoothed is not known.** If it is, the numbers for a turning head are the
   mirror's, not the wearer's.
 - **One comparison is uncertain by half a degree or more,** because the recognizer's own boxes shake. One

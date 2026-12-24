@@ -231,6 +231,18 @@ work](live-capture.md#the-running-program-2026-12-22) says whose each rule is.
   - The boxes' movement is worked out from the detector's boxes and the camera's picture. The
     direction of the head is not read. Boxes that stay on their things through a head turn are the
     next phase, and need the owner's own word.
+- **How solid a box is** (24 December). The owner asked that a box's opacity show "the strength of
+  the match", without full opacity meaning certain. Shown a picture and a short film of it, they
+  typed "Yes". This sets the direction for work in the cloud and approves nothing on the headset.
+  In step `LIVE` a box is now [the more solid, the higher the recognizer's
+  score](reference/box-panel.md#how-solid-a-box-is). These choices in it are the coordinator's:
+  - A solid box is as sure as its recognizer gets. Each recognizer has two scores of its own for
+    this, read from how often its boxes were right on photographs.
+  - The name stays more solid than the line, so that it can be read.
+  - A faint box is bluer, so that it does not look green in front of wood or cream paint.
+  - The score is evened out, so that nothing flickers.
+  - `--solid-boxes` brings the solid boxes back without another build, because nobody knows yet
+    how the headset shows a half-clear pixel.
 
 ### Camera and region
 

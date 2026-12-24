@@ -68,6 +68,8 @@ A synthetic mode checks only the bridge, and for the picture also the picture.
 - `--pictures-per-second` is 0 to 60, by default 30: the most pictures drawn a second while [the boxes
   glide](box-panel.md#how-the-apps-boxes-move). Elsewhere it is refused (`--pictures-per-second belongs to --step LIVE
   on the box panel`).
+- `--solid-boxes` draws every box solid. Without it a gliding box is [the fainter, the less sure the recognizer
+  is](box-panel.md#how-solid-a-box-is). It is refused in the same places.
 - **The run asks its record for** the step, layout, region, rotation, alignment and presence watch. No option names a
   presence watcher or turns it off.
 - The client ends its own output after `--seconds`; in the synthetic modes, after `--seconds` plus 10 s.
@@ -137,6 +139,8 @@ The report is `camera_hud_validation`, schema 10. It has 14 parts, listed in `VA
 for its failure. When you change it:
 
 - `camera_end` is judged by how the run ended, not by the frames shown.
+- `camera_panel` counts one box for each result sent. The pictures drawn between two results are counted apart, in
+  `frames_between`: its box stands still but comes on.
 - Times of hides and expiries are reported and never judged, because a CI machine can be slow.
 - A device run cannot use the validation's own frame limit (`camera_hud_pipeline_frames_validation_only`).
 
@@ -306,8 +310,9 @@ The app is a view of the same window (`create_window(view=...)`). Start, Stop, t
 - **Its words are in `hud/app_words.py`.** `PROBLEMS` turns a refusal's name into what happened and what to do. A new
   refusal name needs a line there, or a prefix that covers it.
 - **Its look is in `hud/app_look.py`.** Red is for Stop alone. `tests/test_app_look.py` checks the contrasts. The
-  boxes of `LIVE` are drawn [in the same look](box-panel.md#the-apps-look) and [glide](box-panel.md#how-the-apps-boxes-move),
-  at a terminal too. `look_of` and `pictures_of` in the command decide this.
+  boxes of `LIVE` are drawn [in the same look](box-panel.md#the-apps-look) and
+  [glide](box-panel.md#how-the-apps-boxes-move), at a terminal too. `look_of`, `pictures_of` and `fade_of` in the
+  command decide this.
 - **Further runs** take their records from `--next-record PATH`, up to nine times. Each is spent at its own Start. The
   second run's report has `-2` in its name, the third `-3`. The exit code is the highest of all runs.
 - **"Start again" is held back by name:** `no_further_approval`, `report_place_taken`, `next_run_not_prepared`,

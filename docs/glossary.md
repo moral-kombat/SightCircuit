@@ -23,7 +23,7 @@ This page explains. It sets no rule and gives no permission.
 | G1 to G10 | An acceptance row: a numbered criterion | [Below](#acceptance-rows-g1-to-g10) |
 | L-D1 to L-D5, B4, `LIVE` | A step with the headset | [Below](#steps-on-the-headset) |
 | RP1, RP2, RP4, RP5 | A stage of the running program | [Below](#stages-of-the-running-program) |
-| L1 to L38 | A work item of the live display | [Below](#work-items-of-the-live-display) |
+| L1 to L39 | A work item of the live display | [Below](#work-items-of-the-live-display) |
 | SV1 to SV9 | The criteria of stable version 1, which is suspended | [Snapshot](history/live-capture-2026-12-24.md#stable-version-1) |
 | WP1 to WP12 | A work package of the first plan | [Scope](poc-scope.md#work-packages) |
 | D1 to D8 | An architecture decision of 7 November 2026 | [Scope](poc-scope.md#architecture-decisions-2026-11-07) |
@@ -82,8 +82,9 @@ There is no RP3.
 
 ### Work items of the live display
 
-Open are L13, L19, L31, L37, L38 and small leftovers of L12 and L28. L36 is built and has not run on the
-headset. The others are finished. [Open items](live-capture.md#open-items) says what waits for what.
+Open are L13, L19, L31, L37, L38, L39 and small leftovers of L12 and L28. L36 and L39 are built and have
+not run on the headset. The others are finished. [Open items](live-capture.md#open-items) says what
+waits for what.
 
 | Item | What it is |
 | --- | --- |
@@ -125,6 +126,7 @@ headset. The others are finished. [Open items](live-capture.md#open-items) says 
 | L36 | The app's boxes glide, all four sides are drawn, and a name that turns up once is not shown |
 | L37 | A better recognizer for the app |
 | L38 | The [box check](guides/box-check.md): how well the app's boxes sit, measured in the SteamVR mirror |
+| L39 | The app's boxes are the more solid, the surer the recognizer is |
 
 ### One letter, two meanings
 
@@ -200,6 +202,7 @@ headset. The others are finished. [Open items](live-capture.md#open-items) says 
 | Calibration | The camera vendor's lens and position data. Our programs do not use it. On the mirror route: a measured mapping |
 | Expiry | A shown result is taken away one second after its camera frame, even if nothing newer arrives |
 | Gliding boxes | How the boxes of step `LIVE` move between two results, since #207 ([rules](reference/box-panel.md#how-the-apps-boxes-move)) |
+| Solid, faint box | How much of the room shows through a box of step `LIVE`: the more, the less sure the recognizer is ([rules](reference/box-panel.md#how-solid-a-box-is)) |
 | Cue, mark | An instruction to the wearer at a set time; a note of when something happened |
 | Canary | The test of whether the camera sees what the headset shows (step L-D2) |
 | Feedback exclusion | Keeping what we show out of the detector's input |

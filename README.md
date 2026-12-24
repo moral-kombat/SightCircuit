@@ -54,7 +54,7 @@ In runs of a few minutes, yes. Longer runs are the next step.
 | Recognise objects from the camera | **On the headset** ([E99](docs/evidence/e099.md)). How often it is right has not been measured. In the last session the wearer saw "a lot of false detects" ([E119](docs/evidence/e119.md)) |
 | Show boxes and names in the wearer's view | **On the headset**, on three days, last on 24 December 2026 ([E119](docs/evidence/e119.md)). The box on a bottle straight ahead was right; toward the edges boxes sat too near the centre ([E118](docs/evidence/e118.md)). On the first day SteamVR's compositor, the program that puts the headset's picture together, crashed as the run ended ([E109](docs/evidence/e109.md)) |
 | The app: plain pages in a window of its own, and boxes until the wearer presses Stop | **On the headset**, for up to 4 min 53 s ([E119](docs/evidence/e119.md)). Runs of up to 30 minutes **in cloud tests only** |
-| Boxes that glide from place to place, and no box for a name that turns up only once | **In cloud tests only** |
+| Boxes that glide from place to place and are the fainter, the less sure the recognizer is. No box for a name that turns up only once | **In cloud tests only** |
 | Play back a recording with labels | **On the headset** ([E47](docs/evidence/e047.md)) and on Linux |
 
 "In cloud tests only" means it has run with stand-ins, such as a fake camera, and never

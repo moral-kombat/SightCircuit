@@ -43,7 +43,8 @@ would wait busily, which at 8 pictures a second costs as much processor time as 
 
 - **Neither model knows a rug.** A rug that is called a sofa is a false alarm. It has happened
   ([E15](../evidence/e015.md)).
-- **A score is not a probability**, and it says nothing about accuracy.
+- **A score is not a probability.** [How often boxes of each score were right](#what-a-score-is-worth)
+  was counted on photographs.
 - **The names differ.** One model's `sofa` is the other's `couch`. Reports keep each model's own names;
   the evaluation compares COCO names.
 
@@ -61,10 +62,10 @@ would wait busily, which at 8 pictures a second costs as much processor time as 
 A detector accepts a `uint8` picture that is not empty and has three BGR channels, and a threshold from 0
 to 1. It refuses any other.
 
-Three helpers in [`sightcircuit/detection.py`](../../sightcircuit/detection.py) describe a detector by
-its name, without loading it: `class_names()`, `model_files()` and `preprocessing()`. For a loaded one,
-`describe()` gives the fields a report needs. `require_result()` refuses a malformed result before it
-reaches an output.
+Four helpers in [`sightcircuit/detection.py`](../../sightcircuit/detection.py) describe a detector by
+its name, without loading it: `class_names()`, `model_files()`, `preprocessing()` and `sure_scores()`.
+For a loaded one, `describe()` gives the fields a report needs. `require_result()` refuses a malformed
+result before it reaches an output.
 
 ## POC threshold and live budget
 
@@ -183,6 +184,43 @@ How it was done:
 a program moved the view over them. COCO's labels miss some things, so a few names counted as wrong are
 right. The YOLOX models were trained on other pictures labelled by the same rules.
 
+## What a score is worth
+
+A score is not how often a box is right. So that was counted in the cloud, on the 725 photographs of the
+comparison above: the eight best boxes of each recognizer in each photograph, by their score. A box is
+right when something of its name is labelled where it is (IoU 0.3 or more).
+
+| Score | `yolox-nano`: right | `mobilenet-ssd`: right |
+| --- | --- | --- |
+| 0.45 to 0.5 | 63 % of 220 | 52 % of 60 |
+| 0.5 to 0.6 | 65 % of 341 | 51 % of 108 |
+| 0.6 to 0.7 | 78 % of 356 | 59 % of 95 |
+| 0.7 to 0.8 | 87 % of 415 | 68 % of 95 |
+| 0.8 to 0.9 | 97 % of 540 | 60 % of 131 |
+| 0.9 to 0.95 | 98 % of 190 | 80 % of 113 |
+| 0.95 and over | all of 10 | 87 % of 588 |
+
+So 0.9 from `yolox-nano` is worth more than 0.95 from `mobilenet-ssd`. Two scores for each were taken
+from this table (`sure_scores` in `sightcircuit/detection.py`). Between them the app's box goes [from
+faint to solid](box-panel.md#how-solid-a-box-is):
+
+| Recognizer | Faint at | Solid from | Right from there on |
+| --- | --- | --- | --- |
+| `mobilenet-ssd` | 0.5 | 0.95 | 87 % of 588 |
+| `yolox-nano` | 0.45 | 0.85 | 99 % of 507 |
+
+**Through the app's gliding boxes,** with the moving view of the comparison above (121 pictures, six
+seconds each). The share is how much of a box's line is opaque:
+
+| | `yolox-nano` | `mobilenet-ssd` |
+| --- | --- | --- |
+| Boxes with a right name (median) | 84 % | 95 % |
+| Boxes with a wrong name (median) | 53 % | 69 % |
+| Wrong names among boxes of 95 % and more | 1 in 100 | 11 in 100 |
+| Wrong names among boxes under 50 % | 20 in 100 | 31 in 100 |
+
+These too are photographs, not the headset's pictures.
+
 ## Candidate models
 
 None of these is installed or measured. Check the license of the exact weights you pick; the license of
@@ -209,9 +247,10 @@ their repository does not settle it.
    [how to label them](detector-evaluation.md#manifest-format). The public seed pictures are outdoor
    photos and only catch regressions.
 2. **Write the class** with the same interface as the two above: a constructor that takes the name, and
-   `name`, `classes`, `runtime`, `detect`, `prepare_input`, `model_files` and `preprocessing`. Register it
-   in `DETECTORS`, and a new runtime in `RUNTIME_MODULES`. Pin its files in `scripts/smoke-assets.json`.
-   The evaluator, the smoke check and the asset tests need nothing else.
+   `name`, `classes`, `runtime`, `detect`, `prepare_input`, `model_files`, `preprocessing` and
+   [`sure_scores`](#what-a-score-is-worth). Register it in `DETECTORS`, and a new runtime in
+   `RUNTIME_MODULES`. Pin its files in `scripts/smoke-assets.json`. The evaluator, the smoke check and
+   the asset tests need nothing else.
 3. **Do the model's own work inside the class:** resize, color order, normalization, decoding, score
    filter and removal of overlapping boxes. Map the boxes back to the picture that came in. A new weight
    file alone is not enough.
