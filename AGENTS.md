@@ -1,33 +1,33 @@
 # SightCircuit session guide
 
 Object recognition for Steam Frame. Start with [docs/README.md](docs/README.md),
-[docs/status.md](docs/status.md) (evidence) and the
-[current work and acceptance](docs/live-capture.md#current-work-order). Device work follows
-[docs/on-device.md](docs/on-device.md); keep cloud checks, CI results and
-user-reported headset results distinct. Record evidence in `docs/evidence/`
-and regenerate status; do not edit generated summaries by hand.
+[docs/status.md](docs/status.md) (what works, with evidence) and
+[current work](docs/live-capture.md#current-work-order).
+
+- **On the headset**, follow [docs/on-device.md](docs/on-device.md). Camera runs and displayed steps
+  need the owner's click in the Frame manager's session. A cloud session never starts one.
+- **Keep apart** what was checked in the cloud, what CI ran and what was reported from the headset.
+- **Results** go into `docs/evidence/`. Then regenerate the status page; never edit generated text by
+  hand.
+- **Never activate capture layers or restart SteamVR from a cloud session.** That track is paused.
 
 ## Layout
 
-- `sightcircuit/`: library (frames, `Pipeline`, sources, detectors, evaluation,
-  runtime helpers). See [development](docs/development.md#python-package-and-pipeline).
-- `scripts/`: documented command files only; they import the checkout
-  without installation. The sixteen active commands' bodies are in
-  `sightcircuit/commands/` with `scripts/<name>.py` as thin wrappers and
-  `sightcircuit-<name>` console entry points; shared code goes in
-  `sightcircuit/`; no active script imports another (`tests/test_scripts_boundary.py`). The paused capture-provider
-  scripts are quarantined in place; see
-  [the capture track](docs/development.md#paused-capture-provider-track).
-- `tools/`, `patches/`: native OpenVR and capture-provider code (provider track
-  is paused; do not activate layers or restart SteamVR from a cloud session).
-- `evaluation/seed.json`: outdoor regression set; private Frame stills go in
+- `sightcircuit/`: the library. See [the pipeline](docs/reference/pipeline.md#python-package-and-pipeline).
+- `scripts/`: commands only, run from the checkout without installation. An active command has its body
+  in `sightcircuit/commands/`, a thin `scripts/<name>.py` and a `sightcircuit-<name>` entry point. Shared
+  code goes into `sightcircuit/`. No active script imports another (`tests/test_scripts_boundary.py`).
+- The [paused capture-provider scripts](docs/reference/capture-provider.md#paused-capture-provider-track)
+  stay where they are. Leave them alone.
+- `tools/`, `patches/`: native code for the overlay bridge, the camera helper, the presence watcher and
+  the paused provider.
+- `evaluation/seed.json`: the public test pictures. Private pictures from the headset go into the
   ignored `evaluation/local/`.
 
 ## Cloud environment setup
 
-Python 3.12 or 3.14 is required (the tested versions; see
-[Python 3.14 on the Frame](docs/development.md#python-314-on-the-frame-2026-11-07)).
-If `python3` is another version, pass the interpreter:
+Use Python 3.12 or 3.14, the [tested versions](docs/development.md#prerequisites).
+If `python3` is another version, name the interpreter:
 
 ```bash
 sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
@@ -35,45 +35,44 @@ SIGHTCIRCUIT_PYTHON=python3.12 bash scripts/setup_window.sh   # .venv-replay: re
 bash scripts/setup.sh                                        # .venv: smoke check (needs uv)
 bash scripts/build_overlay_bridge.sh && bash scripts/build_shm_reader.sh
 bash scripts/build_capture_supervisor.sh && bash scripts/build_capture_gpu_check.sh
-bash scripts/build_presence_watcher.sh   # the presence stop's watcher; tests against a fake OpenVR runtime
+bash scripts/build_camera_helper.sh --fake   # the camera helper with a fake camera; after the line above
+bash scripts/build_presence_watcher.sh       # the presence stop's watcher; tested against a fake OpenVR runtime
 ```
 
-Qt needs the apt libraries even offscreen. Fixtures and models download from
-`raw.githubusercontent.com` and GitHub releases with pinned SHA-256 checksums.
-Capture-fixture tests skip unless `scripts/build_capture_reference.sh --<mode>-fixes`
-has been run; CI builds all of them.
+Qt needs the apt libraries even offscreen. Pictures and models download from
+`raw.githubusercontent.com` and GitHub releases with pinned SHA-256 checksums. Capture-fixture tests
+skip unless `scripts/build_capture_reference.sh --<mode>-fixes` has been run; CI builds all of them.
 
 ## Checks before pushing
 
+[Development](docs/development.md#run-the-development-checks) owns this list.
+
 ```bash
-QT_QPA_PLATFORM=offscreen .venv-replay/bin/python -m unittest discover -s tests
-python3 scripts/check_docs.py
-python3 scripts/generate_status.py --check
+.venv-replay/bin/python scripts/evaluate_detectors.py --fetch --expect evaluation/seed-expected.json   # first: fetches pictures the tests need
+QT_QPA_PLATFORM=offscreen .venv-replay/bin/python -m unittest discover -s tests                        # about half an hour
 uvx ruff@0.14.2 check .
 git ls-files -z '*.sh' | xargs -0 -n1 bash -c 'bash -n "$1" || { echo "bash -n failed: $1" >&2; exit 255; }' check-shell-syntax
+python3 scripts/hud_contract_header.py --check
+python3 scripts/camera_contract_header.py --check
 .venv/bin/python scripts/smoke_check.py
-.venv-replay/bin/python scripts/evaluate_detectors.py --fetch --expect evaluation/seed-expected.json   # seed pin, as CI
+python3 scripts/check_docs.py
+python3 scripts/generate_status.py --check
 git diff --check
 ```
 
-CI runs `check-jobs.yml` on x86_64 (`checks.yml`) for pull requests and main
-pushes, and on ARM64 (`arm64.yml`) for main pushes and on demand. The optional
-ARM64 pacing run reports runner-CPU latency, not Frame measurements.
-Documentation-only changes run `docs.yml`; `tests/test_workflows.py` protects
-which document inputs require the full suite.
+CI runs `check-jobs.yml` on x86_64 (`checks.yml`) for pull requests and pushes to main, and on ARM64
+(`arm64.yml`) for pushes to main and on demand. Its optional pacing run measures the CI machine, not
+the headset. A change only to pages on the list in `docs.yml` runs that workflow alone. Any other page
+runs the full suite.
 
 ## Documentation navigation
 
-[Development setup](docs/development.md) owns environment and check instructions.
-[Device access](docs/on-device.md) routes to focused [task guides](docs/README.md#use-steam-frame).
-[Scope](docs/poc-scope.md) owns accepted decisions; only
-[current work](docs/live-capture.md) owns the next work order and gate state.
-A pull request writes its own work-order row as it will read once merged, with
-what is next for the item; notes learned after a merge go into the
-[completion notes](docs/history/work-order-completions.md) (documentation-only
-route), not into the work order.
-Historical reviews and archived handoffs explain earlier decisions, not current
-assignments. Evidence E79–E84 from the former Framejacker PR #23 is now merged
-through SightCircuit PR #1. Use the current evidence catalog and check pending
-allocations before assigning an ID; historical handoffs are not allocation authority.
-See [documentation ownership](docs/documentation-plan.md) before moving content.
+- [Current work](docs/live-capture.md) alone says what comes next and which gates are open.
+  [Scope](docs/poc-scope.md) holds accepted decisions.
+- The [task guides](docs/README.md#use-steam-frame) hold the procedures for the headset.
+- A pull request updates its own item in the work order as it will read once merged. What is learned
+  after the merge goes into the [completion notes](docs/history/work-order-completions.md).
+- Old reviews and handoffs explain earlier decisions. They assign no work and no evidence numbers. The
+  coordinator gives out evidence numbers.
+- Read [who owns what](docs/documentation-plan.md) before you move or add text. Write what is true now;
+  replace a sentence instead of adding one.

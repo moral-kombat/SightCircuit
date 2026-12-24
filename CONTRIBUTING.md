@@ -1,109 +1,75 @@
 # Contributing
 
-Start with the [documentation index](docs/README.md),
-[current status](docs/status.md) and [architecture](docs/architecture.md).
-The [development guide](docs/development.md) owns prerequisites and setup/build instructions;
-[on-device procedures](docs/on-device.md) apply to the headset.
+Questions, small fixes and larger changes are welcome. Start with the
+[documentation index](docs/README.md), [what works today](docs/status.md) and the
+[architecture](docs/architecture.md).
 
 ## Development checks
 
-Follow the [Linux prerequisites](docs/development.md) before setup.
-Use the existing checkout. Codex cloud tasks already have an isolated workspace;
-a separate Git worktree is only needed if explicitly requested.
+You need no headset. Use the checkout you have; make a separate Git worktree only if somebody asks for
+one. Install the [Linux prerequisites](docs/development.md#prerequisites), then:
 
 ```bash
 bash scripts/setup.sh
 .venv/bin/python scripts/smoke_check.py
-uvx ruff@0.14.2 check .
-git diff --check
 ```
 
-The smoke check exercises decoding, CPU inference and offscreen rendering using
-generated sample video. To run the recording, replay-window and native overlay
-tests, install the window dependencies and build the bridge:
+The report must say `"status": "passed"`.
 
-```bash
-bash scripts/setup_window.sh
-bash scripts/build_overlay_bridge.sh
-bash scripts/build_shm_reader.sh
-QT_QPA_PLATFORM=offscreen .venv-replay/bin/python -m unittest discover -s tests -v
-```
+Before a pull request, run the [full list of checks](docs/development.md#run-the-development-checks).
+A change to documentation only needs the
+[documentation checks](docs/documentation-plan.md#verification-and-continuing-maintenance).
 
-These tests run without a camera or SteamVR. Native transport tests use the
-bridge's validation-only mode; they do not validate headset rendering. See the
-[development guide](docs/development.md) for coverage and dependency limits.
-Add behavioral tests with new application components and keep claims about
-passing checks tied to what actually executed.
+The tests use no camera and no SteamVR, so they say nothing about how something looks in the headset.
+Say only what you ran.
 
 ## Changes and pull requests
 
-- Keep capture, preprocessing, inference and display components separate. A
-  file/replay input should remain useful without camera hardware. Add reusable
-  code to the `sightcircuit/` package (a new input is a `FrameSource`, a new
-  output a `Sink`, a new model a `Detector`); keep `scripts/` for commands.
-- Preserve timestamps, timebase provenance, image layout and calibration
-  information when adding a camera backend.
-- Distinguish official API contracts, community observations and measurements
-  from your own hardware. Include source links for research updates.
-- For device changes, report SteamOS/SteamVR versions, camera model, frame format,
-  validation performed and unresolved timing/compatibility issues. Do not infer
-  live capture from a successful handle acquisition or an available device node.
-- Keep raw recordings, personal calibration, credentials, downloaded weights and
-  generated outputs out of commits. The repository ignores dedicated local
-  `recordings/`, `calibration/`, `models/`, `.cache/` and `artifacts/` directories.
-- Keep dependency changes explicit in `requirements-dev.txt`,
-  `requirements-replay.txt` and `requirements-window.txt` as appropriate.
-  Preserve download verification and include fixture provenance when changing
-  sample assets.
+- Keep input, detection and display separate. Replaying a file must keep working without a camera.
+- Put reusable code into `sightcircuit/`; `scripts/` holds commands. A new input is a `FrameSource`, a
+  new output a `Sink`, a new model a `Detector`.
+- A new camera source keeps the timestamps, where they come from, the image layout and the
+  calibration data.
+- A new part comes with tests of its behavior.
+- Keep three things apart, with links to sources: official interfaces, what others report, and what
+  you measured.
+- For a change on the headset, report the SteamOS and SteamVR versions, the camera, the frame format,
+  what you checked and what is still open. Opening a camera device does not prove live capture.
+- Never commit recordings, personal calibration, credentials, model files, or anything from `artifacts/`
+  and `.cache/`. The pages that `generate_status.py` writes and the generated C++ headers do belong in the
+  commit.
+- Change a dependency in its `requirements-*.txt` file and
+  [regenerate the lock](docs/development.md#change-a-pinned-package). Keep the checksum checks, and say
+  where a sample file comes from.
 
-Describe the resulting behavior and relevant checks in a pull request. Separate
-cloud smoke results from actual camera/headset results. Include source changes
-and small reproducible fixtures where appropriate; link large external assets
-with checksums instead of committing generated environments or model binaries.
+In the pull request, say what changes for the user and which checks ran. Keep cloud results and headset
+results apart. Link large files with their checksums instead of committing them. If the change belongs
+to an item in [current work](docs/live-capture.md#open-items), update that item as it will read once
+merged.
 
 ## Documentation maintenance
 
-Update the document that owns the topic in the same change as its implementation.
-The [ownership table and writing rules](docs/documentation-plan.md) identify that
-home. Keep procedures in task guides, contracts in references, and dated accounts
-in history. [Current work and acceptance](docs/live-capture.md) is the only current
-work order; [scope](docs/poc-scope.md) records accepted decisions.
+- Change the page that owns the subject, in the same pull request. The
+  [ownership table and writing rules](docs/documentation-plan.md) say which page that is.
+- Write what is true now and replace the old sentence. The story of how it came about belongs in the
+  evidence record or in history.
+- Keep file paths and heading addresses working. If a procedure moves, leave a link behind and move its
+  test too, with every check it makes.
+- Do not run anything on the headset just to check a document.
 
-Full validation evidence belongs in a [per-entry record](docs/evidence/README.md).
-Include execution date, platform/runtime, revision, procedure, result, and limits;
-mark unavailable fields unknown. The coordinator allocates IDs after checking
-pending records, adds the entry to the evidence index, and updates reviewed
-capabilities in `docs/status-data.json`. Check the current index and pending allocations before choosing an ID.
-E79–E84 are now merged through SightCircuit PR #1; old handoffs are not
-authority to reuse an ID.
+**A report from the headset came in?**
 
-Regenerate the status page, architecture summary, and evidence catalog, then
-validate them:
-
-```bash
-python3 scripts/generate_status.py
-python3 scripts/generate_status.py --check
-python3 scripts/check_docs.py
-python3 -m unittest discover -s tests -p 'test_generate_status.py'
-python3 -m unittest discover -s tests -p 'test_check_docs.py'
-git diff --check
-```
-
-Keep cloud checks, CI, device reports, and upstream claims distinct. Updating a
-document or a review date supplies no new headset evidence. Preserve historical
-paths, heading anchors, source pins, and unknown fields. When moving a procedure,
-leave a forwarding section and update its command-contract tests to read the
-canonical location; do not remove their assertions. The offline link checker
-also protects the original anchors recorded in `docs/legacy-anchors.json`.
-
-Verify commands against their parsers and source. Do not advertise planned tools
-as runnable, or run a headset experiment merely to validate documentation. Keep
-operating restrictions beside the affected command. Changes to HUD procedures
-also require the existing checkpoint and observer tests described in the
-[development guide](docs/development.md).
+1. Ask for an evidence number in the pull request. The [coordinator](docs/glossary.md#people-and-sessions)
+   gives it out. Do not pick the next free one yourself.
+2. Add the [record](docs/evidence/README.md#maintaining-evidence) with date, platform, revision, steps, result and limits.
+   Write "unknown" where something is unknown. Add its line to `docs/evidence/index.json`.
+3. Update the affected rows, `current_account` and `status_summary` in `docs/status-data.json`.
+4. Run `python3 scripts/generate_status.py`, and read the top of `docs/status.md`. Do not edit the
+   generated text by hand.
+5. Update what is written by hand, such as the README's first table
+   ([the list](docs/evidence/README.md#maintaining-evidence), step 9).
 
 ## License
 
-Original contributions are under the repository's [MIT license](LICENSE).
-Dependencies, models and sample data retain their upstream licenses; see
-[THIRD_PARTY.md](THIRD_PARTY.md).
+Contributions are under the repository's [MIT license](LICENSE). Dependencies, models and samples keep
+their own licenses; see [THIRD_PARTY.md](THIRD_PARTY.md).

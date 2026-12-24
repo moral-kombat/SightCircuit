@@ -27,6 +27,7 @@ class EvidenceGenerationTests(unittest.TestCase):
              "kind": "offline", "reconstructed": False},
         ]}
         self.data = {"schema_version": 1, "review_date": "2026-10-31",
+                     "status_summary": ["**So far:** it failed ([E1](evidence/e001.md))."],
                      "capabilities": [{"capability": "An area", "state": "Blocked",
                                        "evidence": "[E1](#e1-a-reported-failure)"}],
                      "capability_groups": [{"title": "Active POC", "capabilities": ["An area"]}],
@@ -91,8 +92,8 @@ class EvidenceGenerationTests(unittest.TestCase):
         for text in ("**Active input:** a camera.", "**Display:** a panel.",
                      "2026-10-30, [E1](docs/evidence/e001.md), a device report: it failed.",
                      "**Open acceptance rows on the camera route:** G8 and G9: none met",
-                     "([acceptance gates](docs/live-capture.md#edge-hud-acceptance-gates))",
-                     "Every production gate is closed.", "**Stopped:** everything shown.",
+                     "([what each row asks](docs/live-capture.md#edge-hud-acceptance-gates))",
+                     "Every software gate is closed.", "**Stopped:** everything shown.",
                      "[work order](docs/live-capture.md#current-work-order)", "reviewed on 2026-11-01"):
             self.assertIn(text, block(readme))
         # Nothing in a block is written by hand afterwards: an edit in either is stale.
@@ -104,6 +105,23 @@ class EvidenceGenerationTests(unittest.TestCase):
                     self.assertEqual(generate_status.main(["--root", str(self.root), "--check"]), 1)
                 self.assertIn(f"stale generated summary: {path.relative_to(self.root)}", output.getvalue())
                 path.write_text(original)
+
+    def test_the_summary_and_the_open_rows_come_from_the_data(self):
+        self.data["status_summary"] = ["**First:** it failed ([E1](evidence/e001.md)).", "**Second:** paused."]
+        for rows, named in ((["G9"], "G9"), (["G8", "G9", "G10"], "G8, G9 and G10")):
+            with self.subTest(rows=rows):
+                self.data["current_account"]["open_rows"] = rows
+                self.write_sources()
+                outputs = generate_status.generated_files(self.root)
+                self.assertIn("\n- **First:** it failed ([E1](evidence/e001.md)).\n- **Second:** paused.\n"
+                              f"- **Open acceptance rows:** {named}. ", outputs[self.root / "docs/status.md"])
+                self.assertIn(f"\nOpen acceptance rows: {named}. ", outputs[self.root / "docs/architecture.md"])
+        for value in ([], [""], ["one line\nand another"], "one line", ["it worked ([E99](evidence/e099.md))"]):
+            with self.subTest(refused=value):
+                self.data["status_summary"] = value
+                self.write_sources()
+                with self.assertRaisesRegex(ValueError, "status summary"):
+                    generate_status.generated_files(self.root)
 
     def test_the_current_account_must_cite_a_device_report_and_rows_the_work_order_names(self):
         cases = {
@@ -291,7 +309,7 @@ class EvidenceGenerationTests(unittest.TestCase):
 
 
 class SummaryAgainstTheReviewedRowsTests(unittest.TestCase):
-    """The status summary's fixed sentences against this checkout's reviewed sources (2026-12-06).
+    """The status summary's sentences against this checkout's reviewed rows (2026-12-06).
 
     From 2026-11-28 to 2026-12-06 the summary said nothing camera-derived had been displayed, while the reviewed
     row of the camera label display said from E109's registration (#136) that it had been shown on the Frame. The
