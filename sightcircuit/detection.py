@@ -184,6 +184,9 @@ class YoloxDetector:
 
             options = ort.SessionOptions()
             options.intra_op_num_threads, options.inter_op_num_threads = threads, 1
+            # Its threads sleep between two forward calls. As shipped they first wait busily for more work: at 8 frames
+            # a second that is as much processor time (heat, on a headset) as the calls themselves, for 3 ms a call.
+            options.add_session_config_entry("session.intra_op.allow_spinning", "0")
             self.session = ort.InferenceSession(str(path), sess_options=options,
                                                 providers=["CPUExecutionProvider"])
             self.input_name = self.session.get_inputs()[0].name

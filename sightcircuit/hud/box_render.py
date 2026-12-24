@@ -204,13 +204,18 @@ class BoxLayout:
     plate: tuple
 
 
-def layout(boxes, config, lettering=plain_lettering):
+def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=()):
     """One ``BoxLayout`` per box, in the boxes' order. Pure integer geometry; nothing is drawn.
 
     ``boxes`` is at most ``config.max_boxes`` valid ``PanelBox`` values
     (``contract.panel_box_valid``), most important first; anything else is a
     ``ValueError``. ``lettering`` gives the ``Lettering`` for a configuration:
     how names are written, the plain look's unless another look's is given.
+    With ``closed`` no side is left open, also not on the panel's edge.
+    ``stood`` says, box by box, in which of ``PLACEMENTS`` its name stood in
+    the picture before (or None): it stays there while it can stand there
+    whole and clear of the names before it, so that a name does not change
+    sides whenever another place becomes a little better.
     """
     _check_config(config)
     lettering = lettering(config)
@@ -221,6 +226,7 @@ def layout(boxes, config, lettering=plain_lettering):
     outlines = []
     for box in boxes:
         rect, opened = outline_rect(box.box_xyxy, config)
+        opened = (False,) * 4 if closed else opened
         outlines.append((rect, opened, *outline_strips(rect, opened, config)))
     placed, plates = [], []
     for index, (box, (rect, opened, casing, core)) in enumerate(zip(boxes, outlines)):
@@ -234,8 +240,10 @@ def layout(boxes, config, lettering=plain_lettering):
             return (next((place for place in places if clear_of(place[2], plates) and clear_of(place[2], others)), None)
                     or next((place for place in places if clear_of(place[2], plates)), None))
         name = name_drawn(box.label, config, None, lettering)
-        whole = [place for place in places if place[1] == name] if lettering.whole_first else []
-        choice = first_clear(whole) or first_clear(places) or places[0]
+        whole = [place for place in places if place[1] == name]
+        before = stood[index] if index < len(stood) else None
+        stays = next((place for place in whole if place[0] == before and clear_of(place[2], plates)), None)
+        choice = stays or first_clear(whole if lettering.whole_first else []) or first_clear(places) or places[0]
         plates.append(choice[2])
         placed.append(BoxLayout(rect, opened, casing, core, choice[1], choice[0], choice[2]))
     return tuple(placed)

@@ -56,6 +56,9 @@ YOLOX-Nano instead letterboxes its input: the image is scaled to fit 416 × 416
 without distortion, padded at the bottom/right with gray 114, and boxes are
 mapped back through the inverse transform (`sightcircuit/preprocess.py`). Its
 scores are objectness × class probability after class-aware NMS at IoU 0.45.
+ONNX Runtime runs it on two threads that sleep between two calls (the
+runtime's own default is to wait busily, which at 8 frames a second is as much
+processor time as the calls).
 Detectors keep native label names in reports (`sofa` for MobileNet-SSD,
 `couch` for YOLOX); evaluation compares them through canonical COCO names.
 
@@ -92,6 +95,70 @@ and WP1 stays open.
 presence/absence labels. Both models detected the chair and missed the bottle;
 the owner switched the POC object to chair. These results do not support a
 detector-default decision: WP2 remains open, and thresholds/defaults are unchanged.
+
+## Recognizers compared in rooms (cloud, 2026-12-24)
+
+In session 2 ([E119](../evidence/e119.md)) the owner found "a lot of false
+detects". To see how much of that is the recognizer's, four were run in a cloud
+container on public photographs of rooms: the 725 pictures of COCO val2017 that
+show a home by their own labels (one of couch, bed, tv, laptop, microwave, oven,
+refrigerator, sink, toilet, keyboard, mouse, remote or toaster, at least two
+kinds of furniture, kitchen, electronic, appliance or indoor things, and nothing
+of a street). Each got the middle square of the picture at 640 × 640 pixels, and
+its five best boxes at threshold 0.5 counted, as many as the app draws. A name
+is wrong when nothing of that name is labelled in that square.
+
+| | Boxes | with a wrong name | in the 295 pictures with a couch, a TV or a computer's screen | in the other 430 | Larger things that got their box: of the 20 kinds of VOC; of all 80 | Forward call here, p50 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `mobilenet-ssd`, the default | 1,103 | 205 (19 %) | 52 (9 %) | 153 (31 %) | 67 %; 39 % | 28 ms |
+| `yolox-nano` | 1,733 | 134 (8 %) | 58 (7 %) | 76 (8 %) | 62 %; 57 % | 17 ms |
+| YOLOX-Tiny, not in the repository | 2,102 | 148 (7 %) | 64 (6 %) | 84 (8 %) | 69 %; 64 % | 42 ms |
+| YOLOX-S, not in the repository | 2,367 | 193 (8 %) | 82 (8 %) | 111 (9 %) | 65 %; 63 % | 165 ms |
+
+A larger thing fills at least 4 % of the square with at least half of itself in
+it; its box overlaps it by IoU 0.3 or more. The last two are the ONNX exports of
+the release that `yolox-nano` comes from.
+
+The same with [the app's gliding boxes](box-panel.md#how-the-apps-boxes-move)
+and a made-up head that looks around, 8 results a second: every sixth of the
+pictures, six seconds each, 55 of them with a couch or a screen.
+
+| | Right names up at a time | Wrong names up at a time | with a couch or a screen; without | Wrong names that came, a minute |
+| --- | --- | --- | --- | --- |
+| `mobilenet-ssd`, drawn as in session 2 | 0.89 | 0.29 | 0.18; 0.39 | 28.0 |
+| `mobilenet-ssd`, gliding | 0.89 | 0.30 | 0.18; 0.40 | 6.2 |
+| `yolox-nano`, gliding | 1.43 | 0.16 | 0.18; 0.14 | 3.1 |
+| YOLOX-Tiny, gliding | 1.76 | 0.17 | 0.17; 0.16 | 3.8 |
+
+- Following things from result to result makes wrong names come less often. A
+  wrong name that is found in most pictures stays up all the same; against
+  those only another recognizer helps.
+- How much `yolox-nano` helps depends on the room. With a couch, a TV or a
+  computer's screen in the picture (COCO calls both screens "tv") the two give
+  about as many wrong names, and `yolox-nano` more right ones (1.69 at a time,
+  not 1.21). In the others, mostly kitchens, bedrooms and bathrooms,
+  `mobilenet-ssd` gives names to things it has none for: a microwave is a "tv",
+  a bed a "sofa", an oven a "chair".
+- Of its own 20 kinds `mobilenet-ssd` finds a few more: 67 % against 62 % above,
+  and on the Frame a held bottle in 29 of 150 frames against 26
+  ([E103](../evidence/e103.md)). At threshold 0.7 it gives as few wrong names in
+  one look as `yolox-nano` at 0.5 (139 and 134), and fewer right ones: with
+  gliding boxes 0.78 right and 0.21 wrong are up at a time, against 1.43 and
+  0.16.
+- In the same container the app's process, with gliding boxes at 8 results a
+  second, took 42 % of one core with `yolox-nano` and 63 % with
+  `mobilenet-ssd`; drawn as in session 2 the latter took 58 %, and at 5 results
+  a second 38 %. On the Frame a call of `yolox-nano` took 26 ms (p50, E103)
+  where one of `mobilenet-ssd` took 34.
+
+These are photographs, sharper and better lit than the headset's camera pictures
+of a room, and a program moved the view over them; the scripts are not in the
+repository. COCO's labels miss some things, so a few names counted wrong are
+right, and the YOLOX models were trained on other pictures labelled by the same
+rules. The default is unchanged: decision D6 makes a change wait for a set of
+boxed Frame stills, and an earlier one is the owner's to make. The app takes
+`yolox-nano` by `--detector yolox-nano`
+([item L37](../live-capture.md#the-running-program-2026-12-22)).
 
 ## Candidate models
 

@@ -7,12 +7,15 @@ the joint between the left-camera frame source
 ([L6](hud-runtime.md#row-selection)) and the bridge's observed-frame path
 ([L7](overlay.md#fixed-hud-mode-work-order-item-l7-2026-11-16)).
 
-**Status: cloud-checked only.** The [`camera_hud` command](#the-command-l9)
+**Status: checked in the cloud; used on the Frame in attended sessions
+([E109](../evidence/e109.md), [E118](../evidence/e118.md),
+[E119](../evidence/e119.md)), not accepted.** The [`camera_hud` command](#the-command-l9)
 (L9) constructs the stage; it opens no gate, and real output is refused unless a
 [one-run scope record](#the-one-run-scope-record) verifies (L10). Everything below
 is checked against the camera stand-in, the validation bridge and, for the
 real-output path, a fake OpenVR runtime that logs the bridge's calls. None of
-it is a device result, and no time here is a Frame measurement.
+that is a device result, and a time here is a Frame measurement only where it
+names its evidence entry.
 
 ## The observed-frame client
 
@@ -87,7 +90,8 @@ counted), the visibility lines, the final report, and the bridge's answer to
 each frame: `frame_presented` or `frame_refused`
 ([overlay reference](overlay.md#the-observed-frame-opcode-6)), kept by frame
 identity (the first 4,096 of each; the counts go on past them, and a run of
-step LIVE can have 18,000) and handed to the listener in the
+step LIVE can have 18,000 results and, with gliding boxes, some 57,000
+pictures) and handed to the listener in the
 bridge's order. The visibility requests are kept the same way: the first
 4,096 with what answered them, for `bridge.visibility_latency`, whose
 `requests` counts every request while its other figures cover the
@@ -206,7 +210,8 @@ makes the arrows refer to the image as the detector saw it (90 with
 `rotate_90_cw`, 270 with `rotate_90_ccw`, 180 with `rotate_180`); the stage
 does not apply it, because both are the operator's arguments.
 
-**The rule for nothing to show is one rule, kept.** A result with no rows, or
+**The rule for nothing to show is one rule, kept, except with [gliding
+boxes](#gliding-boxes-step-live).** A result with no rows, or
 with no boxes, takes the tile down at once with a hide request and nothing is
 sent for it; the next result with something to show is sent and followed by
 the show request. An all-transparent panel is therefore never uploaded: an
@@ -244,15 +249,55 @@ stage's own steps (`steps_ms` in the report).
 | panel, centre half turned 90 | 6.1 / 7.8 | 0.03 / 0.06 | 0.68 / 1.19 | 0.90 / 1.47 | 0.16 / 0.23 | 0.28 / 0.40 | 8.1 / 10.4 |
 
 The panel's rows are the plain look's; step `LIVE` draws in the app's look,
-which takes about a millisecond more.
+which takes about a millisecond more, and on a thread of its own ([gliding
+boxes](#gliding-boxes-step-live)).
 On this host the panel costs about 2 ms a frame more than the strip (exact
 rational mapping of five boxes, the megabyte drawn, one copy to bytes, one
 copy into the packet), and a region costs less than the whole frame because
 less is resized. The detector, not the stage, is the larger part of a real
-frame's time. The stage adds no thread, no timer and no polling for the
+frame's time. Unless the boxes glide, the stage adds no thread, no timer and no polling for the
 panel: the steps run once per result on the pipeline's thread. What a
-megabyte costs the Frame's CPU and its compositor at 5 a second is unknown
+megabyte costs the Frame's CPU and its compositor is unknown, at 5 a second
+and at the up to 30 a second of gliding boxes
 ([the megabyte, measured in the cloud](box-panel.md#the-megabyte-measured-in-the-cloud)).
+
+<a id="gliding-boxes-step-live"></a>
+
+**Gliding boxes (step `LIVE`, work-order item L36).** With
+`pictures_per_second` above 0 (at most 60, only with `box_look="neon"`:
+`camera_hud_pictures_per_second_invalid`) a result is not drawn on the
+pipeline's thread. `submit` tells it to a `BoxPresenter`, whose thread draws
+what is to be seen at each moment and hands it to the stage, also between two
+results; [how the boxes move](box-panel.md#how-the-apps-boxes-move) is its
+rule. For the client, the bridge, the ledger and the report each such picture
+is a frame like any other. What is particular to it:
+
+| | With gliding boxes |
+| --- | --- |
+| Identity | the camera frame's sequence × 64 plus the picture's number among that frame's, 0 for the result's own and from 1 for those between (`identities.frame_identity` `camera_frame_sequence_x64_plus_picture`). It rises with every picture, as the bridge asks |
+| Observation and deadline | the camera frame's, for every picture of its result: one second after it, or earlier, so that no box is up for longer than a second after its own thing was last seen. A picture whose deadline has passed is not sent |
+| What is looked at | detections from 0.2 under the threshold (`box_glide.DOUBT`), but not under 0.05 unless the threshold is (`LOOKS_FROM`: at 0 a detector may return every candidate it has), and up to 16 things a result where five are drawn: `boxes.boxes_selected` counts those, `boxes.boxes_sent` the boxes of each result's first picture. The run's threshold is in `config.threshold` as before; `boxes.threshold` is the lower one, so `boxes.detections` does not compare with a report from before item L36 |
+| A result with no boxes | does not take the panel down by itself: what is up stays as long as [its rules](box-panel.md#how-the-apps-boxes-move) keep it, and the panel is taken down once, when nothing is left to show. Nor does a thing's first result bring it up: it counts under `results_without_rows` |
+| Order | one thread sends everything; a picture made for one result is dropped when the next result, a clearing or the end came before it could go out. `clear` (standby, a stall, the end) forgets every thing and takes the panel down |
+| In the report | `config.pictures_per_second`; `frames.between`, how many of the `submitted` were drawn between two results; ages (`output_age_ms`, `capture_to_display_age_ms`) of the results' first pictures alone, since a later picture of the same frame is older by design; `steps_ms.draw`, `pack` and `queue` per picture; `processing_ms` ends at `boxes_selected`. A result whose own picture was overtaken by the next result, or came too late, is under `results_with_rows` and in neither `boxes.results_sent` nor `results_after_end` |
+| A failure while drawing | ends the run by its name, as one on the pipeline's thread does |
+
+**The pace.** The helper paces its frames at the run's rate, and each is to be
+looked at when it arrives. Until work-order item L36 the pipeline held itself
+to that same rate by a clock of its own, so each frame waited for the
+pipeline's next turn, up to a whole period: in session 2, 154 ms of the 230
+between a camera frame and its box at 5 a second had gone by before it was
+looked at, and 107 of 193 at 8 (p50, [E119](../evidence/e119.md); by the camera
+checks some 20 ms of that is the frame's way to the pipeline). The pipeline's cap is now half as much again as
+the run's rate (`PIPELINE_HEADROOM`): it still holds a source that sends more
+than it was asked for, and no longer a frame that is on time. On the stand-ins
+in a cloud container, with a scripted detector that takes 60 ms, the wait went
+from 61 to 1 ms and the time from frame to box from 125 to 65 ms (p50, 8 a
+second); on the Frame it is not measured yet. This holds for every step. With
+gliding boxes the 65 ms are to the result's own picture, in which a box that was
+up already still stands where it was: it glides to its new place in the next
+fifth of a second; and a thing that was not up yet has its box, when it is
+recognized well, with the second result that finds it, an eighth of a second later.
 
 `run(stop=None)` must be called on the main thread, because the source's
 supervision primitive takes the process's signals. It calls
@@ -687,18 +732,21 @@ The records that verify there are test fixture records.
 
 `report()` returns kind `camera_hud_stage`, schema version 1. Three blocks
 and three keys of `config` (`max_boxes`, `alignment`, `update_bytes`) were added with the box layout (items B5 and L17),
-and `config.box_look` with item L35; no key was removed or changed its meaning.
+`config.box_look` with item L35, and `config.pictures_per_second` and
+`frames.between` with item L36; no key was removed. With gliding boxes
+`boxes`, `steps_ms`, `frames`, `processing_ms` and the two display ages count
+what [the table above](#gliding-boxes-step-live) says.
 
 | Block | Holds |
 | --- | --- |
 | top level | `status`, `reason`, `error_type`, the three gate claims (all false), `validation_only`, `bridge_mode`, `images_saved`, `pixels_in_report` and `physical_display_observed` (all false), `fields_withheld` |
-| `config` | the layout's id and digest, the tile size and `update_bytes` (its RGBA bytes: 163,840 or 1,048,576), `rows` (the strip) or `max_boxes` and `box_look` (the panel: `plain`, or `neon` in step `LIVE`), the threshold, `directions` and `orientation` (null on the panel), `alignment` (the five numbers; null on the strip), the bounds, the maximum display age and the keepalive interval |
+| `config` | the layout's id and digest, the tile size and `update_bytes` (its RGBA bytes: 163,840 or 1,048,576), `rows` (the strip) or `max_boxes` and `box_look` (the panel: `plain`, or `neon` in step `LIVE`), the threshold, `directions` and `orientation` (null on the panel), `alignment` (the five numbers; null on the strip), the bounds, the maximum display age, the keepalive interval and `pictures_per_second` (the most drawn while boxes glide, 0 when each result is drawn once; null on the strip) |
 | `view` | the region as `{x0, y0, x1, y1}` (a report holds no list of fractions), the rotation, `whole_frame`, `prepared` (whether frames went through `region.prepare`), the box space's name and size, where the region lay in the first frame (`crop_native_xyxy`, `resized_px`), `geometry_constant`, and `invalid_detections`: detections dropped before mapping because their box was not a valid box in the detector's input |
 | `boxes` | the panel only (null on the strip): [`boxes_report`](box-panel.md#the-report-block) of every counted result, the metadata from the first and the counts summed (`detections`, `boxes_selected`, `boxes_dropped`, `dropped` per reason), with `results_counted`. `boxes_selected` is that block's `boxes_shown` under the name of what it counts here: boxes selected and drawn, whether or not the result was then sent (a result too old or after the end is drawn and not sent). `results_sent` and `boxes_sent` count the results the client accepted and the boxes in them. No label, score, box or pixel |
 | `steps_ms` | this side's own work per result: `map`, `select`, `draw` for every result drawn, `pack` for every result packed and `queue` for every result the client accepted (a submit it refused is not timed), each with count, p50, p95 and max on this host's `perf_counter` |
-| `identities` | the identity rule (`camera_frame_sequence`), the first and last frame identity written, the last result index and the source id |
+| `identities` | the identity rule (`camera_frame_sequence`, or `camera_frame_sequence_x64_plus_picture` with gliding boxes), the first and last frame identity written, the last result index and the source id |
 | `results` | results seen, with rows, without rows, too old, and after the end (on the panel "rows" reads "boxes": the keys are the strip's and are kept) |
-| `frames` | `submitted` (handed to the client), `sent` (written to the pipe), `not_sent` (replaced, withdrawn by a take-down or past its deadline before the write), `written_past_deadline` (the write returned at or after the frame's deadline by this side's clock: the writer looks at the deadline before it writes, and the bridge then judges the frame on arrival by its own clock, refusing it if the deadline has passed); the bridge's answers per frame: `acknowledged_presented`, `acknowledged_refused`, `refused_reasons`, `unacknowledged`; and the bridge's final counts: `bridge_received`, `bridge_accepted`, `retransmitted`, `refused` (stale or expired on arrival), `expired`, `expired_in_upload` |
+| `frames` | `submitted` (handed to the client), `between` (of those, how many were drawn between two results: [gliding boxes](#gliding-boxes-step-live)), `sent` (written to the pipe), `not_sent` (replaced, withdrawn by a take-down or past its deadline before the write), `written_past_deadline` (the write returned at or after the frame's deadline by this side's clock: the writer looks at the deadline before it writes, and the bridge then judges the frame on arrival by its own clock, refusing it if the deadline has passed); the bridge's answers per frame: `acknowledged_presented`, `acknowledged_refused`, `refused_reasons`, `unacknowledged`; and the bridge's final counts: `bridge_received`, `bridge_accepted`, `retransmitted`, `refused` (stale or expired on arrival), `expired`, `expired_in_upload` |
 | `deadlines` | the cap, the longest deadline after its observation, `within_cap` |
 | `end` | `run_start_ns` (the bridge was ready), `ended_ns` (the watcher saw `stop`), `hide_written_ns` and `bridge_hide_returned_ns` for the final hide with each one's milliseconds after the end (the first is read once the write has returned: on a busy host the bridge can have hidden the tile a little before it), `tile_already_down`, `bridge_ended_first` |
 | `timings` | below |
@@ -723,7 +771,7 @@ declares its `unit` (`ms`), `timebase`, `from` and `to`.
 | --- | --- | --- | --- |
 | `input_age_ms` | the camera frame's `observed_ns` | processing started | `host_clock_monotonic` |
 | `inference_ms` | the detector's own reported duration | | `detector_reported_duration` |
-| `processing_ms` | processing started | tile drawn | `host_monotonic_duration` |
+| `processing_ms` | processing started | tile drawn; with gliding boxes, boxes selected | `host_monotonic_duration` |
 | `result_age_ms` | `observed_ns` | the result at the pipeline's output boundary | `host_clock_monotonic` |
 | `output_age_ms` | `observed_ns` | the frame's packet fully written to the bridge's pipe | `host_clock_monotonic` |
 | `capture_to_display_age_ms` | `observed_ns` | the bridge's `frame_presented` line: its upload and show-or-hide calls returned | `host_clock_monotonic` |
@@ -732,7 +780,8 @@ declares its `unit` (`ms`), `timebase`, `from` and `to`.
 `Frame.observed_ns` and of every time the bridge reports.
 
 `capture_to_display_age_ms` covers every frame the bridge acknowledged as
-presented and none it refused; `frames_without_acknowledgement` counts
+presented and none it refused (with gliding boxes, each result's first picture
+only); `frames_without_acknowledgement` counts
 written frames with no `frame_presented` line. It ends at the return of the
 runtime's calls, not at the headset's display (`ends_at_headset_display`
 false), and a frame presented while the tile was taken down is in it. A pipe
@@ -1212,7 +1261,8 @@ The boxes' names are drawn as `labels.canonical` has them ("tv" for
 `tvmonitor`), in `camera_stage.plain_names`, for the drawing only: the
 selection, the display ledger and every report keep the detector's names, in
 L-D4 and L-D5 as in LIVE. In LIVE alone the boxes are drawn in the window's look
-([the app's look](box-panel.md#the-apps-look), item L35).
+([the app's look](box-panel.md#the-apps-look), item L35) and glide from one
+result to the next ([how they move](box-panel.md#how-the-apps-boxes-move), item L36).
 
 `--next-record PATH` (repeatable, at most nine, `MAX_NEXT_RECORDS`) belongs to
 this window only. `AppRuns` in `commands/camera_hud.py` holds the records in
@@ -1238,9 +1288,12 @@ printed when its run's last page opens; the exit code is the highest of them.
 
 The readings are `runtime/headset.py`'s, from `/proc` and `/sys` and nothing
 else: the process number and start time of `vrcompositor`, `vrserver` and
-`XRService`, and the charger, the battery, the cooling devices' state and the
-highest CPU temperature from the sensor sampler's own table
-(`runtime/sensors.py`). They are taken every five seconds while a run's Home
+`XRService` (on the Frame that service's main thread is named
+`XRServiceLoopTh`, which the app looks for too since item L36: until then it
+found none, and `tracking_same` below was null in session 2,
+[E119](../evidence/e119.md)), and the charger, the battery, the cooling
+devices' state and the highest CPU temperature from the sensor sampler's own
+table (`runtime/sensors.py`). They are taken every five seconds while a run's Home
 or its page with Start is up, at the press of Start, every 15 seconds during
 the run (for the strip's warnings alone, in no report), and when the run has
 ended; `before` is the last one before the run. A page waits one second at
@@ -1377,7 +1430,10 @@ output carrying the run's `RunScope`. `--step` (L-D4, L-D5 or LIVE) is required
 and must be the record's step; `--seconds` is at most the step's bound (40,
 100 and 1800 s), a usage error otherwise, and the record's own `max_seconds`
 bounds the run further. LIVE takes no `--cue`, `--key-marks`,
-`--mark-labels` or `--target-label`. `--directions` or `--names-only` and
+`--mark-labels` or `--target-label`. `--fps` is 5 unless given, and 8 in LIVE
+(the owner's choice on the headset, [E119](../evidence/e119.md));
+`--pictures-per-second` (0 to 60, 30 unless given) is LIVE's on the box panel
+alone. `--directions` or `--names-only` and
 `--orientation` are required and passed to the stage. `--layout` names the
 fixed layout (the strip unless given); the box panel requires `--alignment`
 (five numbers, no default) and refuses the strip's three options, and the
@@ -1567,7 +1623,7 @@ and, from the fake's call log, that the overlay was never visible past the
 deadline of the tile uploaded last (within one bridge poll and this host's
 scheduling margin of 150 ms, which is not a claim about the bridge).
 
-Step LIVE (work-order item L32) is checked in the cloud only. Its record:
+Step LIVE (work-order item L32) in the cloud. Its record:
 staged with `--max-seconds 600`, a run of 601 s is refused
 (`scope_duration_over_record`), 1800 s is accepted under the full record and
 1801 s refused, by the writer and in a record edited by hand
@@ -1584,7 +1640,8 @@ part (`tests/test_camera_hud_command.py`). Thirty minutes of simulated
 frames, 9,000 at 5 a second and 18,000 at 10, with twenty names and every
 cap on stored records overflowing, through the real stage's annotator, sink,
 ledger and report and the client's own line handling, with the bridge
-scripted in the client's place on a simulated clock: the report is valid,
+scripted in the client's place on a simulated clock (each result drawn once;
+not made with gliding boxes): the report is valid,
 under the size cap, and each name's displayed time, spells and longest gap
 equal what the script put up (`tests/test_camera_hud_long_run.py`). The
 scripted bridge reports an expiry for a tile left up and for a tile taken
@@ -1600,7 +1657,20 @@ watcher of range 1 to 120, is in `tests/test_paired_window.py`, and the
 scope's deadline rule at the check and at the grant in
 `tests/test_scope_record.py`. In review, real-time LIVE runs of 10 and 30
 minutes were made on the stand-ins. None of this is a bridge, a helper or a
-headset over 30 minutes on a Frame: no LIVE run has been made there.
+headset over 30 minutes on a Frame: the longest LIVE run there lasted 4 min
+53 s ([E119](../evidence/e119.md)).
+
+The gliding boxes (item L36): the rules themselves on times and boxes made up
+for each (`tests/test_box_glide.py`, all but the picture's movement without
+NumPy); the presenter's thread with a scripted stage: what it draws and when, a
+picture dropped for a newer result, the panel taken down when nothing is left,
+a failure handed on (`tests/test_box_presenter.py`); and the stage on the
+stand-ins: identities, deadlines, counts and ages, a stalled detector, a
+standby, the end, and a failure while drawing, on the validation bridge and
+on `--fixed-hud` against the fake runtime
+(`tests/test_camera_hud_stage_panel.py`). The pace has a test of its own that
+fails with the pipeline held to the run's rate
+(`tests/test_camera_hud_stage.py`).
 
 The validation ledger of the mirror route (`ValidationLedger`) is not reused
 for the deadline check: it requires a mapping candidate and a capture

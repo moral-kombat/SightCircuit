@@ -8,14 +8,16 @@ plain boxes, as before. Like the plain renderer it takes names and rectangles in
 ``BoxPanelConfig``, and nothing else: no frame, no scene image and no camera pixel can reach the panel through it. It
 displays nothing; what it returns is an array.
 
-What a box may cover, which sides stay open, how small it may be and where a name goes are ``box_render``'s rules, and
-its ``layout`` decides them here too. The drawing differs:
+What a box may cover, how small it may be and where a name goes are ``box_render``'s rules, and its ``layout`` decides
+them here too. The drawing differs:
 
+* **A box has all four sides, wherever it lies.** The plain look leaves a side on the panel's edge open, since the thing
+  may go on beyond it. In the headset that looked broken: "A boxes look cut off at the bottom, like I see vertical lines
+  down and no bottom uh, boundary on a lot of times" (the owner, 2026-12-24, E119).
 * **An outline is the window's panel in the air.** A thin line of cyan light in a dark casing, with the panel's two cut
   corners, upper right and lower left. There the light gathers, as it does in the window: the slanted piece is a pixel
   wider with a pale thread in its middle, and the light goes over into the sides'. Nothing else changes along a line,
-  neither its width nor its colour. A small box has less of this and a tiny one nothing, and a corner beside an open
-  side is not cut.
+  neither its width nor its colour. A small box has less of this and a tiny one nothing.
 * **A line that runs through another box is magenta there.** Of two boxes that overlap, the smaller stands in front:
   its frame stays whole and cyan, and the larger one's line turns magenta where it passes through it. So each frame can
   be followed around, and a line of another colour inside it is not its own. Which is in front depends on the sizes
@@ -23,7 +25,8 @@ its ``layout`` decides them here too. The drawing differs:
   of nearly the same size can still change places.)
 * **A name is a small neon sign.** The window's tube letters (``app_look.TUBES``), in capitals, on dark glass cut like
   its buttons. They are taller than the plain look's small letters and stand on a lower plate, which touches its box's
-  line and takes a little of its light. A name is cut short only when there is no room for all of it.
+  line and takes a little of its light. A name is cut short only when there is no room for all of it, and it stays on the
+  side of its box where it stood in the picture before while it can (``stood``).
 * **Light falls only on what is opaque.** How the headset reads a half-clear pixel is not known, so there is none: a
   pixel is ``(0, 0, 0, 0)`` or has alpha 255. The glow lies on the glass and in the casing, never over the room.
 * **No green, red or amber.** Nothing drawn is greener than it is blue, so that a green view can only be the fault it
@@ -40,7 +43,7 @@ from .app_look import GAP, OPEN, TUBES
 from .box_render import Lettering, layout, within
 from .contract import BOX_PANEL_CONFIG
 
-__all__ = ("draw_neon_boxes", "neon_layout", "prepare")
+__all__ = ("draw_neon_boxes", "neon_layout", "painted", "prepare")
 
 # An outline's colours, as R, G, B: the line, the window's own two; the pale thread in a cut corner; the dark casing.
 Light = namedtuple("Light", "line hot casing")
@@ -169,8 +172,8 @@ def lettering(config):
         # A plate inside a box stands in its upper left corner; the slanted pieces of the two others reach further in
         # than the sides do, by one pixel less than is cut off.
         x0, y0, x1, y1 = within(rect, opened, config.outline_band_px)
-        upper, lower = cuts(rect, opened)
-        return x0, y0, x1 - max(0, upper - 1), y1 - max(0, lower - 1)
+        less = max(0, cut_off(rect) - 1)
+        return x0, y0, x1 - less, y1 - less
     return Lettering(lambda text: placed(text)[0], PAD_X, CAPITAL + 2 * PAD_Y, room, whole_first=True)
 
 
@@ -217,12 +220,11 @@ def sign(text, cut, stands):
 
 # ---- outlines ------------------------------------------------------------------------------------------------------
 
-def cuts(rect, opened):
-    """How many pixels are cut off a box's upper right and lower left corner; 0 beside an open side and on a tiny box."""
+def cut_off(rect):
+    """How many pixels are cut off a box's upper right and lower left corner; 0 on a tiny box."""
     x0, y0, x1, y1 = rect
-    left, top, right, bottom = opened
     cut = part_of(CUT, min(x1 - x0, y1 - y0))
-    return tuple(cut if cut >= CUT_LEAST and not any(sides) else 0 for sides in ((top, right), (bottom, left)))
+    return cut if cut >= CUT_LEAST else 0
 
 
 def part_of(size, short):
@@ -255,12 +257,12 @@ def cut_corner(cut, run, fade, line, casing, light):
     return drawn >= HALF, laid(colour, flat(light.casing, reach, reach), bright, SEEN).astype(np.uint8)
 
 
-def neon_layout(boxes, config):
+def neon_layout(boxes, config, stood=()):
     """``box_render.layout`` for this look: one ``BoxLayout`` per box, with the room these names need. The line and the
     letters are made for the program's own panel, and any other is refused."""
     if config != BOX_PANEL_CONFIG:
         raise ValueError("box_panel_config_invalid")
-    return layout(boxes, config, lettering)
+    return layout(boxes, config, lettering, closed=True, stood=stood)
 
 
 def put(image, tile, x0, y0, right=False, bottom=False):
@@ -271,29 +273,21 @@ def put(image, tile, x0, y0, right=False, bottom=False):
 
 
 def outline(image, box, config, light):
-    """Draw one box's outline: its closed sides, each up to the next side or a cut corner's light, then those corners."""
+    """Draw one box's outline: its four sides, each up to the next side or a cut corner's light, then those corners."""
     x0, y0, x1, y1 = box.rect
-    left, top, right, bottom = box.opened
-    short = min(x1 - x0, y1 - y0)
+    short, cut = min(x1 - x0, y1 - y0), cut_off(box.rect)
     # A cut corner's tile, light and all, and how far it reaches along its two sides; nothing where nothing is cut.
-    upper, lower = (cut and cut_corner(cut, part_of(RUN, short), part_of(FADE, short), config.outline_px, config.casing_px,
-                                       light) for cut in cuts(box.rect, box.opened))
-    above, below = (len(tile[0]) if tile else 0 for tile in (upper, lower))
+    corner = cut and cut_corner(cut, part_of(RUN, short), part_of(FADE, short), config.outline_px, config.casing_px, light)
+    reach = len(corner[0]) if corner else 0
     for inset, thick, colour in ((0, config.outline_band_px, light.casing), (config.casing_px, config.outline_px, light.line)):
-        # Beside an open side a line runs out to the panel's edge, else into its neighbour's.
-        from_left, to_right = x0 + (0 if left else inset), x1 - (0 if right else inset)
-        from_top, to_bottom = y0 + (0 if top else inset), y1 - (0 if bottom else inset)
-        for is_open, a, b, c, d in (
-                (top, from_left, y0 + inset, x1 - above if above else to_right, y0 + inset + thick),
-                (right, x1 - inset - thick, y0 + above if above else from_top, x1 - inset, to_bottom),
-                (bottom, x0 + below if below else from_left, y1 - inset - thick, to_right, y1 - inset),
-                (left, x0 + inset, from_top, x0 + inset + thick, y1 - below if below else to_bottom)):
-            if not is_open:
-                image[b:d, a:c] = (*colour, 255)
-    if upper:
-        put(image, upper, x1 - above, y0, right=True)
-    if lower:
-        put(image, lower, x0, y1 - below, bottom=True)
+        for a, b, c, d in ((x0 + inset, y0 + inset, x1 - (reach or inset), y0 + inset + thick),
+                           (x1 - inset - thick, y0 + (reach or inset), x1 - inset, y1 - inset),
+                           (x0 + (reach or inset), y1 - inset - thick, x1 - inset, y1 - inset),
+                           (x0 + inset, y0 + inset, x0 + inset + thick, y1 - (reach or inset))):
+            image[b:d, a:c] = (*colour, 255)
+    if corner:
+        put(image, corner, x1 - reach, y0, right=True)
+        put(image, corner, x0, y1 - reach, bottom=True)
 
 
 def back_to_front(boxes):
@@ -319,18 +313,22 @@ def draw_through(image, box, front, config):
         x0, y0, x1, y1 = other.rect
         spot, through = image[y0:y1, x0:x1], line[y0:y1, x0:x1]
         inside = through[..., 3] > 0
-        upper, lower = cuts(other.rect, other.opened)
-        inside[:upper, x1 - x0 - upper:] &= np.add.outer(np.arange(upper), np.arange(upper)[::-1]) >= upper
-        inside[y1 - y0 - lower:, :lower] &= np.add.outer(np.arange(lower)[::-1], np.arange(lower)) >= lower
+        cut = cut_off(other.rect)
+        inside[:cut, x1 - x0 - cut:] &= np.add.outer(np.arange(cut), np.arange(cut)[::-1]) >= cut
+        inside[y1 - y0 - cut:, :cut] &= np.add.outer(np.arange(cut)[::-1], np.arange(cut)) >= cut
         spot[inside] = through[inside]
 
 
 def draw_neon_boxes(boxes, config):
     """An RGBA image (``height_px`` x ``width_px`` x 4, ``uint8``, read-only) of ``boxes`` on the panel of ``config``, in
     the app's look. ``boxes`` is as ``box_render.layout`` takes them. Deliberately takes no scene image."""
+    return painted(neon_layout(boxes, config), config)
+
+
+def painted(boxes, config):
+    """The image of ``draw_neon_boxes`` for boxes already laid out by ``neon_layout``."""
     import numpy as np
 
-    boxes = neon_layout(boxes, config)
     image = np.zeros((config.height_px, config.width_px, 4), dtype=np.uint8)
     order = back_to_front(boxes)
     for index, box in enumerate(order):

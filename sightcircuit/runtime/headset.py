@@ -16,9 +16,11 @@ import time
 
 from . import sensors
 
-# The three processes the rules name. SteamVR's compositor and server must be the same processes after a run as
-# before it; a tracking service that came back is reported, and that run is not counted.
-PROCESSES = {"compositor": "vrcompositor", "server": "vrserver", "tracking": "XRService"}
+# The three processes the rules name, by the names the kernel may give them. SteamVR's compositor and server must be the
+# same processes after a run as before it; a tracking service that came back is reported, and that run is not counted. On
+# the Frame that service's main thread has renamed itself (E116), so until 2026-12-24 no run's report could say whether it
+# had stayed (E119).
+PROCESSES = {"compositor": ("vrcompositor",), "server": ("vrserver",), "tracking": ("XRService", "XRServiceLoopTh")}
 MUST_STAY = ("compositor", "server")
 READING_KEYS = ("processes", "charger_online", "battery_pct", "throttled", "cpu_temp_max")
 READ_SECONDS = 1.0  # How long a page waits for a reading, where it waits at all; a usual one takes milliseconds.
@@ -32,7 +34,7 @@ def processes(root="/"):
     name need not mean anything: a process that starts another has a copy of itself for a moment.
     """
     found = {name: [] for name in PROCESSES}
-    names = {program: name for name, program in PROCESSES.items()}
+    names = {program: name for name, programs in PROCESSES.items() for program in programs}
     directory = os.path.join(root, "proc")
     try:
         entries = [entry for entry in os.listdir(directory) if entry.isdigit()]

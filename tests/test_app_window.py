@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import threading
 import time
@@ -317,6 +318,15 @@ class HeadsetReadingTests(unittest.TestCase):
         self.assertEqual(headset.read(self.root), {
             "processes": {"compositor": ["8254-700"], "server": ["8138-650"], "tracking": ["88753-9001"]},
             "charger_online": True, "battery_pct": 97.0, "throttled": False, "cpu_temp_max": None})
+
+    def test_the_tracking_service_is_found_by_the_name_its_main_thread_has_on_the_frame(self):
+        self.process(88753, "XRServiceLoopTh", 9001)
+        before = headset.read(self.root)
+        self.assertEqual(before["processes"]["tracking"], ["88753-9001"])
+        self.assertTrue(headset.same(before, headset.read(self.root), "tracking"))
+        shutil.rmtree(self.root / "proc/88753")  # Killed, and back as another process.
+        self.process(99120, "XRServiceLoopTh", 12000)
+        self.assertIs(headset.same(before, headset.read(self.root), "tracking"), False)
 
     def test_what_cannot_be_read_is_none_and_every_process_of_a_name_is_listed(self):
         self.assertEqual(headset.read(self.root), {

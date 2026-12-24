@@ -116,9 +116,8 @@ stderr so stdout stays pure CSV.
 
 The paths are ported from steam-frame-harness, which took them from
 frame-perf-overlay (both MIT; see [THIRD_PARTY](../../THIRD_PARTY.md#run-context-sensor-sampler)).
-They are **unconfirmed on SteamOS 0.5.6**: upstream tested SteamOS 0.4.5. A
-read-only sysfs listing on Frame is a later device step that needs the
-owner's approval. `tests/test_run_context_sensors.py` checks hand-computed rows
+On SteamOS 0.5.12 the temperature, throttling, battery and charger columns had
+values ([E119](../evidence/e119.md)); upstream tested SteamOS 0.4.5. `tests/test_run_context_sensors.py` checks hand-computed rows
 from fake trees, including missing and malformed sensors. The rows are run
 context, not latency or device evidence.
 

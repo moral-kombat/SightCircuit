@@ -100,6 +100,8 @@ from ..sources import camera_helper
 from ..sources.camera_helper import LEFT_CAMERA, CameraHelperSource
 from . import box_neon
 from .box_render import draw_boxes
+from .box_glide import DOUBT, THINGS, PictureShift
+from .box_presenter import BoxPresenter
 from .boxes import BOX_REPORT_KEYS, Alignment, boxes_report, camera_boxes
 from .camera import MAX_DETECTIONS, ORIENTATIONS, camera_rows
 from .contract import (FIXED_LAYOUTS, HUD_CONFIG, MAX_DISPLAY_AGE_MS, MAX_DISPLAY_AGE_NS, RGBA_BYTES, ROW_LABEL_CHARS,
@@ -113,7 +115,18 @@ __all__ = ("CAMERA_INPUT_REFUSAL", "MAX_REPORT_BYTES", "REPORT_KIND", "CameraHud
 REPORT_KIND = "camera_hud_stage"
 PLAIN, NEON = BOX_LOOKS = ("plain", "neon")  # How the panel's boxes are drawn: ``box_render``'s look, ``box_neon``'s.
 STATUSES = ("not_run", "completed", "stopped", "presence_ended", "presence_watch_lost", "cancelled", "error")
+MAX_PICTURES_PER_SECOND = 60  # The most pictures a second that are drawn while boxes glide (item L36).
+# With gliding boxes a picture's identity is its camera frame's sequence times this, plus its number among that frame's
+# pictures: 0 for the result's own, then those drawn before the next result comes.
+STEPS_PER_FRAME = 64
+# And the lowest score looked at then: at 0 a detector can return every candidate it has, more than ``MAX_DETECTIONS``.
+LOOKS_FROM = 0.05
 WATCHER_JOIN_SECONDS = 5.0
+# The camera program paces its pictures at the run's own rate, and each is to be looked at when it arrives. A pipeline
+# held to that same rate by its own clock falls a little further behind with every picture, until each has waited up to
+# a whole period: in session 2 (E119) 107 ms of 193 from picture to display at 8 a second, 154 of 230 at 5. Its cap is
+# set this much above the run's rate, so it only holds a source that sends more than it was asked for.
+PIPELINE_HEADROOM = 1.5
 WATCHER_POLL_SECONDS = 0.02  # How often the watcher looks at the client between stops.
 
 # ---- the report's schema ------------------------------------------------------------------------------------------
@@ -162,7 +175,7 @@ REPORT_BLOCKS = {
     "physical_display_observed": None, "fields_withheld": None,
     "config": ("hud_config_id", "hud_config_sha256", "tile_px", "rows", "max_boxes", "box_look", "threshold",
                "directions", "orientation", "alignment", "max_fps", "max_frames", "seconds", "max_display_age_ms",
-               "keepalive_seconds", "update_bytes"),
+               "keepalive_seconds", "update_bytes", "pictures_per_second"),
     # The region of view the detector was given (item L17): fractions of the native frame, the quarter turn, and
     # where that lay in the first frame. ``prepared`` says whether the frame went through ``region.prepare``.
     "view": ("region", "rotation", "whole_frame", "prepared", "box_coordinate_space", "source_space_px",
@@ -174,7 +187,8 @@ REPORT_BLOCKS = {
     "boxes": BOXES_BLOCK,
     "identities": ("frame_identity", "first_frame_id", "last_frame_id", "last_result_index", "source_id"),
     "results": ("results", "results_with_rows", "results_without_rows", "results_too_old", "results_after_end"),
-    "frames": ("submitted", "sent", "not_sent", "written_past_deadline", "acknowledged_presented",
+    # ``between``: of the pictures submitted, those drawn between two results (item L36).
+    "frames": ("submitted", "between", "sent", "not_sent", "written_past_deadline", "acknowledged_presented",
                "acknowledged_refused", "refused_reasons", "unacknowledged", "bridge_received", "bridge_accepted",
                "retransmitted", "refused", "expired", "expired_in_upload"),
     "deadlines": ("cap_ms", "max_deadline_after_observation_ms", "within_cap"),
@@ -890,7 +904,8 @@ class CameraHudStage:
 
     def __init__(self, source, detector, client, *, threshold=POC_THRESHOLD, directions=True, orientation="identity",
                  max_fps=5, max_frames=0, seconds=None, config=HUD_CONFIG, convert=to_bgr, target_label=None,
-                 signalled=None, region=None, alignment=None, on_frame=None, watch=None, box_look=PLAIN):
+                 signalled=None, region=None, alignment=None, on_frame=None, watch=None, box_look=PLAIN,
+                 pictures_per_second=0):
         if not isinstance(source, CameraHelperSource):
             raise ValueError("camera_hud_requires_camera_helper_source")
         if watch is not None and not watch_unused(watch):  # That exact type, unused, with the default waits.
@@ -909,6 +924,9 @@ class CameraHudStage:
         if box_look not in (BOX_LOOKS if boxed else (PLAIN,)):
             raise ValueError("camera_hud_box_look_invalid")
         self._box_look = box_look
+        if (type(pictures_per_second) is not int or not 0 <= pictures_per_second <= MAX_PICTURES_PER_SECOND or
+                (pictures_per_second and box_look != NEON)):  # Only the app's own look can keep a name where it stood.
+            raise ValueError("camera_hud_pictures_per_second_invalid")
         # What the permission sites compare with the scope record: set here, read through properties without setters.
         self._config, self._region, self._alignment = config, regions.Region() if region is None else region, alignment
         self._presence = watch  # The presence watch the stage holds, or None: what ``presence_watch`` answers from.
@@ -932,6 +950,20 @@ class CameraHudStage:
         if self.max_frames < 0:
             raise ValueError("camera_hud_limits_invalid")
         self.source, self.detector, self.client = source, detector, client
+        self.steps = {name: TimingSample() for name in STEPS}
+        # With gliding boxes: the thread that draws them, and the score from which the detector's boxes are looked at. A
+        # thing that is shown is kept by weaker sightings than those that bring one up (``box_glide``).
+        self._presenter, self.looks_from = None, self.threshold
+        if pictures_per_second:
+            self.looks_from = max(min(self.threshold, LOOKS_FROM), self.threshold - DOUBT)
+            self._presenter = BoxPresenter(
+                config, self.threshold, pictures_per_second=pictures_per_second,
+                scale=(alignment.scale_x, alignment.scale_y), names=plain_names, send=self._send_glided,
+                take_down=client.take_down, failed=self._presenter_failed, drawn=self.steps["draw"].add)
+        self.pictures_per_second = pictures_per_second
+        self._presenter_error = None
+        self._sequence, self._step = None, 0  # The last picture's camera frame, and its number among that frame's.
+        self._stop = None  # The run's stop event, for a failure of the presenter's.
         self.directions, self.orientation, self.convert = directions, orientation, convert
         self.pipeline = self.failure = None
         self.status, self.reason = "not_run", None
@@ -941,11 +973,11 @@ class CameraHudStage:
         self.signalled = signalled  # A callable: whether the caller recorded a stop signal for this run.
         self.counts = dict.fromkeys(("results", "results_with_rows", "results_without_rows", "results_too_old",
                                      "results_after_end", "frames_queued", "frames_sent", "frames_not_sent",
-                                     "frames_written_past_deadline", "frames_presented", "frames_refused"), 0)
+                                     "frames_written_past_deadline", "frames_presented", "frames_refused",
+                                     "frames_between"), 0)
         self.first_frame_id = self.last_frame_id = self.last_result_index = None
         self.max_deadline_span_ns = 0
         self.output_age, self.display_age = TimingSample(), TimingSample()
-        self.steps = {name: TimingSample() for name in STEPS}
         self._mapping = None  # The ``Mapping`` of the frame being processed, from ``_convert`` to ``_tile``.
         self._geometry = None  # ``Mapping`` of the first prepared frame, and whether every later one equalled it.
         self._geometry_constant = True
@@ -960,7 +992,8 @@ class CameraHudStage:
         self._stop_seen = None
         self._ended = threading.Event()
         self._lock = threading.Lock()
-        # (result, labels shown, the panel's selection or None, detections invalid before mapping) of the last tile.
+        # (result, labels shown, the panel's selection or None, detections invalid before mapping, and with gliding
+        # boxes the picture's grey copy) of the last tile.
         self._rendered = None
         self._queued = {}  # frame_id -> (labels, observed_ns, expires_ns) until the bridge answers for it.
         self._bridge_report = None
@@ -1062,6 +1095,14 @@ class CameraHudStage:
         if mapping is not None:  # Boxes back in the whole frame's space.
             valid = [Detection(item.label, item.confidence, mapping.to_frame(item.box_xyxy)) for item in valid]
         at_mapped = timer()
+        if self._presenter is not None:  # The presenter draws, on its own thread, once ``submit`` has told it.
+            selection = camera_boxes(valid, mapping, self.config, threshold=self.looks_from, alignment=self.alignment,
+                                     limit=THINGS)
+            small = self._grey(bgr)
+            steps["map"].add((at_mapped - started) * 1e3)
+            steps["select"].add((timer() - at_mapped) * 1e3)
+            self._rendered = (result, None, selection, invalid, small)
+            return None
         if self.boxed:
             selection = camera_boxes(valid, mapping, self.config, threshold=self.threshold,
                                      alignment=self.alignment)
@@ -1079,8 +1120,13 @@ class CameraHudStage:
         steps["map"].add((at_mapped - started) * 1e3)
         steps["select"].add((at_selected - at_mapped) * 1e3)
         steps["draw"].add((at_drawn - at_selected) * 1e3)
-        self._rendered = (result, labels, selection, invalid)
+        self._rendered = (result, labels, selection, invalid, None)
         return image
+
+    def _grey(self, bgr):
+        """What the picture's movement is read from. With a turned panel it is not read: its directions are not the
+        picture's."""
+        return PictureShift.small(bgr) if self.alignment.turn == 0 else None
 
     def _count_boxes(self, selection, invalid):
         """Add one result's ``boxes_report`` to the run's: metadata from the first, counts summed. The detections
@@ -1138,6 +1184,10 @@ class CameraHudStage:
         if self.boxed:
             if self.box_look == NEON:
                 box_neon.prepare()  # Its letters are worked out once, not at the first box with a name.
+            if self._presenter is not None:
+                blank, shift = self._grey(image), PictureShift()
+                for _ in range(2 if blank is not None else 0):
+                    shift.since_last(blank)
             drawn = self._draw_boxes(camera_boxes([], mapping, self.config, threshold=self.threshold,
                                                   alignment=self.alignment).boxes)
         else:
@@ -1151,6 +1201,8 @@ class CameraHudStage:
     def open(self):
         self.client.start()
         self.run_start_ns = time.monotonic_ns()
+        if self._presenter is not None:
+            self._presenter.start()
 
     def submit(self, processed):
         rendered, self._rendered = self._rendered, None
@@ -1159,7 +1211,9 @@ class CameraHudStage:
         if self.client.error:
             self._note_bridge_end()  # This thread can meet the dead bridge before the watcher's next look.
             raise RuntimeError(self.client.error)
-        labels, selection, invalid = rendered[1:]
+        if self._presenter_error is not None:
+            raise self._presenter_error
+        labels, selection, invalid, small = rendered[1:]
         frame = processed.frame
         counts = self.counts
         counts["results"] += 1
@@ -1169,7 +1223,7 @@ class CameraHudStage:
             if selection is not None:
                 self._count_boxes(selection, invalid)
         if self._ended.is_set():
-            counts["results_after_end"] += 1
+            self._count_after_end()
             return
         # The deadline comes from the camera frame's observation alone; the pipeline's is never later.
         expires_ns = frame.observed_ns + MAX_DISPLAY_AGE_NS
@@ -1178,44 +1232,83 @@ class CameraHudStage:
         if time.monotonic_ns() >= expires_ns:
             counts["results_too_old"] += 1
             return
+        if self._presenter is not None:  # It draws and sends, or takes the panel down when nothing is left to show.
+            labels = self._presenter.result(selection.boxes, frame.observed_ns, small,
+                                            (frame.sequence, frame.observed_ns, expires_ns))
+            counts["results_with_rows" if labels else "results_without_rows"] += 1
+            return
         if not labels:  # No rows, or no boxes: one rule for both layouts. The tile is taken down; nothing is sent.
             counts["results_without_rows"] += 1
             self.client.take_down()
             return
         counts["results_with_rows"] += 1
+        if not self._send(frame.sequence, frame.observed_ns, expires_ns, processed.image, labels,
+                          None if selection is None else len(selection.boxes)):
+            self._count_after_end()
+
+    def _count_after_end(self):
+        with self._lock:  # The pipeline's thread and the presenter's may both come to the end at once.
+            self.counts["results_after_end"] += 1
+
+    def _send(self, frame_id, observed_ns, expires_ns, image, labels, boxes, first=True):
+        """Pack one drawn picture and queue it for the bridge; False when the run had ended. ``boxes`` is how many are in
+        it (None on the strip), ``first`` whether it is its result's first picture."""
         timer = time.perf_counter
         started = timer()
-        width, height, rgba = self._pack(processed.image)
+        width, height, rgba = self._pack(image)
         packed = timer()
         self.steps["pack"].add((packed - started) * 1e3)
         with self._lock:  # Before the frame can be answered: the bridge's line may be read before the write returns.
             if len(self._queued) >= MAX_ACKNOWLEDGEMENTS:
                 del self._queued[next(iter(self._queued))]
-            self._queued[frame.sequence] = (labels, frame.observed_ns, expires_ns)
-        queued = self.client.submit_observed(frame.sequence, frame.observed_ns, expires_ns, width, height, rgba,
-                                             token=labels)
-        if queued:
+            self._queued[frame_id] = (labels, observed_ns, expires_ns)
+        if self.client.submit_observed(frame_id, observed_ns, expires_ns, width, height, rgba, token=labels):
             self.steps["queue"].add((timer() - packed) * 1e3)  # Only a submit the client accepted is a result sent.
-            counts["frames_queued"] += 1
-            if selection is not None:
-                with self._lock:
+            with self._lock:
+                self.counts["frames_queued"] += 1
+                self.counts["frames_between"] += not first
+                if boxes is not None and first:
                     self._results_sent += 1
-                    self._boxes_sent += len(selection.boxes)
-            return
+                    self._boxes_sent += boxes
+            return True
         with self._lock:
-            self._queued.pop(frame.sequence, None)
-        # Refused by the client: the end came between the check above and here (the client latched it, so the
+            self._queued.pop(frame_id, None)
+        # Refused by the client: the end came between the caller's check and here (the client latched it, so the
         # frame cannot follow the final hide), or the client is no longer running, which is the run's error.
         if not (self._ended.is_set() or self.client.final):
             self._note_bridge_end()
             raise RuntimeError(self.client.error or "observed_frame_client_not_running")
-        counts["results_after_end"] += 1
+        return False
+
+    def _send_glided(self, image, shown, result, first):
+        """The presenter's: send one of the pictures of ``result``, the camera frame's sequence, its observation and the
+        deadline. No box is up for longer after it was last seen itself than a result may be."""
+        sequence, observed_ns, expires_ns = result
+        expires_ns = min(expires_ns, shown.seen_ns + MAX_DISPLAY_AGE_NS)
+        self._step = 0 if first else 1 + (self._step if sequence == self._sequence else 0)
+        self._sequence = sequence
+        if (time.monotonic_ns() < expires_ns and
+                not self._send(sequence * STEPS_PER_FRAME + self._step, observed_ns, expires_ns, image,
+                               tuple(dict.fromkeys(box.label for box in shown.boxes)), len(shown.boxes), first) and first):
+            self._count_after_end()
+
+    def _presenter_failed(self, error):
+        self._presenter_error = error
+        self._stop.set()
+
+    def _of_a_result(self, frame_id):
+        """Whether a picture is its result's first, not one drawn between two results."""
+        return self._presenter is None or frame_id % STEPS_PER_FRAME == 0
 
     def clear(self):
+        if self._presenter is not None:
+            self._presenter.clear()
         self.client.take_down()
 
     def close(self):
         """Stop the bridge (once) and close the display ledger; True only for a confirmed clean bridge shutdown."""
+        if self._presenter is not None:
+            self._presenter.stop()
         report = self.client.close()  # Every line the bridge wrote has been read when this returns.
         with self._lock:
             if self._bridge_report is None:
@@ -1237,7 +1330,8 @@ class CameraHudStage:
                     self.first_frame_id = frame_id
                 self.last_frame_id = frame_id
                 self.max_deadline_span_ns = max(self.max_deadline_span_ns, expires_ns - observed_ns)
-                self.output_age.add((sent_ns - observed_ns) / 1e6)
+                if self._of_a_result(frame_id):
+                    self.output_age.add((sent_ns - observed_ns) / 1e6)
                 # The write returned at or after the deadline by this side's clock. The bridge judges the frame
                 # on arrival by its own: it refuses one whose deadline has passed and nothing of it is shown;
                 # one it took just before the deadline it holds only until that deadline.
@@ -1255,7 +1349,8 @@ class CameraHudStage:
             queued = self._queued.pop(line["frame_id"], None)
             if queued is not None:
                 labels, observed_ns, expires_ns = queued
-                self.display_age.add((line["presented_ns"] - observed_ns) / 1e6)
+                if self._of_a_result(line["frame_id"]):
+                    self.display_age.add((line["presented_ns"] - observed_ns) / 1e6)
                 self.ledger.presented(labels, line["presented_ns"], expires_ns, line["visible"])
             else:  # Not this side's to book (not possible within MAX_ACKNOWLEDGEMENTS); nothing starts from a replace.
                 self.ledger.unqueued()
@@ -1337,14 +1432,15 @@ class CameraHudStage:
         except ValueError:
             self.client.withdraw()  # A refused run gives its scope back: nothing can start under it later.
             raise
-        stop = threading.Event() if stop is None else stop
+        stop = self._stop = threading.Event() if stop is None else stop
         if watch is None:
             self._prefetch_contract_digest(stop)  # Without a watch the source refuses another digest itself.
         else:  # After the watcher's own digest check and before its launch: a wrong watcher launches nothing.
             watch.before_launch = lambda: self._prefetch_contract_digest(stop)
         if watch is not None and not self._arm(watch, stop):
             return self.report()  # Not armed, or ended while arming: nothing was launched.
-        self.pipeline = Pipeline(self.source, self.detector, [self], threshold=self.threshold, max_fps=self.max_fps,
+        self.pipeline = Pipeline(self.source, self.detector, [self], threshold=self.looks_from,
+                                 max_fps=self.max_fps * PIPELINE_HEADROOM,
                                  latest_only=True, max_input_age_ms=MAX_DISPLAY_AGE_MS, max_frames=self.max_frames,
                                  seconds=self.seconds, convert=self._convert, annotator=self._tile)
         watcher = threading.Thread(target=self._watch, args=(stop,), name="camera-hud-end", daemon=True)
@@ -1354,6 +1450,7 @@ class CameraHudStage:
         except Exception as error:
             self.failure = error
         finally:
+            self.failure = self.failure or self._presenter_error
             stop.set()
             if watch is not None:
                 watch.run_ended()  # From here a signal or a loss is recorded and ends nothing.
@@ -1549,7 +1646,7 @@ class CameraHudStage:
             "inference_ms": _timing(blocks["inference_ms"], "detector_reported_duration", "detector_call",
                                     "detector_return"),
             "processing_ms": _timing(blocks["processing_ms"], "host_monotonic_duration", "processing_started",
-                                     "tile_drawn"),
+                                     "tile_drawn" if self._presenter is None else "boxes_selected"),
             "result_age_ms": _timing(blocks["output_age_ms"], HOST_CLOCK, "camera_frame_observed",
                                      "result_at_output_boundary"),
             # To the completed write of the frame's packet: this side's last instant, before the bridge's upload.
@@ -1560,7 +1657,7 @@ class CameraHudStage:
             "capture_to_display_age_ms": _timing(
                 self.display_age.report(), HOST_CLOCK, "camera_frame_observed", "bridge_present_calls_returned",
                 acknowledged_by="bridge_frame_presented_line",
-                frames_without_acknowledgement=max(0, sent - self.display_age.count),
+                frames_without_acknowledgement=max(0, sent - self.client.presented_count),
                 ends_at_headset_display=False, physical_display_observed=False),
             # The path's first-use costs, paid before anything was launched (``prime``): the wait it added. One
             # sample, or none when the run ended in it.
@@ -1718,15 +1815,18 @@ class CameraHudStage:
                        "alignment": self.config_alignment(),
                        "max_fps": self.max_fps, "max_frames": self.max_frames, "seconds": self.seconds,
                        "max_display_age_ms": MAX_DISPLAY_AGE_MS, "keepalive_seconds": client.keepalive_seconds,
-                       "update_bytes": self.config.width_px * self.config.height_px * RGBA_BYTES},
+                       "update_bytes": self.config.width_px * self.config.height_px * RGBA_BYTES,
+                       "pictures_per_second": self.pictures_per_second if self.boxed else None},
             "view": view,
             "boxes": boxes,
-            "identities": {"frame_identity": "camera_frame_sequence", "first_frame_id": self.first_frame_id,
+            "identities": {"frame_identity": "camera_frame_sequence" if self._presenter is None else
+                           f"camera_frame_sequence_x{STEPS_PER_FRAME}_plus_picture", "first_frame_id": self.first_frame_id,
                            "last_frame_id": self.last_frame_id, "last_result_index": self.last_result_index,
                            "source_id": _identifier(source.source_id, None)},
             "results": {name: counts[name] for name in ("results", "results_with_rows", "results_without_rows",
                                                         "results_too_old", "results_after_end")},
-            "frames": {"submitted": counts["frames_queued"], "sent": counts["frames_sent"],
+            "frames": {"submitted": counts["frames_queued"], "between": counts["frames_between"],
+                       "sent": counts["frames_sent"],
                        "not_sent": counts["frames_not_sent"],
                        "written_past_deadline": counts["frames_written_past_deadline"],
                        # The bridge's answer per frame, from its frame_presented and frame_refused lines.

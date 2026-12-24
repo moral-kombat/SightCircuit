@@ -28,8 +28,8 @@ from sightcircuit.frame import Detection, DetectionResult, Frame  # noqa: E402
 from sightcircuit.hud import boxes, camera  # noqa: E402
 from sightcircuit.hud.boxes import (ALIGNMENT_FIELDS, BOX_REPORT_KEYS, DROP_REASONS, NEUTRAL, Alignment,  # noqa: E402
                                     BoxSelection, boxes_report, camera_boxes, panel_point, turned)
-from sightcircuit.hud.contract import (BOX_PANEL_CONFIG, HUD_CONFIG, PanelBox, config_digest,  # noqa: E402
-                                       panel_box_valid, row_label)
+from sightcircuit.hud.contract import (BOX_PANEL_CONFIG, HUD_CONFIG, MAX_PANEL_BOXES, PanelBox,  # noqa: E402
+                                       config_digest, panel_box_valid, row_label)
 
 try:
     import cv2  # noqa: F401
@@ -438,6 +438,19 @@ class SelectionRuleTests(unittest.TestCase):
         same_name = [Detection("bottle", .8, (300 + shift, 300, 400, 400)) for shift in (30, 10, 20)]
         self.assertEqual([box.box_xyxy[0] for box in select(same_name, CENTRE).boxes], [75, 85, 96])
 
+    def test_a_caller_that_chooses_itself_is_given_more_boxes_than_are_drawn(self):
+        # The gliding boxes (item L36) follow more things than they draw; what is reported still adds up.
+        detections = [Detection("cup", .9 - index / 100, (300 + index, 300, 400, 400)) for index in range(7)]
+        for limit, kept in ((0, CONFIG.max_boxes), (6, 6), (7, 7), (MAX_PANEL_BOXES, 7), (1, 1)):
+            with self.subTest(limit=limit):
+                selection = select(detections, CENTRE, limit=limit)
+                self.assertEqual([box.confidence for box in selection.boxes], [.9 - index / 100 for index in range(kept)])
+                self.assertEqual(dropped(selection), {"over_cap": 7 - kept} if kept < 7 else {})
+                self.assertEqual(boxes_report(selection, CONFIG)["boxes_shown"], kept)
+        for bad in (-1, MAX_PANEL_BOXES + 1, True, 6.0, None):
+            with self.subTest(limit=bad), self.assertRaisesRegex(ValueError, "box_limit_invalid"):
+                select(detections, CENTRE, limit=bad)
+
     def test_exact_duplicates_are_dropped_but_two_objects_of_one_name_are_two_boxes(self):
         detections = [Detection("bottle", .9, (300, 300, 400, 400)), Detection("bottle", .8, (300, 300, 400, 400)),
                       Detection("bottle", .7, (500, 300, 600, 400)), Detection("bottle", .6, (300.2, 300.2, 400.2, 399.9))]
@@ -554,8 +567,8 @@ class BoundaryTests(unittest.TestCase):
             ("dataclasses", "dataclass"), ("fractions", "Fraction"), ("math", None), ("numbers", None),
             ("..camera.region", "FRAME_PIXELS"), ("..camera.region", "ROTATIONS"), ("..camera.region", "Mapping"),
             ("..frame", "Detection"), (".contract", "BOX_PANEL_PIXELS"), (".contract", "BoxPanelConfig"),
-            (".contract", "PanelBox"), (".contract", "config_digest"), (".contract", "row_label"),
-            (".contract", "select_boxes")})
+            (".contract", "MAX_PANEL_BOXES"), (".contract", "PanelBox"), (".contract", "config_digest"),
+            (".contract", "row_label"), (".contract", "select_boxes")})
         for word in ("Calibration", "HudMask", "MappingCandidate", "Footprint", "viewports", "CaptureFormat",
                      "qualification", "candidate", "import_module", "__import__", "camera.contract", "export_reader",
                      "overlay", "gates", "open(", "numpy", "cv2"):

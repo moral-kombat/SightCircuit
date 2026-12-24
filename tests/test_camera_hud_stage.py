@@ -219,12 +219,12 @@ class StageCase(unittest.TestCase):
     def named(self, name):
         return [fields for event, fields in self.packets if event == name]
 
-    def run_with_the_end_during_the_third_conversion(self):
+    def run_with_the_end_during_the_third_conversion(self, detector=None):
         """Run until the third tile's colour conversion, set ``stop`` inside it and let it return only once the
         watcher has ended the client: ``submit`` has passed its own check and now meets the client's latch."""
         from sightcircuit.hud import camera_stage
         stop = threading.Event()
-        stage = self.stage(limits={"fps": 5, "max_seconds": 20, "max_frames": 100})
+        stage = self.stage(detector, limits={"fps": 5, "max_seconds": 20, "max_frames": 100})
         # Where the drawn image becomes the bytes that are sent: the strip's colour conversion, the panel's pack.
         target, name = (camera_stage, "rgba_from_bgr") if self.LAYOUT is HUD_CONFIG else (stage, "_pack")
         convert, calls = getattr(target, name), []
@@ -842,6 +842,17 @@ class CameraHudStageTests(StageCase):
         self.assertEqual((report["status"], report["presence_watch"]["armed"]), ("completed", True))
         with self.assertRaisesRegex(AttributeError, ""):
             stage.presence_watch = False  # What the sites compare cannot be assigned.
+
+    def test_a_picture_is_looked_at_when_it_arrives_also_after_a_slow_one_has_held_the_others_up(self):
+        """The camera program paces its pictures at the run's rate; the pipeline must not wait on a clock of its own at
+        that same rate. It did until 2026-12-24 (E119): once behind, every later picture waited as long."""
+        stage = self.stage(ScriptedDetector(delays={1: 0.19}), limits={"fps": 10, "max_seconds": 10, "max_frames": 24})
+        report = stage.run()
+        self.assertEqual((report["status"], report["config"]["max_fps"]), ("completed", 10.0))
+        waited = stage.pipeline.stats.timings["input_age_ms"].values
+        self.assertGreaterEqual(len(waited), 20)
+        self.assertGreater(max(waited[1:3]), 60)  # Behind the slow first one the next picture did wait,
+        self.assertLess(sorted(waited[-9:])[4], 40)  # and the later ones no longer do.
 
     def test_a_stop_takes_the_tile_down_without_waiting_for_the_detector_and_closes_both_children(self):
         stop = threading.Event()

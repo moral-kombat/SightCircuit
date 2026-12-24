@@ -35,9 +35,9 @@ still display a cloud terminal: confirm where commands run before proceeding.
 | Read the record of the fallback measurement (`fallback_measure`; its device run retired 2026-11-29, L24, `--validate` stays) | [Fallback measurement](guides/fallback-measurement.md) |
 | Test the agent guard's enforcement on the Frame (Phase 2, approval needed) | [Agent guard enforcement test](guides/agent-enforcement-test.md) |
 | Probe the Arcturus camera SDK's handshake and frame metadata without reading a pixel (lane S Phase A and Phase B, each separately approved) | [Camera SDK probe](guides/camera-probe.md) |
-| Run bounded recognition on frames the camera helper exports (`camera_recognize`; cloud-checked against a fake producer, a device run needs approval) | [Camera recognition](guides/camera-recognize.md) |
-| Walk the wearer through a bounded camera recognition run in a window, with no keyboard, bell or counting (`camera_guide`; cloud-checked only, a device run needs approval) | [Camera guide window](guides/camera-guide.md) |
-| Show camera-derived names on the fixed HUD under a one-run scope record (`camera_hud`; cloud-checked only, each device step needs its own approval) | [Camera HUD](guides/camera-hud.md) |
+| Run bounded recognition on frames the camera helper exports (`camera_recognize`; it has run on the Frame, and each device run needs approval) | [Camera recognition](guides/camera-recognize.md) |
+| Walk the wearer through a bounded camera recognition run in a window, with no keyboard, bell or counting (`camera_guide`; it has run on the Frame, and each device run needs approval) | [Camera guide window](guides/camera-guide.md) |
+| Show camera-derived names on the fixed HUD under a one-run scope record (`camera_hud`; shown on the Frame in attended sessions, nothing accepted, and each device step needs its own approval) | [Camera HUD](guides/camera-hud.md) |
 
 The checkpoint is experimental. It does not enable the production live HUD.
 Each device guide describes prerequisites, operating limits, and shutdown.
@@ -58,11 +58,11 @@ Each device guide describes prerequisites, operating limits, and shutdown.
   operator-only build against the Client Library, metadata-only modes.
 - [Camera HUD stage](reference/camera-hud.md) — the stage that turns each
   processed camera frame into an observed frame on the bridge, its client and
-  its report; library code, cloud-checked, real output refused.
+  its report; library code, whose real output needs a scope record.
 - [Box panel](reference/box-panel.md) — the second HUD geometry
   (`head-fixed-box-panel-v1`), its renderer and `camera_boxes` with the
   wearer's alignment, and the bridge's second fixed layout for it; contract,
-  library and bridge code, cloud-checked on a fake runtime; drawn by the
+  library and bridge code; drawn by the
   camera HUD stage and named by `camera_hud --layout`, and admitted as real
   output only under a scope record that names it.
 - [Agent-on-Frame design](agent-on-frame.md) and

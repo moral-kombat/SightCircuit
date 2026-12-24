@@ -275,7 +275,9 @@ accepts only version 4 (camera-export/4): rebuild the helper"). **The
 operator rebuilds the helper on the Frame before its next use with a version
 4 checkout** ([build](#build)), then writes a new checkpoint manifest.
 `camera_recognize` and `camera_guide` keep their bound of 30 seconds and 300
-frames. Cloud checks only: no version 4 helper has run on a Frame.
+frames. A version 4 helper was built on the Frame and used on 2026-12-24, in
+runs of at most 4 min 53 s ([E119](../evidence/e119.md)); its longer bounds are
+checked in the cloud only.
 
 Standard error carries the helper's own records as JSON lines, and the
 helper keeps it that way while text from the libraries it loads arrives
