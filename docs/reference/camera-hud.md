@@ -10,10 +10,10 @@ boxes are chosen, drawn and lined up with the view is on the [box panel page](bo
 **Nothing on this page is an approval.** Every camera run and every displayed step needs the owner's click, and all of
 them are [stopped now](../live-capture.md#current-work-order).
 
-- **Reported from the headset:** [eleven displayed runs](../evidence/capability-notes.md#displayed-runs-so-far) of the box
-  panel, with made-up boxes or camera boxes. The longest with the camera lasted 84 seconds.
+- **Reported from the headset:** [seventeen displayed runs](../evidence/capability-notes.md#displayed-runs-so-far) of
+  the box panel, with made-up boxes or camera boxes, the last six in the app. The longest lasted 4 min 53 s.
 - **Checked in the cloud only:** the edge strip through this code, the pictures of steps L-D2 and B4, the alignment
-  solver, step `LIVE`, the app's window and its look, and a displayed run that ends because the headset comes off.
+  solver, and the [gliding boxes](#gliding-boxes-step-live).
 
 | Part | File under `sightcircuit/` | What it does |
 | --- | --- | --- |
@@ -33,8 +33,9 @@ Three more pages belong to this one:
 1. The camera helper exports frames of the left camera, and `CameraHelperSource` reads them.
 2. The stage cuts out the region the detector is to see, scales it and turns it.
 3. The detector finds objects. The stage drops broken boxes and maps the others back to the whole camera frame.
-4. For the box panel, `camera_boxes` chooses the boxes and `draw_boxes` draws them; in step `LIVE`, `draw_neon_boxes`
-   does. The edge strip has `camera_rows` and `draw_tile` instead. The code calls the finished picture a tile.
+4. For the box panel, `camera_boxes` chooses the boxes and `draw_boxes` draws them. In step `LIVE` a [thread of its
+   own](#gliding-boxes-step-live) draws them, in the app's look (`hud/box_neon.py`). The edge strip has `camera_rows`
+   and `draw_tile` instead. The code calls the finished picture a tile.
 5. The client sends the picture to the overlay bridge as one observed frame. The bridge shows it through OpenVR.
 
 **Every picture has a deadline: one second after its camera frame was observed.** A newer frame can replace it before
@@ -42,7 +43,7 @@ that. If none comes, the bridge takes the box down at the deadline.
 
 | Number in the observed frame | What it is |
 | --- | --- |
-| `frame_id` | The camera frame's sequence number |
+| `frame_id` | The camera frame's sequence number. With gliding boxes [a number made from it](#gliding-boxes-step-live) |
 | `observed_ns` | When the camera frame was observed. Never the time it was sent |
 | `expires_ns` | `observed_ns` plus one second (`MAX_DISPLAY_AGE_NS`), or the end of the run's `seconds` if that comes first |
 
@@ -86,7 +87,8 @@ the outer limit. When the wearer pressed Stop in [E118](../evidence/e118.md), th
 ### What it keeps, and how it closes
 
 - It keeps the first 1,024 `frame_expired` lines, and the first 4,096 presented frames, refused frames and visibility
-  requests each. The counts go on: a 30-minute run can have 18,000 frames.
+  requests each. The counts go on: a 30-minute run can have 18,000 results and, with gliding boxes, some 57,000
+  pictures.
 - A malformed answer from the bridge fails the client. So does any exception on its writer thread, also one raised by a
   listener.
 - `close()` may be called from any thread and returns the same report each time.
@@ -136,7 +138,7 @@ the run goes on: `stale`, `expired_on_arrival`, `retransmission` or `expired_bef
 | Case | What the stage does |
 | --- | --- |
 | A newer result with something to show | Sends it, also when nothing has changed. Only a newer observation renews the deadline |
-| A result with nothing to show | Takes the picture down at once and sends nothing. The next result with something to show brings it back |
+| A result with nothing to show | Takes the picture down at once and sends nothing. The next result with something to show brings it back. [Gliding boxes](#gliding-boxes-step-live) have a rule of their own |
 | A result that is already one second old | Never sends it. The pipeline, the stage (`results.results_too_old`) and the client each check |
 | The detector is slow or hangs | Nothing. The picture expires by itself |
 | A detection with a broken box | Drops and counts it: `view.invalid_detections`, on the panel also `boxes.dropped.invalid` |
@@ -150,6 +152,46 @@ the run goes on: `stale`, `expired_on_arrival`, `retransmission` or `expired_bef
   box into a valid one.
 - **The view cannot change after the stage is built.** `config`, `region`, `alignment`, `presence_watch` and `box_look`
   have no setters. So the view that was approved is the view that runs.
+
+<a id="gliding-boxes-step-live"></a>
+
+### Gliding boxes in step `LIVE`
+
+With `pictures_per_second` above 0 (at most 60, and only with `box_look="neon"`) the pipeline's thread does not draw a
+result. `submit` tells it to a `BoxPresenter`. That object's own thread draws what is to be seen at each moment, also
+between two results, and hands it to the stage. [How the boxes move](box-panel.md#how-the-apps-boxes-move) has its
+rules. To the client, the bridge and the report, each such picture is a frame like any other. What differs:
+
+| | With gliding boxes |
+| --- | --- |
+| `frame_id` | The camera frame's sequence number × 64, plus the picture's number: 0 for the result's own, then 1, 2 and so on for those drawn before the next result. `identities.frame_identity` says `camera_frame_sequence_x64_plus_picture` |
+| Deadline | The camera frame's, for every picture made from it, or earlier: no box is up for longer than a second after its own thing was last seen. A picture whose deadline has passed is not sent |
+| Which detections are looked at | Those from 0.2 under the threshold, but not under 0.05 unless the threshold is lower. Up to 16 things a result are followed, and five are drawn |
+| A result with nothing to show | Does not take the panel down by itself. What is up stays as long as its rules keep it. When nothing is left, the panel is taken down once |
+| Order | One thread sends everything. A picture made for one result is dropped if the next result, a clearing or the end came before it was sent. A clearing (standby, a stall, the end) forgets every thing and takes the panel down |
+| A failure while drawing | Ends the run by its name, as one on the pipeline's thread does |
+
+[The report page](camera-hud-report.md#a-run-with-gliding-boxes) says which numbers count results and which count
+pictures.
+
+### Each frame is looked at when it arrives
+
+The helper sends frames at the run's rate. The pipeline has a limit of its own, half as much again as that rate
+(`PIPELINE_HEADROOM`). So it holds back a source that sends too much, and never a frame that is on time. This is so in
+every camera step.
+
+Before #207 the limit was the run's rate itself, and each frame waited for the pipeline's next turn. In session 2 most
+of the time from a camera frame to its box went by before the frame was looked at: 107 of 193 ms at 8 frames a second,
+and 154 of 230 ms at 5 (medians, [E119](../evidence/e119.md)). Some 20 ms of that is the frame's way to the pipeline,
+judging by earlier camera checks on the headset.
+
+With stand-ins in the cloud, at 8 frames a second and with a detector that takes 60 ms, the change cut the time from
+frame to box from 125 to 65 ms. On the headset it has not been measured yet. There looking and finding alone took 70
+to 78 ms in session 2 (medians). With gliding boxes this is the time to the result's own picture:
+
+- A box that was up already still stands where it was, and reaches its new place within the next fifth of a second.
+- A new thing gets its box with the second result that finds it, an eighth of a second later, if it is recognized
+  well.
 
 ### The order of a run
 
@@ -210,11 +252,11 @@ helper's presence end, a signal, an error of the source, a limit, the presence w
 - An error during the run is not raised. `status`, `reason` and `error_type` name it, and the exception stays on
   `stage.failure`. Only a refusal by a gate is raised.
 - A stage that is put together wrongly is refused by the name of the wrong part:
-  `camera_hud_requires_camera_helper_source`, `camera_hud_requires_observed_frame_client`, `camera_hud_config_not_fixed`,
-  `camera_hud_layout_mismatch`, `camera_hud_region_invalid`, `camera_hud_alignment_invalid`,
-  `camera_hud_presence_watch_invalid`, `camera_hud_box_look_invalid`, `camera_hud_target_label_invalid`,
-  `camera_hud_limits_invalid`, `hud_threshold_invalid`, `hud_camera_directions_invalid`,
-  `hud_camera_orientation_invalid`.
+  `camera_hud_requires_camera_helper_source`, `camera_hud_requires_observed_frame_client`,
+  `camera_hud_config_not_fixed`, `camera_hud_layout_mismatch`, `camera_hud_region_invalid`,
+  `camera_hud_alignment_invalid`, `camera_hud_presence_watch_invalid`, `camera_hud_box_look_invalid`,
+  `camera_hud_pictures_per_second_invalid`, `camera_hud_target_label_invalid`, `camera_hud_limits_invalid`,
+  `hud_threshold_invalid`, `hud_camera_directions_invalid`, `hud_camera_orientation_invalid`.
 
 <a id="two-layouts-and-a-region-of-view-items-b5-and-l17"></a>
 
@@ -227,7 +269,7 @@ deadlines, the bridge's answers, the account of what was on display, and the end
 | --- | --- | --- |
 | Layout | `fixed-edge-hud-v1` | `head-fixed-box-panel-v1` |
 | Chooses with | `camera_rows` | `camera_boxes` and the run's `alignment` |
-| Draws with | `draw_tile` | `draw_boxes`, or `draw_neon_boxes` in step `LIVE` |
+| Draws with | `draw_tile` | `draw_boxes`, or `hud/box_neon.py` in step `LIVE` |
 | `box_look` | Has none | `plain`, or `neon` in step `LIVE` ([the app's look](box-panel.md#the-apps-look)) |
 | Picture | 320 x 128 pixels, BGR, made RGBA when sent | 512 x 512 pixels, RGBA, sent as drawn, top row first |
 | Bytes in one update | 163,840 | 1,048,576 |
@@ -263,8 +305,8 @@ The presence watch ends a run when SteamVR reports that the headset is off. Its 
 [recognition guide](../guides/camera-recognize.md#the-presence-stop---presence-watcher) describes it, with its
 signals, times and refusals. This section is about displayed runs.
 
-**Every run that shows camera boxes or names holds it.** No option turns it off. On the headset it has ended a camera run
-that showed nothing ([E106](../evidence/e106.md)), but not yet a displayed one.
+**Every run that shows camera boxes or names holds it.** No option turns it off. On the headset it has ended a camera
+run that showed nothing ([E106](../evidence/e106.md)) and one that showed boxes ([E119](../evidence/e119.md)).
 
 - The stage takes only an unused `PresenceWatch` of exactly that class, with its default waits
   (`camera_hud_presence_watch_invalid`).
@@ -300,7 +342,8 @@ ended the run. `PRESENCE_KEYS` in `hud/camera_stage.py` has all keys.
 | The command, its refusals and exit codes | `tests/test_camera_hud_command.py` |
 | The client | `tests/test_observed_frame_client.py` |
 | The stage, on the strip and on the panel | `tests/test_camera_hud_stage.py`, `tests/test_camera_hud_stage_panel.py` |
-| Thirty simulated minutes | `tests/test_camera_hud_long_run.py` |
+| How the app's boxes move, and the thread that draws them | `tests/test_box_glide.py`, `tests/test_box_presenter.py` |
+| Thirty simulated minutes, without gliding boxes | `tests/test_camera_hud_long_run.py` |
 | The record and its writer | `tests/test_scope_record.py` |
 | The presence watch and its program | `tests/test_presence_watch.py`, `tests/test_presence_watcher_native.py` |
 | The targets and the picture | `tests/test_synthetic_targets.py`, `tests/test_synthetic_picture.py` |

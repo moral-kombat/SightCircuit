@@ -9,11 +9,11 @@ stops presenting results from a failed capture. With a ``session``
 (``sources.session.MirrorSession``) it declares the HUD session tokens its
 providers observe and stamps each frame with the tokens read for it.
 
-``launch`` is the one launcher of the mirror commands (``mirror_check.py`` and
-``mirror_recognize.py``): it selects the verified candidate, reserves each
-requested image output (``runtime.output``), runs the command's worker under
-the supervision primitive (``runtime.supervision``, through
-``supervise_worker``), publishes the outputs all or nothing and always
+``launch`` is the one launcher of the mirror commands (``mirror_check.py``,
+``mirror_recognize.py`` and ``box_check.py``): it selects the verified
+candidate, reserves each requested image output (``runtime.output``), runs the
+command's worker under the supervision primitive (``runtime.supervision``,
+through ``supervise_worker``), publishes the outputs all or nothing and always
 discards their temporary files. SIGTERM and Ctrl+C cancel it
 (``runtime.guard``).
 

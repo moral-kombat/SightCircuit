@@ -126,8 +126,9 @@ The report says so: `scope_record.consumed`.
 | At a terminal: the helper was built from another contract, or the presence watcher cannot run long enough | Spent |
 | The ledger entry was made but could not be written (`scope_ledger_unavailable`) | Spent |
 
-**To repeat a run whose record is spent takes a new approval and a new record.** Trying again with an unspent one still
-[needs the owner's word](../guides/camera-hud.md#try-again-with-an-unspent-record).
+**To repeat a run whose record is spent takes a new record,** and a new approval unless the session's click already
+allows the repeat. Trying again with an unspent one still [needs the owner's
+word](../guides/camera-hud.md#try-again-with-an-unspent-record).
 
 A granted use belongs to the first object that asked, and to no other. When it asks again, nothing more is spent. The
 scope then checks that it was not given back, that the program still has the manifest's digest, and that the remaining

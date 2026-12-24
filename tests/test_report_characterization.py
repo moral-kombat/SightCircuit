@@ -647,7 +647,7 @@ with patch.object(command, "discover", return_value={{"candidates": [candidate]}
 '''
 
     def test_sigterm_cancels_each_launcher(self):
-        for script in ("mirror_check", "mirror_recognize"):
+        for script in ("mirror_check", "mirror_recognize", "box_check"):  # The third since work-order item L38.
             with self.subTest(script=script), tempfile.TemporaryDirectory() as folder:
                 ready = Path(folder) / "ready"
                 with subprocess.Popen([sys.executable, "-c", self.PROGRAM.format(script=script), str(ROOT), str(ready)],

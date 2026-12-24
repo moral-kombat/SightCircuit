@@ -82,11 +82,12 @@ class BoundaryTests(unittest.TestCase):
 
     def test_it_is_the_fifteenth_command_with_a_wrapper_an_entry_point_and_a_manifest_pin(self):
         import tomllib
-        # Sixteen commands since ``camera_guide`` (2026-11-19) took the place after it; this one is still the fifteenth.
-        self.assertEqual((len(COMMANDS), COMMANDS[14], COMMANDS[13]), (16, "camera_hud", "camera_recognize"))
+        # Seventeen commands since ``camera_guide`` (2026-11-19) and ``box_check`` (2026-12-24) took the places after
+        # it; this one is still the fifteenth.
+        self.assertEqual((len(COMMANDS), COMMANDS[14], COMMANDS[13]), (17, "camera_hud", "camera_recognize"))
         entry_points = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
         self.assertEqual(entry_points["sightcircuit-camera-hud"], "sightcircuit.commands.camera_hud:main")
-        self.assertEqual(len(entry_points), 16)
+        self.assertEqual(len(entry_points), 17)
         self.assertTrue((ROOT / "scripts/camera_hud.py").is_file())
         # Its own manifest group: the wrapper beside the helper it launches; the body is in ``modules``.
         self.assertIn("scripts/camera_hud.py", manifest.CAMERA_HUD_FILES)
@@ -366,6 +367,7 @@ class ArgumentTests(unittest.TestCase):
             (("--synthetic-rows", *self.DEVICE[:-1], "121"), "--seconds must be 1..110 for --synthetic-rows"),
             (("--synthetic-rows", *self.DEVICE[:-1], "111"), "--seconds must be 1..110 for --synthetic-rows"),
             (("--synthetic-rows", *self.DEVICE, "--fps", "5"), "never opens the camera"),
+            (("--synthetic-rows", *self.DEVICE, "--pictures-per-second", "30"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--detector", "mobilenet-ssd"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--threshold", "0.5"), "never opens the camera"),
             ((*self.CAMERA, "--stops", "2"), "--stops and --stop-seconds belong to --synthetic-rows, --synthetic-boxes "
@@ -406,6 +408,13 @@ class ArgumentTests(unittest.TestCase):
             ((*self.CAMERA, "--bridge", "/tmp/bridge"), "unrecognized arguments"),
             ((*self.CAMERA, "--cameras", "0,1"), "unrecognized arguments"),
             ((*self.CAMERA, "--threshold", "2"), "--threshold must be between zero and one"),
+            # The boxes glide in the app's own run and nowhere else (item L36).
+            ((*self.CAMERA, "--pictures-per-second", "30"), "--pictures-per-second belongs to --step LIVE on the box panel"),
+            ((*self.CAMERA[:-1], "LIVE", "--pictures-per-second", "0"),
+             "--pictures-per-second belongs to --step LIVE on the box panel"),
+            ((*self.CAMERA, "--pictures-per-second", "61"), "invalid choice"),
+            (("--validate", "--pictures-per-second", "30"), "--validate takes no run arguments"),
+            (("--solve-alignment", "a.json", "b.json", "--pictures-per-second", "30"), "--solve-alignment reads two reports"),
         )
         for arguments, message in cases:
             with self.subTest(arguments=arguments[:4], message=message), \
@@ -418,18 +427,24 @@ class ArgumentTests(unittest.TestCase):
                 for called in (camera, rows, validate):
                     called.assert_not_called()
 
-    def test_only_the_app_draws_its_boxes_in_the_apps_look(self):
+    def test_only_the_app_draws_its_boxes_in_the_apps_look_and_lets_them_glide(self):
+        # And only the app looks at the camera 8 times a second unless it is told otherwise (item L36).
         panel = ["--layout", "head-fixed-box-panel-v1", "--alignment", "1,1,0,0,0"]
         strip = ["--names-only", "--orientation", "identity"]
-        for step, display, look in (("LIVE", panel, "neon"), ("L-D4", panel, "plain"), ("L-D5", panel, "plain"),
-                                    ("LIVE", strip, "plain"), ("L-D5", strip, "plain")):
+        for step, display, look, pictures, fps in (
+                ("LIVE", panel, "neon", 30, 8), ("L-D4", panel, "plain", 0, 5), ("L-D5", panel, "plain", 0, 5),
+                ("LIVE", strip, "plain", 0, 8), ("L-D5", strip, "plain", 0, 5),
+                ("LIVE", [*panel, "--pictures-per-second", "0"], "neon", 0, 8),
+                ("LIVE", [*panel, "--pictures-per-second", "15", "--fps", "5"], "neon", 15, 5)):
             parser = camera_hud.build_parser()
             args = parser.parse_args(["--camera", "--allow-camera-input", "--allow-hud-output", "--manifest", "m",
                                       "--scope-record", "r", "--seconds", "20", "--step", step, *display])
-            with self.subTest(step=step, display=display[1]), \
+            with self.subTest(step=step, display=display), \
                     mock.patch.object(camera_hud, "run_camera", return_value={}) as run:
                 camera_hud.prepare(parser, args).execute([])
-                self.assertEqual(run.call_args.kwargs["box_look"], look)
+                asked = run.call_args.kwargs
+                self.assertEqual((asked["box_look"], asked["pictures_per_second"]), (look, pictures))
+                self.assertEqual(run.call_args.args[0], {"fps": fps, "max_seconds": 20, "max_frames": fps * 20})
 
     def test_the_command_has_no_option_that_names_another_binary_camera_or_source_for_a_device_mode(self):
         options = {option for action in camera_hud.build_parser()._actions for option in action.option_strings}
@@ -609,8 +624,11 @@ class GuideAndTemplateTests(unittest.TestCase):
                          (manifest.CAMERA_HELPER, manifest.PRESENCE_WATCHER))  # The pinned files, at their paths.
         text = " ".join(self.GUIDE.read_text().split())
         for sentence in ("This guide is a procedure, not an approval.",
-                         "Camera boxes have been shown in the headset on two days: first light on 28 November 2026 "
-                         "([E109](../evidence/e109.md)) and session 1 on 22 December 2026 ([E118](../evidence/e118.md)).",
+                         # What has run on the headset, and that none of it is accepted (up to E119).
+                         "Camera boxes have been shown in the headset on three days: first light on 28 November 2026 "
+                         "([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)) and "
+                         "session 2 on 24 December 2026 ([E119](../evidence/e119.md)).",
+                         "the longest 4 min 53 s ([E119](../evidence/e119.md)). None of it is accepted.",
                          "not a cryptographic one", "No screen showing the Frame's desktop, the replay window or the "
                          "SteamVR mirror may be in the cameras' view", "no software path in this checkout touches it",
                          "white service LED", "its seconds count from then", "G2 recovery ready",
@@ -627,8 +645,8 @@ class GuideAndTemplateTests(unittest.TestCase):
                          "A helper built from an earlier revision must be rebuilt before its next use",
                          "a helper built from another contract text is refused by name until it is rebuilt "
                          "(`contract_digest_mismatch`",
-                         "On the box panel, only the synthetic boxes (L-D3) and camera boxes have run on the Frame; the "
-                         "canary's picture (L-D2), the alignment targets (B4) and step `LIVE` have not."):
+                         "On the box panel, the synthetic boxes (L-D3) and camera boxes have run on the Frame; the canary's "
+                         "picture (L-D2) and the alignment targets (B4) have not, and no step on the panel has been accepted."):
             self.assertIn(sentence, text)
         self.assertIn("(guides/camera-hud.md)", (ROOT / "docs/on-device.md").read_text())
         helper_reference = " ".join((ROOT / "docs/reference/camera-helper-build.md").read_text().split())
@@ -1389,7 +1407,7 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
 
         def camera(limits, **options):
             report = run_camera(limits, **options)
-            looks.append(report["config"]["box_look"])
+            looks.append((report["config"]["box_look"], report["config"]["pictures_per_second"]))
             if limits is camera_hud.VALIDATION_END_LIMITS:
                 kept.append(copy.deepcopy(report))
                 report["source"].update(status="stopped", end_reason="stop_signal")
@@ -1406,7 +1424,8 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
                           "synthetic_picture": True})
         self.assertEqual(camera_hud.failed_parts(report), ["camera_end_failed"])
         camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
-        self.assertEqual(looks, [None, "neon", None, None])  # The panel's own pass draws the boxes as the app does.
+        # The panel's own pass draws the boxes as the app does, gliding.
+        self.assertEqual(looks, [(None, None), ("neon", 30), (None, None), (None, None)])
         bounded, = kept
         self.assertIs(camera_hud.end_part(copy.deepcopy(bounded))["ok"], True)  # As it came, the pass passes.
 
@@ -1616,6 +1635,13 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
             return report
         # Replayed as they came, the kept reports validate: the replay hands back the real run, not something else.
         self.assertEqual(replay(lambda report: None)["status"], "validated")
+        # Pictures drawn between two results, while a box glides, are no results: counted as what they are they fail nothing.
+        glided = copy.deepcopy(boxed)
+        for name in ("submitted", "sent", "acknowledged_presented"):
+            glided["frames"][name] += 5
+        self.assertIs(camera_hud.panel_part(glided, panel)["ok"], False)
+        glided["frames"]["between"] += 5
+        self.assertIs(camera_hud.panel_part(glided, panel)["ok"], True)
         for name, change in (("no block", lambda report: report.update(boxes=None)),
                              ("no block at all", lambda report: report.pop("boxes")),
                              ("nothing sent", emptied), ("a box short", unsent)):
@@ -2194,7 +2220,7 @@ class FixedHudCommandTests(DeviceModeCase):
     def test_from_the_command_line_live_is_drawn_in_the_apps_look_and_another_step_plain(self):
         from sightcircuit.hud.contract import BOX_PANEL_CONFIG as PANEL
         neutral = {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0}
-        for step, look in (("LIVE", "neon"), ("L-D4", "plain")):
+        for step, look, pictures, fps in (("LIVE", "neon", 30, 8), ("L-D4", "plain", 0, 5)):
             path, _ = self.staged(step, hud_config=PANEL, alignment=neutral, presence_watch=True)
             with mock.patch.dict(os.environ, self.runtime_env), \
                     mock.patch.object(camera_hud, "create_detector", return_value=camera_hud.ValidationDetector()):
@@ -2202,7 +2228,9 @@ class FixedHudCommandTests(DeviceModeCase):
                                             "--seconds", "1", "--step", step, "--scope-record", path, "--layout",
                                             PANEL.layout_id, "--alignment", "1,1,0,0,0", "--report", self.out / f"{step}.json"],
                                            Terminal())
-            self.assertEqual((code, report["status"], report["config"]["box_look"]), (0, "completed", look))
+            config = report["config"]
+            self.assertEqual((code, report["status"], config["box_look"], config["pictures_per_second"], config["max_fps"]),
+                             (0, "completed", look, pictures, fps))
 
     def test_a_headset_removal_ends_the_camera_run_with_the_tile_down_and_exit_zero(self):
         path, _ = self.staged("L-D4")
@@ -2224,21 +2252,22 @@ class FixedHudCommandTests(DeviceModeCase):
         # fake runtime: the run ends ``presence_ended`` by the signal's name, exit code 0, the hide is timed
         # from the signal, and the overlay is hidden, cleared and destroyed. Through the command line.
         from sightcircuit.hud.contract import BOX_PANEL_CONFIG as PANEL
+        # The third is the app's own step, whose boxes a second thread draws (item L36).
         self.scripted_watcher("1200:enter_standby_event")
-        base = ["--camera", "--allow-camera-input", "--allow-hud-output", "--manifest", self.path, "--seconds", "20",
-                "--step", "L-D4"]
-        for name, staged, view in (
-                ("strip", {}, ["--names-only", "--orientation", "identity"]),
-                ("panel", {"hud_config": PANEL, "region": [0.25, 0.25, 0.75, 0.75], "rotation": 90,
-                           "alignment": {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0}},
-                 ["--layout", PANEL.layout_id, "--region", "0.25,0.25,0.75,0.75", "--rotation", "90", "--alignment",
-                  "1,1,0,0,0"])):
+        base = ["--camera", "--allow-camera-input", "--allow-hud-output", "--manifest", self.path, "--seconds", "20"]
+        panel = {"hud_config": PANEL, "region": [0.25, 0.25, 0.75, 0.75], "rotation": 90,
+                 "alignment": {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0}}
+        on_panel = ["--layout", PANEL.layout_id, "--region", "0.25,0.25,0.75,0.75", "--rotation", "90", "--alignment",
+                    "1,1,0,0,0"]
+        for name, step, staged, view in (
+                ("strip", "L-D4", {}, ["--names-only", "--orientation", "identity"]), ("panel", "L-D4", panel, on_panel),
+                ("the app's boxes", "LIVE", {**panel, "max_seconds": 20}, on_panel)):
             self.log.unlink(missing_ok=True)
-            path, record = self.staged("L-D4", **staged)
+            path, record = self.staged(step, **staged)
             started = time.monotonic()
             with self.subTest(layout=name), mock.patch.dict(os.environ, self.runtime_env), \
                     mock.patch.object(camera_hud, "create_detector", return_value=camera_hud.ValidationDetector()):
-                code, report, _ = run_main([*base, "--scope-record", path, *view], Terminal())
+                code, report, _ = run_main([*base, "--step", step, "--scope-record", path, *view], Terminal())
                 self.assertLess(time.monotonic() - started, 12)  # Long before the run's own twenty seconds.
                 self.assertEqual((code, report["status"], report["reason"], report["command"]["exit_code"],
                                   report["cleanup"]["ok"], report["scope_record"]["run_id"]),

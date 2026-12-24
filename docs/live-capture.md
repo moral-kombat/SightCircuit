@@ -10,103 +10,118 @@ the [glossary](glossary.md) the words and codes.
 
 ## Current work order
 
-**Where it stands.** Camera boxes have been shown in the headset in short runs. The plan
-now is called "the running program": the runs get longer step by step, up to runs that last
-until the wearer stops them. Its first session was on 22 December 2026
-([E118](evidence/e118.md), reported by the [Frame manager](glossary.md#people-and-sessions),
-the agent session on the headset):
+**Where it stands.** Camera boxes have been shown in the headset in short runs. The plan now is
+called "the running program": the runs get longer step by step, up to runs that last until the
+wearer stops them. Two sessions have run. The [Frame manager](glossary.md#people-and-sessions),
+the agent session on the headset, reported both:
 
-- A 10-second camera check found the bottle, the project's test object, in all 50 frames.
-  Then came four runs of camera boxes, each set to at most 84 seconds.
-- SteamVR's compositor and server stayed up through all four. The window's Stop ended one
-  run; the others reached their own limit.
-- With a bottle straight ahead, the wearer said that the height, the sideways place and
-  the size of its box were right. Toward the edges, boxes sat too near the centre.
-  Sometimes there were false detections, "but not a lot".
+- **Session 1,** 22 December 2026 ([E118](evidence/e118.md)): four runs of camera boxes in the
+  older window, each set to at most 84 seconds. With a bottle, the project's test object, straight
+  ahead, the wearer said that the height, the sideways place and the size of its box were right.
+  Toward the edges, boxes sat too near the centre.
+- **Session 2,** 24 December 2026 ([E119](evidence/e119.md)): the app's first six runs on the
+  headset. Taking the headset off ended the first. The wearer's Stop ended two, the longer one
+  after 4 min 53 s. The other three ran to their limit of 100 seconds.
 
-**Not seen yet:** a displayed run ended by taking the headset off, a displayed camera run
-longer than 84 seconds, a final alignment, and the app's own window.
+SteamVR's compositor and server stayed up through all ten runs.
 
-**Everything is stopped now.** Since that session ended, no camera run may start, and no
-displayed step (one that shows something in the headset). Only the owner's click at the start
-of the next session reopens them, and for that session alone.
+In session 2 the wearer said that many boxes had no bottom line, that there were "a lot of false
+detects", and that the boxes seemed "jittery". The app has been changed for this since, in the
+cloud.
+
+**Not seen yet:** a run of 10 minutes or more, the changed boxes, a final alignment, and whether
+boxes near the edges sit on their things.
+
+**Everything is stopped now.** Since session 2 ended, no camera run may start, and no displayed
+step (one that shows something in the headset). Only the owner's click at the start of the next
+session reopens them, and for that session alone.
 
 Preparation that opens no camera and shows nothing is not stopped: offline tests, writing a
 [checkpoint manifest](glossary.md#running-something-on-the-headset), `camera_hud --validate`,
-pulling code and building. But every pull and every build on the headset needs the
-[owner's word](glossary.md#people-and-sessions): a choice that the owner clicks in the Frame
-manager's dialog.
+pulling code and building. But every pull and every build on the headset needs the [owner's
+word](glossary.md#people-and-sessions): a choice that the owner clicks in the Frame manager's
+dialog.
 
-**What the project may claim:** until the second session has gone well, "live boxes are back,
-in short runs". After it, "the program is running".
+**What the project may claim:** "live boxes are back, in short runs". Once the wearer has ended a
+run of 10 minutes or more, "the program is running".
 
 ### What comes next
 
-**Session 2** (item RP4) runs the app: camera boxes that stay until the wearer presses Stop or takes
-the headset off, for at most 30 minutes (step `LIVE`). The app has a window of its own, and the boxes
-are drawn in the look of that window. All of it (items L32 to L35) is merged and tested in the cloud.
-None of it has run on the headset.
+**Session 3** (item RP5) runs the app again. Its boxes have been changed after what the wearer
+said (item L36). The changes are merged and tested in the cloud, and none of them has run on the
+headset:
 
-The owner decided on 24 December that this session uses the app, not the older window first. They
-typed this decision. A typed message can set the plan, but it does not open a session: session 2 still
-waits for their click. Before the session:
+- **Boxes glide** from one place to the next, and move with the camera's picture while the head
+  turns.
+- **A name that turns up only once is not shown.** A box comes up when its thing has been found
+  twice in a row, or a few times more when the detector is less sure. It stays through about half
+  a second of misses.
+- **Every box has all four sides,** also at the panel's edge.
+- **The app looks at the camera 8 times a second,** as the wearer preferred in session 2, and at
+  each picture as it arrives.
+
+[How the boxes move](reference/box-panel.md#how-the-apps-boxes-move) has the details.
+
+**The recognizer** (item L37) is the owner's choice for this session. `mobilenet-ssd` has been
+used so far. `yolox-nano` knows more kinds of things. On public photographs of rooms, 8 in 100 of
+its boxes had a wrong name, against 19 in 100 with `mobilenet-ssd` ([the
+comparison](reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24)). How much that
+helps depends on the room: with a couch, a TV or a computer's screen in the picture, both gave
+about as many wrong names.
+
+Before the session:
 
 1. The coordinator writes one page for the session and rehearses its commands in the cloud. The
-   Frame manager works from that page. It also says where the second checkout lies and how to set
-   it up. Four things are not settled yet and belong on it:
-   - which region of the picture the runs use;
-   - whether a 10-second camera check comes first on the new build;
-   - who ends the run of 100 seconds: the wearer, as in the plan, or its own limit. If the wearer
-     stops it earlier, it is not settled whether it counts for
-     [rule 7](#the-running-program-2026-12-22) below;
-   - whether the wearer is asked the [five questions](guides/camera-hud.md#the-questions-after-close)
-     once or for each run, when one window makes several.
-2. On the owner's word, the Frame manager builds the camera helper, the overlay bridge and the
-   presence watcher on the headset from the revision with #204 (`14967ff`), in a second checkout.
-   The [guide](guides/camera-hud.md#the-operators-rebuild) has the build commands.
-3. The Frame manager writes and verifies a new checkpoint manifest there. The helper's GPU
-   query must pass.
-4. The build that is on the headset now, made from commit `779f0e7`, stays untouched. It is
-   the way back if the new build fails.
+   Frame manager works from that page. It also says where the second checkout lies.
+2. On the owner's word, the Frame manager brings the second checkout, the one session 2 used, to
+   the revision merged with #207 (commit `93e0580`). No program is built again, because only
+   Python files have changed.
+3. The Frame manager writes and verifies a new checkpoint manifest there, and validates.
+4. The first checkout, with the build made from commit `779f0e7`, stays untouched. It is the way
+   back.
 5. The Frame manager checks that the camera service is running: its
    [socket](guides/camera-probe.md#before-a-probe) must be there. If it is missing, the Arcturus
    application has to be opened to bring the service back. Only the owner may do that. Opening it
    also installs the update that is waiting. Then the [four checks after an
    update](guides/camera-hud.md#the-operators-rebuild) come before the first run, among them a new
    manifest and a 10-second camera check.
+6. The Frame manager reads how much memory SteamVR's compositor and server use.
 
-The runs. In the plan the wearer ends each of them:
+The runs, once the owner has clicked:
 
-1. A first run. The wearer takes the headset fully off for about ten seconds, and that must end
-   the run.
-2. A run of 100 seconds.
-3. Free use, in runs of up to 12 minutes, so that the wearer's Stop can come after ten minutes. The
-   wearer can start again from the app at most twice.
-4. A longer run, if the owner wants one.
+1. **One run of 100 seconds,** to look at the boxes. It is also the first look at how SteamVR
+   takes three to four times as many panel updates as before ([risks](#risks)). The Frame manager
+   reads the same memory again before and after it, and the wearer says whether the boxes still
+   moved at its end. No longer run follows unless both are in order. Nothing says how much the
+   memory may grow: when in doubt, the Frame manager stages nothing more and asks the coordinator.
+2. **Free use,** in runs of up to 30 minutes. The wearer ends each of them.
+
+No camera check comes before them, unless the platform has changed since session 2.
 
 **The alignment** is five numbers that place the boxes on their objects: stretch across, stretch
-up-down, move across, move up-down, turn. It starts at `1.05,1.1,0,0.055,0`. No run has used these
-numbers yet. The coordinator chose them from two sets that the wearer [judged in session
-1](reference/box-panel.md#the-alignment). At `1,1,0,0.05,0` boxes near the edges sat too near the
-centre. At `1.1,1.1,0,0.055,0` they went too far out at the sides, but upward they were right. So
-the stretch across is halfway between the two, and the rest is as in the second. The wearer judges
-the new numbers in session 2. They belong to the region of session 1, `0.19,0.33,0.83,0.97` turned
-90 degrees. Another region needs other numbers.
+up-down, move across, move up-down, turn. It stays at `1.05,1.1,0,0.055,0`, the numbers of session
+2, until the wearer says where boxes near the edges sit. They were asked in session 2 and did not
+answer. The numbers belong to the region `0.19,0.33,0.83,0.97` turned 90 degrees. Another region
+needs other numbers.
 
-Session 2 is done when taking the headset off has ended the first run, and the wearer's Stop
-has ended a run of 10 minutes or more with the view normal.
+Session 3 is done when the wearer has said how the boxes move and whether the names are right more
+often than not, and the wearer's Stop has ended a run of 10 minutes or more with the view normal.
+
+**The box check** (`box_check`, item L38) can say in numbers how well the boxes sit on their
+things. It is a second program beside the app, and it reads the SteamVR mirror, SteamVR's own
+picture of the wearer's view, for up to a minute. It saves no picture. It has been tested in the
+cloud only. It needs a click of its own from the owner, because that picture shows their room
+([guide](guides/box-check.md)). To use it in session 3, the second checkout would have to be at
+the revision merged with #208 or a later one; #207 does not have it.
 
 **The app** has plain pages, one large Stop and plain names on the boxes. The
 [guide](guides/camera-hud.md#the-apps-window) describes its pages.
 
-- The boxes have the [window's look](reference/box-panel.md#the-apps-look): cyan frames, and names in
-  capitals. Where two boxes overlap, the larger one's line turns magenta where it runs through the
-  smaller one. The wearer says whether the names are easy to read.
+- The boxes have the [window's look](reference/box-panel.md#the-apps-look): cyan frames, and names
+  in capitals. Where two boxes overlap, the larger one's line turns magenta where it runs through
+  the smaller one. The wearer has not said yet whether the names are easy to read.
 - The session's click says how many runs the window may start.
 - Saved settings and moving the boxes from the window are not built.
-
-**A third session** follows only if the boxes still sit too far off to be useful, or if
-something fails.
 
 <a id="the-running-program-2026-12-22"></a>
 
@@ -121,10 +136,10 @@ something fails.
    is connected.
 3. **The wearer has two stops:** the window's Stop, and taking the headset off. The second works
    only in a run with a presence watch: a small program then ends the run when SteamVR reports
-   that the headset came off. Runs with camera boxes always have one. A run that shows only
-   made-up boxes or a test picture has none of its own. The 10-second camera check runs at a
-   terminal and has neither stop, unless it is given the presence watcher. The Frame manager ends
-   it with Ctrl-C when the wearer asks.
+   that the headset came off. Runs with camera boxes always have one, and both stops have ended
+   such runs. A run that shows only made-up boxes or a test picture has no presence watch of its
+   own. The 10-second camera check runs at a terminal and has neither stop, unless it is given the
+   presence watcher. The Frame manager ends it with Ctrl-C when the wearer asks.
 4. **If the headset's tracking service is killed**, the run in progress must be ended. The program
    does not watch that service, so the run may go on: the wearer presses Stop, or the Frame manager
    presses Ctrl-C. That run is discarded. If the kill comes during the watch after a run, that run
@@ -141,10 +156,9 @@ something fails.
    - If the headset is slowing itself down, no new run starts. It rests, off the head, until
      a reading is clear. If it is still not clear after ten minutes, the owner is asked by
      dialog whether to go on. This is a pause, not a stop.
-   - In session 2 a small program may also take readings every 10 seconds during the long runs,
-     if the session's click names it. The repository has [a sampler for
-     this](reference/pipeline.md#run-context-sensor-sidecar), but no record shows it running on
-     the headset.
+   - A small program, [the sampler](reference/pipeline.md#run-context-sensor-sidecar), may also
+     take readings every 10 seconds during the long runs, if the session's click names it. It did
+     in session 2.
    - Between two runs of one app window, the app takes these readings itself. It starts no
      further run if the compositor or the server has changed or cannot be read, if the
      headset is slowing itself down, or if the charger is off. Heat or charger values that
@@ -153,19 +167,21 @@ something fails.
      in no report.
    - The Frame manager still reads before that window's first run and after its last, and
      between runs whatever the app's reports leave out.
-7. **No run longer than 100 seconds** starts until two things have been seen on the headset:
-   taking the headset off ends a displayed camera run, and a 100-second run of camera boxes
-   ends with SteamVR's compositor and server still the same processes. Neither has been seen
-   yet. The program does not enforce this rule; the people do.
+7. **After a change to how the boxes are drawn or sent, the first run on the headset is one of 100
+   seconds.** Before any longer run at all, two things had to be seen there: that taking the headset
+   off ends a displayed camera run, and that a 100-second run of camera boxes ends with SteamVR's
+   compositor and server still the same processes. Both were seen in session 2. The program does not
+   enforce this rule; the people do.
 8. **The Frame manager works from one page** from the coordinator, sent only after its
    commands have been rehearsed once in the cloud. The evidence record of the session is
    written afterwards, from the saved reports. The next session does not wait for it.
 
-**What one click covers.** The click covers that session and the runs its text names. It
-opens no gate, accepts no acceptance row and does not carry over to another session. A run it
-does not name needs a new approval. So does a repeat after a failure, with one exception: if its
-record is [still unspent](guides/camera-hud.md#is-the-record-spent), that record is used again, on the
-owner's word. The wearer still presses Start for each run.
+**What one click covers.** The click covers that session and the runs its text names. It opens no
+gate, accepts no acceptance row and does not carry over to another session. A run it does not name
+needs a new approval. So does a repeat after a failure, unless the click's text already allows it,
+as session 2's did ([E119](evidence/e119.md)). A record that is [still
+unspent](guides/camera-hud.md#is-the-record-spent) is used again, on the owner's word. The wearer
+still presses Start for each run.
 
 **Whose rules these are** (the [scope page](poc-scope.md#architecture-decisions-2026-11-07) has the
 decisions):
@@ -188,8 +204,8 @@ decisions):
   `--query-gpu`, a new manifest and one 10-second camera check
   ([how](guides/camera-hud.md#the-operators-rebuild)).
 - After each run the wearer watches the view for 10 seconds. The watch is 30 seconds for a displayed
-  step that has had no clean run since 2 December 2026, such as `LIVE`, and after a camera probe that
-  hung (`watchdog_expired`).
+  step that has had no clean run since 2 December 2026, and after a camera probe that hung
+  (`watchdog_expired`). `LIVE` had its first clean run on 24 December.
 - Only a change in the passthrough picture itself counts as a change of the view. Our own
   panel appearing, updating or expiring does not.
 
@@ -201,9 +217,11 @@ the Frame manager presses Ctrl-C. The guide has the
 
 | Item | What is open | Who | Waits for |
 | --- | --- | --- | --- |
-| Build for session 2 (L32 to L35) | The build and manifest described above | Frame manager | The coordinator's page, and the owner's word for the pull and the build |
-| Session 2 (RP4) | The runs above. The first must end because the headset comes off, which has not been seen yet in a run that shows something | Owner, Frame manager | The build and the owner's click |
-| Kills of the tracking service (L31) | Why it happens; whether it is a pattern that the last two came about 80 seconds after a run of ours had ended; whether our own code should watch for it | Coordinator | Nothing. Rule 4 covers it meanwhile |
+| Set-up for session 3 (RP5) | The second checkout at the revision merged with #207, a new manifest, the validation | Frame manager | The coordinator's page, and the owner's word for the pull |
+| Session 3 (RP5) | The runs above | Owner, Frame manager | The set-up and the owner's click |
+| The app's recognizer (L37) | Whether `yolox-nano` names things right more often on the headset. It becomes the default of step `LIVE` only on the owner's word, with an entry on the scope page | Owner | Session 3, if the owner chooses it there |
+| Box check (L38) | One check of 30 to 60 seconds during a run of the app. An alignment it names is tried only in a later run, and the wearer says whether it is better | Owner, Frame manager | A click of the owner's own, and a checkout at #208 or later |
+| Kills of the tracking service (L31) | Why it happens; whether it is a pattern that the last two came about 80 seconds after a run of ours had ended; whether our own code should watch for it. Session 2 had none | Coordinator | Nothing. Rule 4 covers it meanwhile |
 | Acceptance rows G8, G9, G10 | The acceptance runs of [stable version 1](#stable-version-1) | Owner, Frame manager | The owner taking the acceptance up again |
 | Opening the gates (L13) | A reviewed change of the gate table; not prepared | Coder session, owner | G7 to G10 accepted, then the owner |
 | Update of the Arcturus application | It is waiting on the headset | Owner only | The owner's choice of day |
@@ -218,10 +236,12 @@ the Frame manager presses Ctrl-C. The guide has the
 
 ### Decisions waiting for the owner
 
-**For session 2**
+**For session 3**
 
-- The session click: which runs it names, how many runs the window may start, whether a longer run
-  follows, and whether a small program takes readings during the long runs.
+- The session click: which runs it names, how many runs the window may start, and whether the sampler
+  takes readings during the long runs.
+- In that click, the recognizer: `mobilenet-ssd`, used so far, or `yolox-nano`.
+- Whether the box check may look at the wearer's view. It has a click of its own.
 - The final alignment, from what the wearer sees.
 
 **Whenever the owner wants**
@@ -268,8 +288,9 @@ must name each run, and each run needs a record of its own:
   set the alignment by hand;
 - the older edge strip with names only, which has no acceptance run of its own.
 
-`mirror_recognize` and `mirror_check` also stay, as diagnostics that show nothing and open no
-camera. Whether one may run while everything is stopped is not settled: ask the coordinator first.
+`mirror_recognize`, `mirror_check` and [`box_check`](guides/box-check.md) also stay, as diagnostics
+that show nothing and open no camera. `box_check` needs a click of the owner's own. Whether one of
+the other two may run while everything is stopped is not settled: ask the coordinator first.
 
 ### Stable version 1
 
@@ -330,8 +351,9 @@ The full plan is in the [snapshot](history/live-capture-2026-12-24.md#stable-ver
 - **A smaller camera export** (N3), cropped or scaled down in the helper, is a candidate and not
   scheduled. A frame is about 18 MB today. It is the first thing to build if the runs' step times, the
   400 ms limit from capture to display, or heat call for it. It needs a rebuild and a review.
-- **Boxes that stay put when the head turns** come first in the next phase. Labels fixed in the
-  room and depth come later still.
+- **Boxes that stay on their things while the head turns** come first in the next phase. They would
+  read the direction of the head, which the app does not do today, and need the owner's own word.
+  Labels fixed in the room and depth come later still.
 - **The camera's own calibration data stays unused**, by the owner's decision. The question comes back
   only if the measured error of the boxes calls for it.
 - **The capture-provider track** is [paused](reference/capture-provider.md).
@@ -383,7 +405,7 @@ stays on record and is looked into before a changed run is proposed.
 | G4. mapping qualified | The mirror mapping is proven | Superseded, never run |
 | G5. feedback exclusion and physical expiry | The mirror route ignores its own output | Superseded, never run |
 | G6. combined live HUD | The mirror route's 60-second run | Superseded by G10 |
-| G7. presence stop and coverage (camera) | Taking the headset off ends a camera run that shows nothing, and the bottle is found | Met on 28 November 2026 ([E106](evidence/e106.md)). Not shown by it: detection at a true 1 m, and the same stop with a display |
+| G7. presence stop and coverage (camera) | Taking the headset off ends a camera run that shows nothing, and the bottle is found | Met on 28 November 2026 ([E106](evidence/e106.md)). Not shown by it: detection at a true 1 m, and the same stop with a display, which session 2 has shown since ([E119](evidence/e119.md)) |
 | G8. coexistence and no feedback (camera) | The camera does not see what the headset shows (step L-D2) | Open: not run |
 | G9. real-output expiry and soak | Old boxes disappear on time through a longer run (step L-D3) | Open: run twice. The owner decides whether the first run meets it ([E116](evidence/e116.md)); the second does not count ([E117](evidence/e117.md)) |
 | G10. combined camera HUD | The 60-second acceptance run (step L-D5) | Open: not run |
@@ -525,29 +547,37 @@ It never holds a pixel, a still, a preview or a calibration value. The
 
 - **Feedback is unproven** (G8). If the camera sees what the headset shows, the boxes feed back
   into the detection.
-- **Accuracy is not measured.** After session 1 the wearer said: "Sometimes it's making false detects,
-  but not a lot." Names other than the bottle were shown for up to 61 seconds in a run. Nobody
-  compared them with the room.
+- **Accuracy is not measured on the headset.** In session 2 the wearer said: "There's a lot of false
+  detects." In both sessions other names than the bottle were shown, one for up to 61 seconds in a run.
+  Nobody compared them with the room. A name that the detector gives a thing in every picture stays
+  up, right or wrong, also with the gliding boxes.
 - **Boxes trail in a head turn**, by up to 400 ms, which is about 12 degrees at 30 degrees a
   second. So far a frame took 159 to 255 ms (medians) from the camera to the bridge's display call
-  ([E109](evidence/e109.md), [E118](evidence/e118.md)). Boxes are also off for things nearer or farther
-  than the alignment's distance, because the camera is not at the eye.
-- **Boxes low in the view are cut off at the bottom** ([E118](evidence/e118.md)). The coordinator reads
-  this as the panel's lower edge. That has not been checked.
+  ([E109](evidence/e109.md), [E118](evidence/e118.md), [E119](evidence/e119.md)). With stand-ins
+  in the cloud, and a detector that takes 60 ms, the changed app takes 65 ms where the older one
+  took 125. In a fast turn a box still trails.
+- **Boxes are off for things nearer or farther** than the alignment's distance, because the camera
+  is not at the eye.
 - **The headset's tracking service has been killed four times** around our sessions
   ([E116](evidence/e116.md), [E117](evidence/e117.md), [E118](evidence/e118.md)), never during a run
   and once in the watch after one. Each time SteamVR had it running again after 15 to 16 seconds. The
-  cause is unknown, and so is whether our runs contribute.
+  cause is unknown, and so is whether our runs contribute. Session 2 had no kill
+  ([E119](evidence/e119.md)).
 - **SteamVR's compositor crashed** as the first camera-box run ended, on 28 November
   ([E109](evidence/e109.md)). It has not happened again at the end of a run since the bridge's ending
   was rebuilt. It did crash on 22 December as the headset woke, hours before the session and with no run
   of ours on record before it that day ([E118](evidence/e118.md)).
-- **Long runs are untried.** Others report that overlay pictures freeze after about 200 updates.
-  Here runs of 400 updates kept updating ([E81](evidence/e081.md), [E116](evidence/e116.md)), but
-  nothing near 10 minutes has been tried. In session 1 the battery fell from 99 to 97 % although the
-  charger was connected.
+- **Long runs are untried.** The longest so far lasted 4 min 53 s ([E119](evidence/e119.md)). In
+  session 1 the battery fell from 99 to 97 % although the charger was connected. In session 2 the
+  charger came off once during a run.
+- **Many panel updates may be too much for SteamVR.** Others report that overlay pictures freeze
+  after about 200 updates, and in one report memory is never released. Here one run made 838
+  updates, and none was refused ([E119](evidence/e119.md)). Gliding boxes send up to 30 a second,
+  so a run of 30 minutes could reach 50,000. How SteamVR takes that is not known, so session 3
+  starts with a short run. `--pictures-per-second` lowers the number without a new build. An
+  update that SteamVR refuses, or that hangs, ends the run by name.
 - **A worn headset kept very still** might look to SteamVR like one that is off, which would end the
-  run ([E101](evidence/e101.md)). It did not happen in session 1's runs of 84 seconds.
+  run ([E101](evidence/e101.md)). It has not happened in a displayed run so far.
 - **A camera run was once ended by a click on Stop** that the wearer says they did not make, on 7
   December ([E115](evidence/e115.md)). Which inputs can click the window is unknown. It has not
   happened again.

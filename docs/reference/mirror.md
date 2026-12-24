@@ -1,7 +1,8 @@
 # Mirror acquisition and recognition reference
 
-For developers who change or test the two mirror commands, and for anyone who reads their reports. The
-steps for the headset are in the [mirror guide](../guides/mirror-recognition.md).
+For developers who change or test the three mirror commands, and for anyone who reads their reports. The
+steps for the headset are in the [mirror guide](../guides/mirror-recognition.md), and for the [check of
+the app's boxes](#checking-the-apps-boxes) in [a guide of its own](../guides/box-check.md).
 
 The SteamVR mirror is a virtual video device with the picture that SteamVR shows, our own panels included
 ([E18](../evidence/e018.md)). It is a diagnostic now, and a source of pictures for
@@ -11,20 +12,20 @@ mirror.
 **A mirror picture does not prove a live camera.** The reports say `physical_camera_identity: unverified`
 and `camera_timestamps_available: false`.
 
-| | `mirror_check.py` | `mirror_recognize.py` |
-| --- | --- | --- |
-| Without `--capture` | Looks for the mirror and opens nothing | The same |
-| With `--capture` | Reads pictures | Reads pictures and recognises objects |
-| Needs | Only Python | `.venv-replay` and the downloaded models |
-| Pixel formats | All that are [listed below](#existing-steamvr-mirror-diagnostic) | RGB3 and BGR3 |
-| `--seconds` | 1 to 10, default 10 | 1 to 10, default 10 |
-| Pictures a second | At most 10 read | At most 10 read, 1 to 5 recognised (`--max-fps`, default 5) |
-| Whole time limit | `--seconds` + 3 | `--seconds` + 15, to load the model |
-| `--preview` | The last picture, grey, at most 640 pixels | The last result with its boxes, in colour, at most 640 pixels |
-| `--still` | Not available | The same picture without boxes, in the mirror's own size |
-| Good result | `captured` | `recognized` |
+| | `mirror_check.py` | `mirror_recognize.py` | `box_check.py` |
+| --- | --- | --- | --- |
+| Without `--capture` | Looks for the mirror and opens nothing | The same | The same |
+| With `--capture` | Reads pictures | Reads pictures and recognises objects | Measures how well the app's boxes sit |
+| Needs | Only Python | `.venv-replay` and the downloaded models | The same, and the app running |
+| Pixel formats | All that are [listed below](#existing-steamvr-mirror-diagnostic) | RGB3 and BGR3 | RGB3 and BGR3 |
+| `--seconds` | 1 to 10, default 10 | 1 to 10, default 10 | 1 to 60, default 30 |
+| Pictures a second | At most 10 read | At most 10 read, 1 to 5 recognised (`--max-fps`, default 5) | At most 10 |
+| Whole time limit | `--seconds` + 3 | `--seconds` + 15, to load the model | `--seconds` + 30, to load the model and for the sums |
+| `--preview` | The last picture, grey, at most 640 pixels | The last result with its boxes, in colour, at most 640 pixels | Not available |
+| `--still` | Not available | The same picture without boxes, in the mirror's own size | Not available |
+| Good result | `captured` | `recognized` | `checked` |
 
-Neither opens a window or a panel, or uses OpenVR.
+None of them opens a window or a panel, or uses OpenVR.
 
 <a id="existing-steamvr-mirror-diagnostic"></a>
 
@@ -62,7 +63,7 @@ often the picture had changed. That does not prove a live camera either.
 
 ## Launch, time limits and report
 
-Both commands use `launch` in `sightcircuit/sources/mirror.py`. It picks the device, reserves the output
+All three commands use `launch` in `sightcircuit/sources/mirror.py`. It picks the device, reserves the output
 files, runs the worker and publishes the files. The worker is a second Python process under the
 [supervisor](pipeline.md#the-supervision-primitive).
 
@@ -73,7 +74,7 @@ stop that comes before the worker is ready first waits up to one second for it.
 | `status` | `reason` | Meaning | Exit code |
 | --- | --- | --- | --- |
 | `discovery_only` | None | It only looked | 0 |
-| `captured`, `recognized` | None | It worked, and the cleanup is confirmed | 0 |
+| `captured`, `recognized`, `checked` | None | It worked, and the cleanup is confirmed | 0 |
 | `no_frames` | None | The device gave no picture | 1 |
 | `stale_input` | `all_selected_observations_stale` | Every picture was too old | 1 |
 | `stale_input` | `last_observed_input_too_old` | The last picture was too old when the run ended | 1 |
@@ -139,6 +140,141 @@ On the headset, a run processed 51 pictures in about 10 seconds, with a mean det
 normal passthrough ([E17](../evidence/e017.md)). In a later run the names and the box matched the objects
 ([E48](../evidence/e048.md)). No accuracy has been measured.
 
+## Checking the app's boxes
+
+`scripts/box_check.py` measures how well the boxes of step `LIVE` sit on the things. The mirror was of no
+use as the app's input, because it shows our own boxes too. For this check that is what is needed: the
+room and our boxes in one picture, taken at the same moment, as the wearer sees them.
+
+**It has never run on the headset.** [The guide](../guides/box-check.md) has the steps, the meaning of
+the plain sentences, and the limits.
+
+- It reads the mirror for at most 60 seconds, read-only, like the other two commands. It shows nothing
+  and saves no picture, and no option would.
+- Its worker steps back behind the app (`worker_nice`). Where the system shares the processor by session
+  first, that does little.
+- A slow look means fewer reads, never a queue of old pictures.
+- `sightcircuit/gates.py` names bounded mirror recognition without a display as a confirmed use. The
+  check is that, and it opens no gate.
+
+### How it measures
+
+`BoxCheck` (`sightcircuit/hud/box_check.py`) takes one picture after the other, at 960 × 540 pixels, half
+the mirror's size. It keeps numbers only.
+
+1. **It finds our boxes by their light:** thin straight lines in the app's cyan, or in magenta where one
+   box runs through another, that meet as [a box's sides](box-panel.md#the-apps-look) do. The picture is
+   turned level first, by up to 12 degrees. A box may go on above or below the picture. One that lacks a
+   side the picture should show is not found.
+2. **It paints them out,** filling lines and corners from what is beside them. Otherwise the recognizer
+   takes our line for the thing's edge, and a box that is off looks nearly right. The names stay in; they
+   made no difference.
+3. **The recognizer looks for the things** in what is left, on the panel's area and a little beyond on
+   either side. It is `yolox-nano` unless `--detector` names the other.
+4. **It compares a box and a thing** that are of about the same size and near each other. Names play no
+   part.
+5. **It reads how far the room moved** since the picture before, from points that are not on our drawing.
+   Under 4 degrees a second the head counts as still, from 12 on as turning.
+6. **It works out the errors from all comparisons together:** a fixed distance, one that grows from the
+   middle outward, and how late the boxes are. What lies far from the rest, such as a box compared with
+   the wrong thing, loses its say.
+7. **It says so when it cannot tell.** The search begins at several places. No number counts as known
+   when another answer explains nearly as many boxes, as it can with alike things in a row. The same
+   holds when most of what had a box moves by itself, like a person. One number alone is not known when
+   its error is too large.
+
+The picture's scale is 9.5 pixels per degree near the middle, and about 83 by 53 degrees in all. It is
+worked out from the size of the marker tile in the mirror on the headset in November
+([E89](../evidence/e089.md), [E90](../evidence/e090.md)).
+
+### The report of a check
+
+The numbers stand under `boxes`. Beside them are the fields of every mirror command, the reading itself
+(`capture`), the time that one look took (`look_ms`), the recognizer (`detector`) and the alignment it
+was given (`alignment_given`).
+
+**What went in:**
+
+| Field under `boxes` | Meaning |
+| --- | --- |
+| `pictures`, `pictures_unchanged`, `pictures_with_boxes` | Pictures looked at; those that were the same as the one before and only counted; those with a box of ours in them |
+| `boxes` | Boxes seen, counted anew in every picture |
+| `clear_things`, `clear_things_with_a_box` | Things that the recognizer is sure of, away from the panel's edge, counted anew in every picture; those that had a box |
+| `compared`, `compared_with_what_moves` | How often a box was compared with its thing; how often with one that moves by itself. The latter count nowhere below |
+| `things`, `only_answer` | How many different things the sums are from; whether no other answer explains nearly as many boxes |
+
+**What came out:**
+
+| Field under `boxes` | Meaning |
+| --- | --- |
+| `still`, `turning` | How often a box was `on` its thing (the thing's middle is in the box), `touching` it or `off` it, and how far the two middles were apart (`apart_deg`). `turning` also has `behind_deg`: how far a box trails, without what it is off anyway. Speeds from 4 to 12 degrees a second are in neither |
+| `fit` | [What is wrong with the boxes](#what-counts-as-known). Null when there were too few comparisons |
+| `places` | How far off the boxes are in nine parts of the panel, three rows of three, without what comes from the head's turning. Each part has `sideways_deg`, `updown_deg` and `values`, how many went in, but no `error` and no `known` |
+| `size` | How large the boxes are against their things: `wide` 1.05 is 5 % too wide |
+| `alignment` | `used`, and `to_try`: [the five numbers](box-panel.md#the-alignment) that would put the boxes where the things were. `to_try` is null when one of the four numbers it needs is not known. All of it is null without `--alignment` or without `fit` |
+| `line_colour_rgb`, `line_colour_drawn_rgb` | Our line's colour as the mirror shows it, and as we drew it |
+| `tilt_deg`, `pixels_per_degree` | How far the picture is turned against the panel; its scale near the middle |
+| `comparisons`, `room` | The comparisons themselves, at most 1,200, and how far the room had moved at each picture. With them the sums can be done again without another look. A comparison holds the thing's number and never its name |
+| `summary` | The plain sentences, also printed on stderr |
+
+**`comparisons` and `room` are lists of lines, and each line holds only numbers.** Places are in pixels
+of the picture, turned level:
+
+| Line of | Its numbers, in this order |
+| --- | --- |
+| `comparisons` | Seconds since the first comparison. The thing's number; -1 is what moves by itself, and counts in none of the sums. The recognizer's score. The box, then the thing: left, top, right and bottom of each. The room's speed in pixels a second, right and down, or two dashes if it is not known |
+| `room` | The number of the stretch. Seconds since the first picture. How far the room had moved in that stretch, right and down. A new stretch begins when the room could not be followed |
+
+<a id="what-counts-as-known"></a>
+
+**What counts as known.** Each number in `fit` has a `value`, an `error`, and `known`, which says whether
+it can be relied on:
+
+| Number | A positive value means | Known only with an error of at most |
+| --- | --- | --- |
+| `sideways_deg` | Too far right | 0.6 degrees |
+| `updown_deg` | Too low | 0.6 degrees |
+| `spread_sideways_percent`, `spread_updown_percent` | Too far out toward the edges | 3.5 % |
+| `behind_ms` | Late when the head turns | 60 ms, and the delay is shorter than 600 ms |
+
+A number is known only if it is also the only answer, and most of what had a box stood still. All but
+`behind_ms` need three different things. The error counts how much a number changes when one thing is
+left out, because the recognizer sees the same thing wrong in the same way every time.
+`one_comparison_deg` says how uncertain a single comparison is. `values` says how many distances went
+in, up to two from each comparison: one sideways, one up or down.
+
+**The sideways number is one eye's.** The panel hangs 0.75 m ahead. Beside a thing 1 m away one eye sees
+a box 0.6 degrees to one side, at 2 m 1.5 degrees, and beside a far thing 2.4 degrees. The other eye sees
+it as much to the other side. (Worked out for eyes 63 mm apart, not measured.) Which eye the mirror shows
+is not known. So `sideways_deg`, and `offset_x` in `to_try`, cannot be used as they are.
+
+### What the cloud tests show
+
+These are cloud results of 24 December 2026, not headset results. The pictures were made to look like the
+mirror's: public photographs of rooms with the app's own drawing over them.
+
+- **Boxes are found again.** Of random boxes drawn at known places, 93 to 98 of 100 are found, to 0.03
+  degrees. A dark or pale picture makes no difference.
+- **Painting out the lines matters.** In 240 photographs with boxes drawn off by a known amount, the
+  recognizer gave back 51 % of it with our lines left in, and 93 % with them painted out. In the same
+  pictures without our drawing it was 99 %.
+- **How far the room moves** from picture to picture is read to 0.2 %, also in quick turns.
+
+**The whole check,** with a made-up head that looks around for 20 seconds in each of nine rooms. The
+app's gliding boxes were put wrong by a random amount (up to 2.6 degrees, and up to 8 % too far out or
+in), and were up to 410 ms late:
+
+| It reads | In the middle one of the nine rooms | In the worst |
+| --- | --- | --- |
+| How far off the boxes are straight ahead | To 0.1 degrees | To 0.5 degrees |
+| What grows toward the edges | To 1 % | To 5 % |
+| How late the boxes are, in the eight rooms where the true delay could be told | To 10 ms | To 18 ms |
+
+**Beside the real app,** with stand-ins for the camera and for SteamVR's stream, in three rooms. The
+app's alignment was wrong by 3.8 degrees too low, 5 % too far out sideways and 10 % up and down. The
+check read 3.3 to 3.7 degrees, 3 to 8 % and 8 to 10 %, from 104 to 114 pictures in 20 seconds each. In
+one of the rooms it called the first and the last of these not known. The app kept its pace.
+
 ## Tests
 
 ```bash
@@ -152,6 +288,7 @@ These need only Python. Tests that need NumPy or OpenCV skip here; run them with
 .venv-replay/bin/python -m unittest discover -s tests -p test_mirror_recognize.py -v
 .venv-replay/bin/python -m unittest discover -s tests -p "test_frame_session*.py" -v
 .venv-replay/bin/python -m unittest tests.test_report_characterization tests.test_mirror_launcher -v
+.venv-replay/bin/python -m unittest tests.test_box_check tests.test_box_check_command -v
 ```
 
 - No test opens a real video device. They use stand-in devices and real child processes.

@@ -12,9 +12,9 @@ the run was refused, and `cleanup.ok`.
 | Block | What to know |
 | --- | --- |
 | Top level | Always false: the four gate claims `production_live_input_enabled`, `production_camera_input_enabled`, `mapping_qualified` and `production_hud_enabled`, and also `images_saved`, `pixels_in_report` and `physical_display_observed` |
-| `config` | The layout, its digest and the run's limits. Null on the panel: `rows`, `directions`, `orientation`. Null on the strip: `max_boxes`, `alignment`, `box_look` |
+| `config` | The layout, its digest and the run's limits. Null on the panel: `rows`, `directions`, `orientation`. Null on the strip: `max_boxes`, `alignment`, `box_look`, `pictures_per_second` |
 | `view` | Region, rotation, and where the region lay in the first frame. `geometry_constant` false: a later frame gave another place |
-| `boxes` | Panel only. `boxes_selected` were drawn, sent or not. `boxes_sent` and `results_sent` were taken by the client |
+| `boxes` | Panel only. `boxes_selected` were drawn, sent or not; [with gliding boxes](#a-run-with-gliding-boxes) they were only followed. `boxes_sent` and `results_sent` were taken by the client |
 | `results` | Results with and without something to show, too old, and after the end. The names say "rows" on the panel too |
 | `frames`, `end` | [Below](#counts-of-frames-and-the-end) |
 | `timings`, `steps_ms` | [Below](#timings-and-their-timebases). `steps_ms` is this side's own work: `map`, `select`, `draw`, `pack`, `queue` |
@@ -27,8 +27,9 @@ the run was refused, and `cleanup.ok`.
 
 `identities`, `deadlines` and `pipeline` mean what they say.
 
-**A `camera_hud_stage` report without `config.box_look` comes from a build from before #204.** Such a build draws plain
-boxes, and before #202 also the detector's own names.
+**Which build wrote a `camera_hud_stage` report:** one without `config.pictures_per_second` comes from a build from
+before #207, and its boxes do not glide. One without `config.box_look` comes from before #204. Such a build draws
+plain boxes, and before #202 also the detector's own names.
 
 The command adds `command`, `scope_record`, `marks`, `timebase` and `target`:
 
@@ -53,6 +54,7 @@ The command adds `command`, `scope_record`, `marks`, `timebase` and `target`:
 | Field | Counts |
 | --- | --- |
 | `submitted` | Handed to the client |
+| `between` | Of those, drawn between two results: only [with gliding boxes](#a-run-with-gliding-boxes) |
 | `sent` | Written to the pipe |
 | `not_sent` | Replaced, withdrawn or expired before the write |
 | `written_past_deadline` | The write ended at or after the frame's deadline, by this side's clock |
@@ -71,6 +73,24 @@ In `end`:
 - `tile_already_down` true means that the picture was down already and needed no final hide.
 - `bridge_left_on_signal` and `signal_recorded` belong to [signals](camera-hud-command.md#signals-and-exit-codes).
 
+## A run with gliding boxes
+
+Step `LIVE` draws [many pictures from one result](camera-hud.md#gliding-boxes-step-live). So some fields count
+pictures, and others count results:
+
+| Field | With gliding boxes |
+| --- | --- |
+| `config.pictures_per_second` | The most that are drawn a second. 0 means that each result is drawn once |
+| `config.threshold`, `boxes.threshold` | The run's threshold, and the lower one from which detections are looked at |
+| `boxes.detections`, `boxes.boxes_selected` | Counted from the lower threshold, with up to 16 things a result. They do not compare with a report from before #207 |
+| `boxes.boxes_sent`, `boxes.results_sent` | Each result's first picture only |
+| `results.results_with_rows`, `results.results_without_rows` | Whether a box is up after the result, whatever that result found. A new thing has no box yet, and one that was missed can keep its box. They do not compare with a report from before #207 |
+| A result whose own picture came too late, or was overtaken by the next result | Is counted in one of those two, but in neither `boxes.results_sent` nor `results.results_after_end` |
+| `frames` | Every picture |
+| `output_age_ms`, `capture_to_display_age_ms` | Each result's first picture only. A later one of the same camera frame is older by design |
+| `processing_ms` | Ends when the boxes are selected, before they are drawn |
+| `steps_ms`: `draw`, `pack`, `queue` | One value for each picture |
+
 ## Timings and their timebases
 
 Each timing has `count`, `samples`, `p50`, `p95`, `max`, `unit` (`ms`), `timebase`, `from` and `to`. The percentiles are
@@ -80,7 +100,7 @@ nearest-rank.
 | --- | --- | --- |
 | `input_age_ms` | The frame was observed | Processing started |
 | `inference_ms` | The detector was called | It returned, by its own report |
-| `processing_ms` | Processing started | The picture was drawn |
+| `processing_ms` | Processing started | The picture was drawn, or with gliding boxes the boxes were selected |
 | `result_age_ms` | The frame was observed | The result left the pipeline |
 | `output_age_ms` | The frame was observed | The packet was fully written to the bridge |
 | `capture_to_display_age_ms` | The frame was observed | The bridge's calls to present it returned |
@@ -93,9 +113,16 @@ nearest-rank.
   that were never presented, refused ones included.
 - `output_age_ms` can be the larger of the two, because a write can wait behind a slow upload.
 
-**On the headset** the time from capture to present was 159 ms at p50 and 179 ms at p95 on 28 November 2026
-([E109](../evidence/e109.md)). In the four runs of 22 December it was 197 to 255 ms at p50 and 244 to 282 ms at p95
-([E118](../evidence/e118.md)).
+**On the headset** the time from capture to present was:
+
+| Runs | p50 | p95 |
+| --- | --- | --- |
+| 28 November 2026 ([E109](../evidence/e109.md)) | 159 ms | 179 ms |
+| 22 December, four runs ([E118](../evidence/e118.md)) | 197 to 255 ms | 244 to 282 ms |
+| 24 December, six runs ([E119](../evidence/e119.md)) | 193 to 248 ms | 229 to 307 ms |
+
+All of them were made before #207, with a pipeline that [let each frame
+wait](camera-hud.md#each-frame-is-looked-at-when-it-arrives).
 
 ## What was on display
 
@@ -144,8 +171,10 @@ describes a run; it does not judge an acceptance row.
 
 ## A clean end when the headset comes off
 
-These are the values when the presence watch ends a displayed run and everything closes well. **They come from runs on the
-fake runtime.** No displayed run has ended this way on the headset yet.
+These are the values when the presence watch ends a displayed run and everything closes well. **They come from runs on
+the fake runtime.** One displayed run has ended this way on the headset, with `presence_ended`, `standby` and the
+clean-up complete ([E119](../evidence/e119.md)). The hide was written 0.61 ms after the signal, no camera frame came
+after it, and the bridge closed. The other values in the table were not passed on.
 
 | Program and block | Values |
 | --- | --- |

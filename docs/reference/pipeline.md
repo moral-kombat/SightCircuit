@@ -72,6 +72,8 @@ The library's top level:
 | `camera.py` | Picks the names for the edge strip |
 | `boxes.py`, `box_render.py`, `box_font.py`, `box_scenes.py` | The [box panel](box-panel.md): picks the boxes, draws them, and holds its test scenes |
 | `box_neon.py` | Draws the boxes of step `LIVE` in [the app's look](box-panel.md#the-apps-look) |
+| `box_glide.py`, `box_presenter.py` | [How the app's boxes move](box-panel.md#how-the-apps-boxes-move): the rules, and the thread that draws them |
+| `box_check.py` | Measures in the SteamVR mirror [how well the app's boxes sit](mirror.md#checking-the-apps-boxes) |
 | `alignment_solver.py` | Works out the wearer's alignment from two reports |
 | `synthetic_rows.py`, `synthetic_boxes.py`, `synthetic_targets.py`, `synthetic_picture.py` | The displayed runs of `camera_hud` that open no camera |
 | `still_panel.py` | One public picture at the panel's place, in validation only |
@@ -113,6 +115,7 @@ with hyphens; see [commands and entry points](../development.md#commands-and-ent
 | `replay_window` | Shows a recording or a picture with labels, in a window | [Guide](../guides/replay.md) |
 | `mirror_check` | Finds the SteamVR mirror; reads it for a few seconds if asked | [Guide](../guides/mirror-recognition.md) |
 | `mirror_recognize` | Recognizes objects in the mirror, without display | [Guide](../guides/mirror-recognition.md) |
+| `box_check` | Measures in the mirror how well the app's boxes sit on the things. Shows nothing | [Guide](../guides/box-check.md) |
 | `evaluate_detectors` | Compares the detectors on labeled pictures | [Reference](detector-evaluation.md) |
 | `frame_session_manifest` | Adds one picture to the private list for that comparison | [Guide](../guides/mirror-recognition.md#compare-detectors-on-frame-stills) |
 | `annotate_boxes` | A window to draw the boxes on those pictures | [Guide](../guides/mirror-recognition.md#compare-detectors-on-frame-stills) |
@@ -183,8 +186,8 @@ The camera HUD's `pipeline` block has no ages, no `processing_ms` and no `infere
 bridge has been sent the picture.
 
 `tests/test_report_characterization.py` fixes the keys, types, statuses and exit codes in the reports of
-the synthetic run and the two mirror commands. **It must keep passing unchanged.** A report may gain a
-key. It must not lose or rename one.
+the synthetic run, `mirror_check` and `mirror_recognize`. **It must keep passing unchanged.** A report
+may gain a key. It must not lose or rename one.
 
 ### Latency statistics
 
@@ -224,7 +227,8 @@ python3 scripts/sample_run_context.py --interval 5 --samples 720 --output NEW_CS
 
 - `--interval` is 0.5 to 60 seconds (default 5) and `--samples` 1 to 7,200 (default 720). `--output`
   creates a file that only you can read and never overwrites one. Without it the rows go to standard
-  output.
+  output. During a session put the file into `artifacts/`: with a new file elsewhere in the checkout the
+  next displayed run is refused (`scope_manifest_not_verified`).
 - It reads only `/proc` and `/sys`: no camera, no SteamVR process, no service.
 - A row has the processor load, temperatures, throttling, clock limits, GPU frequency, power, battery and
   free memory. `utc` and `monotonic_ns` come from one clock reading, so the rows can be laid beside the
@@ -234,9 +238,11 @@ python3 scripts/sample_run_context.py --interval 5 --samples 720 --output NEW_CS
 - Ctrl-C or SIGTERM ends it after the current row, with exit code 0. The summary goes to standard error.
   Exit code 64 means a value out of range, and 1 (`output_refused`) that the file could not be created.
 
-**No record shows this sampler running on our headset**, so its sensor paths there are unproved. They
-come from [two other projects](../../THIRD_PARTY.md#run-context-sensor-sampler). The first step there is
-a read-only listing, and it needs the owner's approval. It is never a task of the guarded agent.
+**On the headset** it ran beside one run of session 2, on SteamOS 0.5.12. Its columns for temperature,
+throttling, battery and charger had values there ([E119](../evidence/e119.md)). About the other columns
+no record says anything. The sensor paths come from [two other
+projects](../../THIRD_PARTY.md#run-context-sensor-sampler). The sampler is never a task of the guarded
+agent.
 
 <a id="offline-foundation-for-the-minimum-live-poc"></a>
 
@@ -302,10 +308,10 @@ between the two that ends the worker if the launcher itself is killed. It notice
 which closes when the launcher dies.
 
 **For a new command, use `guard.supervise`.** The synthetic run, `hud_marker_check`, `fallback_measure`,
-`recording_growth_check` and `replay_decode_check` do. The mirror launcher and the camera helper use
-`supervise_owned` directly, without a guardian. The agent runner takes only the signal handling and the
-process group from it. The paused capture supervisor and `scripts/shm_capture_check.py` have copies of
-their own.
+`recording_growth_check` and `replay_decode_check` do. The launcher of the three mirror commands and the
+camera helper use `supervise_owned` directly, without a guardian. The agent runner takes only the signal
+handling and the process group from it. The paused capture supervisor and `scripts/shm_capture_check.py`
+have copies of their own.
 
 In the launcher:
 

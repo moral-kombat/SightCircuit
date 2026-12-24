@@ -209,8 +209,9 @@ fetches `origin/main`, and refuses unless:
 - the commit is in the history of `origin/main`;
 - it contains the agent's files, and its `GUARD_VERSION` is not lower than the running guard's.
 
-**On the project's headset an update needs the owner's word,** as every pull there does. Never use it in a checkout that
-was prepared for a headset session. That checkout stays at the commit it was built from.
+**On the project's headset an update needs the owner's word,** as every pull there does. Never use it in a checkout
+that was prepared for a headset session. The Frame manager moves that one, and only when the
+[plan](../live-capture.md#what-comes-next) says so.
 
 **This is not a review.** An older commit is accepted if it meets these conditions. The version number does not prove
 that its guard is as strict.

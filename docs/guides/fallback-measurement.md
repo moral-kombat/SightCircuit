@@ -86,4 +86,4 @@ Nobody plans this. These points would hold again:
 
 The marker did appear in the mirror in two other trials ([E89](../evidence/e089.md),
 [E90](../evidence/e090.md)). The old procedure in full, with every field of the report, is at
-`git show 56a18c1:docs/guides/fallback-measurement.md`.
+`git show aee6fc3:docs/guides/fallback-measurement.md`.

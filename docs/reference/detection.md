@@ -38,7 +38,8 @@ There are two detectors. Commands choose one with `--detector`:
 
 Both run on the CPU with two threads. Their files are checked against a pinned SHA-256 before they load.
 YOLOX-Nano is the 0.1.1rc0 ONNX export of [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX), whose
-source is Apache-2.0.
+source is Apache-2.0. In ONNX Runtime the two threads sleep between two calls. By its own default they
+would wait busily, which at 8 pictures a second costs as much processor time as the calls themselves.
 
 - **Neither model knows a rug.** A rug that is called a sofa is a false alarm. It has happened
   ([E15](../evidence/e015.md)).
@@ -75,8 +76,12 @@ repeats them:
 | `POC_THRESHOLD` | 0.5 | The lowest score a detection needs |
 | `LIVE_INFERENCE_P95_BUDGET_MS` | 200 | The longest time the model may take, in milliseconds: five pictures a second |
 
-- **The threshold** is the default of every command, of `Pipeline`, of the smoke check and of the mask
-  fill evaluation. The seed pin was recorded at it.
+- **The threshold** is the default of every command that has `--threshold`, of `Pipeline`, of the smoke
+  check and of the mask fill evaluation. The seed pin was recorded at it.
+- **Two programs also use weaker detections.** The app's [gliding
+  boxes](box-panel.md#how-the-apps-boxes-move) look at those from 0.2 under the threshold, which keep a
+  box up and bring none up. The [box check](../guides/box-check.md) has no `--threshold`. It compares a
+  box with a thing from a score of 0.45.
 - **The budget** is the owner's, accepted on 7 November 2026. It applies to the 95th percentile of the
   inference time (`pipeline.inference_ms.p95`) in a `mirror_recognize.py` run on the headset.
 - The reports of mirror and camera recognition give `inference_p95_budget_ms` and
@@ -87,8 +92,9 @@ repeats them:
   `tests/test_detection.py` checks that no default repeats the number.
 
 **The rule for choosing the default detector** (D6) uses both numbers. It asks for chair recall, box by
-box at IoU 0.5, on at least twenty stills from the headset with boxes drawn, with the model's time inside
-the budget. The default, `DEFAULT_DETECTOR` in the same file, does not change before that.
+box at IoU 0.5, on at least twenty stills from the headset with boxes drawn, with the model's time
+inside the budget. The default, `DEFAULT_DETECTOR` in the same file, does not change before that unless
+the owner says so.
 
 The comparison is on hold. Its rule still speaks of a chair, although the camera tests use a bottle. See
 the [decision](../poc-scope.md#the-detector) and
@@ -105,6 +111,75 @@ The main results from the headset. None of them chooses a default detector.
 | [E93](../evidence/e093.md) | Six stills of a chair, no boxes drawn | `mobilenet-ssd` found the chair in 4, `yolox-nano` in 3 |
 | [E99](../evidence/e099.md) | 100 camera frames | `mobilenet-ssd` took 39.3 ms at the 95th percentile |
 | [E103](../evidence/e103.md) | 150 camera frames with a bottle | Both found it, almost only in pictures turned by 90 or 270 degrees |
+
+## Recognizers compared in rooms (cloud, 2026-12-24)
+
+In session 2 the owner found "a lot of false detects" ([E119](../evidence/e119.md)). To see how much of
+that comes from the recognizer, four of them were compared. This was done in a cloud container on public
+photographs, not on pictures from the headset.
+
+**The default has not changed.** Decision D6 makes a change wait for stills from the headset with boxes
+drawn on them; an earlier one is the owner's to make. The app takes the other recognizer with
+`--detector yolox-nano` ([current work](../live-capture.md#what-comes-next)).
+
+**One look at each photograph:**
+
+| | `mobilenet-ssd`, the default | `yolox-nano` | YOLOX-Tiny | YOLOX-S |
+| --- | --- | --- | --- | --- |
+| Boxes | 1,103 | 1,733 | 2,102 | 2,367 |
+| Boxes with a wrong name | 205 (19 %) | 134 (8 %) | 148 (7 %) | 193 (8 %) |
+| … in the 295 pictures with a couch, a TV or a computer's screen | 52 (9 %) | 58 (7 %) | 64 (6 %) | 82 (8 %) |
+| … in the other 430 | 153 (31 %) | 76 (8 %) | 84 (8 %) | 111 (9 %) |
+| Larger things that got their box, of the 20 kinds of Pascal VOC | 67 % | 62 % | 69 % | 65 % |
+| … of all 80 kinds of COCO | 39 % | 57 % | 64 % | 63 % |
+| Time of one call here (median) | 28 ms | 17 ms | 42 ms | 165 ms |
+
+**Through the app's [gliding boxes](box-panel.md#how-the-apps-boxes-move),** with a made-up head that
+looks around, at 8 results a second. Every sixth of the pictures, six seconds each:
+
+| | `mobilenet-ssd`, drawn as in session 2 | `mobilenet-ssd`, gliding | `yolox-nano`, gliding | YOLOX-Tiny, gliding |
+| --- | --- | --- | --- | --- |
+| Right names up at a time | 0.89 | 0.89 | 1.43 | 1.76 |
+| Wrong names up at a time | 0.29 | 0.30 | 0.16 | 0.17 |
+| … in the 55 pictures with a couch or a screen | 0.18 | 0.18 | 0.18 | 0.17 |
+| … in the others | 0.39 | 0.40 | 0.14 | 0.16 |
+| Wrong names that came, a minute | 28.0 | 6.2 | 3.1 | 3.8 |
+
+What this says:
+
+- **Following things from result to result makes wrong names come less often.** A wrong name that is
+  found in most pictures stays up all the same. Against those only another recognizer helps.
+- **How much `yolox-nano` helps depends on the room.** With a couch, a TV or a computer's screen in the
+  picture, both give about as many wrong names, and `yolox-nano` more right ones: 1.69 at a time against
+  1.21. The other pictures are mostly kitchens, bedrooms and bathrooms. There `mobilenet-ssd` names
+  things that it has no name for: a microwave is a "tv", a bed a "sofa", an oven a "chair".
+- **Of its own 20 kinds `mobilenet-ssd` finds a few more:** 67 % against 62 % here. On the headset it
+  found a held bottle in 29 of 150 frames, and `yolox-nano` in 26 ([E103](../evidence/e103.md)).
+- **A stricter threshold does less.** At 0.7 `mobilenet-ssd` gives about as few wrong names in one look
+  as `yolox-nano` at 0.5 (139 and 134). But with gliding boxes 0.78 right and 0.21 wrong names are then
+  up at a time, against 1.43 and 0.16.
+- **`yolox-nano` takes less processor time.** With gliding boxes at 8 results a second the app's process
+  took 42 % of one core in the container, and 63 % with `mobilenet-ssd`. Drawn as in session 2,
+  `mobilenet-ssd` took 58 %, and 38 % at 5 results a second. On the headset one call took 26 ms with
+  `yolox-nano` and 34 ms with `mobilenet-ssd` (medians, [E103](../evidence/e103.md)).
+
+How it was done:
+
+- **The pictures** are the 725 of COCO val2017 that show a home by their own labels: at least one couch,
+  bed, TV, laptop, microwave, oven, refrigerator, sink, toilet, keyboard, mouse, remote or toaster, at
+  least two kinds of furniture, kitchen, electronic, appliance or indoor things, and nothing of a
+  street. COCO calls a TV and a computer's screen both "tv".
+- **Each recognizer got** the middle square of the picture at 640 × 640 pixels. Its five best boxes at
+  threshold 0.5 counted, as many as the app draws.
+- **A name is wrong** when nothing of that name is labelled in the square.
+- **A larger thing** fills at least 4 % of the square, with at least half of itself in it. It got its
+  box when the two overlap by IoU 0.3 or more.
+- **YOLOX-Tiny and YOLOX-S** are the ONNX exports of the release that `yolox-nano` comes from. They are
+  not in the repository, and neither are the scripts.
+
+**Limits.** The photographs are sharper and better lit than the headset's camera pictures of a room, and
+a program moved the view over them. COCO's labels miss some things, so a few names counted as wrong are
+right. The YOLOX models were trained on other pictures labelled by the same rules.
 
 ## Candidate models
 

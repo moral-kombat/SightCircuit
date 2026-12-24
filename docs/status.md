@@ -6,7 +6,7 @@ What works, what does not yet, and the evidence behind each claim. Reviewed on
 The [glossary](glossary.md) explains the words and codes.
 
 - **Works on the headset, in short runs:** replaying a recording, recognising objects in the SteamVR mirror, and recognising objects from the Arcturus colour camera on the headset.
-- **Camera boxes in the wearer's view** have been shown on two days, in attended runs with a time limit. These were not acceptance runs. No step that shows something in the headset has been accepted yet. On 2026-11-28 SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). On 2026-12-22 SteamVR stayed up through four runs ([E118](evidence/e118.md)).
+- **Camera boxes in the wearer's view** have been shown on three days, in attended runs with a time limit, the longest just under five minutes. These were not acceptance runs. No step that shows something in the headset has been accepted yet. On 2026-11-28 SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). SteamVR stayed up through the four runs of 2026-12-22 ([E118](evidence/e118.md)) and the app's six runs of 2026-12-24 ([E119](evidence/e119.md)).
 - **Paused:** the [capture provider](reference/capture-provider.md), an older plan to read the cameras through a layer of our own inside SteamVR.
 - **Open acceptance rows:** G8, G9 and G10. [What each one asks](live-capture.md#edge-hud-acceptance-gates).
   Every gate in `sightcircuit/gates.py` is closed.
@@ -23,11 +23,11 @@ stand-ins and show nothing about the headset. What is unknown is written as unkn
 
 | Capability | State | Evidence and limits |
 | --- | --- | --- |
-| Arcturus SDK camera input, bounded recognition without display | Works on the headset in short runs; accuracy not measured | Camera frames reach the detector through the GPU with passthrough undisturbed, and detection took 39 ms at the 95th percentile ([E99](evidence/e099.md)). The detector has to look at a part of the picture, turned 90 degrees ([E103](evidence/e103.md), [E105](evidence/e105.md)). A bottle at about arm's length was found in 11 of the 13 seconds in which it was in view ([E106](evidence/e106.md)), later in 50 of 50 frames ([E118](evidence/e118.md)). Detection at a true 1 m is still to be shown. |
+| Arcturus SDK camera input, bounded recognition without display | Works on the headset in short runs; accuracy not measured | Camera frames reach the detector through the GPU with passthrough undisturbed, and detection took 39 ms at the 95th percentile ([E99](evidence/e099.md)). The detector has to look at a part of the picture, turned 90 degrees ([E103](evidence/e103.md), [E105](evidence/e105.md)). A bottle at about arm's length was found in 11 of the 13 seconds in which it was in view ([E106](evidence/e106.md)), later in 50 of 50 frames ([E118](evidence/e118.md)), and on 2026-12-24 in 33 of 50 ([E119](evidence/e119.md)). Detection at a true 1 m is still to be shown. |
 | Guided window for bounded camera runs | Used by the wearer on the headset | The wearer started and finished a run unaided ([E100](evidence/e100.md)) and ran the scan that looks for the right part of the picture ([E103](evidence/e103.md)). Later runs held Start back until the operator released it ([E105](evidence/e105.md), [E106](evidence/e106.md)). |
-| Presence stop from SteamVR's signal | Ends a camera run that shows nothing (row G7, met on 2026-11-28); not yet seen to end a displayed run | SteamVR's signal came 7.8 seconds after the wearer clicked "I am taking it off now", and no frame followed it ([E106](evidence/e106.md)). The watch was armed in five displayed camera runs and saw no signal ([E109](evidence/e109.md), [E118](evidence/e118.md)); the one attempt to end a run this way was only a brief lift of the headset. Whether a headset that is worn but still also sends the signal is not known. |
-| Camera label display (`camera_hud`) | Shown on Frame in short runs on two days, none of them an acceptance run; its rows G8, G9 and G10 are open | On 2026-11-28 a box overlapped the bottle but sat too high, and SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). On 2026-12-22 SteamVR stayed up through four runs of at most 84 seconds. The box on a bottle straight ahead was right, boxes toward the edges sat too near the centre, and no final alignment was chosen ([E118](evidence/e118.md)). [All displayed runs](evidence/capability-notes.md#displayed-runs-so-far). |
-| Candidate detector and evaluation harness | Two detectors run; the choice between them is open | On six chair stills taken from the SteamVR mirror, all with the lamps on, MobileNet-SSD found the chair in 4 and YOLOX-Nano in 3 ([E93](evidence/e093.md)). An earlier miss was reproduced and not explained ([E80](evidence/e080.md)). More stills are on hold. [Details](evidence/capability-notes.md#candidate-detector-and-evaluation-harness). |
+| Presence stop from SteamVR's signal | Has ended a camera run that shows nothing (row G7, met on 2026-11-28) and, on 2026-12-24, one that shows boxes | SteamVR's signal came 7.8 seconds after the wearer clicked "I am taking it off now", and no frame followed it ([E106](evidence/e106.md)). In the run with boxes the hide was written 0.61 ms after the signal, and the wearer clicked that the headset was off when the boxes went ([E119](evidence/e119.md)). Whether a headset that is worn but still also sends the signal is not known. |
+| Camera label display (`camera_hud`) | Shown on Frame on three days, in runs of up to 4 min 53 s, none of them an acceptance run; its rows G8, G9 and G10 are open | On 2026-11-28 a box overlapped the bottle but sat too high, and SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). On 2026-12-22 the box on a bottle straight ahead was right, and boxes toward the edges sat too near the centre ([E118](evidence/e118.md)). On 2026-12-24 the app ran six times and nothing crashed. The wearer found the boxes jittery, often without a bottom line, and with many false names ([E119](evidence/e119.md)). The changes made for this since have been tested in the cloud only. [All displayed runs](evidence/capability-notes.md#displayed-runs-so-far). |
+| Candidate detector and evaluation harness | Two detectors run; the choice between them is open | On six chair stills taken from the SteamVR mirror, all with the lamps on, MobileNet-SSD found the chair in 4 and YOLOX-Nano in 3 ([E93](evidence/e093.md)). An earlier miss was reproduced and not explained ([E80](evidence/e080.md)). More stills are on hold. A [comparison in the cloud](reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) on public photographs of rooms gave YOLOX-Nano fewer wrong names. [Details](evidence/capability-notes.md#candidate-detector-and-evaluation-harness). |
 
 ### Replay, tools and development
 
@@ -49,7 +49,7 @@ stand-ins and show nothing about the headset. What is unknown is written as unkn
 | Continuous live input in the Qt/VR application | Replaced by the SDK camera route on 2026-11-16; gates closed | The mirror's picture contains our own panel ([E18](evidence/e018.md)), so the older edge strip needed a mask that was never qualified on the headset ([E69](evidence/e069.md)). The camera rows above are the current work. |
 | Fixed edge HUD, marker and offline live pipeline | Passes offline; its headset work ended with the mirror route, before row G3 was met. That row is now superseded | Recovery after a failed run was rehearsed and accepted (row G2, [E79](evidence/e079.md)). The marker that locates the panel in the mirror was read once, and that run was rejected because the marker moved ([E90](evidence/e090.md)). The allowed attempts are used up. [Details](evidence/capability-notes.md#fixed-edge-hud-marker-and-offline-live-pipeline). |
 | Bounded mirror recognition | Works on the headset; accuracy not measured | On 2026-11-03 the labels matched what the owner saw ([E81](evidence/e081.md)). [Earlier measurements and limits](evidence/capability-notes.md#bounded-mirror-recognition). |
-| Existing-mirror diagnostic | Works on the headset; its picture includes our own panel | It shows the physical room ([E14](evidence/e014.md)) and our own output ([E18](evidence/e018.md)). Which camera the picture comes from, and its timing, are unknown. |
+| Existing-mirror diagnostic | Works on the headset; its picture includes our own panel | It shows the physical room ([E14](evidence/e014.md)) and our own output ([E18](evidence/e018.md)). Which camera the picture comes from, and its timing, are unknown. The [box check](guides/box-check.md) reads the same picture to measure how well the app's boxes sit; it has run in the cloud only. |
 | Recognition on the saved room still | Ran on the headset; one wrong label | The one object it found, a `sofa`, is a rug ([E15](evidence/e015.md)). |
 
 ### Paused: the capture-provider track
@@ -80,7 +80,7 @@ Numbers follow the order of recording, not of the runs. E63 to E71 were reconstr
 was unknown then stays unknown.
 
 <details>
-<summary>All records, E1 to E118</summary>
+<summary>All records, E1 to E119</summary>
 
 ### E1: Frame inventory
 
@@ -553,6 +553,10 @@ was unknown then stays unknown.
 ### E118: Session 1 camera boxes on Frame, SteamVR's compositor outlived four run ends, the tracking service was killed before run 1, and the headset-off stop was not exercised
 
 [Full evidence](evidence/e118.md). Device report.
+
+### E119: Session 2, the app's six camera-box runs on Frame, taking the headset off ended the first and Stop two more, nothing crashed or restarted, and the wearer missed a bottom line on boxes and asked for fewer false names and smoother boxes
+
+[Full evidence](evidence/e119.md). Device report.
 
 </details>
 

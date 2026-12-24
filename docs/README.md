@@ -15,7 +15,7 @@ want to do. Short pages about old reviews are in the [project history](history/R
 | How it is built | [Architecture](architecture.md) |
 | What is in scope, and what the owner has decided | [Scope](poc-scope.md) |
 | What the wearer sees and does, and what to do when the view goes wrong | [What the wearer sees](guides/camera-hud.md#what-the-wearer-sees), [when something goes wrong](guides/camera-hud.md#when-something-goes-wrong) |
-| What a word or a code such as G8, L33 or E118 means | [Glossary](glossary.md) |
+| What a word or a code such as G8, L36 or E119 means | [Glossary](glossary.md) |
 
 ## Develop
 
@@ -29,15 +29,18 @@ An AI agent that starts a new session can use the [short handoff](execution-prom
 ## Use Steam Frame
 
 Start with [device access](on-device.md). It shows how to be sure that a command runs on the
-headset and not in the cloud. **A guide is a procedure, not a permission:** every run that uses the
-camera or draws over the wearer's view needs the owner's approval, and
-[all of them are stopped](live-capture.md#current-work-order) between sessions. Replaying a
-recording does neither, so it is not stopped.
+headset and not in the cloud. **A guide is a procedure, not a permission:** every run that uses
+the camera or draws over the wearer's view needs the owner's approval, and [all of them are
+stopped](live-capture.md#current-work-order) between sessions. Replaying a recording does neither,
+so it is not stopped. The [box check](guides/box-check.md) also does neither. But it looks at the
+wearer's view of the room, so every check on the headset needs a click of the owner's own. Before
+a run of [mirror recognition](guides/mirror-recognition.md), ask the coordinator.
 
 | Task | Guide |
 | --- | --- |
 | Replay a recording with labels (`replay_window`): the easiest first run | [Recorded replay](guides/replay.md) |
 | Show camera boxes in the wearer's view (`camera_hud`) | [Camera HUD](guides/camera-hud.md) |
+| Measure how well the app's boxes sit on the things (`box_check`) | [Box check](guides/box-check.md) |
 | The suspended acceptance steps and their diagnostics | [Acceptance steps](guides/camera-hud-steps.md) |
 | Recognise objects from the camera, with nothing shown (`camera_recognize`) | [Camera recognition](guides/camera-recognize.md) |
 | The same, with a window that guides the wearer (`camera_guide`) | [Camera guide window](guides/camera-guide.md) |

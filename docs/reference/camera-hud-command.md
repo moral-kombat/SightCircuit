@@ -62,7 +62,12 @@ A synthetic mode checks only the bridge, and for the picture also the picture.
 | `--orientation` | Required | Refused |
 | `--alignment SX,SY,OX,OY,TURN` | Refused | Required. Neutral is `1,1,0,0,0` |
 
-- Without `--region` and `--rotation` the detector sees the whole frame, unturned. `--fps` is 1 to 10, by default 5.
+- Without `--region` and `--rotation` the detector sees the whole frame, unturned.
+- `--fps` is 1 to 10, by default 5. In step `LIVE` the default is 8, which the owner chose on the headset
+  ([E119](../evidence/e119.md)).
+- `--pictures-per-second` is 0 to 60, by default 30: the most pictures drawn a second while [the boxes
+  glide](box-panel.md#how-the-apps-boxes-move). Elsewhere it is refused (`--pictures-per-second belongs to --step LIVE
+  on the box panel`).
 - **The run asks its record for** the step, layout, region, rotation, alignment and presence watch. No option names a
   presence watcher or turns it off.
 - The client ends its own output after `--seconds`; in the synthetic modes, after `--seconds` plus 10 s.
@@ -287,10 +292,10 @@ The picture (L-D2) and the targets (B4) run by window together with a camera run
 
 ## The app's window
 
-`--window --camera --step LIVE` opens the app's window. **It has been checked in the cloud only.** The
-[next session](../live-capture.md#what-comes-next) uses it. In a build from before #202 `LIVE` has the plain headset
-window and plain boxes.
-The guide says [what the wearer sees](../guides/camera-hud.md#the-apps-window) and when "Start again" is offered.
+`--window --camera --step LIVE` opens the app's window. It ran on the headset for the first time in session 2
+([E119](../evidence/e119.md)): its pages, Stop and "Start again" worked. The wearer said nothing about how it looks.
+In a build from before #202 `LIVE` has the plain headset window and plain boxes. The guide says [what the wearer
+sees](../guides/camera-hud.md#the-apps-window) and when "Start again" is offered.
 
 The app is a view of the same window (`create_window(view=...)`). Start, Stop, the end and the report have one copy, in
 `display_window.py`.
@@ -300,22 +305,24 @@ The app is a view of the same window (`create_window(view=...)`). Start, Stop, t
 - **Its words are in `hud/app_words.py`.** `PROBLEMS` turns a refusal's name into what happened and what to do. A new
   refusal name needs a line there, or a prefix that covers it.
 - **Its look is in `hud/app_look.py`.** Red is for Stop alone. `tests/test_app_look.py` checks the contrasts. The
-  boxes of `LIVE` are drawn [in the same look](box-panel.md#the-apps-look), at a terminal too. `look_of` in the
-  command decides this.
+  boxes of `LIVE` are drawn [in the same look](box-panel.md#the-apps-look) and [glide](box-panel.md#how-the-apps-boxes-move),
+  at a terminal too. `look_of` and `pictures_of` in the command decide this.
 - **Further runs** take their records from `--next-record PATH`, up to nine times. Each is spent at its own Start. The
   second run's report has `-2` in its name, the third `-3`. The exit code is the highest of all runs.
 - **"Start again" is held back by name:** `no_further_approval`, `report_place_taken`, `next_run_not_prepared`,
   `steamvr_restarted`, `steamvr_not_read`, `headset_throttled`, `charger_off`, `report_not_saved`, `run_not_as_planned`,
   `view_not_confirmed`, or the next record's own refusal. Before the first run only `steamvr_restarted` holds Start back.
 
-**Readings of the headset** come from `/proc` and `/sys` alone: the processes `vrcompositor`, `vrserver` and
-`XRService`, the charger, the battery, the cooling and the highest CPU temperature. The app reads every 5 s before a
-run, at Start, every 15 s during it for warnings only, and afterwards. Each reading has a thread of its own, so one
-that hangs never keeps Stop waiting.
+**Readings of the headset** come from `/proc` and `/sys` alone: the processes `vrcompositor`, `vrserver` and the
+tracking service, the charger, the battery, the cooling and the highest CPU temperature. The app reads every 5 s
+before a run, at Start, every 15 s during it for warnings only, and afterwards. Each reading has a thread of its own,
+so one that hangs never keeps Stop waiting.
 
 `window.headset` has `before`, `after`, and `compositor_same`, `server_same` and `tracking_same`. Null means not read.
-It holds no process number. A tracking service that restarted is named on the last page (`tracking_restarted`).
-Whether the view is normal is for the wearer to say.
+The tracking service is `XRService`, whose main thread is named `XRServiceLoopTh` on the headset. The app looks for
+both names since #207; before that `tracking_same` was always null there ([E119](../evidence/e119.md)). The block
+holds no process number. A tracking service that restarted is named on the last page (`tracking_restarted`). Whether
+the view is normal is for the wearer to say.
 
 **Two safety rules for whoever changes the pages:**
 

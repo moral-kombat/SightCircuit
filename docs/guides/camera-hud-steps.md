@@ -14,9 +14,10 @@ shows, its commands, what the wearer does, and how to read the result.
 - **First read the [rules for every displayed run](camera-hud.md#rules-for-every-displayed-run)** and
   [what to do when something goes wrong](camera-hud.md#when-something-goes-wrong).
 
-On the box panel, only the synthetic boxes (L-D3) and camera boxes have run on the Frame; the canary's picture (L-D2),
-the alignment targets (B4) and step `LIVE` have not. Neither has the acceptance run, L-D5: the runs of 22 December only
-used that step's record and its limit of 100 seconds ([E118](../evidence/e118.md)).
+On the box panel, the synthetic boxes (L-D3) and camera boxes have run on the Frame; the canary's picture (L-D2) and
+the alignment targets (B4) have not, and no step on the panel has been accepted. The acceptance run, L-D5, has not
+been made: the runs of 22 December only used that step's record and its limit of 100 seconds
+([E118](../evidence/e118.md)). Those of 24 December were step `LIVE` ([E119](../evidence/e119.md)).
 
 ## What each step does
 

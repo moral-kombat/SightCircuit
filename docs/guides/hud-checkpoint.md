@@ -98,7 +98,7 @@ The trials of November 2026 ran this command. It is refused now, with `hud_marke
 ```
 
 The old procedure around it, with the reason for each option, is at
-`git show 56a18c1:docs/guides/hud-checkpoint.md`.
+`git show aee6fc3:docs/guides/hud-checkpoint.md`.
 
 ## Reading the result
 

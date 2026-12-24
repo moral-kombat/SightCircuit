@@ -26,9 +26,9 @@ headset, use [`camera_hud`](camera-hud.md).
 <a id="gate-statement"></a>
 
 Every gate stays closed, and each report says so. The owner has classified bounded recognition without a display
-as a use outside the live-input gate ([scope](../poc-scope.md#approvals-and-sessions)). The command needs
-no one-run record; those are for displayed runs. It last ran on the headset on 22 December 2026
-([E118](../evidence/e118.md)).
+as a use outside the live-input gate ([scope](../poc-scope.md#approvals-and-sessions)). The command needs no
+one-run record; those are for displayed runs. It last ran on the headset on 24 December 2026
+([E119](../evidence/e119.md)).
 
 ## Before a run
 
@@ -130,7 +130,8 @@ reason in `helper_end` is `max_frames`.
 `target.frames_with_target` says in how many frames the bottle was found. On the headset it was 44 to 50 of 50
 when the bottle was up from the start ([E107](../evidence/e107.md), [E115](../evidence/e115.md),
 [E117](../evidence/e117.md), [E118](../evidence/e118.md)). It was 16 when the bottle was raised after the start
-([E113](../evidence/e113.md)). **No page sets a number that must be reached.**
+([E113](../evidence/e113.md)). In the last check, on 24 December, it was 33. The record does not say why, and the
+runs went ahead ([E119](../evidence/e119.md)). **No page sets a number that must be reached.**
 
 **If it looks different:**
 
@@ -189,8 +190,9 @@ This command also runs without the watcher. A displayed camera run always has it
 - **Seen on the headset:** SteamVR's signal came 5 seconds after the headset fell idle
   ([E101](../evidence/e101.md)). In the acceptance run for this stop (row G7) it came 7.8 seconds after the wearer's
   click. The helper ended 19.6 ms later, with no frame in between ([E106](../evidence/e106.md)).
-- **Not seen yet:** the stop ending a run that shows something in the headset. On 22 December the headset was only
-  lifted for a moment, and no signal came ([E118](../evidence/e118.md)).
+- **It has also ended a run that shows boxes:** on 24 December the order to hide the picture was written 0.61 ms
+  after the signal ([E119](../evidence/e119.md)). Two days before, the headset was only lifted for a moment, and
+  no signal came ([E118](../evidence/e118.md)).
 - **Not known:** whether a headset that is worn but kept very still also goes to standby. That would end a run too
   ([E106](../evidence/e106.md)).
 
@@ -383,7 +385,7 @@ A bad value is refused before the confirmation. `camera_guide` and `camera_hud` 
 
 - Turned by 90 the picture is upright, and it is not mirrored ([E105](../evidence/e105.md)).
 - `0.19,0.33,0.83,0.97` is the middle of the wearer's view. The camera check uses it, and so did every run with
-  camera boxes so far ([E109](../evidence/e109.md), [E118](../evidence/e118.md)).
+  camera boxes so far ([E109](../evidence/e109.md), [E118](../evidence/e118.md), [E119](../evidence/e119.md)).
 - `0.07,0.33,0.93,0.97` is wider. Only guided runs that showed nothing have used it
   ([E114](../evidence/e114.md), [E115](../evidence/e115.md)).
 

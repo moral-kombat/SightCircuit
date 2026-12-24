@@ -121,10 +121,10 @@ The commands use the usual checkout, `$HOME/sightcircuit`. To build in another o
    SDK release, the checksums of its files, the compiler, the commit and whether the tree was dirty. The
    [helper reference](../reference/camera-helper-build.md#build) says what the script checks.
 
-   **Build again** if the helper comes from an earlier revision, unless only documents changed since. Every
-   command that exports frames refuses a helper with another camera contract by name
-   (`contract_digest_mismatch`). For the two probes nothing makes that comparison, so there the rebuild is the
-   only protection. For a displayed run the same rule holds for [all three
+   **Build again** if the helper comes from an earlier revision, unless nothing that it is built from has
+   changed since. Every command that exports frames refuses a helper with another camera contract by name
+   (`contract_digest_mismatch`). For the two probes nothing makes that comparison, so there the rebuild is
+   the only protection. For a displayed run the same rule holds for [all three
    programs](camera-hud.md#the-operators-rebuild).
 
 3. **Ask the helper what it is.** This connects to nothing:
@@ -140,7 +140,7 @@ The commands use the usual checkout, `$HOME/sightcircuit`. To build in another o
    | --- | --- |
    | `event` | `describe` |
    | `backend` | `sdk`. If it says `fake`, stop: that is the test build |
-   | `build_commit` | What `git rev-parse HEAD` prints, or an earlier commit if only documents changed since |
+   | `build_commit` | What `git rev-parse HEAD` prints, or an earlier commit if nothing that the helper is built from has changed since |
    | `build_dirty` | `false` |
    | `contract_digest` | The value of `kContractDigest` |
    | `sdk_release` | The pinned source revision and agreement version |

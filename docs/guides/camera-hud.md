@@ -29,19 +29,22 @@ holds for that one session with the headset and for the runs its text names
 - **Every displayed run needs a one-run record of its own,** staged after the owner's approval. Staging a record means
   writing it on the headset. While the steps are stopped, no record is staged for them. A cloud session never stages a
   record or starts a run.
-- **A run that the click does not name needs a new approval.** So does every repeat after a failure, with a new record.
-  There is one exception: if the old record is [still unspent](#is-the-record-spent), it is used again, on the owner's
-  word.
+- **A run that the click does not name needs a new approval.** So does a repeat after a failure, unless the click's
+  text already allows it, as session 2's did ([E119](../evidence/e119.md)). A repeat gets a new record. Only if the
+  old one is [still unspent](#is-the-record-spent) is that one used again, on the owner's word.
 
 **Every gate stays closed.** This command opens none, and the four gate claims in each report are `false`. No option,
 environment variable or typed answer opens a gate or makes a record. The record guards against mistakes. It is a
 control of procedure, not a cryptographic one. The authority is the owner's approval.
 
-Camera boxes have been shown in the headset on two days: first light on 28 November 2026 ([E109](../evidence/e109.md))
-and session 1 on 22 December 2026 ([E118](../evidence/e118.md)). No such run was longer than 84 seconds.
+Camera boxes have been shown in the headset on three days: first light on 28 November 2026
+([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)) and session 2 on 24
+December 2026 ([E119](../evidence/e119.md)). In session 2 the app, step `LIVE`, made six runs, the longest 4 min 53 s
+([E119](../evidence/e119.md)). None of it is accepted.
 
-**Never seen on the headset:** step `LIVE`, the app's window, and a displayed run ended by taking the headset off. A
-duration on this page was measured on the headset only if an evidence record is named beside it.
+**Never seen on the headset:** [boxes that glide](#what-the-wearer-sees), boxes with all four sides at the panel's
+edge, and a run of 10 minutes or more. A duration on this page was measured on the headset only if an evidence record
+is named beside it.
 
 ## The modes
 
@@ -53,9 +56,16 @@ For a camera run:
 
 - **Name the layout.** `camera_hud --camera` draws the older edge strip, with names and no boxes, unless
   `--layout head-fixed-box-panel-v1` is given.
-- **Everything recognised gets a box,** not only a bottle. At most five are shown at a time, the most certain ones.
-- Defaults: 5 pictures a second (`--fps`, at most 10), detector `mobilenet-ssd`, lowest score 0.5.
-- Only the left camera is used, and only the three programs that the manifest lists are started. No option names another.
+- **Everything recognised gets a box,** not only a bottle. At most five are shown at a time: the most certain ones,
+  but in step `LIVE` a box that is up already keeps its place.
+- `--fps` is how often the camera is looked at: 8 times a second in step `LIVE` and 5 times in the other steps, unless
+  you give another number. The most is 10.
+- `--pictures-per-second` belongs to step `LIVE` on the box panel. It is how many pictures a second are drawn at most
+  while the boxes glide: 30, unless you give a number from 0 to 60. With 0 each result is drawn once, as before #207.
+- `--detector` is `mobilenet-ssd`, or `yolox-nano` if the session's click says so. The lowest score (`--threshold`) is
+  0.5.
+- Only the left camera is used, and only the three programs that the manifest lists are started. No option names
+  another.
 
 <a id="before-a-device-step"></a>
 
@@ -65,8 +75,9 @@ Nothing in this section shows anything in the headset, and only the camera check
 
 ### The operator's rebuild
 
-A helper built from an earlier revision must be rebuilt before its next use, unless only documents changed since. So
-must the overlay bridge and the presence watcher. A new revision always needs a new manifest.
+A helper built from an earlier revision must be rebuilt before its next use, unless nothing that it is built from has
+changed since. The same holds for the overlay bridge and the presence watcher. For session 3 none of them is rebuilt:
+nothing that they are built from has changed since #204. A new revision always needs a new manifest.
 
 1. **Check out the approved revision,** with a clean tree.
 2. **Build the programs.** `DIR` is your own copy of the camera SDK, outside the checkout
@@ -88,9 +99,9 @@ must the overlay bridge and the presence watcher. A new revision always needs a 
    grep kContractDigest tools/camera_export_protocol.hpp
    ```
 
-   `build_commit` must be what `git rev-parse HEAD` prints, or an earlier commit if only documents changed since.
-   `build_dirty` must be `false`, and `contract_digest` must be the value of `kContractDigest`. If one is not right,
-   rebuild, and write no manifest until all three are.
+   `build_commit` must be what `git rev-parse HEAD` prints, or the earlier commit it was built from if it did not have
+   to be rebuilt. `build_dirty` must be `false`, and `contract_digest` must be the value of `kContractDigest`. If one
+   is not right, rebuild, and write no manifest until all three are.
 
    Nobody but you checks the first two. The third is checked before every camera run: a helper built from another
    contract text is refused by name until it is rebuilt (`contract_digest_mismatch`).
@@ -167,17 +178,23 @@ Every run also ends by itself. Its limit stands in the record and in the command
 | --- | --- | --- | --- |
 | 100 seconds | 100 | 100 | 60 |
 | 10 minutes | 600 | 600 | 60 |
-| 12 minutes, so that a Stop can come after ten | 720 | 720 | 60 |
 | 30 minutes, the longest | left out | 1800 | 60, and start within 30 minutes of staging |
 
-- **No run over 100 seconds yet.** [Session rule 7](../live-capture.md#the-running-program-2026-12-22) names two
-  things that must be seen on the headset first. The program does not enforce it.
+- **The first run of a build that draws or sends the boxes in a new way is one of 100 seconds** ([session rule
+  7](../live-capture.md#the-running-program-2026-12-22)). The build of session 3 is such a build. The program does not
+  enforce the rule.
+- **In session 3 no longer run follows that first one until two things are in order:** the memory that SteamVR's
+  compositor and server use, and the wearer's word that the boxes still moved at its end. Read the memory before the
+  session's click, right before the run and after it ([the plan](../live-capture.md#what-comes-next)).
 - `--valid-minutes` must be longer than the run, and at most 240. The whole run must fit into that time.
 - **The numbers in the blocks are examples.** They are for a run of ten minutes: put the limit of your run, from this
   table, into `--max-seconds` and `--seconds`. The coordinator's page for the session names the region, the rotation and
-  the alignment. [Session 2 starts with another alignment](../live-capture.md#what-comes-next).
+  the alignment. [Session 3 has other numbers](../live-capture.md#what-comes-next) than the blocks.
 - **The record and the run must name the same numbers.** They are compared only with each other: if both have the same
   wrong number, nothing refuses it.
+- **The recognizer stands only in the command,** not in the record. If the session's click names `yolox-nano`, add
+  `--detector yolox-nano` to the command in step 2 of [Run it](#run-it). Without it `mobilenet-ssd` runs, and nothing
+  refuses that. The report names the recognizer in `command.detector`.
 
 ### Run it
 
@@ -218,7 +235,7 @@ of your run](#set-the-time-limit) into `--max-seconds` and `--seconds`.
      --allow-camera-input --allow-hud-output \
      --scope-record artifacts/camera-hud/scope-LIVE-panel.json \
      --manifest artifacts/camera-hud/checkpoint-manifest.json \
-     --step LIVE --seconds 600 --fps 5 \
+     --step LIVE --seconds 600 --fps 8 \
      --layout head-fixed-box-panel-v1 \
      --region "$REGION" --rotation 90 --alignment "$ALIGNMENT" \
      --window --watch-seconds 30 --hold-start artifacts/camera-hud/live-window-panel.go \
@@ -228,7 +245,7 @@ of your run](#set-the-time-limit) into `--max-seconds` and `--seconds`.
    [The app's window](#what-the-wearer-sees), "SightCircuit", opens on the headset's desktop. If the command ends at
    once with exit code 2 instead, no record is spent: see [What a refusal means](#what-a-refusal-means).
 3. **The wearer answers and reads.** The last notice must show the approved limit. When that is ten minutes, it says
-   "it ends by itself after 10 minutes" and "Bounds: 3000 frames, 600 seconds, 5 frames a second, cameras 0." If it
+   "it ends by itself after 10 minutes" and "Bounds: 4800 frames, 600 seconds, 8 frames a second, cameras 0." If it
    shows another limit, the wearer presses Cancel, which costs no record. [Try
    again](#try-again-with-an-unspent-record) with the right limit.
 4. **Release Start on the owner's word.** That is the session's click, if it names this run. The wearer cannot press Start
@@ -243,7 +260,8 @@ of your run](#set-the-time-limit) into `--max-seconds` and `--seconds`.
 6. **The wearer watches the view** for 30 seconds, answers and presses Close. The report is saved and printed as the
    last page opens. The command ends after Close.
 7. **Ask the [five questions](#the-questions-after-close)**, read the [report](#the-report) and take the readings
-   again. Only then is anything else staged.
+   again. Only then is anything else staged. After the first run of session 3 [two more things](#set-the-time-limit)
+   have to be in order first.
 
 **For the next run,** give the record, the report and the release file new names. After a clean run of this step, pass
 `--watch-seconds 10`.
@@ -252,8 +270,9 @@ of your run](#set-the-time-limit) into `--max-seconds` and `--seconds`.
 
 ### What the wearer sees
 
-Step `LIVE` opens the app: a window called "SightCircuit", with pages made for the wearer. It came with #202, #203 and
-#204 and has been tested in the cloud only.
+Step `LIVE` opens the app: a window called "SightCircuit", with pages made for the wearer. It worked on the headset in
+session 2, with both stops and "Start again" ([E119](../evidence/e119.md)). The wearer said nothing about how the
+window reads there.
 
 1. **Home** asks "Does the room look normal: in colour and steady?" "Yes, it looks normal" goes on. "No" ends the
    attempt, with nothing launched.
@@ -277,8 +296,13 @@ Step `LIVE` opens the app: a window called "SightCircuit", with pages made for t
   waits until the owner has clicked that the view looks normal.
 - **The boxes are cyan,** with plain names in capitals, such as "TV". Where two overlap, the larger one's line turns
   magenta where it runs through the smaller one. Nothing the app draws is green. The report keeps the detector's names.
-- **A box sits right only while the head is still,** and trails when the head turns. It goes as soon as a newer picture
-  no longer shows the thing, and at the latest one second after its own picture.
+- **Every box has four sides,** also at the panel's edge.
+- **The boxes glide** from one place to the next ([how](../reference/box-panel.md#how-the-apps-boxes-move)). A box
+  comes up when its thing has been found twice in a row, or a few times more when the detector is less sure. A name
+  that turns up only once does not show.
+- **A box goes** 0.6 to 0.7 seconds after the last picture in which its thing was found, and at the latest after one
+  second. The first two numbers come from the cloud.
+- **A box sits right only while the head is still.** In a fast turn it trails.
 - **A button works only with a click,** never with a key. A new one does nothing for the first 1.2 seconds.
 - During a run the app warns of heat, a missing charger or a battery under 20 %. That stops nothing.
 
@@ -294,12 +318,15 @@ it](#run-it), in the order of use, at most nine:
   --next-record artifacts/camera-hud/scope-LIVE-3-panel.json \
 ```
 
-- Each further run has Home, both notices and its own Start. Its record is spent at that Start, not before. The deadline
-  counts from the staging, so a later record can run out during the session.
+- Each further run has Home, both notices and its own Start. Its record is spent at that Start, not before. The
+  deadline counts from the staging, so a later record can run out during the session. Give each one enough
+  `--valid-minutes` for the runs before it too, at most 240. With 60, no run of 30 minutes can follow one that took
+  its full 30.
 - The watch after it takes 10 seconds, and its Start waits for no release file.
 - Its report is saved beside the first, as `live-window-panel-2.json`, then `-3` and so on. A name that is taken is
   refused before the window opens.
-- All runs of one window have the same limit, so runs of 100 seconds and of 12 minutes need two commands.
+- All runs of one window have the same limit, region, rotation, alignment and recognizer: only the record changes. So
+  runs of 100 seconds and of 30 minutes need two commands, and so does a run with another alignment.
 - Between these runs the app takes the readings of [session
   rule 6](../live-capture.md#the-running-program-2026-12-22) itself. Each report has them under `window.headset`, without
   process numbers: `compositor_same`, `server_same` and `tracking_same` say whether each is still the same process. You
@@ -473,8 +500,8 @@ headset stays on and awake until the displayed run.
 
 This is the wearer looking at the normal view, during the run and after it. It is not the presence watch.
 
-- **How long after a run:** 10 seconds, or 30 for a displayed step without a clean run since 2 December 2026, such as
-  `LIVE`. The blocks pass `--watch-seconds 30`. Only 10 and 30 are accepted.
+- **How long after a run:** 10 seconds, or 30 for a displayed step without a clean run since 2 December 2026. `LIVE`
+  had its first clean run on 24 December. The blocks pass `--watch-seconds 30`. Only 10 and 30 are accepted.
 - **What counts as a change:** only the view itself. It freezes, turns black, grey or green, changes colour, judders,
   or is no longer "Colour, stable". Boxes that appear, move or go away do not count.
 - **After the headset came off,** the watch waits until it is back on, and its seconds count from then.
@@ -484,8 +511,8 @@ This is the wearer looking at the normal view, during the run and after it. It i
 ## When something goes wrong
 
 **First stop the run.** The wearer presses Stop. If they cannot see it, the headset comes off and you press Ctrl-C in
-the terminal that started the window. Do both: taking the headset off has not yet been seen to end a displayed run, and
-a step without the camera does not notice it. Keep the report. Start nothing else, and restart nothing.
+the terminal that started the window. Do both: SteamVR takes some seconds to notice that the headset is off, and a
+step without the camera does not notice it at all. Keep the report. Start nothing else, and restart nothing.
 
 | What you see | What to do | What follows |
 | --- | --- | --- |
@@ -518,7 +545,7 @@ example.
 - Discard the run in progress. If the kill came during the watch after a run, discard that run. Either way its record is
   spent. No rule says that the session's click also covers making that run again, so ask the owner in the same dialog.
 - It has happened four times around our sessions, never during a run ([E116](../evidence/e116.md),
-  [E117](../evidence/e117.md), [E118](../evidence/e118.md)). The cause is unknown.
+  [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in session 2. The cause is unknown.
 
 ### What a refusal means
 
@@ -526,8 +553,8 @@ Read `command.refusal` in the report first, then `reason`. With `presence_watch_
 `presence_watch.refusal`. `presence_watch_lost` is a `status`. If there is a `command.remedy`, do that first. A usage
 error stands on the terminal only, with exit code 2.
 
-The table says when a new record or a new manifest is needed. **A new approval** is needed only to repeat a run whose
-record is [spent](#is-the-record-spent), and for a run that the session's click does not name.
+The table says when a new record or a new manifest is needed. **A new approval** is needed only for what the session's
+click does not name: another run, or the repeat of a run whose record is [spent](#is-the-record-spent).
 
 | It says | What to do | Record |
 | --- | --- | --- |
@@ -574,8 +601,8 @@ ended](../reference/camera-hud.md#how-a-run-ended).
 
 What follows from `scope_record.consumed`:
 
-- **`true`:** to repeat that run takes a new approval and a new record. The next run that the session's click names needs
-  only a new record.
+- **`true`:** to repeat that run takes a new record, and a new approval unless the session's click already allows the
+  repeat. The next run that the click names needs only a new record.
 - **`false`:** once the cause is fixed, the record can be used until its deadline, on the owner's word. After a new
   manifest it cannot, and a new record is needed. With `scope_run_id_used` an earlier run spent it.
 - **No `scope_record` in the report:** if Start was not pressed, the record is unspent. After Start, count it as spent.

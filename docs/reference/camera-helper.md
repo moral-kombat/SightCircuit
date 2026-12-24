@@ -42,8 +42,9 @@ folder that Arcturus delivered. The reason: the guard of that agent does not tre
 private.
 
 **Nothing here is a result from the headset unless the sentence says so.** The tests run in the cloud with the
-fake camera. The real helper has run on the headset since November 2026, most recently on 22 December
-([E118](../evidence/e118.md)).
+fake camera. The real helper has run on the headset since November 2026. The present version, 4, was built and
+used there on 24 December, in runs of at most 4 min 53 s ([E119](../evidence/e119.md)). Its longer runs have
+been checked in the cloud only.
 
 ## Modes, records and exit codes
 

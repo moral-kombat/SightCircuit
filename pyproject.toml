@@ -45,6 +45,7 @@ sightcircuit-fallback-measure = "sightcircuit.commands.fallback_measure:main"
 sightcircuit-camera-recognize = "sightcircuit.commands.camera_recognize:main"
 sightcircuit-camera-hud = "sightcircuit.commands.camera_hud:main"
 sightcircuit-camera-guide = "sightcircuit.commands.camera_guide:main"
+sightcircuit-box-check = "sightcircuit.commands.box_check:main"
 
 [tool.setuptools.packages.find]
 include = ["sightcircuit*"]

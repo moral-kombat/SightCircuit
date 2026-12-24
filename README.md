@@ -47,14 +47,14 @@ __________________/___________________|__________________\__________________
 
 ## Does it work?
 
-In short runs, yes. Longer runs are the next step.
+In runs of a few minutes, yes. Longer runs are the next step.
 
 | What | Where it has worked |
 | --- | --- |
-| Recognise objects from the camera | **On the headset**, in short runs ([E99](docs/evidence/e099.md)). How often it is right has not been measured |
-| Show boxes and names in the wearer's view | **On the headset**, in short runs on two days, last on 22 December 2026 ([E118](docs/evidence/e118.md)). The box on a bottle straight ahead was right; toward the edges boxes sat too near the centre. On the first day SteamVR's compositor, the program that puts the headset's picture together, crashed as the run ended ([E109](docs/evidence/e109.md)) |
-| Keep the boxes on until the wearer stops them, for up to 30 minutes | **In cloud tests only** |
-| The app's own window, with plain pages and one large Stop button | **In cloud tests only** |
+| Recognise objects from the camera | **On the headset** ([E99](docs/evidence/e099.md)). How often it is right has not been measured. In the last session the wearer saw "a lot of false detects" ([E119](docs/evidence/e119.md)) |
+| Show boxes and names in the wearer's view | **On the headset**, on three days, last on 24 December 2026 ([E119](docs/evidence/e119.md)). The box on a bottle straight ahead was right; toward the edges boxes sat too near the centre ([E118](docs/evidence/e118.md)). On the first day SteamVR's compositor, the program that puts the headset's picture together, crashed as the run ended ([E109](docs/evidence/e109.md)) |
+| The app: plain pages in a window of its own, and boxes until the wearer presses Stop | **On the headset**, for up to 4 min 53 s ([E119](docs/evidence/e119.md)). Runs of up to 30 minutes **in cloud tests only** |
+| Boxes that glide from place to place, and no box for a name that turns up only once | **In cloud tests only** |
 | Play back a recording with labels | **On the headset** ([E47](docs/evidence/e047.md)) and on Linux |
 
 "In cloud tests only" means it has run with stand-ins, such as a fake camera, and never
@@ -83,13 +83,13 @@ Three rules hold for the camera and for the display:
 - **Every run ends.** It has a time limit, and a run started from a window also has a
   Stop button. A small program, the **presence watcher**, ends a run when SteamVR reports
   that the headset came off. Runs that show camera boxes must use it. Taking the headset off has
-  ended a run that shows nothing ([E106](docs/evidence/e106.md)). It has not yet been seen
-  to end one that shows boxes. A run that shows nothing may go without the watcher. Then
+  ended a run that shows nothing ([E106](docs/evidence/e106.md)) and one that shows boxes
+  ([E119](docs/evidence/e119.md)). A run that shows nothing may go without the watcher. Then
   the camera can go on until the time limit, even with the headset off
   ([E100](docs/evidence/e100.md)).
-- **Nothing stale.** Each newer result replaces the boxes at once, so an object that is
-  no longer found loses its box. If nothing newer comes, a box disappears one second after
-  its camera frame arrived.
+- **Nothing stale.** An object that is no longer found loses its box, at the latest one
+  second after the last camera frame in which it was found. If no newer result comes, every
+  box disappears by then.
 - **Closed until proven.** Live display stays behind
   [software gates](sightcircuit/gates.py) that open only after recorded results on
   the headset. All of them are closed today. So each run that shows something needs the
@@ -162,9 +162,9 @@ report in the [evidence catalog](docs/evidence/README.md#catalog) says so. Cloud
 
 - **Active input:** the left camera of the Arcturus Vision Camera, an add-on for the headset, read through its maker's SDK in runs with a time limit. No picture is saved.
 - **Display:** a box and a name for each object on the box panel, a transparent panel fixed in the middle of the view.
-- **Last device outcome:** 2026-12-22, [E118](docs/evidence/e118.md), a device report: session 1, a 10-second camera check and four runs of camera boxes of at most 84 seconds each. SteamVR's compositor and server stayed up, and the wearer's Stop ended one run. The box was right on a bottle straight ahead, and too near the centre toward the edges. Taking the headset off has not yet been seen to end a run with boxes. Before the first run the headset's tracking service was killed, the fourth time since 12 December. Nobody knows why, or whether our runs contribute.
+- **Last device outcome:** 2026-12-24, [E119](docs/evidence/e119.md), a device report: session 2, a 10-second camera check and the app's first six runs on the headset, the longest 4 min 53 s. Taking the headset off ended the first run, and the wearer's Stop ended two. The other three ran to their limit of 100 seconds. SteamVR's compositor, its server and the headset's tracking service stayed up through the whole session. The wearer preferred the camera looked at 8 times a second to 5 times. In their words boxes "look cut off at the bottom", there is "a lot of false detects", and the boxes "seem jittery". They did not say whether boxes near the edges sat on their things.
 - **Open acceptance rows on the camera route:** G8, G9 and G10: none is accepted yet. They ask that the camera does not see what the headset shows, that old boxes disappear on time, and that one 60-second run with camera boxes goes well ([what each row asks](docs/live-capture.md#edge-hud-acceptance-gates)). Every software gate is closed.
-- **Stopped:** every camera run, and every run that shows something in the headset, since session 1 ended. Only the owner reopens them, with a click at the start of the next session, and for that session alone. The click is given in the dialog of the Frame manager, the agent that runs the commands on the headset. Preparation that opens no camera and shows nothing is not stopped, but every pull and build on the headset needs the owner's word.
+- **Stopped:** every camera run, and every run that shows something in the headset, since session 2 ended. Only the owner reopens them, with a click at the start of the next session, and for that session alone. The click is given in the dialog of the Frame manager, the agent that runs the commands on the headset. Preparation that opens no camera and shows nothing is not stopped, but every pull and build on the headset needs the owner's word.
 - **Current approvals and next steps:** the [work order](docs/live-capture.md#current-work-order).
 <!-- END current-account -->
 

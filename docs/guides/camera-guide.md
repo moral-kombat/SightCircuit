@@ -280,8 +280,8 @@ and does not judge them. The acceptance row for this stop (G7) allowed 10 second
 the run, and after the signal 1.0 second and 5 frames.
 
 On the headset the signal came 7.8 seconds after the click. The helper ended 19.6 ms later, with no frame in
-between ([E106](../evidence/e106.md), which lists every limit). That run showed nothing in the headset, so it
-does not prove the stop for a displayed run.
+between ([E106](../evidence/e106.md), which lists every limit). That run showed nothing in the headset. On 24
+December 2026 taking the headset off also ended a run that shows boxes ([E119](../evidence/e119.md)).
 
 ### The scan: where in the image, and which way up
 

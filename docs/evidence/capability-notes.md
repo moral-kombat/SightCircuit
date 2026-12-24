@@ -7,7 +7,7 @@ differ, the record counts. All dates are in 2026. What happens next is in
 
 ## Displayed runs so far
 
-Eleven runs have shown our box panel in the headset. All are device reports; none was checked
+Seventeen runs have shown our box panel in the headset. All are device reports; none was checked
 from the cloud. None is accepted for an acceptance row.
 
 | Date | Shown | How it ended | SteamVR's compositor |
@@ -20,9 +20,9 @@ from the cloud. None is accepted for an acceptance row.
 | 12 December ([E116](e116.md)) | Synthetic boxes, 36 seconds | The wearer's Stop | Kept running |
 | 20 December ([E117](e117.md)) | Synthetic boxes, 90 seconds (step L-D3 again) | At its own limit. The tracking service was killed in the watch after it, so the run does not count | Kept running |
 | 22 December ([E118](e118.md)) | Camera boxes, four runs: 84, 84, 16 and 84 seconds | Three at their own limit, the third by the wearer's Stop | Kept running through all four |
+| 24 December ([E119](e119.md)) | Camera boxes in the app, six runs: 33, 100, 293, 58, 100 and 100 seconds | The first by taking the headset off, the third and fourth by the wearer's Stop, the others at their own limit | Kept running through all six |
 
-The camera was on in five of the eleven. No displayed run has yet been ended by taking the
-headset off, and none with the camera has been longer than 84 seconds.
+The camera was on in eleven of the seventeen. The longest run lasted 4 min 53 s.
 
 ## Bounded mirror recognition
 
@@ -40,7 +40,8 @@ headset off, and none with the camera has been longer than 84 seconds.
   The user saw the panel and its labels, with normal passthrough.
 - In [E81](e081.md) all 400 frames of a real-time run were submitted, and the panel kept changing
   to the end. Others report that such panels freeze after about 200 updates. One run on one
-  headset does not settle that.
+  headset does not settle that. The box panel has since taken 838 updates in one run, and none was
+  refused ([E119](e119.md)).
 - The replay's headset output was retired on 29 November. The bridge itself lives on in the box
   panel. Its later way of connecting ([E84](e084.md)) has worked in every displayed run above.
 
@@ -68,6 +69,9 @@ headset off, and none with the camera has been longer than 84 seconds.
 - [E93](e093.md): on six stills of a chair, taken from the SteamVR mirror, MobileNet-SSD found it
   in 4 and YOLOX-Nano in 3.
 - These sets are too small to choose a default. The comparison is on hold.
+- On 24 December four recognizers were compared in the cloud on
+  [public photographs of rooms](../reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24).
+  That says nothing about the headset's camera pictures.
 
 ## Fixed edge HUD, marker and offline live pipeline
 

@@ -154,7 +154,7 @@ A helper works only with checkouts that have its own digest.
 | --- | --- | --- | --- |
 | 2 | 90 s, 900 frames | `f3afd174…`, from 25 November `9ff5ff5f…` | None left |
 | 3 | 100 s, 1,000 frames | `2dfaec4a…`, from 30 November `947f2ce198eeda49904e71ccc750a3c113e91d2e3f03ea86738d506d6f14083b` | The last one is on the headset, built from 779f0e7 |
-| 4 | 1,800 s, 18,000 frames | This checkout's | None built on the headset yet (24 December 2026) |
+| 4 | 1,800 s, 18,000 frames | This checkout's | On the headset since 24 December 2026, built from 14967ff in a second folder ([E119](../evidence/e119.md)) |
 
 On 30 November 2026 the notice changed and the version did not: a version 3 helper built from a checkout
 without this change must be rebuilt before its next use. The commands have compared the digest since

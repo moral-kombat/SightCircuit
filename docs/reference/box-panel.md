@@ -13,12 +13,12 @@ From the detector to the view:
 1. [`camera_boxes`](#camera_boxes) chooses which detections get a box and places them on the panel, using the wearer's
    [alignment](#the-alignment).
 2. [`draw_boxes`](#the-renderer) draws one picture of 512 × 512 pixels. In step `LIVE`,
-   [`draw_neon_boxes`](#the-apps-look) does.
+   [`draw_neon_boxes`](#the-apps-look) does, many times a second, while [the boxes glide](#how-the-apps-boxes-move).
 3. The [overlay bridge](#the-bridge-and-the-panel) hands it to SteamVR.
 
-**Where it stands.** The headset has shown the panel in
-[eleven runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, five of them with the
-camera. No final alignment has been chosen.
+**Where it stands.** The headset has shown the panel in [seventeen
+runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, eleven of them with the camera.
+No final alignment has been chosen, and the gliding boxes have not been seen there yet.
 
 **Nothing on this page approves a run.** Every gate is closed. [Current work](../live-capture.md#current-work-order)
 says what is stopped and what comes next.
@@ -31,13 +31,15 @@ The older [edge strip](hud-runtime.md#row-selection), layout `fixed-edge-hud-v1`
 | You see | Why |
 | --- | --- |
 | A box beside its object | No [alignment](#the-alignment) is final yet, and each fits one region and about one distance |
-| A box that trails in a head turn | The panel moves with the head, and each picture shows what the camera saw [a moment before](../live-capture.md#risks). A new one comes five times a second by default |
-| A box with an open side | It ends at [the panel's edge](#the-mapping), and the object may go on |
+| A box that trails in a head turn | The panel moves with the head, and each box is drawn where the camera saw its object [a moment before](../live-capture.md#risks) |
+| A box with an open side | It ends at [the panel's edge](#the-mapping), and the object may go on. Step `LIVE` closes it |
+| An object that gets its box late | In step `LIVE` a box comes up only after [more than one look](#how-the-apps-boxes-move) |
 | A box that ends before its object | It was cut to [the region](#the-mapping), whose edge can lie inside the panel |
 | A magenta line inside a box | In step `LIVE`: the line of a larger box [behind this one](#the-apps-look) |
 | A cut name | It is wider than 190 pixels, or it had to go [inside a narrow box](#where-a-name-plate-goes) |
-| No box | The model did not find the object, or its detection was dropped for [one of seven reasons](#selection) |
-| All boxes vanish | Nothing in the newest camera picture got a box, so the panel goes at once. Or no newer picture came: none stays up [longer than one second](hud-runtime.md#one-maximum-age) |
+| No box | The model did not find the object, or its detection was dropped for [one of seven reasons](#selection). In step `LIVE` it may also have been found [too rarely or too weakly](#how-the-apps-boxes-move) |
+| All boxes vanish | Nothing in the newest camera picture got a box, so the panel goes at once. In step `LIVE` a box stays through [a few misses](#how-the-apps-boxes-move) |
+| All boxes vanish, and none comes back | No newer picture came. None stays up [longer than one second](hud-runtime.md#one-maximum-age) |
 
 ## Where the code is
 
@@ -45,9 +47,10 @@ The older [edge strip](hud-runtime.md#row-selection), layout `fixed-edge-hud-v1`
 | --- | --- |
 | Geometry, `PanelBox`, `panel_box_valid`, `select_boxes`, `FIXED_LAYOUTS`, `fixed_layout` | `sightcircuit/hud/contract.py` |
 | The name font | `sightcircuit/hud/box_font.py` |
-| `camera_boxes`, `Alignment`, `panel_point`, `boxes_report` | `sightcircuit/hud/boxes.py` |
+| `camera_boxes`, `Alignment`, `parse_alignment`, `panel_point`, `boxes_report` | `sightcircuit/hud/boxes.py` |
 | `draw_boxes`, `layout` | `sightcircuit/hud/box_render.py` |
 | `draw_neon_boxes`, the look of step `LIVE` | `sightcircuit/hud/box_neon.py` |
+| Which boxes of step `LIVE` are up at any moment and where, and the thread that draws them | `sightcircuit/hud/box_glide.py`, `sightcircuit/hud/box_presenter.py` |
 | The test picture, `orientation_scene` | `sightcircuit/hud/box_scenes.py` |
 | The bridge's copy of the geometry | `sightcircuit/hud/native.py`, `tools/hud_contract.hpp`, `tools/overlay_frame.hpp` |
 | The check of who may show it, `layout_bound` | `sightcircuit/observed_frames.py`, `sightcircuit/runtime/scope.py` |
@@ -131,8 +134,8 @@ The refusal `contract_digest_mismatch` is something else: it is about the camera
 
 ## Choosing the boxes: `camera_boxes`
 
-`camera_boxes(detections, mapping, config, *, threshold, alignment=NEUTRAL)` returns a `BoxSelection`: the boxes to
-draw, a count of every detection that got none, and the settings it was made with.
+`camera_boxes(detections, mapping, config, *, threshold, alignment=NEUTRAL, limit=0)` returns a `BoxSelection`: the
+boxes to draw, a count of every detection that got none, and the settings it was made with.
 
 | Input | What it is | Refused as |
 | --- | --- | --- |
@@ -141,6 +144,7 @@ draw, a count of every detection that got none, and the settings it was made wit
 | `config` | The geometry above | `box_panel_config_invalid` |
 | `threshold` | The caller's, 0 to 1. The project uses 0.5 (`POC_THRESHOLD`) | `hud_threshold_invalid` |
 | `alignment` | [The five numbers](#the-alignment) | `box_alignment_invalid` |
+| `limit` | The most boxes to keep; 0 means `max_boxes`. The [gliding boxes](#how-the-apps-boxes-move) keep more than are drawn | `box_limit_invalid` |
 
 The box space is the whole camera frame, scaled down to at most 960 pixels a side (`whole_frame_processing_pixels`).
 Boxes, scores, `threshold` and the alignment's scales and offsets may be any real number, NumPy's included, but not a
@@ -160,7 +164,7 @@ Each detection without a box is counted once, under the first reason that applie
 | `outside_region` | The box's centre is outside the region |
 | `off_panel` | The box's centre lands off the panel |
 | `duplicate` | The same name and rectangle as a box before it. Two objects of one name are two boxes |
-| `over_cap` | More than five boxes (`max_boxes`) |
+| `over_cap` | More boxes than `limit`, or than five (`max_boxes`) without one |
 
 Boxes are ordered by score, highest first, then by name, then by rectangle. So the most confident stay, and a tie never
 depends on the detector.
@@ -181,9 +185,9 @@ Four steps lead from the camera's picture to the panel. They use exact fractions
 4. **Panel.** A box whose centre is off the panel is dropped. Any other box is cut to the panel and rounded to whole
    pixels, halves up. It stays at least one pixel wide and tall.
 
-With the neutral alignment the region fills the panel exactly, whatever its shape or rotation. A box at the region's
-edge is then drawn with that side open, like a box cut by the panel's edge. With another alignment the region's edge
-can lie inside the panel, and a box cut there has a closed side.
+With the neutral alignment the region fills the panel exactly, whatever its shape or rotation. The plain look then
+draws a box at the region's edge with that side open, like a box cut by the panel's edge. With another alignment the
+region's edge can lie inside the panel, and a box cut there has a closed side.
 
 An object that is mostly outside leaves no thin box at the edge, because the centre decides.
 
@@ -223,15 +227,18 @@ camera SDK's calibration; a test holds that the module imports nothing that has 
 **They belong to the region and the rotation they were judged in.** Another region needs other numbers. A box also sits
 [off to the side](../live-capture.md#risks) when its object is nearer or farther than the one they were judged on.
 
-So far they have been set by hand. The wearer judged three sets, for the region `0.19,0.33,0.83,0.97` turned 90 degrees
-([E109](../evidence/e109.md), [E118](../evidence/e118.md)):
+So far they have been set by hand, for the region `0.19,0.33,0.83,0.97` turned 90 degrees
+([E109](../evidence/e109.md), [E118](../evidence/e118.md), [E119](../evidence/e119.md)). The wearer judged the first
+three sets:
 
 - `1,1,0,0,0`: the box overlapped the bottle but sat too high.
 - `1,1,0,0.05,0` was right straight ahead. Toward the edges, boxes sat too near the centre.
 - `1.1,1.1,0,0.055,0` was still on the object straight ahead, and right upward. At the sides, boxes went too far out.
+- `1.05,1.1,0,0.055,0` was used in session 2. The wearer was asked where the boxes sat and did not answer.
 
-[What comes next](../live-capture.md#what-comes-next) has the numbers the next session starts with. The other way to
-find them is [matching](#finding-the-alignment-by-matching).
+[What comes next](../live-capture.md#what-comes-next) has the numbers the next session starts with. Two other ways to
+find them have been tested in the cloud only: [matching](#finding-the-alignment-by-matching), and the [box
+check](../guides/box-check.md), which measures how far off the boxes are.
 
 <a id="the-renderer"></a>
 
@@ -261,7 +268,7 @@ is `box_panel_box_invalid`.
 | Boxes that overlap | All outlines first, then all plates. In each pass the most confident box is on top |
 
 A camera run draws plain names: "tv" for the detector's `tvmonitor`, "dining table" for `diningtable`. The selection and
-every report keep the detector's names. The plain names have been checked in the cloud only.
+every report keep the detector's names.
 
 Six reference pictures have fixed SHA-256 digests in the tests, for each of the two looks. A change of the drawing has
 to change them on purpose.
@@ -291,29 +298,32 @@ an earlier plate.
 
 ### The app's look
 
-In step `LIVE` the same boxes are drawn like [the app's window](../guides/camera-hud.md#the-apps-window): cyan frames,
-and names in capitals. Every other step keeps the plain look above. This look has been checked in the cloud only; how it
-reads in the headset is unseen.
+In step `LIVE` the boxes are drawn like [the app's window](../guides/camera-hud.md#the-apps-window): cyan frames, and
+names in capitals. Every other step keeps the plain look above. The headset has shown this look since 24 December,
+still with open sides ([E119](../evidence/e119.md)). The wearer was asked whether the names can be read there and did
+not answer.
 
 | Part | In the app's look |
 | --- | --- |
 | A line | Two pixels of cyan, (42, 240, 255), with a dark blue one, (6, 38, 56), on either side. Contrast 11.2:1 |
 | The upper right and lower left corner | Cut off at 45 degrees: 12 pixels, or a seventh of a small box's shorter side, and nothing under 3. The cut is brighter, and its light fades along both sides within 24 pixels |
-| A corner beside an open side | Not cut |
+| A side on the panel's edge | Closed, like any other (`layout(closed=True)`). Left open, it looked "cut off at the bottom" to the wearer ([E119](../evidence/e119.md)) |
 | Boxes that overlap | The smaller one is in front and stays cyan. The larger one's line is magenta, (255, 116, 223), where it runs through it. Contrast 7.4:1 |
 | A name | In capitals, 13 pixels tall (1.7 degrees), with strokes of two pixels, nearly white. Contrast at least 9:1 |
 | A name plate | Dark glass, 19 pixels tall (24 in the plain look) and as wide as the name plus 6 pixels each side |
 | A name cut short | Only where it can stand whole nowhere clear of the names before it |
+| Where a name stands | On the side of its box where it stood in the picture before, while it can stand there whole and clear of the names before it (`layout(stood=…)`). So a gliding box's name does not jump from side to side |
 
 **Which box is in front depends on size, not on confidence**, because the confidence changes from one result to the
-next. Of two boxes of one size, the more confident is in front; two of nearly one size can still swap. A box inside
-another, clear of its line, crosses nothing, and both stay cyan.
+next. Of two gliding boxes of one size, the one that came up first is in front; two of nearly one size can still swap.
+A box inside another, clear of its line, crosses nothing, and both stay cyan.
 
 **Nothing in this look is green, red or amber.** So a green view can only be the fault at which the wearer stops at
 once. Red stays the colour of Stop, amber that of the warnings.
 
-Everything else is as in the plain look: which boxes are drawn, the transparency, the open sides, the smallest box and
-the order of places for a name. The letters have other sizes, so a name can stand elsewhere.
+The transparency, the smallest box and the order of places for a name are as in the plain look. The letters have other
+sizes, so a name can stand elsewhere. With gliding boxes, the one that came up first chooses its place first. [The
+next section](#how-the-apps-boxes-move) says which boxes are up.
 
 **The look is not part of the geometry.** `BOX_PANEL_CONFIG` holds the plain look's colours, so no bridge is rebuilt for
 this one. The checkpoint manifest binds it to a run, because it pins every module. Any other configuration is refused
@@ -324,6 +334,86 @@ report says `plain` or `neon` in `config.box_look`, or null for the strip. A bui
 too, and its report has no such field.
 
 Five boxes, three of them overlapping, take about 1.4 ms to draw in a cloud container, against 0.4 ms in the plain look.
+
+### How the app's boxes move
+
+In step `LIVE` a result is not drawn as it comes. `Glide` (`sightcircuit/hud/box_glide.py`) follows the things from
+result to result, and says for any moment which boxes to draw and where. `BoxPresenter`
+(`sightcircuit/hud/box_presenter.py`) draws that on a thread of its own, up to 30 pictures a second while something
+moves. `--pictures-per-second` changes that number. With 0 each result is drawn once, as every other step does.
+
+This was built after session 2. There a box stood still until the next result, and at 8 results a second 171 of the
+238 names that came up were gone after one result or two. A stricter threshold of 0.6 did not help: 80 of 110 were
+gone as soon, and the wearer saw no difference ([E119](../evidence/e119.md)). The new way has not been seen in the
+headset.
+
+| Rule | How it works |
+| --- | --- |
+| A box comes up after more than one look | Each time a thing is found, that adds belief in its name: nothing at a score 0.2 under the threshold, 1 at 0.2 over it, and never more than 1. Belief falls to a third in a quarter of a second, but between two results for an eighth of a second at most, so a slow detector needs no more looks. The box comes up when one name reaches 1.4 with a score at the threshold or above |
+| It stays through a few misses | As long as 0.3 of belief is left: through three misses at 8 results a second, two at 5. At the latest it goes at the first result whose picture was taken more than half a second after the last one that had its thing. With stand-ins that was 0.6 to 0.7 seconds after that picture |
+| One thing, one box, one name | What is found where a thing already is, is that thing, whatever its name in that result. The name changes when another was found twice within about half a second and has 2.5 times the belief |
+| Small corrections come a little at a time | A side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) moves by three tenths of that. One off by four and a half times as much, or more, moves by 85 % |
+| Everything moves with the picture | How far the camera's picture moved since the last result says how far the head turned. Every box moves by it, also one that the detector missed, and goes on at half its speed until 0.22 seconds after the picture was taken |
+| Nothing jumps | What a result changes is not drawn at once. What is still missing falls to a third in 30 ms for a move of the whole picture, and in 80 ms for a move of one box |
+
+So the score decides how soon a box comes up, at the usual threshold of 0.5 and at 8 results a second or fewer:
+
+| Score at each look | The box comes up |
+| --- | --- |
+| 0.65 or more | At the second look |
+| 0.6 | At the third |
+| 0.55 | At the fifth |
+| 0.52 or less | Not at all |
+
+A thing that is called two names by turns takes longer, or never gets a box. A name that is found only once is never
+shown.
+
+Some details:
+
+- **Weak detections keep a box up and bring none up.** So the detector's boxes are looked at from 0.2 under the
+  threshold, but not under 0.05 unless the threshold is.
+- **Who gets a box.** Of more than five things, those that have a box keep it. The same goes for two things that cover
+  nearly the same place: an overlap of 75 % if both have a box, of 55 % if one has none yet. A thing gives its box up
+  when it has been found only under the threshold for a second and another has not.
+- **The move of the picture** (`PictureShift`) is read by phase correlation of two grey copies of 128 × 128 pixels. A
+  move slower than 25 pixels a second is not carried on. A move of 10 pixels or more does not count when the boxes
+  found contradict it. With a turned alignment it is not read.
+- **The one-second limit stands.** Every picture made from a camera frame has that frame's deadline, and no box is up
+  longer than a second after its thing was last seen. If the detector stops, the panel goes down.
+- **Only the grey copy is kept,** in memory, until the next result, a clearing or the end. Nothing of it is drawn,
+  saved or sent.
+
+[The stage's side of it](camera-hud.md#gliding-boxes-step-live) says how these pictures are sent and counted.
+
+**Measured in the cloud,** with the app's detector at 8 results a second and threshold 0.5:
+
+- **The photographs** are the six public ones of the seed set, seen through a view that moves like a head, with noise
+  added: 12 runs, 360 seconds.
+- **The room** is made up, and so is the head that looks around in it: 4 runs, 81 seconds.
+- **The delay** from picture to result is 165 ms for the way of session 2, like the delay there. For gliding it is 102
+  ms, that of a stage that [looks at each frame when it
+  arrives](camera-hud.md#each-frame-is-looked-at-when-it-arrives) (medians).
+
+| | Drawn as in session 2 | Gliding |
+| --- | --- | --- |
+| Photographs: wrong names were up | 54 seconds; they came 156 times | 18 seconds; 15 times |
+| The same at threshold 0.6 | 42 seconds; 123 times | Not measured |
+| Photographs: right names were up | 402 seconds | 400 seconds |
+| Room: times a name came up in a run | 48 to 100 | 7 to 17 |
+| Room: how long a thing in view had its box | 44 to 62 % of the time | 58 to 80 % |
+| Room: jumps of more than two pixels with the head at rest | 5.0 a second | 0.5 a second |
+| Room: the same in the other three runs | 4.2 to 6.0 a second | 1.8 to 3.8 a second |
+| Room: distance of a box from its thing in a head turn (median) | 46 to 55 pixels | 45 to 52 pixels |
+
+**What it does not solve:**
+
+- A name that the detector gives a thing in every picture stays up, right or wrong. In the photographs a giraffe,
+  which it has no name for, was a "bird" for 59 seconds either way; the first row leaves that one out. In photographs
+  of rooms wrong names came less than a quarter as often, and were up for as long as before. Against those a [better
+  recognizer](detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) helps.
+- In a head turn a box still trails, by what the head did since the picture was taken.
+- A small thing that moves by itself about three quarters of its own width or more from one result to the next has no
+  box while it does.
 
 ## The report block
 
@@ -397,8 +487,9 @@ A difference in any of them is refused as `fixed_hud_layout_not_approved`, every
 One picture is 512 × 512 × 4 = 1,048,576 bytes (`update_bytes`): the largest a packet can carry, and 6.4 times the
 strip's. With its header and prefix it is 1,048,620 bytes on the pipe, or 5.2 MB a second at five updates.
 
-**On the headset**, two runs of 90 seconds each presented all 405 updates ([E116](../evidence/e116.md),
-[E117](../evidence/e117.md)). The upload's time there has not been measured, nor its cost in processor time and heat.
+**On the headset**, one run made 838 updates, and none was refused ([E119](../evidence/e119.md)). It took about a
+millisecond from the write of a picture to the answer that it is up. The cost in processor time and heat has not been
+measured. How SteamVR takes the up to 30 updates a second of gliding boxes [is not known](../live-capture.md#risks).
 
 **In a cloud container**, writing one update took 1.5 ms, and `frame_presented` followed 1.6 ms after the start of the
 write (medians). The stand-in for SteamVR copies nothing, so this is only the bridge's own share.
@@ -549,20 +640,24 @@ These tests run in the cloud and in CI, without a headset:
 | --- | --- |
 | `tests/test_hud_box_panel.py` | The geometry, the font, the drawing and its digests |
 | `tests/test_box_neon.py` | The app's look: its rules, sizes, contrasts, colours and digests |
+| `tests/test_box_glide.py`, `tests/test_box_presenter.py` | How the app's boxes come, move and go, and the thread that draws them |
 | `tests/test_hud_camera_boxes.py` | The alignment, the mapping, the choice of boxes, the report block |
 | `tests/test_box_panel_bridge.py` | The real bridge with the panel on a stand-in for SteamVR, the client, the permission, the test picture. It also runs the strip's whole suite on the panel |
 | `tests/test_camera_hud_stage_panel.py` | The camera stage with the panel |
 | `tests/test_scope_record.py` | What a one-run record binds |
 | `tests/test_synthetic_targets.py` | The targets and the solver, its numbers fed back through `camera_boxes` |
 
-The headset has settled [which way up the panel is](#which-way-up-and-transparency) and taken
-[five updates a second](#one-megabyte-per-update). Still open there:
+The headset has settled [which way up the panel is](#which-way-up-and-transparency) and that an update [takes about a
+millisecond](#one-megabyte-per-update). Still open there:
 
 - a final alignment, and matching with targets;
+- whether the names in the app's look can be read;
+- [the gliding boxes](#how-the-apps-boxes-move), and up to 30 updates a second;
 - whether 0.75 m is comfortable;
-- whether 62 degrees are enough: boxes of objects low in the view were cut off at the bottom
-  ([E118](../evidence/e118.md)), and whether the panel's edge did that has not been checked;
-- the upload time, processor time and heat;
-- [a displayed run longer than 110 seconds](../live-capture.md#risks);
+- whether 62 degrees are enough. The wearer missed the bottom line of boxes that reach the panel's lower edge
+  ([E118](../evidence/e118.md), [E119](../evidence/e119.md)). Since then the app closes them, but what lies below the
+  panel still gets no box;
+- the cost in processor time and heat;
+- [a displayed run of 10 minutes or more](../live-capture.md#risks);
 - whether SteamVR's scaling darkens the border of a mark;
 - whether the camera sees the panel itself (row G8).

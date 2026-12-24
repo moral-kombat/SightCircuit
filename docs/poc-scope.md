@@ -52,8 +52,9 @@ work](live-capture.md#what-comes-next) has the plan.
 
 ## Constraints
 
-- Boxes expire on their own clock. Each newer result replaces them. If none comes, they disappear
-  one second after their camera frame arrived, so nothing stale stays up.
+- Boxes expire on their own clock. No box stays longer than one second after the last camera frame
+  in which its thing was found, so nothing stale stays up. In step `LIVE` a box stays through about
+  half a second of misses. In every other run each newer result replaces the boxes at once.
 - A green view aborts any run. The cause of the green view seen earlier is unknown. The owner
   rehearsed a recovery, which does not prove that it cures the fault ([E75](evidence/e075.md),
   [E79](evidence/e079.md)).
@@ -101,10 +102,11 @@ evidence records E111 to E117 they mean the list of [stable version
 
 ### Approvals and sessions
 
-- **Who approves** (3 November). Only the owner approves a camera run or a displayed step. A changed
-  step, or a run that the session's click does not name, needs a new approval. So does a repeat after
-  a failure (16 November), with one exception: if its record is [still
-  unspent](guides/camera-hud.md#is-the-record-spent), that record is used again, on the owner's word.
+- **Who approves** (3 November). Only the owner approves a camera run or a displayed step. A
+  changed step, or a run that the session's click does not name, needs a new approval. So does a
+  repeat after a failure (16 November), unless the click's text already allows it, as session 2's
+  did ([E119](evidence/e119.md)). A record that is [still
+  unspent](guides/camera-hud.md#is-the-record-spent) is used again, on the owner's word.
 - **One click per session** (22 December). The owner approves a session once, at its start. The
   Frame manager then goes through the runs in order and says what is next.
 - **Clicks only** (6 December). Only a choice clicked in the Frame manager's dialog is the owner's
@@ -152,8 +154,8 @@ evidence records E111 to E117 they mean the list of [stable version
   when the wearer asks.
 - **The headset-off stop** (20 November) follows SteamVR's own signal that the headset came off. The
   program that listens for it, the presence watcher, reads presence only, no camera data. On the
-  headset it has ended a run with nothing shown ([E106](evidence/e106.md)), but not yet one with a
-  display ([E118](evidence/e118.md)).
+  headset it has ended a run with nothing shown ([E106](evidence/e106.md)) and one with camera boxes
+  ([E119](evidence/e119.md)).
 - **Camera boxes never without the presence watch** (25 November). No run may show camera boxes or
   names without it, and no record for such a run can be written without it. A run that shows nothing
   may go without it, and then it can go on to its time limit even with the headset off.
@@ -179,7 +181,8 @@ evidence records E111 to E117 they mean the list of [stable version
 - **No core files** (28 November). No process that holds camera pictures may leave a memory dump.
   This came from a review and was not put to the owner.
 
-The coordinator has added rules for a session, such as the limit of 100 seconds for now. [Current
+The coordinator has added rules for a session. One of them: after a change to how the boxes are
+drawn or sent, the first run on the headset is one of 100 seconds. [Current
 work](live-capture.md#the-running-program-2026-12-22) says whose each rule is.
 
 <a id="what-may-be-shown"></a>
@@ -215,14 +218,30 @@ work](live-capture.md#the-running-program-2026-12-22) says whose each rule is.
   page while the program runs. With it the boxes of step `LIVE` get the same look: whole frames,
   with the larger box's line in magenta where it runs through a smaller box. All this was typed, as
   a direction for work in the cloud. It approves nothing on the headset and changes no approved
-  notice. On 24 December the owner typed that the next session uses the app, not the older window
-  first.
+  notice. On 24 December the owner typed that session 2 should use the app, and it did
+  ([E119](evidence/e119.md)).
+- **How the app's boxes behave** (24 December). In session 2 ([E119](evidence/e119.md)) the owner
+  typed that many boxes had no bottom line, that there were "a lot of false detects", and that the
+  boxes should "flow from one position to the next". By click they preferred the camera looked at 8
+  times a second to 5, and found that a stricter threshold (0.6) made "No difference". The typed
+  words set the direction for [work in the cloud](live-capture.md#what-comes-next). They approve
+  nothing on the headset. Two choices in that work are the coordinator's:
+  - The threshold stays at 0.5. Instead, a box comes up only after more than one look.
+  - The boxes' movement is worked out from the detector's boxes and the camera's picture. The
+    direction of the head is not read. Boxes that stay on their things through a head turn are the
+    next phase, and need the owner's own word.
 
 ### Camera and region
 
 - **The input** (16 November) is the left camera of the Arcturus Vision Camera, an add-on for the
   headset, through its maker's SDK. The SteamVR mirror stays a diagnostic, and its gate stays closed
   even when the camera's opens.
+- **The mirror as a check of the boxes** (24 December). The owner asked whether the mirror can show
+  how well the boxes are drawn. The question set the direction for work in the cloud and approves
+  nothing on the headset. The mirror is still no input of the app.
+  [`box_check`](guides/box-check.md) reads it beside the app, for at most 60 seconds, and keeps
+  numbers only. To run it on the headset takes a click of the owner's own, because the picture shows
+  their room. To keep a picture would take another one.
 - **The SDK agreement** (8 November) is accepted, version 2026-11-08. Its text and two public
   headers are [in the repository](../third_party/arcturus-camera-sdk/README.md). The client library
   is never committed, fetched or linked in CI. Whoever builds against it gets their own copy from
@@ -270,9 +289,9 @@ boxes](live-capture.md#the-steps-on-the-headset) in full.
   ([E118](evidence/e118.md)). The Arcturus update comes when that application is next opened,
   because the owner has set Steam to update it only then. Whether updates are held again after that
   was not asked.
-- **The build with step `LIVE`** (22 December) is installed only after the first live session has
-  gone well. That session was on 22 December ([E118](evidence/e118.md)). [Current
-  work](live-capture.md#what-comes-next) says when the build is made.
+- **The build with step `LIVE`** (22 December) was to be installed only after the first live session
+  had gone well. That session was on 22 December ([E118](evidence/e118.md)), and the build was made on
+  24 December ([E119](evidence/e119.md)), in a second checkout.
 - **Scheduled checks on the headset** (6 December). Wanted: a read-only check twice a day that
   pulls, updates and starts nothing. It ended with the reboot of 20 December and returns only on the
   owner's word ([E117](evidence/e117.md)). Not wanted: the old task "Frame update check", which may
@@ -282,7 +301,9 @@ boxes](live-capture.md#the-steps-on-the-headset) in full.
 
 - **No new default model yet** (D6, 7 November). First come at least twenty stills from the SteamVR
   mirror on the headset, with boxes drawn, showing the chair at several distances and in several
-  lights. They are marked and scored on the device. Only results and digests leave it.
+  lights. They are marked and scored on the device. Only results and digests leave it. An earlier
+  change is the owner's to make. For session 3 they choose [between the two
+  models](live-capture.md#what-comes-next).
 - **How the default is then chosen** (D6): by how often the chair is found at the project's
   threshold, with the detection time inside its limit. The coordinator counts a box from an overlap
   (IoU) of 0.5.
@@ -331,9 +352,9 @@ cloud uses stay. Programs mean this decision when they print "docs/poc-scope.md,
 ## Not decided yet
 
 [Current work](live-capture.md#decisions-still-needed-from-the-owner) lists what waits for the
-owner: three questions about the app, the next Arcturus update and whether updates are held again,
-the detector's rule for a bottle, whether the run of 12 December ([E116](evidence/e116.md)) meets
-row G9, when the stable version is taken up again, and more.
+owner: the runs and the recognizer of session 3, three questions about the app, the next Arcturus
+update and whether updates are held again, the detector's rule for a bottle, whether the run of 12
+December ([E116](evidence/e116.md)) meets row G9, when the stable version is taken up again, and more.
 
 ## Suspended decisions
 
