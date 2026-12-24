@@ -82,8 +82,8 @@ There is no RP3.
 
 ### Work items of the live display
 
-Open are L13, L19, L31, L37, L38, L39 and small leftovers of L12 and L28. L36 and L39 are built and have
-not run on the headset. The others are finished. [Open items](live-capture.md#open-items) says what
+Open are L13, L19, L31, L37, L38, L39 and small leftovers of L12 and L28. L36, L38 and L39 are built and
+have not run on the headset. The others are finished. [Open items](live-capture.md#open-items) says what
 waits for what.
 
 | Item | What it is |
@@ -215,7 +215,7 @@ waits for what.
 
 | Term | Meaning |
 | --- | --- |
-| Camera run, displayed run | A run that uses the camera; a run that shows something in the headset. One run can be both. A displayed step is a step that shows something |
+| Camera run, displayed run | A run that uses the camera; a run that draws over the wearer's view. One run can be both. A displayed step is a step with a displayed run |
 | Camera helper | The program that reads the left camera through the SDK and hands frames to Python |
 | Overlay bridge | The program that draws in the headset through SteamVR |
 | Presence watcher | The program that hears SteamVR's signal that the headset came off |

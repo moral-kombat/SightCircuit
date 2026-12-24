@@ -254,7 +254,7 @@ work](live-capture.md#the-running-program-2026-12-22) says whose each rule is.
   approves nothing on the headset. The mirror is still no input of the app.
   [`box_check`](guides/box-check.md) reads it beside the app, for at most 60 seconds, and keeps
   numbers only. To run it on the headset takes the owner's click for that check, because the
-  picture shows their room. To keep a picture would take another one.
+  picture shows their room. To keep a picture would take another click.
 - **The SDK agreement** (8 November) is accepted, version 2026-11-08. Its text and two public
   headers are [in the repository](../third_party/arcturus-camera-sdk/README.md). The client library
   is never committed, fetched or linked in CI. Whoever builds against it gets their own copy from

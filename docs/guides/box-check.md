@@ -34,9 +34,9 @@ It does not say whether the names are right.
 2. **The checkout has the command.** It came with #208.
 3. **The app is running in step `LIVE`, and its boxes are up.** The check looks for that step's cyan lines;
    the other steps draw green ones. It starts neither the app nor SteamVR.
-4. **There are things to look at:** at least three different ones that get a box and stay where they are.
-   Some should be straight ahead and some toward the edges, high and low. A row of alike things, or a person
-   walking about, is no help.
+4. **There are things to look at:** at least three different ones that stay where they are and get a solid
+   box, because [a faint one](#limits) is seldom found. Some should be straight ahead and some toward the
+   edges, high and low. A row of alike things, or a person walking about, is no help.
 
 ## Run it
 

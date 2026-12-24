@@ -140,7 +140,7 @@ for its failure. When you change it:
 
 - `camera_end` is judged by how the run ended, not by the frames shown.
 - `camera_panel` counts one box for each result sent. The pictures drawn between two results are counted apart, in
-  `frames_between`: its box stands still but comes on.
+  `frames_between`. There are a few although the box stands still, because a new box comes on little by little.
 - Times of hides and expiries are reported and never judged, because a CI machine can be slow.
 - A device run cannot use the validation's own frame limit (`camera_hud_pipeline_frames_validation_only`).
 

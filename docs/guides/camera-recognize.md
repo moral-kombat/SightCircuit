@@ -104,9 +104,9 @@ the command as `sightcircuit-camera-recognize`.
 ### The 10-second camera check
 
 This is the one camera check that the current plan still uses. After an update of SteamOS, SteamVR, Mesa or the
-Arcturus application it comes before any other camera run or displayed step, together with
-[three checks of the build](camera-hud.md#the-operators-rebuild). A session also begins with it when the session's
-click names it. It opens the camera, so it needs the owner's click like every run.
+Arcturus application it comes before any other camera run or displayed step, together with [three checks of the
+build](camera-hud.md#after-an-update). A session also begins with it when the session's click names it. It opens
+the camera, so it needs the owner's click like every run.
 
 1. The wearer holds a bottle up in the middle of the view. It is up before the `yes` is typed and stays up until
    the run has ended.

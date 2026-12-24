@@ -256,8 +256,9 @@ helper's presence end, a signal, an error of the source, a limit, the presence w
   `camera_hud_requires_camera_helper_source`, `camera_hud_requires_observed_frame_client`,
   `camera_hud_config_not_fixed`, `camera_hud_layout_mismatch`, `camera_hud_region_invalid`,
   `camera_hud_alignment_invalid`, `camera_hud_presence_watch_invalid`, `camera_hud_box_look_invalid`,
-  `camera_hud_pictures_per_second_invalid`, `camera_hud_target_label_invalid`, `camera_hud_limits_invalid`,
-  `hud_threshold_invalid`, `hud_camera_directions_invalid`, `hud_camera_orientation_invalid`.
+  `camera_hud_pictures_per_second_invalid`, `camera_hud_box_fade_invalid`, `camera_hud_target_label_invalid`,
+  `camera_hud_limits_invalid`, `hud_threshold_invalid`, `hud_camera_directions_invalid`,
+  `hud_camera_orientation_invalid`.
 
 <a id="two-layouts-and-a-region-of-view-items-b5-and-l17"></a>
 
@@ -343,7 +344,7 @@ ended the run. `PRESENCE_KEYS` in `hud/camera_stage.py` has all keys.
 | The command, its refusals and exit codes | `tests/test_camera_hud_command.py` |
 | The client | `tests/test_observed_frame_client.py` |
 | The stage, on the strip and on the panel | `tests/test_camera_hud_stage.py`, `tests/test_camera_hud_stage_panel.py` |
-| How the app's boxes move, and the thread that draws them | `tests/test_box_glide.py`, `tests/test_box_presenter.py` |
+| How the app's boxes move, how solid they are, and the thread that draws them | `tests/test_box_glide.py`, `tests/test_box_presenter.py` |
 | Thirty simulated minutes, without gliding boxes | `tests/test_camera_hud_long_run.py` |
 | The record and its writer | `tests/test_scope_record.py` |
 | The presence watch and its program | `tests/test_presence_watch.py`, `tests/test_presence_watcher_native.py` |

@@ -343,7 +343,8 @@ Five boxes, three of them overlapping, take about 1.4 ms to draw in a cloud cont
 In step `LIVE` a result is not drawn as it comes. `Glide` (`sightcircuit/hud/box_glide.py`) follows the things from
 result to result, and says for any moment which boxes to draw and where. `BoxPresenter`
 (`sightcircuit/hud/box_presenter.py`) draws that on a thread of its own, up to 30 pictures a second while something
-moves. `--pictures-per-second` changes that number. With 0 each result is drawn once, as every other step does.
+moves or becomes more or less solid. `--pictures-per-second` changes that number. With 0 each result is drawn once, as
+every other step does.
 
 This was built after session 2. There a box stood still until the next result, and at 8 results a second 171 of the
 238 names that came up were gone after one result or two. A stricter threshold of 0.6 did not help: 80 of 110 were
@@ -352,7 +353,7 @@ headset.
 
 | Rule | How it works |
 | --- | --- |
-| A box comes up after more than one look | Each time a thing is found, that adds belief in its name, 1 at most. Between looks belief fades. The box comes up when one name reaches 1.4 with a score at the threshold or above |
+| A box comes up after more than one look | Each time a thing is found, that adds belief in its name: the more, the higher the score, and 1 at most. Between looks belief fades. The box comes up when one name reaches 1.4 with a score at the threshold or above |
 | It stays through a few misses | As long as 0.3 of belief is left: through three misses at 8 results a second, two at 5. At the latest it goes at the first result whose picture was taken more than half a second after the last picture with its thing. With stand-ins the box was gone 0.6 to 0.7 seconds after that last picture |
 | One thing, one box, one name | What is found where a thing already is, is that thing, whatever its name in that result. The name changes when another was found twice within about half a second and has 2.5 times the belief |
 | Small corrections come a little at a time | A side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) moves three tenths of the way to its new place. One off by four and a half times as much, or more, moves 85 % of the way |
@@ -431,7 +432,7 @@ December](../poc-scope.md#what-may-be-shown). The headset has not shown it yet.
 | Rule | How it works |
 | --- | --- |
 | The score decides, for each recognizer by scores of its own | A box is faint at one score and solid from another, evenly in between: 0.45 and 0.85 for `yolox-nano`, 0.5 and 0.95 for `mobilenet-ssd` (`sure_scores` in `sightcircuit/detection.py`). They were read from [how often boxes of each score were right](detection.md#what-a-score-is-worth) |
-| The name stays more solid than the line | The faintest box's line is 30 % opaque, its name's plate 80 %. So the name can be read before a wall of any colour: contrast 4.5:1 or more, or 3:1 if the headset mixes the light and not the numbers. All of a box's line is equally opaque, its magenta pieces too |
+| The name stays more solid than the line | The faintest box's line is 30 % opaque, its name's plate 80 %. So the name can be read before a wall of any colour: contrast 4.5:1 or more, or 3:1 if the headset mixes the light and not the colour values. All of a box's line is equally opaque, its magenta pieces too |
 | Never green | In front of wood, cardboard or cream paint a half-clear cyan line looks pale green, the colour at which the wearer stops. So the fainter a box, the bluer it is: (42, 113, 255) at its faintest, and the window's cyan from about 80 % opaque on |
 | No flicker | The score is evened out: what was before a look counts for a third after 0.4 seconds. A look that calls the thing something else counts as a score of nothing for the name shown. What a look changes is drawn within about a fifth of a second |
 | A box comes on, and fades before it goes | A new box begins at 40 % of its light and has all of it about a fifth of a second later. A box whose thing is missed fades from the second miss on, at 8 results a second. [The rules above](#how-the-apps-boxes-move) say when it goes |
@@ -447,9 +448,10 @@ It costs next to nothing. On the photographs of the section above about 19 pictu
 at the same 2 ms each.
 
 **Not known: how the headset shows a half-clear pixel.** The panel never had one before. The picture's colours are not
-multiplied by their opacity beforehand, and OpenVR's documentation says that such an overlay is read that way. If the
-headset reads it the other way, a faint box is lighter than it should be. It is still there, and no greener. The first
-run that shows it will tell, and `--solid-boxes` is the way back.
+multiplied by their opacity beforehand. OpenVR's documentation says that an overlay is read that way unless a flag
+says otherwise, and the bridge sets no such flag. If the headset reads it the other way, a faint box is lighter than
+it should be. It is still there, and no greener. The first run that shows it will tell, and `--solid-boxes` is the way
+back.
 
 ## The report block
 

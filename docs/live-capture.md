@@ -33,7 +33,7 @@ cloud.
 boxes near the edges sit on their things.
 
 **Everything is stopped now.** Since session 2 ended, no camera run may start, and no displayed
-step (one that shows something in the headset). Only the owner's click at the start of the next
+step (one that draws over the wearer's view). Only the owner's click at the start of the next
 session reopens them, and for that session alone.
 
 Preparation that opens no camera and shows nothing is not stopped: offline tests, writing a
@@ -57,9 +57,10 @@ the headset:
   twice in a row, or a few times more when the detector is less sure. It stays through about half
   a second of misses.
 - **Every box has all four sides,** also at the panel's edge.
-- **A box is the more solid, the surer the recognizer is.** A solid box is as sure as this
-  recognizer gets, which is not certain. How the headset shows a box that lets the room through is
-  not known. `--solid-boxes` draws them all solid again.
+- **A box is the more solid, the surer the recognizer is.** Even a solid box can have a wrong
+  name: on photographs `yolox-nano` was then right 99 times in 100, `mobilenet-ssd` 87 times
+  ([what a score is worth](reference/detection.md#what-a-score-is-worth)). How the headset shows a
+  box that lets the room through is not known. `--solid-boxes` draws them all solid again.
 - **The app looks at the camera 8 times a second,** as the wearer preferred in session 2. It now
   looks at each of these pictures as soon as it arrives. Before, they had to wait.
 
@@ -72,8 +73,9 @@ used so far. `yolox-nano` knows more kinds of things. On public photographs of r
 its boxes had a wrong name, against 19 in 100 with `mobilenet-ssd` ([the
 comparison](reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24)). How much that
 helps depends on the room: with a couch, a TV or a computer's screen in the picture, both gave
-about as many wrong names. Nothing has to be fetched for `yolox-nano`: its model is already in the
-app's folder on the headset. The app has run with it from start to end on stand-ins in the cloud.
+about as many wrong names, but `yolox-nano` about 40 % more right ones. Nothing has to be fetched
+for `yolox-nano`: its model is already in the app's folder on the headset. The app has run with it
+from start to end on stand-ins in the cloud.
 
 Before the session:
 
@@ -86,9 +88,12 @@ Before the session:
 4. The first checkout, with the build made from commit `779f0e7`, stays untouched. It is the way
    back.
 5. The Frame manager checks that the camera service is running: its
-   [socket](guides/camera-probe.md#before-a-probe) must be there. If it is missing, the Arcturus
-   application has to be opened to bring the service back. Only the owner may do that. Opening it
-   also installs the update that is waiting. Then the [four checks after an
+   [socket](guides/camera-probe.md#before-a-probe) must be there. If it is missing, the owner
+   first puts the headset on: after a restart the service may come back only then
+   ([E107](evidence/e107.md)). If it stays away, the Arcturus application has to be opened to
+   bring it back, and closed again. Only the owner may do that, and [rule
+   5](#the-running-program-2026-12-22) says what has to follow. Opening it also installs the
+   update that is waiting. Then the [four checks after an
    update](guides/camera-hud.md#after-an-update) come before the first run, among them a new
    manifest and a 10-second camera check.
 6. The Frame manager reads how much memory SteamVR's compositor and server use.
@@ -96,11 +101,12 @@ Before the session:
 The runs, once the owner has clicked:
 
 1. **One run of 100 seconds,** to look at the boxes. The wearer says whether faint boxes look
-   faint, and whether that helps. The run is also the first look at how SteamVR takes three to
-   four times as many panel updates as before ([risks](#risks)). The Frame manager reads the same
-   memory again before and after it, and the wearer says whether the boxes still moved at its end.
-   A longer run follows only if both are in order. Nothing says how much the memory may grow: when
-   in doubt, the Frame manager stages nothing more and asks the coordinator.
+   faint, whether that helps, and whether the boxes still moved at the end of the run. SteamVR has
+   to take three to four times as many panel updates as before ([risks](#risks)). So the Frame
+   manager reads, right before the run and after it, how much memory SteamVR's compositor and
+   server use. A longer run follows only if the boxes still moved and the memory is in order.
+   Nothing says how much the memory may grow: when in doubt, the Frame manager stages nothing more
+   and asks the coordinator.
 2. **Free use,** in runs of up to 30 minutes. The wearer ends each of them.
 
 No camera check comes before them, unless the platform has changed since session 2.
@@ -117,9 +123,10 @@ often than not, and the wearer's Stop has ended a run of 10 minutes or more with
 **The box check** (`box_check`, item L38) can say in numbers how well the boxes sit on their
 things. It is a second program beside the app, and it reads the SteamVR mirror, SteamVR's own
 picture of the wearer's view, for up to a minute. It saves no picture. It has been tested in the
-cloud only. The owner's click has to name it, because that picture shows their room
-([guide](guides/box-check.md)). So the click for session 3 also says whether it runs beside the
-long run.
+cloud only. On the headset the mirror has never been read while the app was running, so nobody
+knows whether the check slows the app or changes the view. The owner's click has to name it,
+because that picture shows their room ([guide](guides/box-check.md)). So the click for session 3
+also says whether it runs beside the long run.
 
 **The app** has plain pages, one large Stop and plain names on the boxes. The
 [guide](guides/camera-hud.md#the-apps-window) describes its pages.
@@ -144,18 +151,22 @@ long run.
 3. **The wearer has two stops:** the window's Stop, and taking the headset off. The second works
    only in a run with a presence watch: a small program then ends the run when SteamVR reports
    that the headset came off. Runs with camera boxes always have one, and both stops have ended
-   such runs. A run that shows only made-up boxes or a test picture has no presence watch of its
-   own. The 10-second camera check runs at a terminal and has neither stop, unless it is given the
-   presence watcher. The Frame manager ends it with Ctrl-C when the wearer asks.
-4. **If the headset's tracking service is killed**, the run in progress must be ended. The program
+   such runs. SteamVR's signal comes 5 to 8 seconds after the headset comes off, so the headset
+   has to stay off for about ten seconds. On 22 December a short lift ended nothing
+   ([E118](evidence/e118.md)). A run that shows only made-up boxes or a test picture has no
+   presence watch of its own. The 10-second camera check runs at a terminal and has neither stop,
+   unless it is given the presence watcher. The Frame manager ends it with Ctrl-C when the wearer
+   asks.
+4. **If the headset's tracking service is killed**, the run in progress must be ended. The guide
+   says [what the wearer sees then](guides/camera-hud.md#when-something-goes-wrong). The program
    does not watch that service, so the run may go on: the wearer presses Stop, or the Frame
    manager presses Ctrl-C. That run is discarded. After a run the wearer watches the view for 10
    or 30 seconds. If the kill comes then, that run is discarded too. The session goes on once the
    owner clicks that the view looks normal.
 
-   These end the session: a crash of SteamVR's compositor or server; a view that turns green,
-   freezes or stays black for more than a minute; any other unexplained change of the view.
-   Camera runs and displayed steps are then stopped until the owner reopens them.
+   These end the session: a crash of SteamVR's compositor or server; a view that turns green; a
+   view that freezes; a view that stays black for more than a minute; any other unexplained change
+   of the view. Camera runs and displayed steps are then stopped until the owner reopens them.
 5. **If the Arcturus application was open**, the camera is used only once it has been closed
    for five minutes and the owner says the view looks normal.
 6. **There is no temperature limit, but there are readings.** Before the first run and after
@@ -250,7 +261,10 @@ the Frame manager presses Ctrl-C. The guide has the
 
 - The session click: which runs it names, how many runs the window may start, and whether the sampler
   takes readings during the long runs.
-- In that click, the recognizer: `mobilenet-ssd`, used so far, or `yolox-nano`.
+- In that click too, whether a run that goes wrong may be made once more, and whether the boxes
+  may be moved a little between runs. The click for session 2 allowed both
+  ([E119](evidence/e119.md)). Without that, each needs another click.
+- In that click too, the recognizer: `mobilenet-ssd`, used so far, or `yolox-nano`.
 - In that click too, whether the box check may look at the wearer's view during the long run. A
   click for the app's run alone does not cover it.
 - The final alignment, from what the wearer sees.
@@ -266,6 +280,8 @@ the Frame manager presses Ctrl-C. The guide has the
 - Whether the G9 run of 12 December ([E116](evidence/e116.md)) meets its row. For stable version 1
   the step has to run again in any case.
 - When the acceptance of stable version 1 is taken up again.
+- Switching off the old scheduled task "Frame update check". This is left to the owner, and no
+  record says that it is done. If the task still runs, it can pull new code onto the headset.
 - Whether our own code should watch the tracking service. It would cost a code change, a
   rebuild and a review.
 - Whether the read-only check of the headset, twice a day, is set up again. It ended when the
@@ -285,8 +301,6 @@ the Frame manager presses Ctrl-C. The guide has the
 - Whether the camera helper may be built with another compiler than the headset's own, such as the
   one in the Steam Runtime 4 image
   ([question 8](history/2026-11-09-arcturus-sdk-input-review.md#owner-decisions-in-priority-order)).
-- The old scheduled task "Frame update check". The owner wants it off. No record says that it
-  is, and if it still runs it can pull new code onto the headset.
 
 ### Diagnostics that stay available
 

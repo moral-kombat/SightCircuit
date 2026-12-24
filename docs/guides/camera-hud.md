@@ -305,8 +305,10 @@ window reads there.
 - **Every box has four sides,** also at the panel's edge.
 - **A box is the more solid, the surer the recognizer is** ([how](../reference/box-panel.md#how-solid-a-box-is)). A
   solid box is as sure as this recognizer gets, not certain: on photographs `yolox-nano` was then right 99 times in
-  100, `mobilenet-ssd` 87 times. Of the boxes under half their strength one in five had a wrong name, with
-  `mobilenet-ssd` one in three. A faint box is also bluer. How the headset shows it is not known.
+  100, `mobilenet-ssd` 87 times. Of the boxes that were less than half solid, one in five had a wrong name, and with
+  `mobilenet-ssd` one in three. A faint box is also bluer. In front of something of a strong yellow its thin line can
+  still look greenish: that is the box and not the room. If the room turns green, the wearer presses Stop at once. How
+  the headset shows a faint box is not known.
 - **The boxes glide** from one place to the next ([how](../reference/box-panel.md#how-the-apps-boxes-move)). A box
   comes up when its thing has been found twice in a row, or a few times more when the detector is less sure. A name
   that turns up only once does not show.
@@ -554,7 +556,8 @@ example.
 - SteamVR starts the service again by itself after about 15 seconds. The compositor and the server stay the same
   processes.
 - Discard the run in progress. If the kill came during the watch after a run, discard that run. Either way its record
-  is spent. Unless the session's click already allows making that run again, ask the owner in the same dialog.
+  is spent. Unless the session's click already allows making that run again, ask the owner about that too, in the
+  dialog that asks whether the view looks normal.
 - It has happened four times around our sessions, never during a run ([E116](../evidence/e116.md),
   [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in session 2. The cause is unknown.
 

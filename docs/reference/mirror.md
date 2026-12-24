@@ -199,7 +199,7 @@ was given (`alignment_given`).
 | --- | --- |
 | `pictures`, `pictures_unchanged`, `pictures_with_boxes` | Pictures looked at; those that were the same as the one before and only counted; those with a box of ours in them |
 | `boxes` | Boxes seen, counted anew in every picture |
-| `clear_things`, `clear_things_with_a_box` | Things that the recognizer is sure of, away from the panel's edge, counted anew in every picture; those that had a box |
+| `clear_things`, `clear_things_with_a_box` | Things that the recognizer is sure of, away from the panel's edge, counted anew in every picture; those whose box was found. [Faint boxes](../guides/box-check.md#limits) are seldom found |
 | `compared`, `compared_with_what_moves` | How often a box was compared with its thing; how often with one that moves by itself. The latter count nowhere below |
 | `things`, `only_answer` | How many different things the sums are from; whether no other answer explains nearly as many boxes |
 
@@ -212,7 +212,7 @@ was given (`alignment_given`).
 | `places` | How far off the boxes are in nine parts of the panel, three rows of three, without what comes from the head's turning. Each part has `sideways_deg`, `updown_deg` and `values`, how many sideways distances went in (those up or down are not counted), but no `error` and no `known` |
 | `size` | How large the boxes are against their things: `wide` 1.05 is 5 % too wide |
 | `alignment` | `used`, and `to_try`: [the five numbers](box-panel.md#the-alignment) that would put the boxes where the things were. `to_try` is null when one of the four numbers it needs is not known. All of it is null without `--alignment` or without `fit` |
-| `line_colour_rgb`, `line_colour_drawn_rgb` | Our line's colour as the mirror shows it, and as we drew it |
+| `line_colour_rgb`, `line_colour_drawn_rgb` | Our line's colour as the mirror shows it, and as we draw it for a solid box. A fainter line is [bluer, and the room shows through it](box-panel.md#how-solid-a-box-is) |
 | `tilt_deg`, `pixels_per_degree` | How far the picture is turned against the panel; its scale near the middle |
 | `comparisons`, `room` | The comparisons themselves, at most 1,200 spread over the time, and how far the room had moved at each picture. With them the sums can be done again without another look. A comparison holds the thing's number and never its name |
 | `summary` | The plain sentences, also printed on stderr |
@@ -271,9 +271,9 @@ in), and were up to 410 ms late:
 | How late the boxes are, in the eight rooms where the true delay could be told | To 10 ms | To 18 ms |
 
 **With boxes of every strength** ([how solid a box is](box-panel.md#how-solid-a-box-is)), in the same
-nine rooms, a quarter fewer boxes are found, nearly all of them faint ones. In the middle room and in
-the worst, the check reads straight ahead to 0.1 and 0.7 degrees, what grows toward the edges to 1 % and
-6 %, and the delay to 11 ms and 44 ms. In two rooms one number was not known.
+nine rooms, a quarter of the boxes are no longer found, nearly all of them faint ones. In the middle
+room and in the worst, the check reads straight ahead to 0.1 and 0.7 degrees, what grows toward the
+edges to 1 % and 6 %, and the delay to 11 ms and 44 ms. In two rooms one number was not known.
 
 **Beside the real app,** with stand-ins for the camera and for SteamVR's stream, in three rooms. The
 app's alignment was wrong by 3.8 degrees too low, 5 % too far out sideways and 10 % up and down. The
