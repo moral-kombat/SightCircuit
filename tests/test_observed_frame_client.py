@@ -122,6 +122,7 @@ class ObservedFrameClientTests(unittest.TestCase):
         client = self.client(keepalive_seconds=0.15)
         self.send(client, 1)
         self.assertTrue(wait_for(lambda: self.named("frame_sent")))
+        asked_ns = time.monotonic_ns()
         self.assertTrue(client.end())
         self.assertTrue(client.final)
         now = time.monotonic_ns()
@@ -138,7 +139,7 @@ class ObservedFrameClientTests(unittest.TestCase):
         self.assertEqual((report["frames_submitted"], report["frames_sent"], report["shows"], report["take_downs"],
                           report["native_report"]["observed_frames_received"]), (1, 1, 0, 1, 1))
         hide = next(line for line in client.cycle_lines(client.final_hide["cycle"]) if line["event"] == "hide_returned")
-        self.assertGreaterEqual(hide["returned_ns"], client.final_hide["sent_ns"] - MS)
+        self.assertGreaterEqual(hide["returned_ns"], asked_ns)  # ``sent_ns`` is read after the write: it can be later.
         # The race itself: a frame queued under the lock is dropped by the end taken under the same lock.
         racing = self.client()
         with racing.condition:
