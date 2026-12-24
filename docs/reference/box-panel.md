@@ -298,21 +298,23 @@ each result once, as every other step does).
 
 | Rule | How |
 | --- | --- |
-| A box comes up once the detector has been sure enough of the thing, and never for one look alone | every sighting adds belief, from nothing at 0.2 under the threshold to one, the most it can, at 0.2 over it. Belief fades to a third in a quarter of a second, between two results for 0.15 s at most, and a thing is up from 1.4. So one found with 0.65 or more is up at its second look, an eighth of a second after the first; with 0.6 at the third, with 0.55 at the fifth; one that never gets above the threshold itself, and a name found once and not again, never (8 results a second) |
-| It stays through three missed results | what is up stays while at least 0.3 of belief is left: through three results that miss it at 8 a second, two at 5; and it is gone at the first result whose picture was taken more than half a second after the last one its thing was seen in. For this the detector's boxes are looked at from 0.2 under the threshold: weak ones keep a box up and bring none up |
+| A box comes up once the detector has been sure enough of the thing, and never for one look alone | every sighting adds belief, from nothing at 0.2 under the threshold to one, the most it can, at 0.2 over it (or at a score of 1). Belief fades to a third in a quarter of a second, between two results for an eighth of a second at most, and a thing is up from 1.4. So at threshold 0.5 and 8 results a second or fewer, a thing found with 0.65 or more each time is up at its second look, one with 0.6 at the third, with 0.55 at the fifth; one that is never found above the threshold itself, and a name found once and not again, are never shown |
+| It stays through three missed results | what is up stays while at least 0.3 of belief is left: through three results that miss it at 8 a second, two at 5; and it is gone at the first result whose picture was taken more than half a second after the last one its thing was seen in. For this the detector's boxes are looked at from 0.2 under the threshold (not under 0.05, unless the threshold is): weak ones keep a box up and bring none up |
 | One thing, one box, one name | a box found where a thing is, is that thing, whatever its name in that result; the name changes when another has 2.5 times its belief. Of two that cover nearly the same (70 %) the one that is up already stays, and so it does when there are more things than the five that are drawn |
 | Small corrections are taken a little at a time | a side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) is moved by three tenths of it; one four and a half times as far off, or more, by 85 % |
-| Everything goes with the picture | how far the camera's picture moved since the result before (`PictureShift`: phase correlation of two grey copies of 128 × 128 pixels) says how far the head turned. Every box is moved by it, those the detector missed too, and goes on at half its speed until 0.22 s after the picture was taken, unless it moved slower than 25 pixels a second. A movement of 10 pixels or more counts only when the boxes found bear it out. With a quarter turn in the alignment the movement is not read |
+| Everything goes with the picture | how far the camera's picture moved since the result before (`PictureShift`: phase correlation of two grey copies of 128 × 128 pixels) says how far the head turned. Every box is moved by it, those the detector missed too, and goes on at half its speed until 0.22 s after the picture was taken, unless it moved slower than 25 pixels a second. A movement of 10 pixels or more does not count when the boxes found contradict it. With a quarter turn in the alignment the movement is not read |
 | Nothing jumps | what a result changes is what a box is still short of: that falls to a third in 30 ms for what the whole picture did and in 80 ms for what one box did |
 
 What stays as it was: a picture's deadline is one second after its camera
 frame, and no box is up longer than that after its own thing was last seen;
 between two results the same frame's deadline stands, so a detector that stops
-takes the panel down as before. Every picture is packed, sent, acknowledged and
+takes the panel down as before. A box whose thing is no longer found goes, on the
+clock, 0.6 to 0.7 s after the last camera picture that had it (at 8 and at 5
+results a second, on the stand-ins). Every picture is packed, sent, acknowledged and
 counted like a result's, with an identity of its own ([the
 stage](camera-hud.md#gliding-boxes-step-live)). Of the camera's picture only the
-grey copy is kept, in memory, until the next result; nothing of it is drawn,
-saved or sent.
+grey copy is kept, in memory, until the next result, a clearing or the end;
+nothing of it is drawn, saved or sent.
 
 Two benches in the cloud, both with the app's real detector at 8 results a
 second and threshold 0.5. *The room*: a made-up room, while a made-up head looks
@@ -324,9 +326,9 @@ gliding with the new pace's (102 ms):
 
 | | Session 2's way | Gliding |
 | --- | --- | --- |
-| The photographs: wrong names up, seconds; how often they came | 54.1; 156 | 25.3; 25 |
+| The photographs: wrong names up, seconds; how often they came | 54.1; 156 | 25.5; 26 |
 | the same at threshold 0.6 | 41.6; 123 | not measured |
-| the right names up, seconds | 401.8 | 400.4 |
+| the right names up, seconds | 401.8 | 400.8 |
 | The room: how often a name came up, run by run | 100, 98, 48, 71 | 16, 17, 7, 10 |
 | how much of the time a thing in view had its box, run by run | 44, 44, 60, 62 % | 59, 59, 65, 82 % |
 | how often a second a box moved by more than two pixels within a sixtieth of a second: the run with the head at rest; the other three | 5.0; 4.2 to 6.0 | 0.5; 1.8 to 3.8 |

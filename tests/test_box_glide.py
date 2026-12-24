@@ -61,9 +61,13 @@ class ComingAndGoingTests(unittest.TestCase):
     def test_a_thing_is_shown_at_its_second_look_when_the_detector_is_sure_and_after_more_when_it_is_not(self):
         for score, looks in ((1.0, 2), (0.7, 2), (0.65, 2), (0.6, 3), (0.55, 5), (0.5, None), (0.4, None)):
             self.assertEqual(self.looks(score), looks, score)
-        self.assertEqual([self.looks(score, 0.6) for score in (0.8, 0.7, 0.6)], [2, 3, None])  # A stricter run: 0.1 more.
-        # Two good looks one after the other are enough also when the detector is slow, and never one alone.
-        self.assertEqual([self.looks(0.9, after=after * MS) for after in (0, 100, 200, 333, 400)], [2] * 5)
+        self.assertEqual([self.looks(score, 0.6) for score in (0.8, 0.7, 0.6)], [2, 3, None])  # A stricter run: 0.1 more,
+        self.assertEqual([self.looks(1.0, threshold) for threshold in (0.0, 0.9, 1.0)], [2, 2, 2])  # but never never.
+        # A slower detector's things take as many looks, not more; and none comes up at the first.
+        for after in (200, 333, 400):
+            self.assertEqual([self.looks(score, after=after * MS) for score in (0.9, 0.65, 0.6, 0.55, 0.5)],
+                             [2, 2, 3, 5, None], after)
+        self.assertEqual(self.looks(0.9, after=0), 2)
 
     def test_a_name_found_once_now_and_then_is_never_shown_however_sure_the_detector_was(self):
         for score, every in ((0.7, 7), (0.99, 7), (0.99, 3)):
@@ -94,6 +98,17 @@ class ComingAndGoingTests(unittest.TestCase):
                     self.assertLessEqual(run.taken - seen, HOLD_NS)
                     self.assertEqual(run.glide.standing(run.told).seen_ns, seen)  # What the deadline is counted from.
             self.assertEqual(run.glide.things, [])
+
+    def test_what_is_shown_is_as_old_as_the_box_whose_thing_was_seen_longest_ago(self):
+        run = Run()  # The presenter's deadline is counted from it: no box may stand on another's second.
+        run.know(("cup", 0.9, CUP), ("tv", 0.9, TV))
+        seen = run.taken
+        for _ in range(2):
+            run.see(("cup", 0.9, CUP))
+            self.assertEqual((run.names(), run.glide.standing(run.told).seen_ns), (["cup", "tv"], seen))
+        for _ in range(3):
+            run.see(("cup", 0.9, CUP))
+        self.assertEqual((run.names(), run.glide.standing(run.told).seen_ns), (["cup"], run.taken))
 
     def test_one_thing_has_one_box_and_one_name_whatever_it_is_called_in_a_single_result(self):
         run = Run()

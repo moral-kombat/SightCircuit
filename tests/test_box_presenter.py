@@ -13,6 +13,7 @@ from sightcircuit.hud.contract import BOX_PANEL_CONFIG as CONFIG
 from sightcircuit.hud.contract import PanelBox
 
 NUMPY = bool(importlib.util.find_spec("numpy"))
+CV2 = bool(NUMPY and importlib.util.find_spec("cv2"))
 CUP, WAIT = (100, 100, 180, 200), 10.0
 
 
@@ -38,7 +39,8 @@ class PresenterTests(unittest.TestCase):
         from sightcircuit.hud.box_presenter import BoxPresenter
         options.setdefault("send", lambda image, shown, token, first: self.note("sent", token, first, shown, image))
         options.setdefault("take_down", lambda: self.note("down"))
-        presenter = BoxPresenter(CONFIG, 0.5, pictures_per_second=pictures_per_second, scale=(1.0, 1.0), names=tuple,
+        options.setdefault("scale", (1.0, 1.0))
+        presenter = BoxPresenter(CONFIG, 0.5, pictures_per_second=pictures_per_second, names=tuple,
                                  failed=lambda error: (self.failures.append(error), self.note("failed")),
                                  drawn=self.milliseconds.append, **options)
         self.addCleanup(presenter.stop)
@@ -156,6 +158,52 @@ class PresenterTests(unittest.TestCase):
         go.set()
         self.until(self.sent, "a picture")
         self.assertEqual(self.sent()[0][:2], ("new", True))
+
+    def test_a_clearing_waits_for_the_picture_that_is_being_sent_and_nothing_follows_it(self):
+        sending, go = threading.Event(), threading.Event()
+        self.addCleanup(go.set)
+
+        def send(image, shown, token, first):
+            sending.set()
+            self.assertTrue(go.wait(WAIT))
+            self.note("sent", token, first, shown, image)
+        presenter = self.presenter(send=send)
+        self.know(presenter, "old", CUP)
+        self.assertTrue(sending.wait(WAIT))
+        clearing = threading.Thread(target=presenter.clear)
+        clearing.start()
+        clearing.join(0.2)
+        self.assertTrue(clearing.is_alive())  # Whoever cleared may take the panel down now: a picture would bring it back.
+        go.set()
+        clearing.join(WAIT)
+        self.assertEqual((clearing.is_alive(), len(self.sent())), (False, 1))
+        time.sleep(0.4)
+        self.assertEqual([entry[1] for entry in self.done], ["sent", "down"])
+
+    @unittest.skipUnless(CV2, "OpenCV is required to read a picture's movement")
+    def test_the_boxes_go_with_the_cameras_picture_each_way_by_its_own_measure(self):
+        # What is in the picture goes a tenth of it to the right and a twentieth up. On the panel, 512 by 512, the picture
+        # is stretched by 1.5 across and 2 down (the wearer's alignment), and so is every movement in it.
+        import cv2
+        import numpy as np
+        from sightcircuit.hud.box_glide import PictureShift
+        noise = np.random.default_rng(7).integers(0, 256, (200, 200, 3), np.uint8)
+        scene = cv2.GaussianBlur(cv2.resize(noise, (1200, 1200), interpolation=cv2.INTER_CUBIC), (0, 0), 3)
+        before, after = (PictureShift.small(np.ascontiguousarray(scene[300 + y:800 + y, 300 - x:800 - x])) for x, y in ((0, 0), (50, 25)))
+        presenter, taken = self.presenter(start=False, scale=(1.5, 2.0)), time.monotonic_ns()
+        cup = [PanelBox("cup", 0.95, CUP)]
+        for step, (boxes, small) in enumerate(((cup, before), (cup, before), ([], after))):
+            presenter.result(boxes, taken + step * 125_000_000, small, step)
+        (thing,) = presenter.glide.things
+        for side, was, by in zip(thing.rect, CUP, (76.8, -51.2) * 2):
+            self.assertAlmostEqual(side, was + by, delta=2.5)
+        # Of the camera's picture nothing outlives a clearing (the headset taken off, the end) or the stop.
+        self.assertIsNotNone(presenter.shift.last)
+        presenter.clear()
+        self.assertIsNone(presenter.shift.last)
+        presenter.result(cup, time.monotonic_ns(), after, "again")
+        presenter.stop()
+        self.assertIsNone(presenter.shift.last)
 
     def test_after_the_stop_nothing_is_sent_and_a_failure_is_told_once_and_ends_it(self):
         drawing, go = self.slowly()

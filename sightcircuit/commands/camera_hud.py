@@ -950,9 +950,10 @@ def panel_part(boxed, panel):
         and config.get("update_bytes") == panel.width_px * panel.height_px * 4
         and (frames.get("sent") or 0) > 0 and frames.get("acknowledged_presented") == frames.get("sent")
         # The boxes block is there and agrees with the frames block: every result the client accepted
-        # (``submitted``; the run's last may be withdrawn unwritten when the end comes, so not ``sent``)
-        # carried the one scripted box.
-        and _positive(counted.get("results_sent")) and counted.get("results_sent") == frames.get("submitted")
+        # (``submitted``; the run's last may be withdrawn unwritten when the end comes, so not ``sent``; less the
+        # pictures drawn between two results) carried the one scripted box.
+        and _positive(counted.get("results_sent"))
+        and counted.get("results_sent") == (frames.get("submitted") or 0) - (frames.get("between") or 0)
         and counted.get("boxes_sent") == counted.get("results_sent")
         and counted.get("boxes_selected") == counted.get("results_counted")
         and [row["label"] for row in camera_panel["labels"]] == ["bottle"])
@@ -2540,7 +2541,8 @@ def main(argv=None):
     if args.solve_alignment is not None:
         not_view = (args.allow_camera_input, args.directions is not None, args.orientation, args.target_label, args.cue,
                     args.key_marks, args.mark_labels, args.step, args.fps is not None, args.detector is not None,
-                    args.threshold is not None, args.layout is not None, args.alignment is not None, args.helper)
+                    args.threshold is not None, args.layout is not None, args.alignment is not None, args.helper,
+                    args.pictures_per_second is not None)
         if any(not_view) or rows_only or device_only:
             parser.error("--solve-alignment reads two reports and takes only --region, --rotation, "
                          "--accept-validation-reports and --report")

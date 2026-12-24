@@ -274,12 +274,12 @@ is a frame like any other. What is particular to it:
 
 | | With gliding boxes |
 | --- | --- |
-| Identity | the camera frame's sequence × 64 plus the picture's number among that frame's, 0 for the result's own (`identities.frame_identity` `camera_frame_sequence_x64_plus_picture`). It rises with every picture, as the bridge asks |
+| Identity | the camera frame's sequence × 64 plus the picture's number among that frame's, 0 for the result's own and from 1 for those between (`identities.frame_identity` `camera_frame_sequence_x64_plus_picture`). It rises with every picture, as the bridge asks |
 | Observation and deadline | the camera frame's, for every picture of its result: one second after it, or earlier, so that no box is up for longer than a second after its own thing was last seen. A picture whose deadline has passed is not sent |
-| What is looked at | detections from 0.2 under the threshold (`box_glide.DOUBT`), and up to 16 things a result where five are drawn: `boxes.boxes_selected` counts those, `boxes.boxes_sent` the boxes of each result's first picture. The run's threshold is in `config.threshold` as before; `boxes.threshold` is the lower one, so `boxes.detections` does not compare with a report from before item L36 |
+| What is looked at | detections from 0.2 under the threshold (`box_glide.DOUBT`), but not under 0.05 unless the threshold is (`LOOKS_FROM`: at 0 a detector may return every candidate it has), and up to 16 things a result where five are drawn: `boxes.boxes_selected` counts those, `boxes.boxes_sent` the boxes of each result's first picture. The run's threshold is in `config.threshold` as before; `boxes.threshold` is the lower one, so `boxes.detections` does not compare with a report from before item L36 |
 | A result with no boxes | does not take the panel down by itself: what is up stays as long as [its rules](box-panel.md#how-the-apps-boxes-move) keep it, and the panel is taken down once, when nothing is left to show. Nor does a thing's first result bring it up: it counts under `results_without_rows` |
 | Order | one thread sends everything; a picture made for one result is dropped when the next result, a clearing or the end came before it could go out. `clear` (standby, a stall, the end) forgets every thing and takes the panel down |
-| In the report | `config.pictures_per_second`; `frames.between`, how many of the `submitted` were drawn between two results; ages (`output_age_ms`, `capture_to_display_age_ms`) of the results' first pictures alone, since a later picture of the same frame is older by design; `steps_ms.draw`, `pack` and `queue` per picture; `processing_ms` ends at `boxes_selected` |
+| In the report | `config.pictures_per_second`; `frames.between`, how many of the `submitted` were drawn between two results; ages (`output_age_ms`, `capture_to_display_age_ms`) of the results' first pictures alone, since a later picture of the same frame is older by design; `steps_ms.draw`, `pack` and `queue` per picture; `processing_ms` ends at `boxes_selected`. A result whose own picture was overtaken by the next result, or came too late, is under `results_with_rows` and in neither `boxes.results_sent` nor `results_after_end` |
 | A failure while drawing | ends the run by its name, as one on the pipeline's thread does |
 
 **The pace.** The helper paces its frames at the run's rate, and each is to be
@@ -293,7 +293,11 @@ the run's rate (`PIPELINE_HEADROOM`): it still holds a source that sends more
 than it was asked for, and no longer a frame that is on time. On the stand-ins
 in a cloud container, with a scripted detector that takes 60 ms, the wait went
 from 61 to 1 ms and the time from frame to box from 125 to 65 ms (p50, 8 a
-second); on the Frame it is not measured yet. This holds for every step.
+second); on the Frame it is not measured yet. This holds for every step. With
+gliding boxes the 65 ms are to the result's own picture, in which a box that was
+up already still stands where it was: it glides to its new place in the next
+fifth of a second; and a thing that was not up yet has its box with the
+second result that finds it, an eighth of a second later.
 
 `run(stop=None)` must be called on the main thread, because the source's
 supervision primitive takes the process's signals. It calls

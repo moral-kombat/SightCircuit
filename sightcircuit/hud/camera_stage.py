@@ -117,8 +117,10 @@ PLAIN, NEON = BOX_LOOKS = ("plain", "neon")  # How the panel's boxes are drawn: 
 STATUSES = ("not_run", "completed", "stopped", "presence_ended", "presence_watch_lost", "cancelled", "error")
 MAX_PICTURES_PER_SECOND = 60  # The most pictures a second that are drawn while boxes glide (item L36).
 # With gliding boxes a picture's identity is its camera frame's sequence times this, plus its number among that frame's
-# pictures: 0 for the first, then those drawn before the next result comes.
+# pictures: 0 for the result's own, then those drawn before the next result comes.
 STEPS_PER_FRAME = 64
+# And the lowest score looked at then: at 0 a detector can return every candidate it has, more than ``MAX_DETECTIONS``.
+LOOKS_FROM = 0.05
 WATCHER_JOIN_SECONDS = 5.0
 # The camera program paces its pictures at the run's own rate, and each is to be looked at when it arrives. A pipeline
 # held to that same rate by its own clock falls a little further behind with every picture, until each has waited up to
@@ -953,14 +955,14 @@ class CameraHudStage:
         # thing that is shown is kept by weaker sightings than those that bring one up (``box_glide``).
         self._presenter, self.looks_from = None, self.threshold
         if pictures_per_second:
-            self.looks_from = max(0.0, self.threshold - DOUBT)
+            self.looks_from = max(min(self.threshold, LOOKS_FROM), self.threshold - DOUBT)
             self._presenter = BoxPresenter(
                 config, self.threshold, pictures_per_second=pictures_per_second,
                 scale=(alignment.scale_x, alignment.scale_y), names=plain_names, send=self._send_glided,
                 take_down=client.take_down, failed=self._presenter_failed, drawn=self.steps["draw"].add)
         self.pictures_per_second = pictures_per_second
         self._presenter_error = None
-        self._step = 0  # The number of the last picture among its camera frame's.
+        self._sequence, self._step = None, 0  # The last picture's camera frame, and its number among that frame's.
         self._stop = None  # The run's stop event, for a failure of the presenter's.
         self.directions, self.orientation, self.convert = directions, orientation, convert
         self.pipeline = self.failure = None
@@ -1096,7 +1098,7 @@ class CameraHudStage:
         if self._presenter is not None:  # The presenter draws, on its own thread, once ``submit`` has told it.
             selection = camera_boxes(valid, mapping, self.config, threshold=self.looks_from, alignment=self.alignment,
                                      limit=THINGS)
-            small = PictureShift.small(bgr) if self.alignment.turn == 0 else None
+            small = self._grey(bgr)
             steps["map"].add((at_mapped - started) * 1e3)
             steps["select"].add((timer() - at_mapped) * 1e3)
             self._rendered = (result, None, selection, invalid, small)
@@ -1120,6 +1122,11 @@ class CameraHudStage:
         steps["draw"].add((at_drawn - at_selected) * 1e3)
         self._rendered = (result, labels, selection, invalid, None)
         return image
+
+    def _grey(self, bgr):
+        """What the picture's movement is read from. With a turned panel it is not read: its directions are not the
+        picture's."""
+        return PictureShift.small(bgr) if self.alignment.turn == 0 else None
 
     def _count_boxes(self, selection, invalid):
         """Add one result's ``boxes_report`` to the run's: metadata from the first, counts summed. The detections
@@ -1178,9 +1185,9 @@ class CameraHudStage:
             if self.box_look == NEON:
                 box_neon.prepare()  # Its letters are worked out once, not at the first box with a name.
             if self._presenter is not None:
-                blank, shift = PictureShift.small(image), PictureShift()
-                shift.since_last(blank)
-                shift.since_last(blank)
+                blank, shift = self._grey(image), PictureShift()
+                for _ in range(2 if blank is not None else 0):
+                    shift.since_last(blank)
             drawn = self._draw_boxes(camera_boxes([], mapping, self.config, threshold=self.threshold,
                                                   alignment=self.alignment).boxes)
         else:
@@ -1278,7 +1285,8 @@ class CameraHudStage:
         deadline. No box is up for longer after it was last seen itself than a result may be."""
         sequence, observed_ns, expires_ns = result
         expires_ns = min(expires_ns, shown.seen_ns + MAX_DISPLAY_AGE_NS)
-        self._step = 0 if first else self._step + 1
+        self._step = 0 if first else 1 + (self._step if sequence == self._sequence else 0)
+        self._sequence = sequence
         if (time.monotonic_ns() < expires_ns and
                 not self._send(sequence * STEPS_PER_FRAME + self._step, observed_ns, expires_ns, image,
                                tuple(dict.fromkeys(box.label for box in shown.boxes)), len(shown.boxes), first) and first):

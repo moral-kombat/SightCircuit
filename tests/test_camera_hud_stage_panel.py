@@ -199,14 +199,14 @@ class BoxPanelStageTests(PanelCase, strip.CameraHudStageTests):
 
 class Moving(strip.ScriptedDetector):
     """A bottle that goes a little to the right with every call, and for some calls a cup beside it."""
-    def __init__(self, cup_in=(), score=0.9, **options):
+    def __init__(self, cup_in=(), score=0.9, step=2, **options):
         super().__init__(**options)
-        self.cup_in, self.score = cup_in, score
+        self.cup_in, self.score, self.step = cup_in, score, step
 
     def detect(self, image, threshold):
         super().detect(image, threshold)
         call = len(self.called_ns)
-        found = [strip.Detection("bottle", 0.9, (2 * call, 6, 2 * call + 16, 40))]
+        found = [strip.Detection("bottle", 0.9, (self.step * call, 6, self.step * call + 16, 40))]
         if call in self.cup_in:
             found.append(strip.Detection("cup", self.score, (50, 30, 62, 46)))
         return strip.DetectionResult(tuple(item for item in found if item.confidence >= threshold), 1.0)
@@ -222,9 +222,9 @@ class GlidingCase(PanelCase):
         super().setUp()
         # The stand-in camera's pictures have nothing to do with the scripted things: no movement is read from them.
         from sightcircuit.hud.box_glide import PictureShift
-        still = mock.patch.object(PictureShift, "since_last", return_value=None)
-        still.start()
-        self.addCleanup(still.stop)
+        self.still = mock.patch.object(PictureShift, "since_last", return_value=None)
+        self.still.start()
+        self.addCleanup(self.still.stop)
 
     def results(self):
         """The pictures handed over, by the camera frame they show: ``{sequence: [each picture's number]}``."""
@@ -283,6 +283,61 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         self.assertEqual([(row["label"], row["spells"]) for row in report["labels"]["rows"]], [("bottle", 1)])
         self.assert_both_children_closed(report)
         self.assert_no_gate_opened(report)
+
+    def test_every_picture_is_what_its_boxes_look_like_and_nothing_of_the_cameras(self):
+        # With the movement read from the camera's pictures, as on the headset: two numbers are all that comes of them.
+        from sightcircuit.hud import box_neon
+        from sightcircuit.hud.camera_stage import CameraHudStage, plain_names
+        self.still.stop()
+        send, made = CameraHudStage._send_glided, []
+
+        def noted(stage, image, shown, result, first):
+            again = box_neon.neon_layout(plain_names(shown.boxes), PANEL, [thing.stood for thing in shown.things])
+            made.append((image.tobytes(), box_neon.painted(again, PANEL).tobytes()))
+            return send(stage, image, shown, result, first)
+        with mock.patch.object(CameraHudStage, "_send_glided", noted):
+            report = self.stage(Moving()).run()
+        self.assertEqual(report["status"], "completed")
+        self.assertGreater(len(made), 8)
+        self.assertTrue(all(drawn == boxes_alone for drawn, boxes_alone in made))
+        self.assertEqual([item["rgba"] for item in self.queued], [drawn for drawn, _ in made])
+
+    def test_with_a_turned_panel_the_cameras_movement_is_not_read(self):
+        from sightcircuit.hud.box_glide import PictureShift
+        from sightcircuit.hud.boxes import Alignment
+        with mock.patch.object(PictureShift, "small", side_effect=AssertionError("read")):
+            report = self.stage(Moving(), alignment=Alignment(turn=90)).run()
+        self.assertEqual((report["status"], report["results"]["results_with_rows"]), ("completed", 7))
+
+    def test_a_picture_with_a_box_that_was_missed_stands_no_longer_than_that_boxs_own_second(self):
+        self.stage(Moving(cup_in=(3, 4))).run()
+        observed = {frame.sequence: frame.observed_ns for frame in self.frames}
+        seen = {}
+        for item in self.queued:
+            seen.setdefault(item["frame_id"] // 64, set()).add((item["token"], item["expires_ns"] - strip.MAX_DISPLAY_AGE_NS))
+        # The cup comes up with the fourth result; the fifth and the sixth miss it, the seventh takes it away.
+        self.assertEqual({sequence: seen[sequence] for sequence in (4, 5, 6, 7)},
+                         {4: {(("bottle", "cup"), observed[4])}, 5: {(("bottle", "cup"), observed[4])},
+                          6: {(("bottle", "cup"), observed[4])}, 7: {(("bottle",), observed[7])}})
+
+    def test_a_clearing_forgets_every_thing_which_then_has_to_be_found_twice_again(self):
+        report = self.stage(Moving(on_call={4: lambda: self.the_stage.clear()})).run()
+        self.assertEqual((report["status"], sorted(self.results())), ("completed", [2, 3, 5, 6, 7, 8]))
+        self.assertEqual(len(self.named("taken_down")), 2)  # By the clearing, and at the run's end.
+
+    def test_pictures_are_numbered_within_their_own_camera_frame(self):
+        from sightcircuit.hud.box_glide import Shown
+        stage, sent, now = self.stage(), [], strip.time.monotonic_ns()
+        with mock.patch.object(stage, "_send", side_effect=lambda frame_id, *_rest: sent.append(divmod(frame_id, 64)) or True):
+            # The second result's own picture showed nothing and was not sent, nor was the fourth's.
+            for sequence, first in ((1, True), (1, False), (1, False), (2, False), (2, False), (3, True), (4, False)):
+                stage._send_glided(None, Shown((), (), now), (sequence, now, now + 10**9), first)
+        self.assertEqual(sent, [(1, 0), (1, 1), (1, 2), (2, 1), (2, 2), (3, 0), (4, 1)])
+
+    def test_weaker_sightings_are_looked_at_but_never_everything_a_detector_has(self):
+        for threshold, looks_from in ((0.5, 0.3), (0.3, 0.1), (0.2, 0.05), (0.05, 0.05), (0.02, 0.02), (0.0, 0.0)):
+            self.assertAlmostEqual(self.stage(threshold=threshold).looks_from, looks_from)
+            self.assertEqual(self.stage(threshold=threshold, pictures_per_second=0).looks_from, threshold)
 
     def test_a_name_found_once_is_never_shown_and_what_was_found_is_still_counted(self):
         report = self.stage(Moving(cup_in=(4,), score=0.99)).run()
@@ -353,23 +408,28 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         self.assert_glided_deadlines_within_the_cap()
         self.assert_both_children_closed(report)
 
-    def test_boxes_that_cannot_be_drawn_end_the_run_as_an_error_with_everything_closed(self):
+    def test_boxes_that_cannot_be_drawn_end_the_run_at_once_as_an_error_with_everything_closed(self):
+        # The drawing fails between two results, while the detector is in its fourth call, which takes two seconds: the
+        # run does not wait for it. (Ten results a second, and a bottle that moves far: its box is still gliding then.)
         from sightcircuit.hud import box_neon
-        real, drawn = box_neon.painted, []
+        real, failed = box_neon.painted, []
 
         def fails_later(*arguments):
-            drawn.append(True)
-            if len(drawn) == 4:
+            if len(self.detector.called_ns) == 4:
+                failed.append(strip.time.monotonic_ns())
                 raise RuntimeError("the drawing failed on purpose")
             return real(*arguments)
-        stage = self.stage(Moving(), limits={"fps": 5, "max_seconds": 20, "max_frames": 100})
+        stage = self.stage(Moving(step=6, delays={4: 2.0}), limits={"fps": 10, "max_seconds": 20, "max_frames": 200})
         with mock.patch.object(box_neon, "painted", side_effect=fails_later):
             report = stage.run()
-        self.assertEqual((report["status"], report["reason"], report["error_type"]),
-                         ("error", "camera_hud_run_failed", "RuntimeError"))
+        self.assertEqual((report["status"], report["reason"], report["error_type"], len(failed)),
+                         ("error", "camera_hud_run_failed", "RuntimeError", 1))
         self.assertNotIn("on purpose", strip.json.dumps(report))
-        self.assertEqual((len(self.named("taken_down")), report["source"]["status"]), (1, "stopped"))
-        self.assertLess(report["source"]["frames_emitted"], 8)
+        (down,) = self.named("taken_down")
+        self.assertTrue(0 < down["sent_ns"] - failed[0] < strip.MARGIN_NS, (down, failed))
+        self.assertLess(down["sent_ns"], self.detector.returned_ns[3])
+        self.assertEqual(report["source"]["status"], "stopped")
+        self.assertFalse(stage._presenter.thread.is_alive())
         self.assert_both_children_closed(report)
 
     def test_while_the_detector_is_slow_the_panel_expires_by_itself_and_a_late_result_brings_nothing_back(self):

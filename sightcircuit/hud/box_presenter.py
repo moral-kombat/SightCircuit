@@ -51,7 +51,7 @@ class BoxPresenter:
     def stop(self):
         """Draw nothing more; True when the thread has ended. Any thread, any number of times."""
         with self.wake:
-            self.ended = True
+            self.ended, self.shift.last = True, None
             self.wake.notify_all()
         if self.thread.is_alive() and self.thread is not threading.current_thread():
             self.thread.join(JOIN_SECONDS)
@@ -69,8 +69,9 @@ class BoxPresenter:
         return shown
 
     def clear(self):
-        """Forget every thing and take the panel down."""
+        """Forget every thing, the last picture's grey copy too, and take the panel down."""
         with self.wake:
+            self.shift.last = None
             self.glide.clear()
             self._told(None)
 

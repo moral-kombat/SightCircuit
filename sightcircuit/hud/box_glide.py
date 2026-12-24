@@ -14,8 +14,8 @@ where. It holds no clock, no thread and no picture: it is told times and boxes i
   belief, more for a better score; belief fades within a fraction of a second. A thing recognized well is up at its
   second look, one recognized less well after a few more, and a name found once and not again is never shown.
 * **It stays until it has been missed for a while.** A shown thing is kept by weaker sightings than it needed to come,
-  and one that is not found for a moment is not taken away at once, but never later than ``HOLD`` after it was last
-  seen.
+  and one that is not found for a moment is not taken away at once, but at the latest by the first result whose picture
+  was taken more than ``HOLD_NS`` after the last it was found in.
 * **One thing has one box and one name.** What is found where a thing already is, is that thing, whatever its name in
   this result; the name shown changes only when another has clearly more belief. Of two boxes that cover nearly the
   same, and of more things than can be shown, those that are up already stay.
@@ -23,8 +23,8 @@ where. It holds no clock, no thread and no picture: it is told times and boxes i
   pixels though nothing moves; a thing that has moved is followed.
 * **Everything goes with the picture.** How far the camera's picture moved since the result before (``PictureShift``)
   says how far the head turned: every box is moved by it, those the detector missed too, and goes on moving a little
-  while the next result is awaited. A picture can be misread, so more than a small movement counts only when the boxes
-  found bear it out.
+  while the next result is awaited. A picture can be misread, so more than a small movement does not count when the
+  boxes found contradict it.
 * **Nothing jumps.** What a result changes is not drawn at once: a box glides to its new place, quickly where the head
   turned and more gently where only its own sides are corrected.
 """
@@ -39,12 +39,12 @@ SECOND = 1e9  # Times are in nanoseconds of the host's monotonic clock.
 THINGS = MAX_PANEL_BOXES  # The most things of one result that are followed: more than are drawn.
 
 # Belief, in sightings of a well recognized thing. A score ``DOUBT`` under the threshold adds nothing and one ``SURE``
-# over it adds one, the most a sighting can; a thing is shown from ``SHOWN`` on, so never for one sighting, and gone
-# under ``GONE``.
+# over it (or 1, the best there is) adds one, the most a sighting can; a thing is shown from ``SHOWN`` on, so never for
+# one sighting, and gone under ``GONE``.
 DOUBT, SURE, SHOWN, GONE, MOST = 0.2, 0.2, 1.4, 0.3, 2.0
 # Belief falls to a third (1/e) of what it was in ``FADES``. Between two results it fades for ``APART`` at most, however far
-# apart they are: two good sightings one after the other are enough also when the detector is slow.
-FADES, APART = 0.25 * SECOND, 0.15 * SECOND
+# apart they are, so that a slow detector's things come up after as many sightings as those of one that keeps the pace.
+FADES, APART = 0.25 * SECOND, 0.125 * SECOND
 HOLD_NS = 500_000_000  # A thing not found for longer than this is gone, whatever was believed of it.
 RENAMED = 2.5  # Another name is shown when it has this many times the belief of the one shown: not for one result.
 
@@ -178,7 +178,8 @@ class Glide:
 
     def believe(self, thing, box, seen_ns):
         """One more sighting of ``thing``, under the box's name."""
-        much = min(1.0, max(0.0, (box.confidence - self.threshold + DOUBT) / (DOUBT + SURE)))
+        nothing, one = self.threshold - DOUBT, min(self.threshold + SURE, 1.0)
+        much = min(1.0, max(0.0, (box.confidence - nothing) / (one - nothing)))
         thing.belief = min(MOST, thing.belief + much)
         thing.names[box.label] = min(MOST, thing.names.get(box.label, 0.0) + much)
         thing.seen_ns = seen_ns

@@ -413,6 +413,7 @@ class ArgumentTests(unittest.TestCase):
              "--pictures-per-second belongs to --step LIVE on the box panel"),
             ((*self.CAMERA, "--pictures-per-second", "61"), "invalid choice"),
             (("--validate", "--pictures-per-second", "30"), "--validate takes no run arguments"),
+            (("--solve-alignment", "a.json", "b.json", "--pictures-per-second", "30"), "--solve-alignment reads two reports"),
         )
         for arguments, message in cases:
             with self.subTest(arguments=arguments[:4], message=message), \
@@ -1612,6 +1613,13 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
             return report
         # Replayed as they came, the kept reports validate: the replay hands back the real run, not something else.
         self.assertEqual(replay(lambda report: None)["status"], "validated")
+        # Pictures drawn between two results, while a box glides, are no results: counted as what they are they fail nothing.
+        glided = copy.deepcopy(boxed)
+        for name in ("submitted", "sent", "acknowledged_presented"):
+            glided["frames"][name] += 5
+        self.assertIs(camera_hud.panel_part(glided, panel)["ok"], False)
+        glided["frames"]["between"] += 5
+        self.assertIs(camera_hud.panel_part(glided, panel)["ok"], True)
         for name, change in (("no block", lambda report: report.update(boxes=None)),
                              ("no block at all", lambda report: report.pop("boxes")),
                              ("nothing sent", emptied), ("a box short", unsent)):
