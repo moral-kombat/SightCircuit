@@ -38,6 +38,7 @@ JUDGE = "yolox-nano"  # The better of the recognizers: here it is the judge, whi
 MAX_SECONDS, DEFAULT_SECONDS = 60, 30
 MAX_FPS = 10  # Reads a second, the most ``capture`` allows: how fast the room moves is measured from one to the next.
 NICE = 10  # How far the worker steps back behind the app.
+EXTRA_SECONDS = 30  # Beyond the look, for loading the recognizer and for the sums at the end, on a busy headset.
 SCOPE = ("Composited mirror only: the boxes as one eye's picture shows them, against a recognizer's own; source "
          "identity, image freshness and what the wearer sees with both eyes unverified")
 
@@ -128,7 +129,7 @@ def main(argv=None):
     if args.capture:
         seconds, detector = args.seconds or DEFAULT_SECONDS, args.detector or JUDGE
         report = launch(report, discovery, args.device, seconds, worker=_worker, report_factory=new_report,
-                        success_status="checked", timeout=seconds + 15,
+                        success_status="checked", timeout=seconds + EXTRA_SECONDS,
                         job=lambda candidate: {"candidate": candidate, "detector": detector, "alignment": alignment},
                         fields={"detector_requested": detector, "alignment_given": alignment})
     print(json.dumps(report, indent=2))

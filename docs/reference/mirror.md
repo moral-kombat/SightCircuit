@@ -171,10 +171,12 @@ nothing. `--capture` opts in: the same launcher and guarded read loop then read
 the verified node, read-only, for 1 to 60 seconds and at most 10 times a
 second. Its worker steps back behind the app (`worker_nice`; where the system
 shares the processor by session first, that does little). A slow look means
-fewer reads, never a queue of old pictures. It shows nothing and saves no
-picture; there is no option that would. It ends with status `checked` and exit
-0. It is the bounded mirror recognition without display that
-`sightcircuit/gates.py` names as a confirmed use, and it opens no gate.
+fewer reads, never a queue of old pictures. For loading the recognizer and for
+the sums at the end it has 30 seconds beyond the look; it needs a few. It shows
+nothing and saves no picture; there is no option that would. It ends with
+status `checked` and exit 0. It is the bounded mirror recognition without
+display that `sightcircuit/gates.py` names as a confirmed use, and it opens no
+gate.
 
 ### How it measures
 
@@ -215,8 +217,9 @@ on the Frame in November ([E89](../evidence/e089.md),
    explains nearly as many boxes, no number counts as known. Nor does one whose
    error is too large, a delay when the head hardly turned, or where boxes sit
    when fewer than three different things had one. Something that moves through
-   the room by itself, such as a person the wearer looks after, is left out. In
-   the errors counts how much each number changes when one of the things is left
+   the room by itself, such as a person the wearer looks after, is left out,
+   and when that is most of what had a box, no number counts as known. In the
+   errors counts how much each number changes when one of the things is left
    out, since the recognizer sees the same thing wrong in the same way every
    time.
 
@@ -230,12 +233,12 @@ command, the read loop's own report (`capture`), the time one look took
 | Field under `boxes` | Meaning |
 | --- | --- |
 | `pictures`, `pictures_unchanged`, `pictures_with_boxes` | Pictures looked at; those that were the same as the one before and only counted; and those looked at with a box of ours in them |
-| `compared`, `compared_with_what_moves` | How often a box was compared with its thing; and how often of these with one that moves by itself and is left out of the sums |
-| `things`, `only_answer` | How many different things the sums are from; and whether no other answer explains nearly as many boxes |
+| `compared`, `compared_with_what_moves` | How often a box was compared with its thing; and how often of these with one that moves by itself, which is left out of `still`, `turning`, `fit`, `places` and `size` |
+| `things`, `only_answer` | How many different things the sums are from, without those seen only a few times; and whether no other answer explains nearly as many boxes |
 | `boxes` | Boxes seen, counted anew in every picture. One that lacks a side is not among them |
 | `clear_things`, `clear_things_with_a_box` | Things the recognizer is sure of, not at the panel's edge, counted anew in every picture; and those of them that had a box |
 | `still`, `turning` | How many were `compared`, and of these `on` (the thing's middle is in the box), `touching` and `off`; `apart_deg`, how far the two middles are apart (`p50`, `p90`). `turning` also has `behind_deg`: how far a box trails its thing, without what it is off anyway. Speeds between 4 and 12 degrees a second are in neither |
-| `fit` | What is wrong with the boxes, each as `value`, `error` and `known`, whether it can be relied on: the error is at most 0.6 degrees, 3.5 % or 60 ms, it is the only answer, and it comes from at least three different things (the delay from any): `sideways_deg` (positive: too far right), `updown_deg` (too low), `spread_sideways_percent` and `spread_updown_percent` (too far out), `behind_ms`. With them `one_comparison_deg`, how uncertain one comparison is, and `values`, how many went in. Null when they are too few |
+| `fit` | What is wrong with the boxes, each as `value`, `error` and `known`, whether it can be relied on: the error is at most 0.6 degrees, 3.5 % or 60 ms, it is the only answer, most of what had a box stood still, and it comes from at least three different things (the delay from any, and it is shorter than 600 ms): `sideways_deg` (positive: too far right), `updown_deg` (too low), `spread_sideways_percent` and `spread_updown_percent` (too far out), `behind_ms`. With them `one_comparison_deg`, how uncertain one comparison is, and `values`, how many went in. Null when they are too few |
 | `places` | Three rows of three parts of the panel, each with `values`, `sideways_deg` and `updown_deg`: where in the view the boxes are off, without what comes from the head's turning |
 | `size` | How large the boxes are against their things, `wide` and `high`: 1.05 is 5 % too large |
 | `line_colour_rgb`, `line_colour_drawn_rgb` | Our line's colour as the stream shows it, and as we drew it |
@@ -268,9 +271,8 @@ They are not headset results.
   (up to 2.6 degrees, up to 8 % too far out or in) and up to 410 ms late. The
   check reads the distance straight ahead to 0.1 degrees in the middle one of
   the nine rooms and to 0.5 in the worst; what grows toward the edges to 1 %
-  and 3 %; how late the boxes are to 12 ms and 18 ms, in the eight rooms where
-  the true delay could be told. In two rooms it called two of the numbers not
-  known; one of these was 5 % off.
+  and 5 %; how late the boxes are to 10 ms and 18 ms, in the eight rooms where
+  the true delay could be told.
 - **How far the room moves** from picture to picture is read to 0.2 %, also in
   quick turns and with our names in the picture. (Read from the pictures as
   wholes, as the first version did, the names spoiled it.)
@@ -278,9 +280,9 @@ They are not headset results.
   side, each in its own processes, with stand-ins for the camera and for
   SteamVR's stream, in three rooms. The app's alignment was wrong by 3.8
   degrees too low, 5 % too far out sideways and 10 % up and down. The check
-  read 3.4 to 3.7 degrees, 3 to 6 % and 8 to 12 %, from 110 to 114 pictures in
-  20 seconds each; in the room with only three things it called the first and
-  the last of these not known. The app kept its pace.
+  read 3.3 to 3.7 degrees, 3 to 8 % and 8 to 10 %, from 104 to 114 pictures in
+  20 seconds each; in one of the rooms it called the first and the last of
+  these not known. The app kept its pace.
 
 ```bash
 .venv-replay/bin/python -m unittest tests.test_box_check tests.test_box_check_command -v

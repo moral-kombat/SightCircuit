@@ -325,6 +325,12 @@ class SumsTests(unittest.TestCase):
         self.assertIsNone(fit(comparisons(14)))
         self.assertIsNone(fit([pair._replace(speed=None) for pair in comparisons(100)]))
 
+    def test_what_moves_by_itself_has_no_say(self):
+        pairs = comparisons(150, noise=3.0, **self.WRONG)
+        larger = [pair._replace(box=(*pair.box[:2], pair.box[2] + 40, pair.box[3] + 30)) for pair in comparisons(150)]
+        both, numbers = pairs + larger, [0] * len(pairs) + [box_check.ITSELF] * len(larger)
+        self.assertEqual(fitted(both, steady(both), 0.0, numbers), fitted(pairs, steady(pairs), 0.0, [0] * len(pairs)))
+
     def test_what_is_cut_off_is_not_asked(self):
         pair = comparisons(1)[0]
         whole = {axis for axis, _off, _place in box_check.offsets(pair)}
@@ -582,6 +588,26 @@ def looked(things, head, alignment, late, pictures=45):
         return check.report(alignment)
 
 
+def counted(things, head, late, looks=150):
+    """The report of a check that was given numbers for pictures, five looks a second: ``things(at_s)`` on the wall as a
+    recognizer finds them that shakes a little and misses one in ten, and the app's boxes of them, ``late`` seconds
+    behind. What reaches beyond the picture, or the panel, is cut off there."""
+    def shown(then, across, down):
+        for thing in things(then):
+            whole = in_view(thing, *head(then))
+            x0, y0, x1, y1 = (min(max(side, -most), most) for side, most in zip(whole, (across, down) * 2))
+            if (x1 - x0) * (y1 - y0) > 0.4 * (whole[2] - whole[0]) * (whole[3] - whole[1]) and rng.random() > 0.1:
+                yield tuple(np.add((x0, y0, x1, y1), (WIDE / 2, HIGH / 2) * 2) + rng.normal(0, 2, 4))
+    check, rng, before = BoxCheck(ByColour()), np.random.default_rng(1), None
+    for at in np.arange(looks) / 5:
+        seen, boxes = list(shown(at, 0.55 * PANEL, HIGH / 2)), list(shown(at - late, PANEL / 2, PANEL / 2))
+        check.seen.append((at, tuple(box_check.SeenBox(*box, (1.0,) * 4) for box in boxes),
+                           [("chair", 0.9, thing) for thing in seen], 0.0))
+        check.travel.add(at, before and tuple((was - now) * DEGREE for was, now in zip(before, head(at))))
+        before = head(at)
+    return check.report(Alignment())
+
+
 def shifted(right=0.0, down=0.0):
     return Alignment(1, 1, right * DEGREE / PANEL, down * DEGREE / PANEL, 0)
 
@@ -636,6 +662,31 @@ class HardCaseTests(unittest.TestCase):
         self.assertGreater(report["compared_with_what_moves"], 0.8 * report["compared"])
         self.assertIsNone(report["fit"])
         self.assertIn("moved by itself", " ".join(report["summary"]))
+
+    def test_somebody_who_walks_past_the_wearer(self):
+        # Followed with the head at a walking pace, a person goes further from look to look than one thing is taken to.
+        def walk(at_s, speed):  # To and fro on the wall, degrees a second.
+            return 50 / math.pi * math.asin(math.sin(math.pi * at_s * speed / 50))
+        for speed in (12, 17, 27):
+            with self.subTest(speed=speed):
+                report = counted(lambda at: ((walk(at, speed), 2, 9, 26),), lambda at: (walk(at - 0.15, speed), 0.0), 0.3)
+                self.assertGreater(report["compared_with_what_moves"], report["compared"] / 2)
+                self.assertFalse(any(number["known"] for number in (report["fit"] or {}).values()
+                                     if isinstance(number, dict)))
+                self.assertIn("moved by itself", report["summary"][-1])
+
+    def test_a_head_that_turns_far_makes_nothing_move_by_itself(self):
+        # Further out in the picture everything goes by faster, and alike things come to stand where others stood.
+        for things in (THINGS, tuple((-15 + 6 * k, 3, 5, 7) for k in range(6))):
+            report = counted(lambda _at: things, lambda at: (30 * math.sin(0.8 * at), 8 * math.sin(0.5 * at + 1)), 0.25)
+            self.assertLess(report["compared_with_what_moves"], 0.15 * report["compared"])
+            self.assertAlmostEqual(report["fit"]["behind_ms"]["value"], 250, delta=25)
+            self.assertNotIn("moved by itself", " ".join(report["summary"]))
+
+    def test_boxes_later_than_it_can_measure(self):
+        report = counted(lambda _at: THINGS, WholeCheckTests.head, 0.8)
+        self.assertFalse(report["fit"]["behind_ms"]["known"])
+        self.assertIn("When the head turns they are drawn 600 ms late or more.", report["summary"])
 
     def test_a_delay_that_is_hard_to_believe_is_not_known(self):
         fit = dict.fromkeys(("sideways", "updown", "spread_x", "spread_y"), 0.0)

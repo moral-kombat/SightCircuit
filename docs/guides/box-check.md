@@ -100,8 +100,9 @@ table are made up:
 | Not enough was seen near the upper and lower edge to say how the boxes sit there. | The same for one number alone. It says so rather than guess, and then names no alignment to try |
 | Alike things stand side by side: it cannot be told which box belongs to which. | Each box could belong to the thing beside it. Look at other things, or put something else between them |
 | Too few different things had a box to say where the boxes sit. | It needs three or more. Look at more of them |
-| Most of what had a box moved by itself. | A person walking about, for example. Look at things that stay where they are |
+| Most of what had a box moved by itself. | A person walking about, for example. It says nothing more then. Look at things that stay where they are |
 | The head turned too little to say how late they are. | Turn the head slowly from side to side during the check |
+| When the head turns they are drawn 600 ms late or more. | Later than it can measure. The other numbers still count |
 | Most of the pictures were the same as the one before: the stream may stand still. | SteamVR did not give new pictures. The other numbers are from the few it gave; run the check again, and if it says so again, send the report to the coordinator |
 
 In the JSON each number under `boxes.fit` has its `error` beside it, and

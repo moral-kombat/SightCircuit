@@ -194,7 +194,7 @@ class CommandTests(unittest.TestCase):
 
     def test_the_run_it_launches_is_bounded_and_has_no_output(self):
         (_report, discovery, chosen, seconds), options = self.launched()
-        self.assertEqual((discovery, chosen, seconds, options["timeout"]), (DISCOVERY, None, 30, 45))
+        self.assertEqual((discovery, chosen, seconds, options["timeout"]), (DISCOVERY, None, 30, 60))
         self.assertEqual((options["worker"], options["report_factory"], options["success_status"]),
                          (command._worker, command.new_report, "checked"))
         # The judge is the better recognizer unless another is named, not the app's default.
@@ -205,7 +205,7 @@ class CommandTests(unittest.TestCase):
 
         (_report, _discovery, chosen, seconds), options = self.launched(
             "--device", "/dev/fixture", "--seconds", "60", "--detector", "mobilenet-ssd", "--alignment", ALIGNMENT)
-        self.assertEqual((chosen, seconds, options["timeout"]), ("/dev/fixture", 60, 75))
+        self.assertEqual((chosen, seconds, options["timeout"]), ("/dev/fixture", 60, 90))
         job = json.loads(json.dumps(options["job"](CANDIDATE)))  # As the worker gets it.
         self.assertEqual((job["detector"], Alignment(**job["alignment"])),
                          ("mobilenet-ssd", parse_alignment(ALIGNMENT)))

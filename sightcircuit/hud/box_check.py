@@ -71,7 +71,8 @@ BEGINS = 5  # From so many places it is taken to its end.
 LATE_SAYS, MOST_LATE = (0.15, 0.3), 0.6
 NEAR = 1.2 * DEGREE  # A box this near to where it should be is explained.
 AS_WELL = 0.6  # Another answer that explains this part of the boxes the best one does could be the right one as well.
-ITSELF, WANDERS = -1, 4.5 * DEGREE  # The number of what moves by itself: by more than this through the room.
+ITSELF, WANDERS = -1, 4.5 * DEGREE  # The number of what moves by itself: by more than this through the room,
+WENT = 2 * DEGREE  # or not in the picture while the room went by this far.
 LOOKED_AT = 12  # A thing with fewer values than that is not counted as one.
 MOST_THINGS, FITTED = 40, 300  # Of things told apart, and of pictures asked in the end, no more.
 LEAST_VALUES, LEAST_THINGS = 30, 3  # Fewer say nothing: of values in all, and of different things for where boxes sit.
@@ -405,6 +406,50 @@ def larger(pairs):
     return tuple(float(np.median(values)) if values else None for values in ratios)
 
 
+def bearing(box):
+    """The direction of a box's middle, right and down, in pixels as near the picture's middle. When the head turns, all
+    that stands still goes by equally fast in this; in the picture, what is further out goes faster (``faster``)."""
+    x, y = middle(box)
+    x, y = x - WIDE / 2, y - HIGH / 2
+    return FOCAL * math.atan2(x, FOCAL), FOCAL * math.atan2(y, math.hypot(x, FOCAL))
+
+
+def unlike(size, other):
+    """How different two sizes, wide and high, are."""
+    return max(abs(math.log(one / two)) for one, two in zip(size, other))
+
+
+def size_of(box):
+    return box[2] - box[0], box[3] - box[1]
+
+
+def carried(pairs, where):
+    """The places in ``pairs`` of those whose thing goes with the head, as a person does whom the wearer looks after:
+    in the last moments the room went by in the picture and it did not."""
+    looks, found = {}, set()
+    for index, pair in enumerate(pairs):
+        looks.setdefault(pair.at_s, []).append((index, bearing(pair.thing), size_of(pair.thing)))
+    times = sorted(looks)
+    for number, at_s in enumerate(times):
+        stretch, right, down = where(at_s)
+        earlier = []  # What was seen then: its size, its place, where that has gone with the room, and how far.
+        for before in reversed(range(number)):
+            then, was_right, was_down = where(times[before])
+            if then != stretch or at_s - times[before] >= APART_S:
+                break
+            went = right - was_right, down - was_down
+            if (far := math.hypot(*went)) >= WENT:
+                earlier += [(size, (x, y), (x + went[0], y + went[1]), far)
+                            for _index, (x, y), size in looks[times[before]]]
+        for index, here, size in looks[at_s]:
+            like = [(math.dist(here, place), math.dist(here, gone), far) for other, place, gone, far in earlier
+                    if unlike(size, other) < 0.4]
+            stayed = [from_place for from_place, _from_gone, far in like if from_place < far / 2]
+            if stayed and min(stayed) + DEGREE < min(from_gone for _from_place, from_gone, _far in like):
+                found.add(index)
+    return found
+
+
 def numbered(pairs, where):
     """Which thing each comparison is about: a number for each, given out as they come, or ``ITSELF`` for one that moves
     by itself, such as a person the wearer looks after: such a one says nothing of the boxes' delay. ``where(at_s)`` is
@@ -412,19 +457,21 @@ def numbered(pairs, where):
     by its place in the room, after a break by its size, so that nothing counts as two things too easily. A room has at
     most ``MOST_THINGS``; whatever is none of them then counts as one more."""
     things, numbers = [], []  # Of each thing: its size, in which stretch it was last where, and where it has been.
-    for pair in pairs:
+    with_the_head = carried(pairs, where)
+    for index, pair in enumerate(pairs):
         stretch, right, down = where(pair.at_s)
-        x, y = middle(pair.thing)
-        x, y, wide, high = x - right, y - down, pair.thing[2] - pair.thing[0], pair.thing[3] - pair.thing[1]
-
-        def unlike(thing):
-            return max(abs(math.log(wide / thing["size"][0])), abs(math.log(high / thing["size"][1])))
-        within = 25 + min(wide, high) / 4
-        near = min(((apart, number) for number, thing in enumerate(things) if thing["stretch"] == stretch
-                    and (apart := math.dist((x, y), thing["place"])) <= within and unlike(thing) < 0.7), default=None)
+        (x, y), size = bearing(pair.thing), size_of(pair.thing)
+        x, y = x - right, y - down
+        within = 25 + min(size) / 4
+        near = min(((apart, number) for number, thing in enumerate(things) if thing["stretch"] == stretch and
+                    (apart := math.dist((x, y), thing["place"])) <= within and unlike(size, thing["size"]) < 0.7),
+                   default=None)
+        if near is None and index in with_the_head:
+            numbers.append(ITSELF)
+            continue
         if near is None:
-            before = [(unlike(thing), number) for number, thing in enumerate(things)
-                      if thing["stretch"] != stretch and unlike(thing) < 0.3]
+            before = [(unlike(size, thing["size"]), number) for number, thing in enumerate(things)
+                      if thing["stretch"] != stretch and unlike(size, thing["size"]) < 0.3]
             near = min(before, default=(0, len(things)))
             if near[1] == MOST_THINGS:
                 numbers.append(MOST_THINGS)
@@ -432,20 +479,21 @@ def numbered(pairs, where):
             if near[1] == len(things):
                 things.append({"been": {}})
         thing = things[near[1]]
-        thing.update(stretch=stretch, place=(x, y), size=(wide, high))
-        thing["been"].setdefault(stretch, []).append((x, y))
+        thing.update(stretch=stretch, place=(x, y), size=size)
+        for axis, _off, _place in offsets(pair):  # What is cut off at an edge seems to move.
+            thing["been"].setdefault((stretch, axis), []).append((x, y)[axis])
         numbers.append(near[1])
     moving = {number for number, thing in enumerate(things) if any(map(wanders, thing["been"].values()))}
-    return [ITSELF if number in moving else number for number in numbers]
+    return [ITSELF if number in moving or index in with_the_head else number for index, number in enumerate(numbers)]
 
 
 def wanders(places):
-    """Whether something changes its place in the room, by more than a recognizer's boxes shake: of every five looks the
-    middle ones count."""
+    """Whether something changes its place in the room (on one axis), by more than a recognizer's boxes shake: of every
+    five looks the middle one counts."""
     import numpy as np
 
-    fives = [np.median(places[start:start + 5], axis=0) for start in range(0, len(places) - 4, 5)]
-    return len(fives) > 1 and float(np.ptp(fives, axis=0).max()) > WANDERS
+    fives = [float(np.median(places[start:start + 5])) for start in range(0, len(places) - 4, 5)]
+    return len(fives) > 1 and max(fives) - min(fives) > WANDERS
 
 
 def fitted(pairs, moved, late=0.0, things=None):
@@ -464,16 +512,16 @@ def fitted(pairs, moved, late=0.0, things=None):
     """
     import numpy as np
 
-    rows = [(pair.at_s, axis, place, by, thing) for pair, thing in zip(pairs, things or [0] * len(pairs))
-            if thing != ITSELF for axis, by, place in offsets(pair)]
+    used = [(pair, thing) for pair, thing in zip(pairs, things or [0] * len(pairs)) if thing != ITSELF]
+    rows = [(pair.at_s, axis, place, by, thing) for pair, thing in used for axis, by, place in offsets(pair)]
     if len(rows) < LEAST_VALUES:
         return None
     at, axis, place, by, thing = map(np.array, zip(*rows))
     times, which = np.unique(at, return_inverse=True)
     together = max(1.0, TOGETHER_S * len(times) / max(TOGETHER_S, times[-1] - times[0]))
     # What else is known: the spread as the boxes' sizes tell it, and that a delay is some tenths of a second.
-    said = [(1 + 2 * way, (size - 1) / SIZE_SAYS, 1 / (100 * SIZE_SAYS)) for way, size in enumerate(larger(pairs))
-            if size is not None]
+    said = [(1 + 2 * way, (size - 1) / SIZE_SAYS, 1 / (100 * SIZE_SAYS))
+            for way, size in enumerate(larger([pair for pair, _thing in used])) if size is not None]
     known_rows, known_values = np.zeros((len(said) + 1, 5)), np.zeros(len(said) + 1)
     for number, (column, value, weight) in enumerate(said):
         known_rows[number, column], known_values[number] = weight, value
@@ -792,8 +840,11 @@ class BoxCheck:
 
         pairs, fit, only = self.judged()
         numbers = numbered(pairs, self.travel.where)
+        fixed = [pair for pair, number in zip(pairs, numbers) if number != ITSELF]
+        # Where most of what has a box moves by itself, the rest may be the same thing while it stands for a moment.
+        sure = only and 2 * len(fixed) >= len(pairs)
         boxes = [box for _at, found, _things, _tilt in self.seen for box in found]
-        moving = [(pair, math.hypot(*pair.speed)) for pair in pairs if pair.speed is not None]
+        moving = [(pair, math.hypot(*pair.speed)) for pair in fixed if pair.speed is not None]
         # Things a wearer would expect a box on: well recognized, and not at the panel's edge.
         clear = boxed = 0
         for at_s, found, things, _tilt in self.seen:
@@ -806,13 +857,13 @@ class BoxCheck:
             "pictures": len(self.seen), "pictures_unchanged": self.unchanged,
             "pictures_with_boxes": sum(bool(found) for _at, found, *_rest in self.seen),
             "boxes": len(boxes), "clear_things": clear, "clear_things_with_a_box": boxed, "compared": len(pairs),
-            "compared_with_what_moves": numbers.count(ITSELF),
+            "compared_with_what_moves": len(pairs) - len(fixed),
             "things": 0 if fit is None else fit["things"], "only_answer": only,
             "still": placed([pair for pair, speed in moving if speed < STILL]),
             "turning": placed([pair for pair, speed in moving if speed >= TURNING], fit),
-            "places": places(pairs, fit, self.travel.moved), "fit": None if fit is None else in_degrees(fit, only),
+            "places": places(fixed, fit, self.travel.moved), "fit": None if fit is None else in_degrees(fit, sure),
             "size": {name: None if size is None else round(size, 3)
-                     for name, size in zip(("wide", "high"), larger(pairs))},
+                     for name, size in zip(("wide", "high"), larger(fixed))},
             "line_colour_rgb": None if not self.colours else [
                 round(float(part)) for part in np.median(self.colours, axis=0)[::-1]],
             "line_colour_drawn_rgb": list(LINE.line),
@@ -892,16 +943,17 @@ def listed(pairs, things):
             for pair, thing in list(zip(pairs, things))[::step]]
 
 
-def in_degrees(fit, only):
+def in_degrees(fit, sure):
     """``fitted``'s numbers as reported: degrees near the middle, percent and milliseconds, each with its error and
-    whether it is known: that error is small, no other answer is as good (``only``), enough different things were seen
-    to say where boxes sit, and the delay is not one that is hard to believe."""
+    whether it is known: that error is small, no other answer is as good and most of what had a box stood still
+    (``sure``), enough different things were seen to say where boxes sit, and the delay is not one that is hard to
+    believe."""
     units = {"sideways": ("sideways_deg", 1 / DEGREE, 2), "updown": ("updown_deg", 1 / DEGREE, 2),
              "spread_x": ("spread_sideways_percent", 100, 1), "spread_y": ("spread_updown_percent", 100, 1),
              "behind_s": ("behind_ms", 1000, 0)}
     numbers = {name: {"value": round(fit[key] * unit, digits),
                       "error": round(fit["errors"][key] * unit, max(digits, 1)),
-                      "known": bool(only and fit["errors"][key] * unit <= KNOWN[name] and (
+                      "known": bool(sure and fit["errors"][key] * unit <= KNOWN[name] and (
                           fit[key] < MOST_LATE if key == "behind_s" else fit["things"] >= LEAST_THINGS))}
                for key, (name, unit, digits) in units.items()}
     return {**numbers, "one_comparison_deg": round(fit["noise"] / DEGREE, 2), "values": fit["values"]}
@@ -936,7 +988,7 @@ def summary(report):
     if report["pictures_unchanged"] >= report["pictures"]:
         said.append("Most of the pictures were the same as the one before: the stream may stand still.")
     if report["compared_with_what_moves"] > report["compared"] / 2:
-        said.append("Most of what had a box moved by itself. Look at things that stay where they are.")
+        return [*said, "Most of what had a box moved by itself. Look at things that stay where they are."]
     if fit is None:
         return [*said, "Too few comparisons to say what is wrong."]
     if not report["only_answer"]:
@@ -956,7 +1008,10 @@ def summary(report):
         far = "in place" if abs(value) < 1 else f"{abs(value):.0f} % too far {'out' if value > 0 else 'in'}"
         said.append(f"Toward the {way} edge they are {far}." if fit[name]["known"] else
                     f"Not enough was seen near the {way} edge to say how the boxes sit there.")
-    said.append(f"When the head turns they are drawn about {max(0, fit['behind_ms']['value']):.0f} ms late."
-                if fit["behind_ms"]["known"] else "The head turned too little to say how late they are.")
+    late = fit["behind_ms"]
+    said.append(f"When the head turns they are drawn about {max(0, late['value']):.0f} ms late." if late["known"] else
+                f"When the head turns they are drawn {1000 * MOST_LATE:.0f} ms late or more."
+                if late["value"] >= 1000 * MOST_LATE and late["error"] <= KNOWN["behind_ms"] else
+                "The head turned too little to say how late they are.")
     return [*said, "The picture is one eye's: sideways that eye sees a box up to 2.4 degrees beside a far thing, the "
                    "other eye as much on the other side."]
