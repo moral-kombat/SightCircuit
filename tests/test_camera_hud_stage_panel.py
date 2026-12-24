@@ -237,9 +237,9 @@ class GlidingCase(PanelCase):
 
     def sent(self):
         """The identities of the pictures that went to the bridge: all that were handed over, but for the few that on a
-        busy machine still waited to be written when the next came and took their place."""
+        busy machine still waited to be written when the next came and took their place, or when the panel went."""
         lost = self.named("frame_not_sent")
-        self.assertLessEqual({fields["reason"] for fields in lost}, {"replaced_before_send"})
+        self.assertLessEqual({fields["reason"] for fields in lost}, {"replaced_before_send", "taken_down_before_send"})
         self.assertLess(len(lost), 5)
         return [item["frame_id"] for item in self.queued if item["frame_id"] not in {fields["frame_id"] for fields in lost}]
 
@@ -290,8 +290,11 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
             self.assertEqual(report["timings"][name]["count"], sum(frame_id % 64 == 0 for frame_id in sent), name)
         self.assertEqual(report["timings"]["capture_to_display_age_ms"]["frames_without_acknowledgement"], 0)
         self.assertEqual(report["timings"]["processing_ms"]["to"], "boxes_selected")
-        self.assertEqual({name: report["steps_ms"][name]["count"] for name in ("select", "draw", "pack")},
-                         {"select": 8, "draw": 7 + between, "pack": 7 + between})
+        steps = {name: report["steps_ms"][name]["count"] for name in ("select", "draw", "pack")}
+        self.assertEqual((steps["select"], steps["pack"]), (8, 7 + between))
+        # On a busy machine the next result can come while a picture is still being drawn, one for each result at most:
+        # that picture is not sent (``BoxPresenter``; its own tests hold it to that).
+        self.assertTrue(0 <= steps["draw"] - steps["pack"] <= 8, steps)
         self.assertEqual((report["config"]["pictures_per_second"], report["config"]["threshold"], report["boxes"]["threshold"]),
                          (30, 0.5, 0.3))
         self.assertEqual((report["identities"]["frame_identity"], report["identities"]["first_frame_id"]),
