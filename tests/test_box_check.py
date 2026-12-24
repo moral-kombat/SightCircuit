@@ -273,8 +273,9 @@ def comparisons(count, sideways=0.0, updown=0.0, spread_x=0.0, spread_y=0.0, beh
         speed = (rng.uniform(-300, 300), rng.uniform(-100, 100)) if index % 2 else (0.0, 0.0)
         wide, high = rng.uniform(40, 90, 2)
         thing = WIDE / 2 + x - wide / 2, HIGH / 2 + y - high / 2, WIDE / 2 + x + wide / 2, HIGH / 2 + y + high / 2
-        bx = WIDE / 2 + x + sideways + spread_x * x - behind_s * speed[0] + rng.normal(0, noise)
-        by = HIGH / 2 + y + updown + spread_y * y - behind_s * speed[1] + rng.normal(0, noise)
+        behind = [behind_s * way * box_check.faster(at) for way, at in zip(speed, (x, y))]
+        bx = WIDE / 2 + x + sideways + spread_x * x - behind[0] + rng.normal(0, noise)
+        by = HIGH / 2 + y + updown + spread_y * y - behind[1] + rng.normal(0, noise)
         wide, high = wide * (1 + spread_x), high * (1 + spread_y)
         box = bx - wide / 2, by - high / 2, bx + wide / 2, by + high / 2
         found.append(Compared(index / 5, box, thing, "chair", 0.9, speed))
@@ -597,6 +598,66 @@ class HardCaseTests(unittest.TestCase):
         self.assertIsNone(report["alignment"]["to_try"])
         self.assertIn("cannot be told which box belongs to which", report["summary"][-1])
 
+    def test_four_alike_things_of_which_box_and_judge_miss_one_each(self):
+        # The recognizer here never finds the first of the row, and the app has no box on the last: moved on by one,
+        # every box has its thing. (Numbers only.)
+        for off in (1.0, 2.0, 3.0):
+            check, rng, before = BoxCheck(ByColour()), np.random.default_rng(1), None
+            for look in range(120):
+                head = 5 * math.sin(look / 5), 2.5 * math.sin(look / 7)
+                spots = [(WIDE / 2 + (6 * k - 9 - head[0]) * DEGREE, HIGH / 2 - head[1] * DEGREE) for k in range(4)]
+                boxes, things = [], []
+                for k, (x, y) in enumerate(spots):
+                    if k < 3:
+                        a, b = rng.normal(0, 2, 2) + (x + off * DEGREE, y)
+                        boxes.append(box_check.SeenBox(a - 23, b - 38, a + 23, b + 38, (1.0,) * 4))
+                    if k > 0:
+                        a, b = rng.normal(0, 2, 2) + (x, y)
+                        things.append(("chair", 0.9, (a - 23, b - 38, a + 23, b + 38)))
+                check.seen.append((look / 5, tuple(boxes), things, 0.0))
+                check.travel.add(look / 5, before and tuple((was - now) * DEGREE for was, now in zip(before, head)))
+                before = head
+            report = check.report(Alignment())
+            self.assertFalse(report["only_answer"], off)
+            self.assertIsNone(report["alignment"]["to_try"])
+
+    def test_somebody_the_wearer_looks_after(self):
+        # One person, kept in the middle of the view by a turning head: the box seems never late, and says nothing.
+        room, check = wall(), BoxCheck(ByColour())
+        for at in range(50):
+            yaw = 8 * math.sin(at / 5)
+            view = seen_from(room, yaw, 0)
+            view[(3 * (view[..., 2].astype(int) - view[..., 1])) > 40] = 150  # Nothing else that has a box.
+            x0, y0, x1, y1 = (round(side) for side in in_picture((210, 160, 290, 340)))
+            view[y0:y1, x0:x1] = (40, 45, 190)
+            boxes = [PanelBox("person", 0.9, (210, 160, 290, 340))] if at % 10 else []
+            check.look(with_panel(view, boxes), at / 5)
+        report = check.report(Alignment())
+        self.assertGreater(report["compared_with_what_moves"], 0.8 * report["compared"])
+        self.assertIsNone(report["fit"])
+        self.assertIn("moved by itself", " ".join(report["summary"]))
+
+    def test_a_delay_that_is_hard_to_believe_is_not_known(self):
+        fit = dict.fromkeys(("sideways", "updown", "spread_x", "spread_y"), 0.0)
+        for late, known in ((0.3, True), (box_check.MOST_LATE, False)):
+            numbers = box_check.in_degrees({**fit, "behind_s": late, "errors": dict.fromkeys((*fit, "behind_s"), 0.0),
+                                            "noise": 1.0, "values": 99, "things": 4}, True)
+            self.assertEqual(numbers["behind_ms"]["known"], known)
+
+    def test_when_another_answer_is_as_good(self):
+        def answer(right=0.0, down=0.0, late=0.2):
+            return {"sideways": right * DEGREE, "updown": down * DEGREE, "behind_s": late}
+        check = BoxCheck(ByColour())
+        for other, as_many, only in (
+                (answer(6), 80, False), (answer(6), 55, True), (answer(0, -6), 65, False), (None, 0, True),
+                (answer(late=0.5), 90, False), (answer(late=0.25), 99, True), (answer(1), 99, True)):
+            with self.subTest(other=other, as_many=as_many):
+                answers = iter([([], other, as_many), ([], answer(), 100)])
+                with patch.object(check, "answer", lambda _wrong: next(answers, ([], None, 0))), \
+                        patch.object(check, "pairs", lambda *_wrong: ([], 0.0)):
+                    _pairs, fit, sure = check.judged()
+                self.assertEqual((fit, sure), (answer(), only))
+
     def test_two_alike_things_among_others(self):
         things = (-6, 2, 5, 7), (0, 2, 5, 7), (12, -6, 9, 6), (-15, -7, 7, 5)
         report = looked(things, WholeCheckTests.head, shifted(right=5.0), 0.2)
@@ -638,14 +699,17 @@ class HardCaseTests(unittest.TestCase):
         travel, pairs = Travel(), []
         for index, move in enumerate((None, (10.0, 0.0), (10.0, 0.0), None, (5.0, 0.0))):
             travel.add(index / 5, move)
-            for x, wide, label in ((300, 50, "chair"), (420, 50, "chair"), (600, 120, "tv")):
+            for x, wide in ((300, 50), (420, 50), (600, 120)):
                 left = x + (20 if index > 2 else 10 * index)
-                pairs.append(Compared(index / 5, (0, 0, 1, 1), (left, 200, left + wide, 280), label, 0.9, None))
+                pairs.append(Compared(index / 5, (0, 0, 1, 1), (left, 200, left + wide, 280), "", 0.9, None))
         numbers = box_check.numbered(pairs, travel.where)
         self.assertEqual(numbers[:9], [0, 1, 2] * 3)
         # After the break the one large thing is known again, and nothing becomes many things.
         self.assertEqual({numbers[index] for index in (11, 14)}, {2})
         self.assertLessEqual(set(numbers), {0, 1, 2, 3})
+        # Boxes all over the place are not more things than a room has: the sums end soon, whatever was seen.
+        numbers = box_check.numbered(comparisons(900), lambda _at: (0, 0.0, 0.0))
+        self.assertLessEqual(max(numbers), box_check.MOST_THINGS)
 
     def test_the_alignment_named(self):
         fit = {"sideways": 13.0, "updown": -6.5, "spread_x": 0.1, "spread_y": -0.05}

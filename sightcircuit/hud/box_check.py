@@ -66,10 +66,14 @@ LIKE = 0.6  # How different in size a box and its thing may be: the logarithms o
 # Where the search for what is wrong begins: how far off the boxes could be, right and down, and how late; and how many
 # pictures are asked for it.
 SHIFTS, DELAYS_S, ASKED = tuple(way * DEGREE for way in (-6, -3, 0, 3, 6)), (0.0, 0.1, 0.2, 0.3, 0.4, 0.5), 80
+BEGINS = 5  # From so many places it is taken to its end.
 # What is known of the delay before looking: about this, give or take; and the longest that is believed.
 LATE_SAYS, MOST_LATE = (0.15, 0.3), 0.6
 NEAR = 1.2 * DEGREE  # A box this near to where it should be is explained.
-AS_WELL = 0.7  # Another answer that explains this part of the boxes the best one does could be the right one as well.
+AS_WELL = 0.6  # Another answer that explains this part of the boxes the best one does could be the right one as well.
+ITSELF, WANDERS = -1, 4.5 * DEGREE  # The number of what moves by itself: by more than this through the room.
+LOOKED_AT = 12  # A thing with fewer values than that is not counted as one.
+MOST_THINGS, FITTED = 40, 300  # Of things told apart, and of pictures asked in the end, no more.
 LEAST_VALUES, LEAST_THINGS = 30, 3  # Fewer say nothing: of values in all, and of different things for where boxes sit.
 TOGETHER_S = 2.0  # Looks this close in time say one thing about a thing, not many.
 LISTED = 1200  # The most comparisons a report lists.
@@ -338,13 +342,18 @@ def in_view(box):
     return max(box[0], 0), max(box[1], 0), min(box[2], WIDE), min(box[3], HIGH)
 
 
+def faster(place):
+    """How much faster than the picture's middle something ``place`` pixels from it goes by when the head turns."""
+    return 1 + (place / FOCAL) ** 2
+
+
 def expected(box, wrong, moved):
     """How far off ``box`` should be, right and down, if ``wrong`` (``fitted``) is what is wrong with the boxes and the
     room has ``moved`` so far since what the box shows; ``moved`` is None when that is not known."""
     x, y = middle(in_view(box))
-    right, down = moved or (0.0, 0.0)
-    return (wrong["sideways"] + wrong["spread_x"] * (x - WIDE / 2) - right,
-            wrong["updown"] + wrong["spread_y"] * (y - HIGH / 2) - down)
+    x, y, (right, down) = x - WIDE / 2, y - HIGH / 2, moved or (0.0, 0.0)
+    return (wrong["sideways"] + wrong["spread_x"] * x - right * faster(x),
+            wrong["updown"] + wrong["spread_y"] * y - down * faster(y))
 
 
 def matched(boxes, things, off=None):
@@ -397,10 +406,12 @@ def larger(pairs):
 
 
 def numbered(pairs, where):
-    """Which thing each comparison is about: a number for each, given out as they come. ``where(at_s)`` is
+    """Which thing each comparison is about: a number for each, given out as they come, or ``ITSELF`` for one that moves
+    by itself, such as a person the wearer looks after: such a one says nothing of the boxes' delay. ``where(at_s)`` is
     ``(stretch, right, down)``, how far the room has moved until then (``Travel.where``). In one stretch a thing is told
-    by its place in the room; after a break by its name and size, so that nothing counts as two things too easily."""
-    things, numbers = [], []  # Of each thing: its name, its size, and in which stretch it was last where.
+    by its place in the room, after a break by its size, so that nothing counts as two things too easily. A room has at
+    most ``MOST_THINGS``; whatever is none of them then counts as one more."""
+    things, numbers = [], []  # Of each thing: its size, in which stretch it was last where, and where it has been.
     for pair in pairs:
         stretch, right, down = where(pair.at_s)
         x, y = middle(pair.thing)
@@ -408,18 +419,33 @@ def numbered(pairs, where):
 
         def unlike(thing):
             return max(abs(math.log(wide / thing["size"][0])), abs(math.log(high / thing["size"][1])))
-        here = [(math.dist((x, y), thing["place"]), number) for number, thing in enumerate(things)
-                if thing["stretch"] == stretch and unlike(thing) < 0.7]
-        near = min(here, default=None)
-        if near is None or near[0] > 25 + min(wide, high) / 4:
+        within = 25 + min(wide, high) / 4
+        near = min(((apart, number) for number, thing in enumerate(things) if thing["stretch"] == stretch
+                    and (apart := math.dist((x, y), thing["place"])) <= within and unlike(thing) < 0.7), default=None)
+        if near is None:
             before = [(unlike(thing), number) for number, thing in enumerate(things)
-                      if thing["stretch"] != stretch and thing["label"] == pair.label and unlike(thing) < 0.3]
+                      if thing["stretch"] != stretch and unlike(thing) < 0.3]
             near = min(before, default=(0, len(things)))
+            if near[1] == MOST_THINGS:
+                numbers.append(MOST_THINGS)
+                continue
             if near[1] == len(things):
-                things.append({"label": pair.label})
-        things[near[1]].update(stretch=stretch, place=(x, y), size=(wide, high))
+                things.append({"been": {}})
+        thing = things[near[1]]
+        thing.update(stretch=stretch, place=(x, y), size=(wide, high))
+        thing["been"].setdefault(stretch, []).append((x, y))
         numbers.append(near[1])
-    return numbers
+    moving = {number for number, thing in enumerate(things) if any(map(wanders, thing["been"].values()))}
+    return [ITSELF if number in moving else number for number in numbers]
+
+
+def wanders(places):
+    """Whether something changes its place in the room, by more than a recognizer's boxes shake: of every five looks the
+    middle ones count."""
+    import numpy as np
+
+    fives = [np.median(places[start:start + 5], axis=0) for start in range(0, len(places) - 4, 5)]
+    return len(fives) > 1 and float(np.ptp(fives, axis=0).max()) > WANDERS
 
 
 def fitted(pairs, moved, late=0.0, things=None):
@@ -427,10 +453,10 @@ def fitted(pairs, moved, late=0.0, things=None):
 
     A box's offset on an axis is taken as ``off + spread * place - moved``: a fixed distance, one that grows from the
     middle outward, and what the room moved while the box was behind it: ``moved(at_s, late)``, right and down in the
-    ``late`` seconds before a picture, or None (``Travel.moved``). Least squares, begun at the delay ``late``; what lies
-    far from the rest (a box compared with the wrong thing) loses its say. Where all things lie at one height, their
-    places do not tell a fixed distance from a growing one; a spread makes the boxes larger too, so their size is asked
-    as well.
+    ``late`` seconds before a picture, or None (``Travel.moved``), and a little more further out (``faster``). Least
+    squares, begun at the delay ``late``; what lies far from the rest (a box compared with the wrong thing) loses its
+    say. Where all things lie at one height, their places do not tell a fixed distance from a growing one; a spread
+    makes the boxes larger too, so their size is asked as well.
 
     The recognizer sees one thing in one place wrong by the same amount again and again. So in the errors given, looks
     within ``TOGETHER_S`` count as one, and what each of the ``things`` (``numbered``, one for each pair) does to the
@@ -439,7 +465,7 @@ def fitted(pairs, moved, late=0.0, things=None):
     import numpy as np
 
     rows = [(pair.at_s, axis, place, by, thing) for pair, thing in zip(pairs, things or [0] * len(pairs))
-            for axis, by, place in offsets(pair)]
+            if thing != ITSELF for axis, by, place in offsets(pair)]
     if len(rows) < LEAST_VALUES:
         return None
     at, axis, place, by, thing = map(np.array, zip(*rows))
@@ -459,7 +485,7 @@ def fitted(pairs, moved, late=0.0, things=None):
         there = np.array([None not in three for three in zip(*ago)])[which]
         if there.sum() < LEAST_VALUES:
             return None
-        ago, back, on = (np.array([way or (0.0, 0.0) for way in ways])[which, axis] for ways in ago)
+        ago, back, on = (np.array([way or (0.0, 0.0) for way in ways])[which, axis] * faster(place) for ways in ago)
         slope = (on - back) / (step + min(step, late))
         across, down = axis == 0, axis == 1
         rows = np.stack([across, across * place / 100, down, down * place / 100, -slope / 10], axis=1)
@@ -476,7 +502,7 @@ def fitted(pairs, moved, late=0.0, things=None):
         if turn >= 8 and abs(late - before) < 1e-3:
             break
     square = np.diag(np.linalg.pinv(every.T @ every))
-    seen = [number for number in np.unique(thing[there]) if (there & (thing == number)).sum() >= 5]
+    seen = [number for number in np.unique(thing[there]) if (there & (thing == number)).sum() >= LOOKED_AT]
     if len(seen) > 1:
         without = [np.linalg.lstsq(every[kept], value[kept], rcond=None)[0] for kept in (
             np.concatenate([thing != number, np.ones(len(known_rows), bool)]) for number in seen)]
@@ -710,14 +736,17 @@ class BoxCheck:
 
     def answer(self, wrong):
         """What is wrong with the boxes, begun at ``wrong``: ``(comparisons, fitted, how many boxes that explains)``."""
+        every = max(1, math.ceil(len(self.seen) / FITTED))
         for _ in range(3):
-            pairs, _well = self.pairs(wrong)
+            pairs, _well = self.pairs(wrong, every)
             fit = fitted(pairs, self.travel.moved, wrong["behind_s"], numbered(pairs, self.travel.where))
             if fit is None:
                 return pairs, None, 0
             wrong = fit
         explained = 0
-        for pair in pairs:
+        for pair, thing in zip(pairs, numbered(pairs, self.travel.where)):
+            if thing == ITSELF:
+                continue
             right, down = expected(pair.box, fit, self.travel.moved(pair.at_s, fit["behind_s"]))
             (x, y), (a, b) = middle(in_view(pair.box)), middle(pair.thing)
             explained += max(abs(x - a - right), abs(y - b - down)) < NEAR
@@ -738,11 +767,14 @@ class BoxCheck:
         def well(wrong):
             return self.pairs(wrong, every)[1]
         starts = sorted((begun(right, down) for right in SHIFTS for down in SHIFTS), key=well, reverse=True)
-        # The best one, and the best of those that begin elsewhere.
-        others = [start for start in starts[1:] if math.dist((start["sideways"], start["updown"]),
-                                                             (starts[0]["sideways"], starts[0]["updown"])) > 4 * DEGREE]
+        # The best ones, each of which begins elsewhere than those before it.
+        begins = []
+        for start in starts:
+            if len(begins) < BEGINS and all(math.dist((start["sideways"], start["updown"]), (
+                    other["sideways"], other["updown"])) > 4 * DEGREE for other in begins):
+                begins.append(start)
         answers = []
-        for start in (starts[0], *others[:2]):
+        for start in begins:
             late = max(DELAYS_S, key=lambda late: well(dict(start, behind_s=late)))
             answers.append(self.answer(dict(start, behind_s=late)))
         (pairs, fit, explained), *rest = sorted(answers, key=lambda answer: answer[2], reverse=True)
@@ -751,7 +783,7 @@ class BoxCheck:
                 abs(other["behind_s"] - fit["behind_s"]) > 0.15 or math.dist(
                     (other["sideways"], other["updown"]), (fit["sideways"], fit["updown"])) > 1.5 * DEGREE)
             for _pairs, other, as_many in rest)
-        return pairs, fit, only
+        return self.pairs(fit)[0] if fit else pairs, fit, only
 
     def report(self, alignment=None):
         """The numbers: what was seen, and how well the boxes sit. ``alignment`` is the run's own (``boxes.Alignment``);
@@ -759,6 +791,7 @@ class BoxCheck:
         import numpy as np
 
         pairs, fit, only = self.judged()
+        numbers = numbered(pairs, self.travel.where)
         boxes = [box for _at, found, _things, _tilt in self.seen for box in found]
         moving = [(pair, math.hypot(*pair.speed)) for pair in pairs if pair.speed is not None]
         # Things a wearer would expect a box on: well recognized, and not at the panel's edge.
@@ -773,6 +806,7 @@ class BoxCheck:
             "pictures": len(self.seen), "pictures_unchanged": self.unchanged,
             "pictures_with_boxes": sum(bool(found) for _at, found, *_rest in self.seen),
             "boxes": len(boxes), "clear_things": clear, "clear_things_with_a_box": boxed, "compared": len(pairs),
+            "compared_with_what_moves": numbers.count(ITSELF),
             "things": 0 if fit is None else fit["things"], "only_answer": only,
             "still": placed([pair for pair, speed in moving if speed < STILL]),
             "turning": placed([pair for pair, speed in moving if speed >= TURNING], fit),
@@ -784,7 +818,7 @@ class BoxCheck:
             "line_colour_drawn_rgb": list(LINE.line),
             "tilt_deg": quantiles([abs(tilt) for _at, found, _things, tilt in self.seen if found]),
             "pixels_per_degree": round(DEGREE, 3), "alignment": None,
-            "comparisons": listed(pairs, numbered(pairs, self.travel.where)),
+            "comparisons": listed(pairs, numbers),
             "room": [f"{number} {at - self.seen[0][0]:.2f} {right:.1f} {down:.1f}"
                      for number, path in enumerate(self.travel.paths) for at, right, down in path]}
         if fit is not None and alignment is not None:
@@ -838,8 +872,8 @@ def places(pairs, fit, moved):
             continue
         x, y = ((at - half) / (PANEL / 2) for at, half in zip(middle(pair.thing), (WIDE / 2, HIGH / 2)))
         part = parts[int(y > -1 / 3) + int(y > 1 / 3)][int(x > -1 / 3) + int(x > 1 / 3)]
-        for axis, off, _place in offsets(pair):
-            part[axis].append(off + since[axis])
+        for axis, off, place in offsets(pair):
+            part[axis].append(off + since[axis] * faster(place))
     return [[{"values": len(x), "sideways_deg": round(float(np.median(x)) / DEGREE, 2) if x else None,
               "updown_deg": round(float(np.median(y)) / DEGREE, 2) if y else None} for x, y in row] for row in parts]
 
@@ -901,6 +935,8 @@ def summary(report):
         said.append(looks("Head turning", turning, turning.get("behind_deg"), "behind"))
     if report["pictures_unchanged"] >= report["pictures"]:
         said.append("Most of the pictures were the same as the one before: the stream may stand still.")
+    if report["compared_with_what_moves"] > report["compared"] / 2:
+        said.append("Most of what had a box moved by itself. Look at things that stay where they are.")
     if fit is None:
         return [*said, "Too few comparisons to say what is wrong."]
     if not report["only_answer"]:

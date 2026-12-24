@@ -214,9 +214,11 @@ on the Frame in November ([E89](../evidence/e089.md),
    turns. So the search begins at several places, and when another answer
    explains nearly as many boxes, no number counts as known. Nor does one whose
    error is too large, a delay when the head hardly turned, or where boxes sit
-   when fewer than three different things had one. In the errors counts how much
-   each number changes when one of the things is left out, since the recognizer
-   sees the same thing wrong in the same way every time.
+   when fewer than three different things had one. Something that moves through
+   the room by itself, such as a person the wearer looks after, is left out. In
+   the errors counts how much each number changes when one of the things is left
+   out, since the recognizer sees the same thing wrong in the same way every
+   time.
 
 ### The report of a check
 
@@ -228,7 +230,8 @@ command, the read loop's own report (`capture`), the time one look took
 | Field under `boxes` | Meaning |
 | --- | --- |
 | `pictures`, `pictures_unchanged`, `pictures_with_boxes` | Pictures looked at; those that were the same as the one before and only counted; and those looked at with a box of ours in them |
-| `compared`, `things`, `only_answer` | How often a box was compared with its thing; how many different things that were; and whether no other answer explains nearly as many boxes |
+| `compared`, `compared_with_what_moves` | How often a box was compared with its thing; and how often of these with one that moves by itself and is left out of the sums |
+| `things`, `only_answer` | How many different things the sums are from; and whether no other answer explains nearly as many boxes |
 | `boxes` | Boxes seen, counted anew in every picture. One that lacks a side is not among them |
 | `clear_things`, `clear_things_with_a_box` | Things the recognizer is sure of, not at the panel's edge, counted anew in every picture; and those of them that had a box |
 | `still`, `turning` | How many were `compared`, and of these `on` (the thing's middle is in the box), `touching` and `off`; `apart_deg`, how far the two middles are apart (`p50`, `p90`). `turning` also has `behind_deg`: how far a box trails its thing, without what it is off anyway. Speeds between 4 and 12 degrees a second are in neither |
