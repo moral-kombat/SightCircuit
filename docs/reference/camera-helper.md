@@ -714,9 +714,10 @@ it never dumps a process that is not dumpable.
 - **The commands** call `sightcircuit.runtime.coredump.forbid_core_files()`
   first in their entry function, before any source is opened:
   - `camera_recognize`, `camera_guide`, `camera_hud`, `mirror_check`,
-    `mirror_recognize`, `hud_marker_observer`, `fallback_measure` and
-    `shm_capture_check`, which can hold live frames. Their workers re-enter
-    the same function, and a mirror worker interpreter calls it again.
+    `mirror_recognize`, `box_check`, `hud_marker_observer`,
+    `fallback_measure` and `shm_capture_check`, which can hold live frames.
+    Their workers re-enter the same function, and a mirror worker interpreter
+    calls it again.
   - every command or script that can decode an image or a recording:
     `replay_window`, `evaluate_detectors`, `annotate_boxes`,
     `replay_decode_check`, `evaluate_mask_fill` (its `--manifest` reads
@@ -736,8 +737,8 @@ The report states what holds as two booleans, `core_limit_zero` and
 - in `camera_hud`'s `command` block;
 - at the top of `camera_recognize`'s and `camera_guide`'s reports and their
   validation reports;
-- in the mirror capture and recognition reports, and in `hud_marker_observer`'s
-  and `fallback_measure`'s reports.
+- in the mirror capture, recognition and box-check reports, and in
+  `hud_marker_observer`'s and `fallback_measure`'s reports.
 
 A validation that finds either missing on Linux fails `core_files_not_prevented`,
 as a live run would refuse (`fallback_measure --validate` ends `rejected`

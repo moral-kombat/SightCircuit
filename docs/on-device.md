@@ -18,6 +18,7 @@ capabilities; the [current plan](live-capture.md) owns the next proposed work.
 | Probe the camera SDK's handshake and frame metadata, no pixels (lane S Phase A and B, approval each) | [Camera SDK probe](guides/camera-probe.md) |
 | Walk the wearer through a bounded camera recognition run in a window (`camera_guide`; a procedure, a device run needs its own approval) | [Camera guide window](guides/camera-guide.md) |
 | Show camera-derived names on the fixed HUD (`camera_hud`; a procedure, each device step needs its own approval and a one-run scope record) | [Camera HUD](guides/camera-hud.md) |
+| Measure how well the app's boxes sit on things, in SteamVR's mirror (`box_check`; a procedure, a device run needs its own approval) | [Box check](guides/box-check.md) |
 | Inspect paused-provider build procedures | [Retained device checks](reference/capture-device-checks.md) |
 
 Read prerequisites and expected results before running a device command.

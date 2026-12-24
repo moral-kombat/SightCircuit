@@ -160,7 +160,7 @@ from sightcircuit.errors import SightCircuitError
 from sightcircuit.frame import Detection, DetectionResult
 from sightcircuit.hud import (alignment_solver, camera_stage, display_guide, still_panel, synthetic_boxes,
                               synthetic_picture, synthetic_rows, synthetic_targets)
-from sightcircuit.hud.boxes import ALIGNMENT_FIELDS, Alignment
+from sightcircuit.hud.boxes import Alignment, parse_alignment
 from sightcircuit.hud.camera import ORIENTATIONS
 from sightcircuit.hud.camera_stage import CAMERA_INPUT_REFUSAL, CameraHudStage
 from sightcircuit.hud.contract import BRIDGE_READY_WAIT_SECONDS, FIXED_LAYOUTS, HUD_CONFIG, fixed_layout
@@ -2070,21 +2070,6 @@ def build_parser():
                              f"{' or '.join(str(s) for s in display_guide.WATCH_SECONDS)} "
                              f"(default {display_guide.DEFAULT_WATCH_SECONDS})")
     return parser
-
-
-def parse_alignment(text):
-    """``SX,SY,OX,OY,TURN`` as an ``Alignment``; ``ValueError`` with a sentence for anything else."""
-    parts = text.split(",") if isinstance(text, str) else ()
-    try:
-        values = [float(part) for part in parts]
-    except ValueError:
-        values = []
-    if len(values) != len(ALIGNMENT_FIELDS) or not all(math.isfinite(value) for value in values) or values[4] != int(values[4]):
-        raise ValueError("--alignment needs five numbers: scale_x,scale_y,offset_x,offset_y and a turn of 0, 90, 180 or 270")
-    try:
-        return Alignment(*values[:4], int(values[4]))
-    except ValueError:
-        raise ValueError("--alignment: scales are 0.25 to 4, offsets -1 to 1, the turn 0, 90, 180 or 270") from None
 
 
 def argument_groups(args):

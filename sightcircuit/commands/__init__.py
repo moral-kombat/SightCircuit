@@ -26,4 +26,5 @@ COMMANDS = (
     "camera_recognize",
     "camera_hud",
     "camera_guide",
+    "box_check",
 )

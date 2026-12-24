@@ -48,7 +48,8 @@ from .contract import (BOX_PANEL_PIXELS, MAX_PANEL_BOXES, BoxPanelConfig, PanelB
                        select_boxes)
 
 __all__ = ("ALIGNMENT_FIELDS", "BOX_REPORT_KEYS", "DROP_REASONS", "MAX_DETECTIONS", "NEUTRAL", "OFFSET_LIMIT",
-           "SCALE_LIMITS", "Alignment", "BoxSelection", "boxes_report", "camera_boxes", "panel_point", "turned")
+           "SCALE_LIMITS", "Alignment", "BoxSelection", "boxes_report", "camera_boxes", "panel_point",
+           "parse_alignment", "turned")
 
 MAX_DETECTIONS = 128  # One frame's detection budget, as ``camera_rows``'.
 SCALE_LIMITS = (0.25, 4.0)  # The region drawn from a quarter of the panel's side to four times it.
@@ -112,6 +113,26 @@ class Alignment:
 
 
 NEUTRAL = Alignment()
+
+
+def parse_alignment(text):
+    """``SX,SY,OX,OY,TURN`` as an ``Alignment``; ``ValueError`` with a sentence for anything else.
+
+    What ``--alignment`` takes, in both commands that have it (``camera_hud`` and ``box_check``).
+    """
+    parts = text.split(",") if isinstance(text, str) else ()
+    try:
+        values = [float(part) for part in parts]
+    except ValueError:
+        values = []
+    if (len(values) != len(ALIGNMENT_FIELDS) or not all(math.isfinite(value) for value in values) or
+            values[4] != int(values[4])):
+        raise ValueError("--alignment needs five numbers: scale_x,scale_y,offset_x,offset_y and a turn of 0, 90, 180 "
+                         "or 270")
+    try:
+        return Alignment(*values[:4], int(values[4]))
+    except ValueError:
+        raise ValueError("--alignment: scales are 0.25 to 4, offsets -1 to 1, the turn 0, 90, 180 or 270") from None
 
 
 def turned(u, v, rotation):
