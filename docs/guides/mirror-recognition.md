@@ -1,44 +1,48 @@
 # Recognize objects from the SteamVR mirror
 
-Use this guide to discover the existing SteamVR mirror, run bounded recognition,
-and collect stills for detector comparison. Commands run on Frame after
-[device access and inventory](../on-device.md). Recognition needs the
-[replay/window environment](replay.md); discovery needs only Python's standard library.
+The SteamVR mirror is a copy of the picture that SteamVR shows. These steps find it, look at its picture,
+recognize objects in it for a few seconds, and save pictures from it to compare the detectors.
 
-The mirror includes the VR panel. Close replay panels, result windows, and saved
-preview tabs before recognition. These commands show results only after capture
-ends. Continuous HUD output has separate [acceptance requirements](../live-capture.md).
+It is a diagnostic. The HUD uses the [camera](camera-hud.md), not the mirror. Nothing is shown while a
+run lasts; you see the result afterwards.
 
-[Verified results](../status.md) · [Implementation and reports](../reference/mirror.md) ·
-[Earlier detailed observations](../history/mirror-procedures.md)
+**This page approves nothing.** A run opens no camera, but it needs someone in the headset, and their
+agreement before every capture. What may run is in
+[current work](../live-capture.md#diagnostics-that-stay-available).
+
+Before you start:
+
+- Use a terminal on the headset ([device access](../on-device.md)). To find and read the mirror you need
+  only Python. Everything else needs `bash scripts/setup_window.sh` once, and again when its packages
+  change.
+- **Close replay windows, result windows and opened pictures.** Our own output can be in the mirror, and
+  the program would then look at itself.
 
 ## Check an existing SteamVR mirror
 
-Keep normal passthrough running. Discover candidates without opening a video device:
+**1. Find it.** This opens no device:
 
 ```bash
 cd "$HOME/sightcircuit"
 python3 scripts/mirror_check.py
 ```
 
-Expect `status: discovery_only`, exit 0. Inspect `discovery.status` and
-`discovery.candidates`: exit 0 alone does not mean a source exists. A valid
-candidate has the exact sysfs name `SteamVR`, a virtual-video path, and readable
-identity metadata. The historical node was `/dev/video99`; verify the current
-candidate instead of assuming that number is stable.
+`status` is `discovery_only` and the exit code 0 even if there is no mirror. So look at
+`discovery.status`. If it is `candidates_found`, `discovery.candidates` has the device. On the project's
+headset that was `/dev/video99` ([E10](../evidence/e010.md)). Check it every time, because the number can
+change.
 
-If exactly one verified candidate exists, acquire ten seconds of input:
+**2. Read it for ten seconds:**
 
 ```bash
 python3 scripts/mirror_check.py --capture --seconds 10
 ```
 
-For multiple candidates, add `--device` with the exact verified node. The reader
-opens the existing mirror read-only and checks its driver and current format.
-It does not change formats, start a producer, or fall back to a physical camera.
-Unsupported input is an explicit result.
+If there are several candidates, add `--device` with the right one. The command reads at most 10 pictures
+a second, changes nothing on the device, and never takes a physical camera instead. Expect
+`status: captured`.
 
-To retain one grayscale preview after acquisition closes:
+**3. Save one picture**, to see what the mirror shows. It is gray and at most 640 × 640 pixels:
 
 ```bash
 mkdir -p artifacts/mirror-check
@@ -47,32 +51,26 @@ python3 scripts/mirror_check.py --capture --seconds 10 \
 xdg-open "file://$HOME/sightcircuit/artifacts/mirror-check/new-preview.png"
 ```
 
-Choose a new output path on each run; existing files are preserved. Without
-`--preview`, no image is saved. The preview fits within 640 × 640 and is
-intentionally grayscale. Check that it shows a recognizable physical scene,
-its orientation, and whether passthrough/tracking stayed normal during and after.
-If opening the image fails, fix the viewer/path before acquiring again.
+Take a new name each time; existing files are never replaced. Check that you recognize the room and that
+it is the right way up. If the picture does not open, fix the path or the viewer before you capture
+again.
 
-The report gives format, read counts, timing, and cleanup. Changed samples
-alone do not prove a fresh physical-camera image. The reader has no producer
-sequence or exposure timestamp; physical camera identity remains unverified.
-Reads are capped at 10 per second. The worker budget is the requested duration
-plus three seconds, followed by bounded cleanup.
+**Ask the wearer whether the view and the tracking stayed normal**, during the run and after it. No
+report can show that. It cannot say either which camera the picture comes from, or when it was taken.
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | Discovery completed, or capture delivered frames with normal cleanup; inspect status |
-| `1` | Unavailable input, unsupported format, no frames, timeout, or another error |
-| `2` | Invalid options; capture did not start |
-| `130` / `143` | Cancelled by Ctrl+C / SIGTERM |
+| 0 | It looked for the mirror, or it read pictures and ended cleanly. `status` says which |
+| 1 | No mirror, no pictures, an unsupported format, a time-out or another error |
+| 2 | Wrong options. Nothing was started |
+| 130, 143 | Stopped with Ctrl-C or with SIGTERM |
 
-Keep failed reports. Forced termination sets `cleanup_ok: false`; process exit
-alone does not establish normal headset behavior.
+Keep the report of a failed run. `cleanup_ok: false` means that it did not end cleanly, for example
+because the reader had to be killed.
 
 ## Run recognition on the saved mirror image
 
-Use an existing preview after capture has stopped. This opens no camera or VR
-panel; it writes a screenshot of the annotated application offscreen:
+This uses the picture you have saved. It opens no device and shows nothing in the headset:
 
 ```bash
 QT_QPA_PLATFORM=offscreen .venv-replay/bin/python scripts/replay_window.py \
@@ -82,20 +80,18 @@ QT_QPA_PLATFORM=offscreen .venv-replay/bin/python scripts/replay_window.py \
 xdg-open "file://$HOME/sightcircuit/artifacts/mirror-check/scene-detections.png"
 ```
 
-Use new output names. Expect `status: finished`, one processed/presented frame,
-`overlay_requested: false`, and `images_saved: true`. Empty detections can be a
-valid result. The default MobileNet-SSD has 20 classes and no rug class; the
-historical rug-as-sofa error is [E15](../evidence/e015.md). Confidence percentages
-are model scores, not calibrated probabilities. Replicating grayscale into
-three channels does not recover source color.
+Take new names here too. Expect `status: finished` and `images_saved: true`. The new picture shows the
+[replay window](replay.md#open-the-annotated-replay-window) with the boxes.
+
+A result without boxes can be right: the standard detector knows only 20 kinds of things. It does not
+know a rug, and once called one a sofa ([E15](../evidence/e015.md)). The percentages are scores, not
+probabilities. The saved picture is gray, so the detector gets no color either.
 
 ## Run bounded recognition from the mirror
 
-The current proof-of-concept object is **chair**, chosen by the owner after
-the [E81 session](../evidence/e081.md); this is not a detector-default decision.
-After verifying that `/dev/video99` is still the SteamVR candidate, aim at the
-chair and keep it visible through the final
-seconds. This uses the existing detector environment and shows no live output:
+1. Check that the mirror is still `/dev/video99` ([above](#check-an-existing-steamvr-mirror)).
+2. The wearer looks at something the detector knows, such as a chair, and keeps it in view until the end.
+3. Run:
 
 ```bash
 (
@@ -110,40 +106,41 @@ seconds. This uses the existing detector environment and shows no live output:
 )
 ```
 
-The recognizer accepts RGB3/BGR3, loads the checked model before opening the
-source, and keeps one latest pending input. No flags means discovery only.
-Without `--preview`, no image is saved. The explicit PNG is the last processed
-image with annotations, fitted within 640 × 640 and published only after normal
-capture and worker cleanup.
+It loads the detector first and then reads the mirror for ten seconds. Afterwards the last picture opens,
+with its boxes. Compare it with the real objects.
 
-Expect `report_kind: steamvr_mirror_recognition`, `status: recognized`, exit 0,
-`cleanup_ok: true`, positive `frames_processed`, `display_started: false`, and
-`overlay_requested: false`. Inspect the final image against the real objects.
-`labels_seen` covers the whole run; `last_result` and the PNG describe only its
-final processed frame. An empty final image can be valid even when earlier
-frames had labels. [E48](../evidence/e048.md) records one confirmed demonstration,
-not general class or localization accuracy. The later [E81 mirror regression](../evidence/e081.md)
-returned exit 0 and labels matching the objects the owner reported in view.
+**Expect** `status: recognized`, exit code 0, `cleanup_ok: true` and a `frames_processed` above 0.
+`display_started` and `overlay_requested` are `false`.
 
-Inputs older than one second are skipped; stale final input produces no preview.
-The worker budget adds 15 seconds to capture duration for startup/completion,
-then bounded cleanup. Ctrl+C/SIGTERM cancels and reaps the worker. Exit codes
-follow the discovery/capture table above. Keep the JSON and separately record
-the wearer's during/after passthrough and tracking observations.
+- **`labels_seen` covers the whole run; the picture and `last_result` show only the last frame.** So the
+  picture can be empty although `labels_seen` has names.
+- If the last frame is older than one second at the end, no picture is saved.
+- Ctrl-C stops the run at any time. If it has not finished 15 seconds after the ten, it is ended.
+- The exit codes are those of the table above.
+- Write down what the wearer says about the view and the tracking, apart from the report.
+
+On the headset this ran at about 5 pictures a second ([E17](../evidence/e017.md)), and the names and the
+box matched the objects ([E48](../evidence/e048.md)). It worked again later ([E81](../evidence/e081.md)).
+No accuracy has been measured. The [reference](../reference/mirror.md) has all options, limits and
+refusals.
 
 ## Compare detectors on Frame stills
 
-The default remains `mobilenet-ssd`; `yolox-nano` is an 80-class COCO candidate.
-Neither has a rug class. E81 records five unboxed, owner-labelled stills:
-both models detected the chair, missed the bottle and sofa, and passed the
-bottle-absent and rug/no-sofa checks. These few stills do not select a detector
-or establish localization accuracy; the comparison work remains open.
+The standard detector is `mobilenet-ssd`. `yolox-nano` is the candidate to replace it. Compare them on
+labeled pictures from the headset, not on the outdoor photos that the tests use.
 
-Update the replay environment when model dependencies
-change with `bash scripts/setup_window.sh`.
+**This work is on hold** until the owner takes it up again.
+[The rule](../reference/detection.md#poc-threshold-and-live-budget) asks for at least twenty boxed
+pictures of a chair, at several distances and in different light. There are six, and none has a box yet
+([E93](../evidence/e093.md)).
 
-Capture a private unannotated still and pin its identity in an evaluation
-manifest. Change `--present` and `--absent` to match the scene:
+**Pictures of a room stay on the headset.** Keep them, their reports and the list in `evaluation/local/`,
+which Git ignores. The stages `stills` and `evaluate` of the
+[session script](frame-sessions.md#run-a-guided-shell-session) can do the first and the last step below.
+
+### Save a picture and add it to the list
+
+Change `--present` and `--absent` to what is in the scene and what is not, with commas between the names:
 
 ```bash
 (
@@ -159,93 +156,66 @@ manifest. Change `--present` and `--absent` to match the scene:
 )
 ```
 
-`--still` saves the final processed frame at native mirror size, without labels.
-The helper requires a successful capture report and verifies its SHA-256. It
-records the digest, detector, source, and sequence. `evaluation/local/` is
-Git-ignored (`tests/test_evaluation.py` checks the rule); keep room images on
-the device.
+`--still` saves the last frame without boxes, in the mirror's own size. The second command adds it to the
+list `frame.json`, together with its checksum from the report. It refuses a picture that no longer
+matches the report.
 
-To score localization, box each object in the saved still. Open the still,
-read each object's top-left and bottom-right corners in its native pixels (the
-report's `still_width` by `still_height`), and add the entry with one
-`--object label:x1,y1,x2,y2` per object. Add `--boxes-complete` only when every
-object a detector could name is boxed; unmatched detections then count as
-false positives. The helper refuses a box that does not fit the still's
-recorded size or whose corners are not ordered. Labels and the presence and
-absence lists are unchanged:
+### Draw the boxes
 
-```bash
-.venv-replay/bin/python scripts/frame_session_manifest.py --manifest evaluation/local/frame.json \
-  --id "${sightcircuit_still##*/}" --image "$sightcircuit_still.png" \
-  --still-report "$sightcircuit_still.json" --present chair --absent couch \
-  --object chair:412,300,790,690 --boxes-complete
-```
-
-Without `--object` the entry stays presence-only, as the session script
-writes it; to rewrite an entry that exists, for example to add boxes to a
-presence-only one, add `--replace`. The representative set for the
-default-detector decision needs at
-least twenty boxed chair stills ([D6](../poc-scope.md#architecture-decisions-2026-11-07));
-the evaluator's `box_recall_by_label.chair` is the number that rule reads.
-
-Drawing the boxes is quicker than reading corners by hand. The box-annotation
-window opens the stills of a directory one at a time on the Frame desktop (the
-replay window's Qt, so `.venv-replay` and the graphical session):
+Run this in a terminal on the headset's desktop:
 
 ```bash
 .venv-replay/bin/python scripts/annotate_boxes.py evaluation/local --label chair
 ```
 
-Drag a rectangle over each object; its label is the one selected in the
-toolbar's canonical-name list (`--label` chooses the one shown first). Right
-arrow, Space, N or Next saves the still's entry and shows the next still; Left
-arrow, P or Previous saves and goes back; Z, Backspace or Undo removes the last
-box; the "Boxes complete" box and the absent-labels field set `boxes_complete`
-and `absent`. Closing the window saves the still on screen. Every entry is
-written through the manifest helper's `--object` path with `--replace`, under
-the still's file stem as its id (the id the procedure above uses), so a
-presence-only entry from the session script gains its boxes in place and keeps
-its `present` and `absent` labels; boxed labels join `present`, and a label
-that is both boxed and listed absent is refused before anything is written.
-When the still's capture report (`<stem>.json`, saved beside it by the
-procedure above) exists, the entry is pinned by the report's SHA-256 exactly as
-`--still-report` does, and a box outside the recorded still size is refused;
-an entry that is already pinned is refused when that report is missing, so a
-rewrite never drops a pin. Stills are read and never written; the window writes the manifest and nothing
-else, lists only the stills directly in the directory (an `invalid-*/` folder
-is not entered), and prints a JSON summary of the entries it wrote. The
-stills, their reports and `frame.json` stay in ignored `evaluation/local/` on
-the device and never enter the repository or a pull request.
+It shows the pictures of that folder one after the other, but not those of folders inside it. For those, name
+the inner folder instead. Choose the name of the object at the top and drag a box around it.
 
-Compare both detectors on those same inputs, requiring every entry to have a digest:
+| Key or control | What it does |
+| --- | --- |
+| Right arrow, Space, N or **Next** | Saves, then shows the next picture |
+| Left arrow, P or **Previous** | Saves, then shows the previous picture |
+| Z, Backspace or **Undo box** | Removes the last box |
+| **Boxes complete** | Tick it only if every object that a detector could name has a box. Any other detection then counts as a false alarm |
+| **Absent** | Names of things that are not in the picture, with commas between them |
+
+- Closing the window saves too. It writes only the list and never changes a picture.
+- Keep the report of each picture beside it, under the same name with `.json`. Without it, an entry that
+  has a checksum is not changed.
+- A boxed name also counts as present. One that is boxed and listed as absent is refused.
+
+You can also give the corners yourself, in the picture's own pixels: left, top, right, bottom. Put the
+picture's name without `.png` in the first line:
+
+```bash
+sightcircuit_still="evaluation/local/REPLACE"
+.venv-replay/bin/python scripts/frame_session_manifest.py --manifest evaluation/local/frame.json \
+  --id "${sightcircuit_still##*/}" --image "$sightcircuit_still.png" \
+  --still-report "$sightcircuit_still.json" --present chair --absent couch \
+  --object chair:412,300,790,690 --boxes-complete --replace
+```
+
+Use one `--object` for each object. A box outside the picture is refused; the report has its size as
+`still_width` and `still_height`. `--replace` writes the whole entry anew, so give `--present`,
+`--absent` and `--still-report` again. Leave out `--boxes-complete` if not everything is boxed.
+
+### Compare the detectors
 
 ```bash
 .venv-replay/bin/python scripts/evaluate_detectors.py --manifest evaluation/local/frame.json \
   --require-input-digests --report "evaluation/local/report-$(date +%Y%m%d-%H%M%S).json"
 ```
 
-A hand-added image without a digest must be prepared before this strict command
-can run. Supplied digests are always verified. The automated Frame session's
-`evaluate` stage does not add `--require-input-digests`; use the explicit command
-above when every input must be pinned.
+- `--require-input-digests` refuses an entry without a checksum. The session script's `evaluate` stage
+  does not.
+- Use COCO names such as `couch`, `tv` and `dining table`. A name that a detector does not know is
+  reported apart from a miss.
+- Pictures without boxes do not show whether a detector finds the right place.
 
-Use canonical COCO labels such as `couch`, `tv`, and `dining table`. Unsupported
-classes are reported separately from misses. Presence-only labels do not measure
-localization accuracy. See the [manifest and report reference](../reference/detector-evaluation.md)
-for optional boxes, confusion labels, timing, and preprocessing audits. Choose
-models from representative inspected Frame evidence, not the outdoor seed set.
+[Read the report](../reference/detector-evaluation.md#read-the-report) explains the result.
 
 ## Check whether the VR panel appears in mirror input
 
-The existing comparison already confirmed inclusion ([E18](../evidence/e018.md)).
-Repeating it unchanged is not the next task. Its [original fixed-panel procedure](../history/mirror-procedures.md#check-whether-the-vr-panel-appears-in-mirror-input)
-is retained for a reviewed, materially changed source/view/runtime.
-
-That check used a fixed TOP/grid panel, not the calibration marker or live video.
-API visibility alone did not establish that the wearer saw it. A negative
-comparison would apply only to the tested view and placement; it would not
-prove general exclusion or say whether a desktop window is included.
-
-The active fixed HUD requires qualified masking of its full footprint before
-inference, plus feedback-exclusion and physical-expiry acceptance. Keep the
-dedicated provider paused and follow the [current plan](../live-capture.md).
+It does ([E18](../evidence/e018.md)), so there is no need to repeat this check. The
+[old procedure](../history/mirror-procedures.md#check-whether-the-vr-panel-appears-in-mirror-input) is
+history: the test panel that it used has been removed.
