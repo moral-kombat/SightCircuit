@@ -83,7 +83,8 @@ SEEN_LIGHT = 0.04  # or its light this much stronger or weaker.
 # A box's light: how solid it is by its score, and how much of it is there while it comes and goes, both 0 to 1. Of a
 # look's score so much is taken that what was before falls to a third in ``EVENS_OUT``; what a look changes is drawn as
 # fast as ``SETTLES_LIGHT``. A new box begins with ``COMES_ON`` of its light. One not found again fades from
-# ``FADES_FROM`` after the last picture it was found in, so not for one missed look, to ``GOES_AT`` at ``HOLD_NS``.
+# ``FADES_FROM`` after the last picture it was found in, so not for one missed look at 7 looks a second or more, to
+# ``GOES_AT`` at ``HOLD_NS``.
 EVENS_OUT, SETTLES_LIGHT, FADES_FROM = 0.4 * SECOND, 0.1 * SECOND, 0.15 * SECOND
 COMES_ON, GOES_AT = 0.4, 0.2
 
@@ -165,7 +166,7 @@ class Glide:
         moved = shift if shift is not None and since is not None and self.agree(boxes, shift) else (0.0, 0.0)
         # Where everything is drawn at this moment is where it glides on from.
         going, settled = self.carried(now_ns), self.unsettled(now_ns, SETTLES_ONE)
-        lights = {thing: self.lit(thing, now_ns) for thing in self.things if thing.up_ns is not None}
+        lights = {thing: self.lit(thing, now_ns) for thing in self.standing(now_ns).things}
         speed = (moved[0] / since, moved[1] / since) if since else (0.0, 0.0)
         self.speed = speed if math.hypot(*speed) >= SWAY else (0.0, 0.0)
         self.taken_ns, self.told_ns, self.left = taken_ns, now_ns, (0.0, 0.0)

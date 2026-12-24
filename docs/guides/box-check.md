@@ -140,9 +140,9 @@ that is known and at least twice its error.
   missed that line in session 2, is outside the picture.
 - **It finds the solid boxes, and few of the faint ones.** The app draws a box
   [the fainter, the less sure it is](../reference/box-panel.md#how-solid-a-box-is).
-  One under about two thirds of its strength is seldom found and counts as
-  none. The others are enough: in made-up rooms the numbers were nearly as
-  good. For the most exact ones, run the app with `--solid-boxes`.
+  One whose line is less than about three quarters opaque is seldom found and
+  counts as none. The others are enough: in made-up rooms the numbers were
+  nearly as good. For the most exact ones, run the app with `--solid-boxes`.
 - **Whether the stream is smoothed is not known.** If it is, the numbers for a
   turning head are the stream's, not the wearer's.
 - **One comparison is uncertain by half a degree or more**, since the

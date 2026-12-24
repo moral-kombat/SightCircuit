@@ -122,7 +122,8 @@ looked at on the Frame in the retargeted displayed steps.
   digests failing on the Frame's Python 3.14 set.) The font is fixed-cell
   and coarse on purpose: 2-pixel strokes survive the headset's resampling
   better than 1-pixel ones. (This is the plain look. Step `LIVE` smooths its
-  letters and slants, on opaque pixels only: [the app's look](#the-apps-look).)
+  letters and slants by their colours, never by clearing an edge:
+  [the app's look](#the-apps-look).)
 - **Colours over a bright or a dark room.** No single colour contrasts with
   every background, so each mark carries its own contrast: the outline is a
   bright core between two dark lines, and the name is light on a dark plate.
@@ -262,7 +263,7 @@ differs:
 | A plate | dark glass, 19 pixels tall (24 in the plain look) and as wide as the name plus 6 pixels each side, with a thin rim. It touches its box's line and takes a little of its light there; its upper right and lower left corner are cut where they stand clear of the box. Inside its box it keeps off the slanted corners too. A name's contrast is at least 9:1 on the brightest glass beside its letters |
 | A name cut short | only when it can stand whole nowhere clear of the names before it; the plain look cuts a name inside its box sooner than it lays a whole one over another box's line |
 | Where a name stands | on the side of its box where it stood in the picture before, while it can stand there whole and clear of the names before it (`layout(stood=…)`). Chosen anew for each picture, a gliding box's name would change sides about once in two seconds on the bench below; kept, one name did so once in 81 seconds |
-| Colours | the window's cyan and magenta. Nothing drawn is greener than it is blue, and nothing is red or amber: a green view can then only be the fault at which the wearer stops at once, and red and amber stay Stop's and the warnings' |
+| Colours | the window's cyan and magenta, [bluer the fainter a box is](#how-solid-a-box-is). Nothing drawn is greener than it is blue, and nothing is red or amber: a green view can then only be the fault at which the wearer stops at once, and red and amber stay Stop's and the warnings' |
 
 It covers about as much of the panel as the plain look (5.8 % against 6.5 %
 in the made-up room it was designed in, five boxes) and takes three to
@@ -287,7 +288,8 @@ a box the more, the less sure the recognizer is of what it found.
 | Rule | How |
 | --- | --- |
 | By the score, each recognizer's own | faint at one score and solid from another, evenly in between: 0.45 and 0.85 for `yolox-nano`, 0.5 and 0.95 for `mobilenet-ssd`, read from [how often boxes of each score were right](detection.md#what-a-score-is-worth). A solid box is as sure as this recognizer gets, not certain |
-| The line more than the name | the faintest box's line is 30 % opaque and its name's plate 60 %, so that the name can still be read: 4.5:1 or more before any wall. Colours stay what they are, and a box has one alpha for all of its line, the magenta pieces too |
+| The line more than the name | the faintest box's line is 30 % opaque and its name's plate 80 %, so that the name can still be read: 4.5:1 or more before a wall of any colour, on the brightest glass beside its letters (3:1 should the headset mix the light and not the numbers). A box has one alpha for all of its line, the magenta pieces too |
+| Never green | wood, cardboard and cream paint have more green than blue in them, and a half-clear cyan line before them is seen as a pale green, the colour at which the wearer stops. So the fainter a box, the bluer it is: (42, 113, 255) at its faintest, the window's own cyan from about 80 % opaque on. On 182 photographs of rooms the faintest line would have looked plainly green in 23 places of 100, and now does in one of 200; at 40 % opaque, the worst, in two of 100, before things of a strong yellow |
 | No flicker | the score is evened out: what was before a look counts for a third after 0.4 s. A look that calls the thing something else counts as a score of nothing for the name shown. What a look changes is drawn within about a fifth of a second |
 | Coming and going | a new box begins at 40 % of its light and has all of it about a fifth of a second later. One whose thing is not found again fades from the second missed look on (at 8 a second), and is gone when [its rules](#how-the-apps-boxes-move) take it away |
 | Solid on request | `--solid-boxes` draws every box solid, as before this item; so do `--pictures-per-second 0` and every other step. The report states the two scores as `config.box_fade`, null where every box is solid |
@@ -299,9 +301,9 @@ are drawn instead of 18, at the same 2 ms each.
 panel had none. The picture's colours are not multiplied by their alpha
 beforehand, which is what OpenVR's documentation says an overlay without the
 flag for it is read as. If the Frame's compositor reads it the other way, a
-faint box is lighter than it should be; it is still there, and nothing drawn
-turns green, since every colour drawn has as much blue as green. The first run
-that shows it says so, and `--solid-boxes` is the way back.
+faint box is lighter than it should be; it is still there, and no more green
+(a test holds both ways against warm walls). The first run that shows it says
+so, and `--solid-boxes` is the way back.
 
 ### How the app's boxes move
 
@@ -745,7 +747,7 @@ whether row 0 is displayed at the top of the panel and column 0 at its left
 (no test here or earlier was built to show it), and whether the Frame's
 compositor honours per-pixel alpha for a raw overlay (every image this
 bridge has been given so far, the test pattern, the marker and the strip's
-tile, is opaque throughout). Both were seen on 2026-12-05: the right way up, and
+tile, is opaque throughout). Both were seen on 2026-11-28: the right way up, and
 transparent where nothing is drawn ([E108](../evidence/e108.md)). How a
 half-clear pixel looks is still unproven ([how solid a box is](#how-solid-a-box-is)).
 

@@ -29,14 +29,15 @@ them here too. The drawing differs:
   side of its box where it stood in the picture before while it can (``stood``).
 * **A box is as solid as its match is strong** (work-order item L39). The owner on 2026-12-24: "Can the opacity of the
   box indicate the strength of the match 100 percent opacity doesn't equal 100 per certainty". ``painted`` is told each
-  box's light and lets the room through its line and its name's plate accordingly; the colours stay what they are. A
-  name stays more solid than its box's line, so that it can still be read. ``draw_neon_boxes`` draws every box solid.
+  box's light and lets the room through its line and its name's plate accordingly. A name stays more solid than its
+  box's line, so that it can still be read. ``draw_neon_boxes`` draws every box solid.
 * **Nothing else is half clear.** A pixel is ``(0, 0, 0, 0)`` or has its box's one alpha; no edge is softened, and the glow
   lies on the glass and in the casing, never over the room. How the headset reads a half-clear pixel is not known. As
   the runtime's documentation has it (the colour is not multiplied beforehand), it looks as drawn here; otherwise a
   faint box is lighter than it should be, and still there.
 * **No green, red or amber.** Nothing drawn is greener than it is blue, so that a green view can only be the fault it
-  is a sign of (the wearer stops at once then); red is Stop's and amber the warnings'. The magenta is the window's.
+  is a sign of (the wearer stops at once then); red is Stop's and amber the warnings'. The magenta is the window's. A
+  half-clear cyan would look green before wood or cream paint, so the fainter a box, the bluer it is (``bluer``).
 
 Everything is worked out here in whole numbers: a pixel is looked at in 25 places, and what is counted there mixes its
 colour (``looks``, ``laid``). No library draws a line or a letter, no font is read, and the picture is the same on
@@ -74,7 +75,8 @@ CAPITAL = 13  # A letter's height with its stroke.
 WORD = 8  # How much further apart two words stand than two letters.
 PAD_X, PAD_Y = 6, 3  # Glass beside a name, and above and below it.
 PLATE_CUT = 5  # Less than would bring the rim up to a letter.
-FAINT_LINE, FAINT_NAME = 0.3, 0.6  # How opaque the line and the plate of the faintest box are; both are 1 of a solid one.
+FAINT_LINE, FAINT_NAME = 0.3, 0.8  # How opaque the line and the plate of the faintest box are; both are 1 of a solid one.
+WARM = 60  # How much more green than blue a surface can have without a half-clear line looking green on it; oak has 45.
 # On which of its edges a plate stands on its box's line, and how much of the line's light falls on the glass there, of
 # 100, from the first row on.
 STANDS = {"above": ("lower",), "above_right": ("lower",), "below": ("upper",), "below_right": ("upper",), "right": ("left",),
@@ -272,11 +274,26 @@ def neon_layout(boxes, config, stood=()):
     return layout(boxes, config, lettering, closed=True, stood=stood)
 
 
+def bluer(colour, alpha):
+    """``colour`` as it is drawn at this ``alpha``: the more of the room shows through, the less green is in it.
+
+    Wood, cardboard and cream paint have more green than blue in them. Before them a half-clear cyan is seen as a pale
+    green, the colour of the fault at which the wearer stops. With this much taken out, green is not the strongest colour
+    anywhere before a surface that has at most ``WARM`` more green than blue, unless the surface itself is more green
+    than red. A solid colour stays what it is, and so does one that has more red than green."""
+    import numpy as np
+
+    colour = np.array(colour, dtype=np.int64)
+    red, green, blue = colour[..., 0], colour[..., 1], colour[..., 2]
+    colour[..., 1] = np.minimum(green, np.maximum(red, blue - (WARM * (255 - alpha) + alpha - 1) // alpha))
+    return colour
+
+
 def put(image, tile, x0, y0, alpha, right=False, bottom=False):
     """``tile``'s drawn pixels onto ``image`` at ``x0``, ``y0``: mirrored where it is a corner on the right or below."""
     drawn, colour = (part[::-1 if bottom else 1, ::-1 if right else 1] for part in tile)
     spot = image[y0:y0 + drawn.shape[0], x0:x0 + drawn.shape[1]]
-    spot[drawn, :3], spot[drawn, 3] = colour[drawn], alpha
+    spot[drawn, :3], spot[drawn, 3] = bluer(colour[drawn], alpha), alpha
 
 
 def outline(image, box, config, light, alpha=255):
@@ -287,11 +304,12 @@ def outline(image, box, config, light, alpha=255):
     corner = cut and cut_corner(cut, part_of(RUN, short), part_of(FADE, short), config.outline_px, config.casing_px, light)
     reach = len(corner[0]) if corner else 0
     for inset, thick, colour in ((0, config.outline_band_px, light.casing), (config.casing_px, config.outline_px, light.line)):
+        colour = (*bluer(colour, alpha), alpha)
         for a, b, c, d in ((x0 + inset, y0 + inset, x1 - (reach or inset), y0 + inset + thick),
                            (x1 - inset - thick, y0 + (reach or inset), x1 - inset, y1 - inset),
                            (x0 + (reach or inset), y1 - inset - thick, x1 - inset, y1 - inset),
                            (x0 + inset, y0 + inset, x0 + inset + thick, y1 - (reach or inset))):
-            image[b:d, a:c] = (*colour, alpha)
+            image[b:d, a:c] = colour
     if corner:
         put(image, corner, x1 - reach, y0, alpha, right=True)
         put(image, corner, x0, y1 - reach, alpha, bottom=True)

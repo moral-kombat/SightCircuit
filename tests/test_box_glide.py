@@ -317,6 +317,20 @@ class LightTests(unittest.TestCase):
         run.see(("cup", 0.9, CUP))
         self.assertGreater(run.light(300 * MS)[1], 0.95)
 
+    def test_a_box_that_waited_for_its_place_comes_on_like_any_other(self):
+        six = [(f"thing{index}", 0.95, moved((10, 300, 90, 480), 100 * index)) for index in range(5)] + [("cup", 0.95, CUP)]
+        run = Run(fade=self.FADE)
+        for _ in range(10):  # All six are known, and there are five boxes.
+            run.see(*six)
+        self.assertNotIn("cup", run.names())
+        while "cup" not in run.names():
+            run.see(*six[1:])
+        shown = run.glide.standing(run.told)
+        lights = dict(zip((box.label for box in shown.boxes), shown.lights))
+        self.assertAlmostEqual(lights.pop("cup")[1], box_glide.COMES_ON)
+        self.assertGreater(min(there for _solid, there in lights.values()), 0.999)  # The others stay as they were.
+        self.assertGreater(min(there for _solid, there in run.glide.standing(run.told + 300 * MS).lights), 0.95)
+
     def test_what_is_shown_can_always_be_seen(self):
         rng = random.Random(8)
         for trial in range(30):

@@ -443,8 +443,9 @@ class BoxPanelConfig:
     Placement is head-fixed like the strip's (metres, in the head's frame):
     centred in the view (``x_m`` and ``y_m`` zero), ``distance_m`` ahead and
     ``panel_width_m`` wide; the panel is square, so as tall. Every pixel that
-    is not part of an outline or a name plate is fully transparent, and alpha
-    is binary: 0 with RGB 0, or 255. Colours are ``(R, G, B)``. Names are
+    is not part of an outline or a name plate is fully transparent, 0 with
+    RGB 0; the others are opaque, 255, but for the boxes of step ``LIVE``,
+    which can be less (``box_neon``). Colours are ``(R, G, B)``. Names are
     drawn from the project's own glyph bitmaps (``box_font``) at a whole
     ``name_scale``, and ``name_font_sha256`` pins those glyphs. The physical
     size is a design choice, not a calibration: the camera's field of view

@@ -1445,8 +1445,10 @@ passthrough watch afterwards. What differs:
 - **How solid a box is.** On the box panel a box is the more solid, the surer
   the detector is ([reference](../reference/box-panel.md#how-solid-a-box-is)).
   Solid means as sure as this detector gets, not certain: in photographs
-  `yolox-nano` was then right 99 times in 100, `mobilenet-ssd` 87 times. A
-  faint box is little better than a guess. `--solid-boxes` draws all of them
+  `yolox-nano` was then right 99 times in 100, `mobilenet-ssd` 87 times. Of
+  the boxes under half their strength one in five had a wrong name, with
+  `mobilenet-ssd` one in three. A faint box is also bluer, so that it does not
+  look green before wood or cream paint. `--solid-boxes` draws all of them
   solid, as before item L39.
 - **How the boxes move.** On the box panel they glide from one place to the
   next, in up to 30 pictures a second (`--pictures-per-second`; 0 draws each
@@ -1558,10 +1560,10 @@ once a second. What the wearer sees:
    the first moment and can be pressed after about a second. Above it stands
    first "Getting the camera and the display ready"; then, with the boxes, the
    time they have been on and "Press Stop at once if the room turns green,
-   grey or black, or freezes." The boxes are cyan, in the window's look, and
-   glide along with their things; where
-   two overlap, the larger one's line is magenta inside the smaller. Nothing
-   the app draws is green. After Stop, "Taking the boxes down. Please wait".
+   grey or black, or freezes." The boxes are cyan, the faint ones bluer, in
+   the window's look, and glide along with their things; where two overlap,
+   the larger one's line is magenta inside the smaller. Nothing the app draws
+   is green. After Stop, "Taking the boxes down. Please wait".
 4. **One question**, only when the run did not confirm that its boxes were
    taken down: "Yes, they are gone" or "No, I still see them". The answers
    come on after three seconds without a press. After "No" the look around is
@@ -2347,11 +2349,13 @@ picture, which covers the middle of the view. If an answer is about those
 only, the Frame manager says so, asks the question again in the same words
 and records the answer to that. After a run of step `LIVE` whose report says
 `neon` in `config.box_look` the third question is asked without its brackets:
-nothing the app draws is green, so any green over the room counts. (A build
-from before item L35 has no such field and draws the boxes of `LIVE` green
-too: there the brackets stay.) The fourth is asked only after L-D2, B4, L-D4
-and L-D5 (the steps with a camera run); after L-D3 its field stays null. Its
-answer is recorded, not acted on (the light is expected lit
+nothing the app draws is green, so any green over the room counts. (The thin
+line of a faint box can look greenish before something of a strong yellow.
+That is the box and not the room: the Frame manager asks which of the two it
+was. And a build from before item L35 has no such field and draws the boxes of
+`LIVE` green too: there the brackets stay.) The fourth is asked only after
+L-D2, B4, L-D4 and L-D5 (the steps with a camera run); after L-D3 its field
+stays null. Its answer is recorded, not acted on (the light is expected lit
 only while the camera reader is active, and a wearer may not be able to see
 it with the headset on). A No to the first or the second question, or a Yes
 to the third or the fifth, is handled as in
