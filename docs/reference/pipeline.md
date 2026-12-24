@@ -1,145 +1,250 @@
 # Pipeline and runtime reference
 
-Read [architecture](../architecture.md) for the component overview and
-[development setup](../development.md) to run checks. This reference explains
-frame ownership, scheduling, reports, timing, and process supervision.
-Implementation and cloud-test details are distinct from [Frame evidence](../status.md).
+For developers: which module and command does what, how a frame moves through the program, what the
+timing fields mean, and how a worker process is started and stopped.
+
+Read the [architecture](../architecture.md) first for the overview, and [development](../development.md)
+for setup and checks. What has worked on the headset is in the [status](../status.md).
 
 ## Python package and pipeline
 
-Reusable code lives in the `sightcircuit/` package, the active commands'
-bodies in `sightcircuit/commands/`, and `scripts/` keeps the documented
-command files: thin wrappers for the active commands, the paused
-capture-provider scripts in place, and the smaller checks and build helpers.
-No active script imports another, and `sightcircuit/` never imports
-`scripts/`; `tests/test_scripts_boundary.py` enforces both (the paused
-capture-provider scripts are exempt while frozen). Scripts add the checkout
-root to `sys.path` when run as files, so headset commands need no installation
-step. `pip install -e '.[window]'` (or `uv pip install -e .`) also exposes the
-`sightcircuit-<name>` console entry points ([commands and entry points](../development.md#commands-and-entry-points-2026-11-07));
-exact tested pins remain in the `requirements-*.txt` files and their locks.
+- **`sightcircuit/`** holds the reusable code. The bodies of the active commands are in
+  `sightcircuit/commands/`.
+- **`scripts/`** holds the files you run: a thin wrapper for each active command, small checks, build and
+  setup helpers, and the
+  [paused capture-provider scripts](capture-provider.md#paused-capture-provider-track).
+- **No active script imports another, and the library never imports `scripts/`.**
+  `tests/test_scripts_boundary.py` checks both. The paused scripts are exempt.
+- A script adds the checkout to Python's path itself. So the headset needs the libraries, but no
+  installation of this package.
 
-| Module | Responsibility |
+### Modules
+
+The library's top level:
+
+| Module | What it does |
 | --- | --- |
-| `sightcircuit/frame.py` | `Frame`, the only frame type (pixels, layout, source, sequence, observation time, media time, declared `native_format`), with `Frame.owned_bgr` (validated private BGR copy) and `owned()` (the engine's copy on publish); `DetectionResult`, which every detector returns; `Processed`, the one record every engine submits to sinks (annotated image or HUD tile with `HudOutput` rows and exclusion checks, expiry, completion time, sizes and coordinate space) |
-| `sightcircuit/pipeline.py` | `FrameSource`/`Sink` interfaces and `Pipeline`, the one engine for replay, mirror recognition and the synthetic live HUD: latest-only or every-frame scheduling, rate cap, `CaptureContext` admission, HUD stage or annotation, HUD exclusion counts, result expiry and deadline, optional sink `open`/`clear`/`close` with cleanup results. `PipelineStats.report()` is the one statistics vocabulary, including the [latency statistics](#latency-statistics): the replay, mirror and synthetic live reports embed it as `pipeline` (mirror and synthetic live once the engine is constructed, replay once its engine has started, on error too, with `statistics_final` false if its worker had not stopped; a report that ends earlier has no block and only the fields its command already wrote) and keep their earlier field names only as aliases (`report_fields`) until a schema version bump |
-| `sightcircuit/latest.py` | One-pending-item handoff; newer items replace older ones; `discard()` drops the pending item and every later one, which a latest-only `Pipeline` calls when its run stops, so a finished run holds no frame, and which `Pipeline.discard_pending()` offers a source during a run |
-| `sightcircuit/gates.py` | The closed approval gates (live image input, hardware mapping, live HUD output): each boundary's `require` and every report's gate claims; nothing here opens a gate |
-| `sightcircuit/context.py` | `CaptureContext`: pins declared source identity, frame source/native layout/session metadata and an optional HUD mask binding (calibration source, format, layout, session tokens and lifetime); `admit(frame)` fails closed and latches the first failure |
-| `sightcircuit/convert.py` | One native pixel rule (`buffer_bgr`: BGR24 arrays and padded RGB3/BGR3 buffers), `native_bgr` for frames and `to_bgr` for detector input of at most 960 pixels |
-| `sightcircuit/detection.py` | `Detector` interface, `MobileNetSSD` baseline (model-free `decode_ssd()`), `YoloxDetector` candidate, the `DETECTORS` registry whose classes own their `model_files()` and `preprocessing()` description, `create_detector()`, separate `annotate()` and `require_result()` (rejects malformed detector output before any output) |
-| `sightcircuit/preprocess.py`, `sightcircuit/labels.py` | Letterbox input and inverse box mapping; COCO vocabulary and VOC-to-canonical label names |
-| `sightcircuit/evaluation.py`, `sightcircuit/assets.py` | Detector evaluation scoring; checksum-verified model/fixture download and verification |
-| `sightcircuit/mask_fill_evaluation.py` | Offline comparison of HUD mask fills (the runtime's `hud.mask.fill_regions` and the candidates it was chosen over) on the gray sweep and the seed stills, used by `evaluate_mask_fill.py`; the runtime never imports it ([HUD mask fill evaluation](hud-development.md#hud-mask-fill-evaluation)) |
-| `sightcircuit/sources/` | `ReplaySource` (PyAV); `standin` (the synthetic realtime-replay [stand-in clip](development-checks.md#continuous-integration)); `mirror_device` (read-only V4L2 SteamVR mirror discovery and reads); `mirror` (bounded acquisition loop `capture`, `MirrorSource` (its optional `session` declares the HUD session tokens and stamps each frame), and `launch`, the one launcher of both mirror commands: candidate selection, output reservation, the bounded worker and all-or-nothing publication); `recording` (one MP4 box-header decoder for finished-file inspection and the growing-file scan used by `recording_growth_check`; newest recording); `PolledSource` (adapter for `open`/`read`/`close` sources); `session` (read-only [session-token providers](../hud-qualification.md#session-tokens-for-the-mirror-source-2026-11-03) for a mirror run: `HostClock`, `RuntimeProcess`, `TrackingObserver` and `MirrorSession`). Adapters forward the wrapped source's declared identity |
-| `sightcircuit/overlay.py` | Overlay bridge client and `OverlaySink`, the one panel sink: with a caller-owned client (replay's interactive panel) it only submits images; otherwise it owns a validation-only client through `open`/`clear`/`close`, optionally with the frozen HUD placement and payload contract. |
-| `sightcircuit/observed_frames.py`, `sightcircuit/hud/camera_stage.py` | `ObservedFrameClient`, the observed-frame sender on `OverlayClient`'s transport, which starts the validation bridge and refuses `--fixed-hud` through `LIVE_HUD_OUTPUT`; and `CameraHudStage`, the camera route's run and report ([reference](camera-hud.md)). Library code: no command uses either yet |
-| `sightcircuit/hud/` | Fixed edge HUD contract, shared eye/rectangle geometry (and the [geometric prediction cross-check](../hud-qualification.md#geometric-prediction-cross-check-2026-11-04), which never feeds qualification), the one margin rule, synthetic-only native mask (calibrations from two factories only, with expiry, session tokens and view fields; zeroed regions refilled from their surround by `fill_regions`), tile rendering, the `HudStage` engine stage (and `HudPipelineAdapter`, the stage bound to its sink's fixed output contract, used by `live_pipeline.py`), offline mapping qualification, the calibration marker client, `observation` (empirical marker-copy location in native pixels and the observer report contract, used by `hud_marker_observer.py`), `candidate` (an observer report to an unqualified mapping candidate, used by `hud_validation_report.py --from-observer`) and `validation` (the synthetic HUD run's ledger feed and G5 software counts) |
-| `sightcircuit/runtime/` | `supervision` (the one [supervision primitive](#the-supervision-primitive): an owned worker session with an arm handshake, deadline-based cleanup, group termination with reaping, both signal policies, progress streaming and the worker side's parent-death guard, in one report block), `guard` (the primitive under the guard's policy, the Linux parent-loss guardian, and the one stop-on-signal convention: `sigterm_cancels` and `cancelled` for launchers, `stop_on_signals` for workers), `output` (reserve, write, publish all or none, withdraw and discard explicit image outputs; `publish_new` for finished bytes), `live` (`run_report`, the one report runner on `Pipeline`, used by `run_pipeline`, the gated synthetic run, whose HUD run also feeds the validation ledger, and by `run_recognition`, the mirror recognizer), `synthetic` (the generated source and its declared `SyntheticSession`, the fixture calibration factory and its candidate record, `FixtureDetector` and `HeadlessSink`) `manifest` (the [checkpoint artifact manifest](hud-development.md#checkpoint-artifact-manifest): software identity written and verified on Frame) and `sensors` (the read-only [run-context sensor sidecar](#run-context-sensor-sidecar)) |
-| `sightcircuit/commands/` | The sixteen active commands' bodies, each with `main(argv=None)`: replay window, mirror recognition, the synthetic live pipeline, the marker check and observer, the validation report, detector evaluation, status generation, the mirror check, the session-manifest helper, the box-annotation window, the agent guard's [enforcement matrix](../guides/agent-enforcement-test.md), the [fallback measurement](../guides/fallback-measurement.md) the [bounded recognition on camera-helper frames](../guides/camera-recognize.md), the gated [camera HUD](../guides/camera-hud.md) and the [guided window](../guides/camera-guide.md) for a recognition run. `scripts/<name>.py` wraps each for the uninstalled checkout; `pyproject.toml` names the console entry points |
-| `sightcircuit/camera/` | Camera export v4 as data (`contract.py`), its generated C++ header (`native.py`, `tools/camera_export_protocol.hpp`), the strict stream reader (`export_reader.py`) and the fake stream catalogue (`fake_export.py`); `sources/camera_helper.py` launches the helper through the supervision primitive (`run_export`) and holds `CameraHelperSource`, the left camera as a pipeline frame source that no command uses yet and `run_pipeline` refuses ([reference](camera-helper.md#the-pipeline-source-l5)). Cloud-only; see the [guide](../guides/camera-recognize.md) |
-| `sightcircuit/agent/` | On-device agent support: the fixed task table, the `frame_agent_run.py` runner (timeouts, lock, run budget, `result.json`), the PreToolUse guard and the Frame-only Claude Code settings template; standard library only ([plan](../agent-on-frame.md)) |
+| `frame.py` | `Frame`, the only frame type; `DetectionResult`, which every detector returns; `Processed`, which every output receives |
+| `pipeline.py` | `Pipeline`, the shared engine, with its `FrameSource` and `Sink` interfaces and its statistics |
+| `latest.py` | `LatestSlot`: one item waits at most, and a newer one replaces it |
+| `gates.py` | The four gates, all closed: `LIVE_IMAGE_INPUT`, `LIVE_CAMERA_INPUT`, `HARDWARE_MAPPING`, `LIVE_HUD_OUTPUT`. Nothing in this module opens one |
+| `context.py` | `CaptureContext`: during a live run the source, format and session must not change |
+| `convert.py` | The one rule for native pixels, and the detector's input of at most 960 pixels |
+| `detection.py`, `preprocess.py`, `labels.py` | The [detectors](detection.md), their input and their names |
+| `evaluation.py` | The scoring for [detector evaluation](detector-evaluation.md) |
+| `assets.py` | Downloads models and pictures and checks their checksums |
+| `mask_fill_evaluation.py` | Compares [mask fills](hud-development.md#hud-mask-fill-evaluation) offline. The runtime never imports it |
+| `overlay.py` | The client of the [overlay bridge](overlay.md), and `OverlaySink`. On its own, the sink starts only a validation bridge |
+| `observed_frames.py` | `ObservedFrameClient`: sends the bridge the panel's picture for `camera_hud` |
+| `errors.py`, `native_header.py` | Errors with a fixed reason name; the writer of the generated C++ headers |
 
-`scripts/hud_view_prediction.py` turns a saved headset view record into the
-[geometric prediction](../hud-qualification.md#geometric-prediction-cross-check-2026-11-04);
-it is a cross-check that never qualifies a mapping.
+`sources/`, where frames come from. An adapter passes on the identity that its source declares.
 
-File replay uses every-frame scheduling, so each decoded frame is processed in
-order. Mirror recognition uses latest-only scheduling with a one-second input
-age limit. The V4L2 mirror device module and acquisition loop live in
-`sightcircuit/sources/mirror_device.py` and `sightcircuit/sources/mirror.py`;
-`scripts/mirror_check.py` is the diagnostic command. Both mirror commands start
-their workers through `sources.mirror.launch`. `tests/test_report_characterization.py`
-pins the report keys, value types and status and exit-code mapping of the
-synthetic run, the mirror recognizer and both mirror commands. It was written
-before these moved into the library and must keep passing unchanged.
+| Module | What it does |
+| --- | --- |
+| `replay.py` | Decodes a recorded file with PyAV |
+| `recording.py` | Reads an MP4 file's structure without its pictures; finds the newest recording |
+| `standin.py` | Makes the synthetic clip for [CI's pacing run](development-checks.md#continuous-integration) |
+| `camera_helper.py` | Starts the [camera helper](camera-helper.md). `CameraHelperSource` is the left camera as a source, for `camera_hud` |
+| `mirror_device.py`, `mirror.py` | The [SteamVR mirror](mirror.md): the device, the read loop, the source and the launcher |
+| `session.py` | Read-only [session values](hud-session.md#session-tokens-for-the-mirror-source) for a mirror run |
+| `polled.py` | Adapter for a source with `open`, `read` and `close` |
 
-Lint with the configuration in `pyproject.toml`:
+`camera/`, the camera's frames and the runs that show nothing:
 
-```bash
-uvx ruff@0.14.2 check .
-```
+| Module | What it does |
+| --- | --- |
+| `contract.py`, `native.py` | The [helper's frame stream](camera-helper.md) as data, and its C++ header |
+| `export_reader.py`, `fake_export.py` | The strict reader of that stream; valid and broken test streams |
+| `region.py` | Cuts out and turns a part of the picture; maps the boxes back |
+| `confirmation.py` | The notice before a camera run, and the typed answer |
+| `first_use.py` | Loads slow libraries before a run starts anything |
+| `presence.py`, `presence_standin.py` | The [presence stop](../guides/camera-recognize.md#the-presence-stop---presence-watcher), and its stand-in for `camera_hud --validate` |
+| `marks.py`, `recognition_report.py` | The operator's marks; the recognition report |
+| `guide.py`, `guided_run.py` | The guided run behind `camera_guide` |
+
+`hud/`, the display:
+
+| Module | What it does |
+| --- | --- |
+| `contract.py`, `geometry.py`, `render.py` | Layouts, limits and messages; rules for rectangles; the drawing of the edge strip |
+| `camera_stage.py` | `CameraHudStage`: the [camera HUD's](camera-hud.md) run and report |
+| `camera.py` | Picks the names for the edge strip |
+| `boxes.py`, `box_render.py`, `box_font.py`, `box_scenes.py` | The [box panel](box-panel.md): picks the boxes, draws them, and holds its test scenes |
+| `box_neon.py` | Draws the boxes of step `LIVE` in [the app's look](box-panel.md#the-apps-look) |
+| `alignment_solver.py` | Works out the wearer's alignment from two reports |
+| `synthetic_rows.py`, `synthetic_boxes.py`, `synthetic_targets.py`, `synthetic_picture.py` | The displayed runs of `camera_hud` that open no camera |
+| `still_panel.py` | One public picture at the panel's place, in validation only |
+| `display_guide.py`, `display_window.py` | The window for the displayed steps |
+| `app_window.py`, `app_look.py`, `app_words.py` | The app's own window |
+| `stage.py`, `mask.py`, `validation.py` | The [HUD with a mask](hud-runtime.md), for synthetic input only |
+| `marker.py`, `observation.py`, `scene.py` | The calibration marker and [how it is found](hud-observation.md) in a mirror picture |
+| `qualification.py`, `candidate.py` | [Mapping records](hud-candidates.md), checked offline |
+| `native.py` | Writes `tools/hud_contract.hpp` |
+
+`runtime/`, everything around a run:
+
+| Module | What it does |
+| --- | --- |
+| `supervision.py`, `guard.py` | [Start, watch and end a worker](#the-supervision-primitive) |
+| `live.py` | `run_report`, the bounded run behind the synthetic run and mirror recognition |
+| `synthetic.py` | Generated input and test parts |
+| `output.py` | Publishes output files, all or none, and never over an old file |
+| `manifest.py` | The [checkpoint manifest](hud-development.md#checkpoint-artifact-manifest) |
+| `scope.py` | The [one-run record](one-run-record.md) |
+| `sensors.py` | The [sensor sidecar](#run-context-sensor-sidecar) |
+| `headset.py` | SteamVR's processes, heat, battery and charger, for the app |
+| `coredump.py` | Prevents core files, which could contain camera pictures |
+| `window_worker.py` | What the window commands share |
+
+`agent/` holds the [guarded agent's](../agent-on-frame.md) task table, runner, guard and settings. It
+uses the standard library only.
+
+### Commands
+
+Run `scripts/<name>.py` from the checkout. An installed package also has them as `sightcircuit-<name>`,
+with hyphens; see [commands and entry points](../development.md#commands-and-entry-points-2026-11-07).
+
+| Command | What it does | More |
+| --- | --- | --- |
+| `camera_hud` | Shows names or boxes from the left camera. `--validate` checks the same path without a headset | [Guide](../guides/camera-hud.md) |
+| `camera_recognize` | Recognizes objects in camera frames, shows nothing and writes a report | [Guide](../guides/camera-recognize.md) |
+| `camera_guide` | The same, with a window that guides the wearer | [Guide](../guides/camera-guide.md) |
+| `replay_window` | Shows a recording or a picture with labels, in a window | [Guide](../guides/replay.md) |
+| `mirror_check` | Finds the SteamVR mirror; reads it for a few seconds if asked | [Guide](../guides/mirror-recognition.md) |
+| `mirror_recognize` | Recognizes objects in the mirror, without display | [Guide](../guides/mirror-recognition.md) |
+| `evaluate_detectors` | Compares the detectors on labeled pictures | [Reference](detector-evaluation.md) |
+| `frame_session_manifest` | Adds one picture to the private list for that comparison | [Guide](../guides/mirror-recognition.md#compare-detectors-on-frame-stills) |
+| `annotate_boxes` | A window to draw the boxes on those pictures | [Guide](../guides/mirror-recognition.md#compare-detectors-on-frame-stills) |
+| `live_pipeline` | Runs the pipeline on generated pictures | [Below](#offline-foundation-for-the-minimum-live-poc) |
+| `hud_marker_check` | Runs the calibration marker in validation, with nothing shown | [Guide](../guides/hud-checkpoint.md) |
+| `hud_marker_observer` | Examines one saved mirror picture (`--analyze-still`) | [HUD development](hud-development.md#observer-scene-precondition-statistics) |
+| `hud_validation_report` | Checks a mapping record, or makes one from an observer report | [Records](hud-candidates.md) |
+| `fallback_measure` | Runs hide and show cycles in validation (`--validate`) | [Guide](../guides/fallback-measurement.md) |
+| `agent_enforcement_check` | Tries the agent guard on its list of cases, offline | [Guide](../guides/agent-enforcement-test.md) |
+| `generate_status` | Writes the status page and the generated parts of the README, the architecture page and the evidence catalog | [Evidence](../evidence/README.md#maintaining-evidence) |
+
+- **Being in this table is no approval.** Camera runs and displayed steps follow their guides.
+- The headset output of `replay_window`, `hud_marker_check`, `hud_marker_observer` and `fallback_measure`
+  is retired. They refuse its options by name.
+- `scripts/hud_view_prediction.py` turns a saved view record into a
+  [prediction](hud-observation.md#geometric-prediction). It never qualifies a
+  mapping.
+
+### How frames move
+
+`Pipeline` connects a source, a detector and the outputs, which are called sinks. The replay window,
+mirror recognition, the synthetic run and the camera HUD use it. `camera_recognize` and `camera_guide`
+have a loop of their own, with the same waiting slot and the same timing code.
+
+There are two ways to run it:
+
+- **Every frame** (`latest_only=False`): replay without `--realtime`. Each frame is processed, in order.
+- **Newest frame only** (`latest_only=True`): live input, and replay with `--realtime`. The source has
+  its own thread. One frame waits at most and a newer one replaces it, so nothing queues up.
+
+In both, `max_fps` limits how often processing starts: 5 per second by default, 10 in the replay window.
+
+Live runs also set an age limit, `max_input_age_ms`. It is one second. Then:
+
+1. `CaptureContext` checks each frame when it arrives, before and after detection, and before each sink.
+   If its source, format or session differs from the declared one, the run ends.
+2. Frame numbers must rise (`frame_sequence_regressed`, `invalid_frame_sequence`), and no frame may come
+   from the future (`frame_observation_is_in_the_future`). Otherwise the run ends.
+3. A frame or result that is too old is dropped and counted: `stale_inputs_skipped`,
+   `stale_results_skipped`.
+4. A result expires one second after its frame was observed. It never outlives the run's deadline or the
+   calibration.
+
+**When a shown result expires**, the engine calls `clear()` on the sinks. It does so while it waits for
+the next frame. While the detector is working it cannot. Then the overlay bridge takes the picture down
+by itself: each frame it gets in a live run carries an absolute end time. A slow detector, a settings
+message or half a packet cannot extend it. See [expiry](overlay.md#expiry).
+
+For someone who writes a source or a sink:
+
+- A sink has `submit(processed)`. `open()`, `clear()` and `close()` are optional; `close()` must return
+  `True`. `clear()` and `close()` are always called at the end, also after a failure.
+- The engine keeps a copy of its own of a waiting frame, so a source may reuse its buffer.
+- A result always keeps the frame it was made from.
+- `Pipeline.discard_pending()` drops the waiting frame and every later one, and the run ends. A run that
+  has stopped holds no frame.
+- With a HUD mask, the engine counts the mask's checks as `hud_checks`. If the mask left a pixel in
+  place, the run ends before the detector sees it (`hud_mask_zeroing_failed`).
+- **The engine approves no source.** Each caller asks its own gate first.
+
+The reports of the replay window, mirror recognition and the synthetic run have the engine's statistics as
+`pipeline`, from `PipelineStats.report()`. Older field names stay beside it until the report's schema
+version changes. A run that fails before its engine starts may have no such block. In a replay report,
+`statistics_final: false` means that the worker had not stopped.
+
+The camera HUD's `pipeline` block has no ages, no `processing_ms` and no `inference_ms`. They are under
+[`timings`](camera-hud-report.md#timings-and-their-timebases), where `output_age_ms` ends later than here: when the
+bridge has been sent the picture.
+
+`tests/test_report_characterization.py` fixes the keys, types, statuses and exit codes in the reports of
+the synthetic run and the two mirror commands. **It must keep passing unchanged.** A report may gain a
+key. It must not lose or rename one.
 
 ### Latency statistics
 
-The engine times every frame that reaches presentation, including a result
-later dropped as stale, at the points where it already measured. The
-`pipeline` block keeps its earlier mean, total and maximum fields and adds one
-distribution per timing (all in milliseconds):
+The `pipeline` block times every frame that reaches presentation, even one that is then dropped as too
+old. All times are in milliseconds.
 
-| Block field | Measures |
+| Field | From where to where |
 | --- | --- |
-| `input_age_ms` | Observation (`Frame.observed_ns`) to the start of processing |
-| `processing_ms` | Start of processing to a presented result: `stage_ms.prepare` + `detect` + `present` |
-| `inference_ms` | The detector's own forward time (`DetectionResult.inference_ms`) |
-| `output_age_ms` | Observation to the output boundary, before the sinks |
-| `stage_ms.prepare` | Conversion to detector input; with a HUD stage, native masking and conversion |
-| `stage_ms.detect` | The whole detector call, including its own pre- and post-processing |
-| `stage_ms.present` | Result checks plus annotation (and its owned copy) or HUD rendering |
-| `stage_ms.submit` | Every sink's admission check and `submit`, for results submitted to all sinks |
+| `input_age_ms` | From observation (`Frame.observed_ns`) to the start of processing |
+| `processing_ms` | From there to a finished result: `prepare` + `detect` + `present` |
+| `inference_ms` | The model's forward call alone, as the detector reports it |
+| `output_age_ms` | From observation to just before the sinks |
+| `stage_ms.prepare` | Making the detector's input; with a HUD mask, also the masking |
+| `stage_ms.detect` | The whole detector call, with its own preparation and decoding |
+| `stage_ms.present` | Checking the result and drawing it |
+| `stage_ms.submit` | Handing the result to the sinks; only for results that reached all of them |
 
-Each holds `count` (frames timed), `samples` (values behind the percentiles),
-`p50`, `p95` and `max`, rounded to three decimals; the statistics are null
-until a frame is timed. `percentile_method` is `nearest_rank`: the
-p-percentile of n sorted values is the value at 1-based rank ceil(p × n / 100),
-so it is always a measured value (n = 1 gives that value, n = 2 gives the lower
-value for p50 and the upper for p95, and ties return the tied value). Memory is
-bounded: each timing keeps at most 4,096 values (`TIMING_SAMPLE_CAPACITY`),
-which makes percentiles exact up to 4,096 frames; beyond that a seeded
-reservoir keeps a uniform sample of the whole run, so `samples` stays 4,096
-while `count` and `max` cover every frame. Stage durations are read from
-`Pipeline.timer` (`time.monotonic`); `tests/latency_fixture.py` installs a
-stepping clock driven by a fake detector with known delays, so tests check exact
-percentiles in the replay, mirror and synthetic reports. Ages are measured
-against the source's monotonic observation clock.
+Each field has `count` (frames timed), `samples` (values behind the percentiles), `p50`, `p95` and `max`,
+rounded to three decimals. The last three are null until a frame has been timed.
+
+- **Percentiles** use `nearest_rank`: the value at rank ceil(p × n / 100) of the sorted values. So a
+  percentile is always a measured value.
+- Up to 4,096 frames (`TIMING_SAMPLE_CAPACITY`) they are exact. After that they come from an even random
+  sample of 4,096 values. `count` and `max` always cover every frame.
+- **An age starts when the source observed the frame**, not when the camera exposed it.
+- A number from CI describes CI's machine, never the headset.
 
 ### Run-context sensor sidecar
 
-`scripts/sample_run_context.py` (library `sightcircuit/runtime/sensors.py`) is an
-optional sidecar for latency runs. It writes one CSV row per interval of CPU
-load, thermal zones, throttle state, clock caps, GPU frequency, power rails,
-battery and available memory, so a run's latency numbers can be read against
-load and heat. It reads only `/proc` and `/sys`; it touches no OpenVR, camera,
-SteamVR process or service, and it is not a Tier A runner task.
+`scripts/sample_run_context.py` writes down the machine's load, heat and power while something else runs,
+one CSV row at a time. That helps to explain a run's latency. It does not measure latency and is no
+evidence.
 
 ```bash
 python3 scripts/sample_run_context.py --interval 5 --samples 720 --output NEW_CSV
 ```
 
-Each row takes one clock reading, written as `utc` (ISO 8601 with `+00:00`)
-and `monotonic_ns`, so rows line up with the `pipeline` block's monotonic
-timings. A missing reading is a blank cell, never a sentinel, and a missing
-sensor family has no column. `--interval` is 0.5 to 60 s and `--samples` 1 to
-7,200; `--output` creates a new file (mode 0600) and never overwrites one.
-SIGINT or SIGTERM ends the run after the current row; a JSON summary goes to
-stderr so stdout stays pure CSV.
+- `--interval` is 0.5 to 60 seconds (default 5) and `--samples` 1 to 7,200 (default 720). `--output`
+  creates a file that only you can read and never overwrites one. Without it the rows go to standard
+  output.
+- It reads only `/proc` and `/sys`: no camera, no SteamVR process, no service.
+- A row has the processor load, temperatures, throttling, clock limits, GPU frequency, power, battery and
+  free memory. `utc` and `monotonic_ns` come from one clock reading, so the rows can be laid beside the
+  `pipeline` times.
+- A missing reading is an empty cell. Only the columns for processor clocks and power rails depend on the
+  machine; all others are always there.
+- Ctrl-C or SIGTERM ends it after the current row, with exit code 0. The summary goes to standard error.
+  Exit code 64 means a value out of range, and 1 (`output_refused`) that the file could not be created.
 
-The paths are ported from steam-frame-harness, which took them from
-frame-perf-overlay (both MIT; see [THIRD_PARTY](../../THIRD_PARTY.md#run-context-sensor-sampler)).
-They are **unconfirmed on SteamOS 0.5.6**: upstream tested SteamOS 0.4.5. A
-read-only sysfs listing on Frame is a later device step that needs the
-owner's approval. `tests/test_run_context_sensors.py` checks hand-computed rows
-from fake trees, including missing and malformed sensors. The rows are run
-context, not latency or device evidence.
+**No record shows this sampler running on our headset**, so its sensor paths there are unproved. They
+come from [two other projects](../../THIRD_PARTY.md#run-context-sensor-sampler). The first step there is
+a read-only listing, and it needs the owner's approval. It is never a task of the guarded agent.
 
+<a id="offline-foundation-for-the-minimum-live-poc"></a>
 
-## Offline foundation for the minimum live POC
+## Run the pipeline without a camera
 
-[`live_pipeline.py`](../../scripts/live_pipeline.py) exercises generated input,
-the shared CPU detector and a result sink. `Frame.owned_bgr` and the engine's
-copy on publish own contiguous BGR copies; source identity/sequence cannot regress.
-Only one frame waits for inference, and annotations remain associated with
-their source. Inputs/results older than one second are dropped. Deadlines,
-cancellation and errors close source/sink; a process supervisor terminates and
-reaps hung workers without claiming clean shutdown after forced termination.
-
-The only enabled source kind is `synthetic`. The overlay adapter only requests
-`--validate-stdin`; it cannot initialize real VR output. Preserve these gates
-until a source's ownership/publication/synchronization and feedback prerequisites
-are met and the user authorizes the concrete live test. Do not disguise a real
-source as synthetic to bypass the gate.
-
-In an existing replay/window development environment (Python 3.12 or 3.14):
+`scripts/live_pipeline.py` runs the shared engine on generated pictures, with a real detector. So it
+checks the pipeline, the supervisor and the overlay client together, without a headset. In the activated
+[window environment](../development.md#choose-an-environment):
 
 ```bash
 python -m unittest tests.test_recording_growth_check tests.test_live_pipeline tests.test_bounded_worker tests.test_overlay_cleanup tests.test_display_expiry -v
@@ -148,184 +253,159 @@ python scripts/fetch_smoke_assets.py
 python -m scripts.live_pipeline --synthetic-check --validate-overlay --seconds 3
 ```
 
-These commands use generated images and native transport validation only.
-The detector/decode dependencies use the repository's existing pins; no new
-model or API credentials are required. The replay CI job on x86_64 (every
-pull request) and ARM64 (main pushes and on demand) includes these critical
-offline suites in its explicit no-skip gate.
-Local results and their limits are recorded in [E66](../status.md#e66-offline-live-pipeline-and-headers-only-input-probe).
+The last command prints a report with `status: completed`, `cleanup_ok: true` and about 15
+`frames_processed`. An earlier run is recorded in [E66](../evidence/e066.md).
 
-[`recording_growth_check.py`](../../scripts/recording_growth_check.py) defaults to
-no action. Its `--observe MP4` and `--watch-directory DIR` modes are explicit
-metadata-only diagnostics; neither imports a decoder or reads payloads. Both
-are bounded, identity checked and isolated in a supervised worker. The watcher
-ignores existing clips and refuses ambiguous new selections. Positive output
-is only evidence of repeated bounded fragment extents while the file grows,
-not proof of a completed payload or approved live source.
+| Option | Meaning |
+| --- | --- |
+| `--synthetic-check` | Do the run. Without it nothing happens: `not_run`, exit code 3. The last three options need it |
+| `--seconds N` | 1 to 60, default 3 |
+| `--validate-overlay` | Also send the results to the overlay bridge in validation mode, which starts no VR |
+| `--synthetic-hud` | Use the [synthetic HUD mask](hud-development.md#synthetic-hud-validation-counts) and count its checks |
+| `--detector NAME` | A [detector's](detection.md) name, `real` for the default one, or `fixture` for none |
 
-The [recording operator procedure](../history/device-handoffs.md#proposed-recording-growth-test)
-is preserved but paused; no new recorder experiment is planned. The active
-work is the [edge HUD acceptance plan](../live-capture.md#edge-hud-acceptance-gates). The vendor recorder's live publication behavior and the source's
-exclusion of our panel remain unknown.
+Exit code 0 means `completed` with a proven cleanup, and 1 any failure. After Ctrl-C it is 130, after
+SIGTERM 143.
 
-The [lifecycle audit](../status.md#e67-offline-cancellation-and-cleanup-audit)
-replaces the pipeline's blocking multiprocessing report receive and the probe's
-plain `subprocess.run` with [a shared supervisor](../../sightcircuit/runtime/guard.py).
-It caps report bytes before parsing, keeps its deadline independent of report
-I/O, handles catchable SIGINT/TERM/HUP without interrupting cleanup, and verifies
-exit status against the final report. On Linux, a separate guardian now owns
-the worker process group and child subreaping, including helpers left behind by
-an exited leader. A private anonymous pipe (write end held only by the outer
-supervisor, never inherited by workers) detects abrupt supervisor loss before
-or during work. The guardian's own deadline and teardown do not depend on the
-supervisor or detector staying alive. Signal handlers and subreaper state are
-restored afterward. One supervisor must run on the main thread. Windows retains
-single-process supervision and explicitly reports parent-death containment
-unavailable; native-helper supervision requires Linux. Each command passes its
-own module-level `validate_worker_report` (and options such as
-`validation_only`); the guardian imports that validator by dotted module name
-from this checkout's `scripts/` or `sightcircuit/` only, so it holds no table of
-commands.
+**The only source it accepts is a synthetic one.** Anything else is refused with
+`live_image_source_not_approved`. Never declare a real source as synthetic to get past this. The limit
+stays until it is proved who owns a source's pictures, when they are complete and that our own display
+cannot get into them, and until the owner has approved the concrete test.
 
-### The supervision primitive
+### Watch a growing recording
 
-`sightcircuit/runtime/supervision.py` is the one supervisor of a bounded child
-([decision D4](../poc-scope.md#architecture-decisions-2026-11-07)), seeded from
-the guard's owned-session supervisor. The guard uses it through
-`supervise_owned` for both of its levels (the guardian, and the worker under
-the guardian). The agent runner uses its `Signals` in raise mode and its
-`OwnedGroup` (group termination with reaping) for tasks and git, which are
-commands rather than report workers (B4). The mirror launcher
-(`sources.mirror.launch`, for `mirror_check.py` and `mirror_recognize.py`)
-runs its worker through `supervise_owned` with progress streaming
-([mirror reference](mirror.md#existing-steamvr-mirror-diagnostic)), and the
-synthetic run's worker streams its snapshots the same way, so the former
-`runtime/process.py` (spawned `multiprocessing` workers) is retired (B5). The
-paused capture supervisor adopts it in B6 and keeps its own copy until then.
-The primitive offers:
+`scripts/recording_growth_check.py` tests whether an MP4 file grows in complete parts while it is being
+recorded. It reads the file's structure, never its pictures. Without a mode it does nothing.
 
-- **Owned-session spawning** with the caller's descriptors, plus three things
-  the worker inherits: `SIGHTCIRCUIT_ARMED_FD`, a descriptor it writes once its
-  handlers are installed (`stop_on_signals()` does this through
-  `report_armed()`); `SIGHTCIRCUIT_COOPERATIVE_GRACE`, the seconds it has
-  after SIGTERM, from which `guard.cleanup_budget(default)` derives a worker's
-  own cleanup joins (the synthetic run's capture-thread join: the grace less a
-  one-second reserve, so four seconds under the guard, half a second alone);
-  and `SIGHTCIRCUIT_SUPERVISOR_PID`, which `enter_worker()` checks after asking
-  the kernel for SIGTERM on parent death (Linux), so a worker whose supervisor
-  is killed during a driver call stops cooperatively instead of being stranded.
-- **Hold-and-arm around process start.** A handler starts held and is armed
-  by its caller; `hold` and `resume` bracket a region, such as a `Popen`,
-  where there is nothing to terminate yet. The primitive keeps its own handler
-  held for the whole supervision and polls the first signal, so no window
-  around process start, the cleanup or the report block can lose a signal or
-  skip the report; in `raise` mode `Cancelled` surfaces once, after the
-  cleanup, carrying the finished report.
-- **Group-wide termination with reaping** (`OwnedGroup`), `killpg` TERM then
-  KILL with every owned member reaped, and containment of a group a killed
-  guardian reported.
-- **Deadline-based cleanup verdicts.** A cancellation (or parent loss) first
-  waits up to the arm grace for a worker that has not armed yet, so a signal
-  that arrives while the worker is still importing is answered by its handler
-  and not by the default disposition, which would kill it and leave a forced
-  termination in the report. SIGTERM then goes to the leader, and its exit and
-  the end of its report are awaited together until one cooperative deadline.
-  The fixed sub-second joins of the earlier supervisors are gone; a report
-  reserve after the tree is gone covers an orphaned pipe end and is not the
-  verdict. Every budget is a `Grace` field and a tunable, not a guarantee.
-- **Both signal modes, with the inherited-ignore policy as a parameter.**
-  `RECORD_AND_POLL` is the guard's: the first signal is recorded and polled,
-  and a signal the process was started with ignored is taken over anyway, so a
-  launcher can always be cancelled. Its set is SIGINT, SIGTERM, SIGHUP,
-  SIGQUIT and, since item L23, SIGTSTP. That changes Ctrl-Z for every user
-  of `guard.supervise` and `guard.cancellation` and for the camera helper's
-  supervision, not only `camera_hud`: Ctrl-Z now ends the supervised run,
-  with its teardown and report, instead of suspending it. `RAISE_ON_SIGNAL` is the agent runner's:
-  the first signal raises `Cancelled` (which carries the finished report after
-  the cleanup), and an inherited ignore stays ignored, as `nohup` intends.
-- **Progress streaming** on the report stream: a line
-  `{"event": "progress", "report": {...}}` (`emit_event`) reaches the caller's
-  `progress` callback on the supervising thread, `{"event": "result",
-  "report": {...}}` or a bare JSON report is the final report, and the
-  guardian forwards events unchanged. A pending line and the report text are
-  each bounded by the report byte limit; events are dispatched, not kept. The
-  synthetic run's worker streams `run_pipeline`'s snapshots this way;
-  `supervise_synthetic(options, progress=...)` receives them.
-- **The worker's stop relay** (`stop_on`, behind `guard.stop_on_signals`).
-  A stop signal sets the worker's `threading.Event` from a relay thread that
-  the signal's C-level delivery wakes through the process's wakeup descriptor
-  (`signal.set_wakeup_fd`); the Python-level handler itself only writes a byte
-  to that pipe and takes no lock. The earlier handler called `Event.set()` on
-  the main thread, which deadlocked when the signal landed inside the worker's
-  own `Event.wait()` (its condition lock is not reentrant), and was not run at
-  all while the main thread blocked, uninterrupted, in the wait's lock acquire;
-  both ended a cooperative worker by SIGKILL after the whole cooperative grace
-  ([held-signal flake root cause](development-checks.md#held-signal-flake-root-cause-2026-11-08)).
-  A forked child forgets the relay, so it cannot write into its parent's pipe.
-- **One report block**: `status`, `exit_code`, `cleanup_ok`, `reason`,
-  `worker_pid`, `worker_armed`, `worker_reaped`, `worker_exit_code`,
-  `worker_tree_reaped`, `report_reader_stopped`, `worker_forced_termination`,
-  `worker_termination_requested` and `supervisor_elapsed_seconds`; the guard
-  adds its guardian fields (`guardian_armed` among them) as before. Every
-  field that existed before keeps its meaning.
+| Option | Meaning |
+| --- | --- |
+| `--observe MP4` | Watch this file |
+| `--watch-directory DIR` | Wait for one new `*_stereo.mp4` and watch it. Old clips are ignored. More than one new clip is refused (`multiple_new_recordings_require_explicit_selection`) |
+| `--wait-for-new N` | How long to wait for it: 1 to 120 seconds, default 15 |
+| `--seconds N` | How long to watch: 1 to 30 seconds, default 15 |
 
-`tests/test_supervision.py` covers the policies, the hold, the stream, the
-budgets, the handshake and the stop relay (a signal inside the event's own
-critical section, and one the main thread cannot handle yet, both still stop
-the worker promptly); `tests/test_bounded_worker.py` covers the guard on
-it with real subprocess chains, including a cancellation that arrives before
-the worker has armed and a worker that never arms.
+Exit code 0 is `fragment_growth_observed`, 2 is `no_new_recording` or `insufficient_fragment_growth`, 1
+an error and 3 `not_run`.
 
-Signals follow one convention, in `guard.py`. A launcher runs inside
-`sigterm_cancels()`, where SIGTERM raises `StopRequested` as Ctrl+C raises
-`KeyboardInterrupt`, and `cancelled(report, error)` records either as
-`cancelled` with exit 128 + signal. A guarded worker calls `stop_on_signals()`,
-so SIGINT and SIGTERM set its stop event and its own cleanup runs. The live
-pipeline, HUD marker check and observer and recording growth workers use it.
-`shm_capture_check.py` keeps its own copy of the launcher side.
+A good result shows only that the file kept growing. It does not prove that the pictures in it are
+complete, and it approves no live source. **No new recording test is planned.** The
+[old procedure](../history/device-handoffs.md#proposed-recording-growth-test) is kept, but paused.
 
-On cancellation or parent loss the guardian first waits up to one second for a
-worker that has not armed its handlers yet, then permits five seconds for
-cooperative worker cleanup (the leader's exit with its report complete), then
-one second for group termination and one for kill/reaping, plus a one-second
-reserve for its report reader after the tree is gone; a timeout skips the arm
-wait. This is additional to the normal worker deadline (pipeline: 15 seconds
-startup + requested duration + five seconds normal teardown; growth: selection
-wait + observation + five seconds overhead). The outer supervisor allows a
-further eight seconds for guardian startup/teardown. If the guardian itself is
-unresponsive, the outer supervisor gives it ten seconds to stop (the longest
-cleanup the worker's budgets allow it, nine seconds, plus one), then one second
-for termination, one for kill/reaping and one for report-reader shutdown
-(`Grace.for_supervisor_of`). Reports distinguish worker and guardian
-reaping/forced termination, and overall supervision time from inner worker time.
-Forced termination never establishes clean API/resource shutdown. A reaped
-worker with a still-running acquisition thread also cannot claim source cleanup.
-An unkillable process is reported unconfirmed; these software budgets are not
-guarantees about kernel scheduling or blocked kernel I/O.
+<a id="the-supervision-primitive"></a>
 
-The new failure fixtures use local subprocesses and handshake files. They
-exercise real parent-only/repeated signals, partial and oversized JSON,
-contradictory exit status, orphaned helper pipes, a hanging detector/source,
-partial sink startup, hide/close errors and late file scans. The orphan test
-also checks that an unrelated child is untouched. A mocked KeyboardInterrupt
-alone no longer serves as evidence of process reaping.
+## How a worker is started and stopped
 
-The [E68 tests](../status.md#e68-independent-expiry-and-supervisor-loss-containment)
-add actual SIGKILL of the outer supervisor, a closed lifeline before startup,
-and a deliberately stopped/resumed guardian. They verify owned-worker/helper
-reaping while preserving the lack of a final supervisor cleanup report. The
-guardian also writes its worker's process group to a private pipe. If the
-guardian alone is killed, the outer supervisor (its subreaper) sends that group
-SIGTERM, then SIGKILL, and reaps it. The report stays `guardian_failed` with
-`cleanup_ok: false`. A guardian-SIGKILL test covers this path
-([lifecycle review](../lifecycle-review.md#marker-stop-and-guardian-loss-2026-11-01)).
-If both supervisor and guardian are killed, the guardian cannot run, or a helper
-detaches from its group, this scheme cannot guarantee cleanup. No test forces
-real uninterruptible kernel I/O.
+Several commands do their work in a second process, the worker, so that it can be ended in time even if
+it hangs. The launcher starts it, ends it and checks its report. `sightcircuit/runtime/supervision.py`
+does this for one child process. `sightcircuit/runtime/guard.py` adds a guardian on Linux: a process
+between the two that ends the worker if the launcher itself is killed. It notices that through a pipe,
+which closes when the launcher dies.
 
-Synthetic display frames now carry absolute monotonic expiry to the independent
-native validation process. Stalled inference, settings heartbeats and partial
-packet reads cannot renew it. Tests inspect validation events/software state,
-not a headset. Opcode 4 remains rejected for real output; actual Frame expiry,
-launcher behavior and API teardown still need separately authorized validation.
-See the [source/output contract review](../live-capture.md#synthetic-input-and-feedback-contract-review).
+**For a new command, use `guard.supervise`.** The synthetic run, `hud_marker_check`, `fallback_measure`,
+`recording_growth_check` and `replay_decode_check` do. The mirror launcher and the camera helper use
+`supervise_owned` directly, without a guardian. The agent runner takes only the signal handling and the
+process group from it. The paused capture supervisor and `scripts/shm_capture_check.py` have copies of
+their own.
+
+In the launcher:
+
+- Supervise from the main thread. The signal handlers are put back afterwards.
+- If the worker starts helper programs, pass `descendants=True`. That needs Linux.
+- Give a check function for the report. It gets the report and the worker's exit code, and it must compare
+  the two: the supervisor does not. It must be a module-level function in `scripts/` or `sightcircuit/`,
+  because the guardian imports it by name.
+- A report is accepted only if it is complete, at most 256 KiB, and passes that check.
+
+In the worker:
+
+- Call `stop_on_signals()` once, early. It returns the stop event and tells the supervisor that the
+  worker is ready ("armed").
+- **Never call `Event.set()` in a signal handler.** It can
+  [lock up the worker](development-checks.md#held-signal-flake-root-cause-2026-11-08).
+  `stop_on_signals()` sets the event from another thread.
+- Ask `guard.cleanup_budget(default)` how long a cleanup step may take. Under the guard the answer is
+  four seconds, or `default` if that is longer. Run alone, it is `default`.
+- Send progress as lines `{"event": "progress", "report": {...}}`. The last line is
+  `{"event": "result", "report": {...}}` or a plain JSON report. A line may have at most 256 KiB.
+- `enter_worker()` asks Linux for a SIGTERM when the supervisor dies. The mirror's worker uses it.
+
+A worker inherits three variables: `SIGHTCIRCUIT_ARMED_FD`, `SIGHTCIRCUIT_COOPERATIVE_GRACE` and
+`SIGHTCIRCUIT_SUPERVISOR_PID`. These functions read them.
+
+### Signals
+
+**Ctrl-Z ends a supervised run. It does not pause it.**
+
+| Who | Signals | What happens |
+| --- | --- | --- |
+| Supervisor (`RECORD_AND_POLL`) | Ctrl-C, Ctrl-Z, Ctrl-\\, SIGTERM, a closed terminal | Cleanup and report, even if the program was started with the signal ignored |
+| Launcher, inside `sigterm_cancels()` | SIGTERM, Ctrl-\\ (SIGQUIT) | Raises `StopRequested`, as Ctrl-C raises `KeyboardInterrupt`. `cancelled()` records either one |
+| Worker, after `stop_on_signals()` | SIGINT, SIGTERM | Sets the stop event |
+| Agent runner (`RAISE_ON_SIGNAL`) | SIGINT, SIGTERM, SIGHUP | Raises an exception. An ignored signal stays ignored, so `nohup` works |
+
+The supervisor only notes a signal and looks for it every 20 milliseconds. So none is lost while a
+process starts, is cleaned up or writes its report.
+
+### How a worker ends
+
+| Step | Worker | Guardian |
+| --- | --- | --- |
+| Wait until it is ready; not after a time-out | 1 s | 1 s |
+| Send SIGTERM, wait for its end and its report | 5 s | 10 s |
+| Terminate the process group | 1 s | 1 s |
+| Kill it | 1 s | 1 s |
+| Read the rest of the report | 1 s | 1 s |
+
+- The guardian also gets eight seconds more than the worker's whole limit, for its own start and end.
+- The whole limit of the synthetic run is 15 seconds, plus `--seconds`, plus 5. For the growth check it
+  is the wait, plus `--seconds`, plus 5.
+- The mirror's worker has half a second to finish after SIGTERM, and the camera helper three seconds.
+
+### Read the supervisor's report
+
+| Field | Meaning |
+| --- | --- |
+| `status`, `exit_code`, `reason` | How the run ended |
+| `cleanup_ok` | `true` only if a clean end was proved |
+| `worker_pid`, `worker_exit_code` | The worker process |
+| `worker_armed` | It had said that it was ready |
+| `worker_reaped`, `worker_tree_reaped` | The worker, and its whole process group, are gone |
+| `worker_termination_requested`, `worker_forced_termination` | It was told to stop; it ended by force |
+| `report_reader_stopped` | Nothing holds its output any more |
+| `supervisor_elapsed_seconds`, `worker_supervision_elapsed_seconds` | The whole time; the worker's part |
+| `parent_death_containment` | `linux_lifeline_guardian`, or `unavailable_on_this_platform` |
+| `guardian_…` | The same for the guardian: `pid`, `armed`, `reaped`, `exit_code`, `forced_termination`, `status`, `report_reader_stopped`, `reason` |
+
+If the supervisor found nothing wrong, `status` and `exit_code` are the worker's own. They can still name a
+failure of its work. Otherwise `status` is one of these. `cancelled` exits with 128 plus the signal's
+number, all others with 1.
+
+| Status | Meaning |
+| --- | --- |
+| `cancelled` | A signal ended it |
+| `stopped` | The caller ended it |
+| `timed_out` | Its time was up |
+| `supervisor_lost` | The launcher died |
+| `worker_exited_with_open_report_pipe` | The worker ended, but another process still held its output |
+| `invalid_worker_report` | The report was not accepted |
+| `guardian_failed` | The guardian ended without a usable report |
+| `cleanup_failed` | The run was good, but a clean end was not proved |
+| `error` | Anything else; see `reason` |
+
+- **`worker_forced_termination: true` or `cleanup_ok: false` means that a clean end was not proved**,
+  even if the process is gone. After a time-out it never is.
+- `worker_reaped: true` says only that the process is gone. It does not prove that a source, a camera or
+  a display was closed properly.
+
+### What the supervisor cannot do
+
+- If only the guardian is killed, the supervisor
+  [ends the worker's group](../lifecycle-review.md#marker-stop-and-guardian-loss-2026-11-01) itself. The
+  report stays `guardian_failed` with `cleanup_ok: false`.
+- If the supervisor and the guardian are both killed, or a helper program leaves its process group,
+  nothing guarantees the cleanup.
+- A process that is stuck in the kernel cannot be killed. The report says so. No test produces one.
+- The times above are settings, not guarantees.
+
+These rules were tested in the cloud, with real processes that hang, are killed or lose their launcher
+([E67](../evidence/e067.md), [E68](../evidence/e068.md)).

@@ -1,200 +1,105 @@
 # HUD mapping candidate records
 
-Use this reference when inspecting or converting a mapping record. A valid candidate remains unqualified; it does not enable device use.
+**Mirror route, ended on 16 November 2026. No candidate record from the headset exists, and none is
+planned.**
 
-[Architecture](../architecture.md) · [Qualification method](../hud-qualification.md) · [Current gates](../live-capture.md#edge-hud-acceptance-gates)
+A candidate record is a JSON file. It says where the panel appeared in a picture of the SteamVR mirror, and
+under which conditions. **A valid record is still unqualified: it allows nothing on the headset.**
+[HUD qualification](../hud-qualification.md) explains what a record can never prove.
+
+Two things still use the format: the tests, and `live_pipeline --synthetic-hud`, which makes up a record
+and checks every result against it. The camera display has no mapping and reads no record. The code is
+`sightcircuit/hud/qualification.py` and `sightcircuit/hud/candidate.py`. It stays until the mirror route's
+code is [retired](../live-capture.md#held-and-later).
 
 ## Offline candidate records
 
-`sightcircuit/hud/qualification.py` provides `MappingCandidate.from_mapping()`
-and `check_context(current, now_ns)` to reject malformed, changed or expired
-candidate records. This validates structure and context; it supplies no
-production adapter or device authorization. Every accepted candidate remains
-`observed_unqualified`, including when every evidence role is filled.
-
-Records and the runtime mask share one contract in `sightcircuit/hud/`: the
-native format rule, the eye partition (`geometry.eye_viewports`) and the
-per-eye blind-region budget. `MappingCandidate.calibration()` expresses a
-candidate as a runtime `Calibration` that is always unvalidated with
-`observed_unqualified` provenance, so `HudMask` rejects it. Conditions the
-runtime mask cannot yet represent fail closed there: a crop other than the
-full frame, a nonzero orientation and more than one copy per eye. The
-calibration carries the record's context tokens and lifetime, and every
-consumer applies one margin rule; see
-[runtime calibration](hud-runtime.md#runtime-calibration-and-one-margin-rule-2026-11-01).
-
-The record carries (version 2 since 2026-11-07; version 1 records are still
-read, see [record versions](#record-versions)):
-
-| Field | Required meaning |
+| Field | What it holds |
 | --- | --- |
-| `mapping_id`, `schema_version` | Candidate identity and schema version, 1 or 2 |
-| `status`, `mapping_qualified` | Exactly `observed_unqualified` and `false`; qualification claims are rejected |
-| `context` | Exact `source_id`, `session_id`, `runtime_id`, `timebase_id`, `tracking_origin` and `recenter_epoch` |
-| `context.native_format` | Acquired width, height, fourcc, stride, buffer bytes and minimum buffer bytes; keep padded acquisition stride even after copying to a contiguous owned image. In version 2 also `metadata`: the source's other format metadata as an object (for the SteamVR mirror its V4L2 `field`, `colorspace_code`, `format_flags`, `ycbcr_encoding_code`, `quantization_code` and `transfer_function_code`), empty when the source reports none; at most 16 entries, keys up to 64 characters, integer or string values up to 96 characters |
-| `context.crop_xyxy`, `orientation_degrees`, `capture_layout` | Explicit native crop, orientation and declared mono/stereo composition; dimensions are insufficient evidence |
-| `context.hud_config_sha256` | Digest of all fixed HUD settings, including placement, dimensions and opacity |
-| `observed_ns`, `expires_ns` | Bounded monotonic lifetime, at most 300 seconds, in the exact declared timebase; a diagnostic may require an earlier deadline |
-| `operating_limits` | Declared yaw/pitch/roll ranges, angular-speed limit and display mode; evidence must establish and runtime monitoring must enforce them before device use. All five are null when `operating_limits` is an unknown term |
-| `copies` | Unique copy IDs, declared eye, full native rectangle, margin, sampled drift, localization uncertainty and filter support; declaration is not eye evidence. A drift, localization or filter term is null in every copy when it is an unknown term |
-| `evidence` | Role, artifact ID, SHA-256 and kind for each original evidence artifact; a digest establishes identity, not truth or completeness |
-| `unknowns` | Optional. Each unknown term (`eye_composition`, `unseen_or_occluded_copies`, `capture_freshness`, `motion_displacement_bound`, the three copy terms or `operating_limits`) mapped to its reason. A null field needs its term here, and a listed field must be null, never 0. Known copy terms still bound the margin from below; an unknown one adds nothing and is reported in `unknown_error_terms`, so the margin stays underived |
+| `schema_version`, `mapping_id` | Version 1 or 2, and the record's name |
+| `status`, `mapping_qualified` | Exactly `observed_unqualified` and `false`. Any other claim is refused: `hud_mapping_cannot_claim_qualification` |
+| `context` | `source_id`, the five [session tokens](hud-session.md#the-five-tokens) and the fields of the next three rows |
+| `context.native_format` | Width, height, fourcc, stride, buffer bytes and minimum buffer bytes, as acquired, with padding. [Version 2](#record-versions) adds `metadata` |
+| `context.crop_xyxy`, `context.orientation_degrees`, `context.capture_layout` | Crop, rotation, and how the eyes lie in the picture (`mono`, `stereo_sbs`, `stereo_tb`). Declared; the picture's size does not prove them |
+| `context.hud_config_sha256` | Digest of all fixed panel settings, such as place, size and opacity |
+| `observed_ns`, `expires_ns` | When the record begins and ends, at most 300 seconds apart, on the clock it names |
+| `operating_limits` | `yaw_degrees`, `pitch_degrees`, `roll_degrees` (0 to 180), `angular_speed_degrees_s` (0 to 360) and `display_mode` (`passthrough_only` or `dashboard_only`) |
+| `copies` | One to four, with at least one in each eye of the layout (`hud_missing_declared_eye`). Each has `copy_id`, `declared_eye`, `rect_native`, `margin_px` and three errors: `maximum_drift_px`, `localization_error_px`, `filter_support_px` |
+| `evidence` | One to twelve entries, each with `role`, `artifact_id`, `sha256` and `kind` |
+| `unknowns` | Optional: each unknown term with its reason |
 
-<a id="record-versions"></a>
+**An unknown value is null, and `unknowns` names it with its reason. It is never 0.** A null without an
+entry is refused. So is an entry whose field has a value.
+
+- These terms may be unknown: `eye_composition`, `unseen_or_occluded_copies`, `capture_freshness`,
+  `motion_displacement_bound`, `maximum_drift_px`, `localization_error_px`, `filter_support_px`,
+  `operating_limits`. An unknown error is null in every copy. Unknown limits are all five null.
+- The roles of evidence are `observer`, `composition`, `copy_coverage`, `motion_margin` and
+  `physical_expiry`. The kinds are `synthetic_fixture`, `device_report`, `runtime_query` and
+  `wearer_report`. A digest says which file is meant. It does not say that the file is right.
+- The margin follows the [one margin rule](hud-runtime.md#one-margin-rule). An unknown error adds nothing to
+  it. The report then lists the term under `unknown_error_terms`, and the margin counts as unproven.
+- The masked area may cover at most a quarter of an eye (`hud_blind_region_budget_exceeded`).
+- A record is at most 128 KiB (`hud_input_record_budget_exceeded`) and nests at most 32 levels deep
+  (`hud_input_json_nesting_exceeded`).
+
+In the library, `MappingCandidate.from_mapping()` checks a record. `check_context(current, now_ns)` refuses
+it when the situation has changed (`hud_mapping_context_changed`) or its time is over
+(`hud_mapping_expired_or_clock_changed`).
+
+`MappingCandidate.calibration()` turns a record into the form that masks use. The result is never valid, so
+`HudMask` refuses it. Three cases cannot be expressed at all: a crop (`hud_runtime_crop_unsupported`), a
+rotation (`hud_runtime_orientation_unsupported`) and two copies in one eye
+(`hud_runtime_multiple_copies_per_eye_unsupported`).
 
 ### Record versions
 
-Version 1 pinned the six native-format fields and nothing else, while a real
-mirror format carries V4L2 metadata beside them: `CaptureFormat.from_mapping`
-kept that metadata, the runtime mask's equality check failed on it, and
-`Calibration.context()` refused to describe it
-(`hud_capture_metadata_unrepresentable`), so no real mirror frame could ever
-match a record. Version 2 (item A6 of the
-[architecture plan work order](../live-capture.md#architecture-plan-work-order-2026-11-07),
-2026-11-07) makes the metadata part of the record and of every comparison:
+Both versions are read. New records are version 2. Any other number is refused with a name that does not say
+so: `hud_mapping_cannot_claim_qualification`.
 
-- A version 2 `native_format` is the six fields plus the `metadata` object,
-  exactly; metadata written beside the six fields is rejected
-  (`hud_native_format_fields_invalid`). A version 1 `native_format` is the six
-  fields exactly, and a version 1 record with a `metadata` key is rejected the
-  same way. Any other `schema_version` is rejected
-  (`hud_mapping_cannot_claim_qualification`).
-- `CaptureFormat.from_mapping` reads a source's flat format (the metadata
-  beside the six fields, as `sources.mirror_device` reports it) and the record
-  form alike, and `CaptureFormat.record()` writes the record form. Two formats
-  are equal only when every field and every metadata value agrees.
-- `check_context(current, now_ns)` compares the current context and the
-  record's context in the version 2 form, whatever form either was written in:
-  a `--current-context` file may carry the native format as the source
-  reports it, as six fields or as a version 2 object. A version 1 record
-  therefore matches a frame without metadata only; a real mirror frame still
-  fails it, precisely (`hud_mapping_context_changed`), instead of failing on
-  the record's shape.
-- `Calibration.context()` returns the version 2 context. A version 1 record's
-  calibration carries no metadata, so its context is the record's with an
-  empty `metadata` object.
-- New records are version 2: the observer conversion below and
-  `runtime.synthetic.fixture_candidate`. The synthetic 96 × 64 fixture has no
-  metadata, so its record's `metadata` is `{}`; the HUD mask still accepts
-  synthetic fixtures only, and `HARDWARE_MAPPING` still refuses every
-  non-synthetic calibration, metadata or not. The schema report
-  (`hud_mapping_schema_check`) names the record's version as
-  `record_schema_version`.
-- The generated native header is unchanged by this: the bridge draws no mask
-  and reads no record.
+- **Version 1** has the six format fields only. The mirror reports more values than that, so a version 1
+  record never matches a real mirror picture.
+- **Version 2** keeps those values in `metadata`. For the mirror they are `field`, `colorspace_code`,
+  `format_flags`, `ycbcr_encoding_code`, `quantization_code` and `transfer_function_code`. It is empty when
+  the source reports none. It holds at most 16 entries, with names of up to 64 characters. A value is a
+  whole number, or text of up to 96 characters.
+- In a record these values stand inside `metadata` only. Beside the six fields they are refused, and so is
+  `metadata` in a version 1 record: `hud_native_format_fields_invalid`.
+- A current context may give the format in three ways: as the source reports it, as six fields, or as
+  version 2. Every value must then agree.
 
-Cloud checks: `tests/test_hud_calibration.py` (`NativeFormatMetadataTests`,
-which pins both record versions, the exact context comparison and the mask's
-refusal) and `tests/test_hud_candidate.py`
-(`test_mirror_format_metadata_is_carried_into_the_record_and_must_be_declared_exactly`).
-The metadata values in those tests are generated, not a Frame reading; no
-mirror frame has been checked against a version 2 record on the device.
+The report of a check names the version as `record_schema_version`.
 
-The offline `scripts/hud_validation_report.py` command checks a candidate against
-a separately supplied current context and explicit monotonic time. It never
-opens a device or enables output. A valid check returns exit 2 and
-`candidate_valid_unqualified`; rejection returns exit 1. Its bounded `ValidationLedger`
-checks frame/result identity, timing, mask/eye rejection and original-frame
-deadlines from generated or injected telemetry. It retains counters rather
-than an unbounded event history. It does not observe native hide events or
-enforce declared motion limits. Physical fields remain unverified. Synthetic
-HUD runs now feed it; see
-[synthetic validation counts](hud-runtime.md#synthetic-validation-counts-and-one-maximum-age-2026-11-01).
+## Check a record
 
 ```bash
 python3 scripts/hud_validation_report.py --check-candidate /tmp/candidate.json \
   --current-context /tmp/current-context.json --now-ns 123456789
 ```
 
-The two files are local metadata records; the example time must be replaced
-with a current value from the record's declared monotonic timebase. These
-options were checked against the implemented command's `--help`.
+The command opens no device and starts nothing. The paths are examples. The time must come from the clock
+that the record names.
+
+| Exit code, status | Meaning |
+| --- | --- |
+| `2`, `candidate_valid_unqualified` | **The good result.** The record is valid, and unqualified as always |
+| `1`, `rejected` | Refused. `reason` says why |
+
+There is no exit 0. A wrong option also ends with exit 2, but prints no report. The current context needs
+all eleven fields of `context`, the session tokens among them. Both files must be ordinary files
+(`hud_regular_record_file_required`).
+
+Synthetic runs check each result against such a record with `ValidationLedger`: its identity, its times, and
+that no box touches the mask or crosses an eye. It keeps counts only, and sees neither a real hide nor a head
+movement. [HUD runtime](hud-runtime.md#counts-of-a-synthetic-run) has the details.
 
 <a id="observer-report-to-candidate-2026-11-01"></a>
 
 ## Observer report to candidate
 
-`scripts/hud_validation_report.py --from-observer` builds a version 2
-candidate record from one saved `hud_marker_observer.py` report. The
-conversion is `sightcircuit/hud/candidate.py`; the command only reads files and
-writes the result. Its tests use reports from the real observer and
-observation algorithm on generated frames, run in the cloud. No Frame observer
-report has been converted, and no accepted G3 observation exists. The later
-device attempts in [E83](../evidence/e083.md) stopped at the scene budget before
-marker output; those rejected reports cannot supply a mapping candidate.
-
-- **Accepted input.** Only a clean `observed_unqualified` report with exit 2
-  converts. It must pass the observer's own worker-report contract
-  (`observation.validate_observer_report`, which its supervisor applies), carry
-  the observer's expected reason, a captured and cleanly closed mirror read and
-  clean marker cleanup, and have no cleanup error or forced termination. It
-  must also carry the session tokens the observer recorded (see Context). A
-  rejected, cancelled, incomplete or erroneous report, or one whose samples
-  disagree with its union or drift, gets a structured rejection with exit 1
-  and no candidate file. So does a report whose `baseline`, `bridge` or a
-  native object the contract reads is not a JSON object; a test replaces every
-  field of a generated report with each other JSON type.
-- **Samples.** Read numbers must be consecutive, times must increase and the
-  copy count must stay the same. The observer itself now rejects a skipped read
-  between marker samples as `observer_sequence_gap`; the conversion also
-  rejects a gap in an older report.
-- **Margin.** The observer's `footprint_union_native` already includes
-  `margin_px`. Each candidate `rect_native` is that union shrunk by the margin
-  once, and it must equal the samples' outward-rounded corner bounds, within
-  their 0.001 px rounding. The candidate keeps the observer's `margin_px`, so
-  its expanded rectangle, the region a mask would exclude, is exactly the
-  observer's union. A union that counts the margin twice, omits it or cuts
-  into a sampled corner is rejected.
-- **Context.** Since 2026-11-03 the five session tokens (`session_id`,
-  `runtime_id`, `timebase_id`, `tracking_origin`, `recenter_epoch`) are
-  observed, not declared. They come only from the report's `session_tokens`,
-  which the observer records with `--record-session-tokens`. A report without
-  them, a token the providers could not observe, or a token that changed
-  during the run rejects, with no declared fallback
-  ([observed session tokens](hud-session.md#observed-session-tokens-for-the-candidate-2026-11-03)).
-  `--declared-context` carries only the non-token context fields: source,
-  native format, crop, orientation, capture layout and `hud_config_sha256`. A
-  context file that carries any session token is rejected
-  (`hud_observer_context_declares_session_tokens`), so each token has one
-  source. Only the declared `native_format` is checked against the observer's
-  report: it must equal the observer's capture format, metadata included. The
-  observer's `capture.format` carries the mirror's V4L2 metadata beside the
-  six fields, and the record keeps all of it in the version 2 form. The
-  declared native format may be written as the source reports it, as six
-  fields or as a version 2 object; six fields alone no longer describe a
-  mirror format that reports metadata (`hud_observer_format_context_mismatch`).
-  `hud_config_sha256`
-  must be the current `HudConfig` digest, which the observer's marker evidence
-  pins. `declared_eye` is the declared layout's eye viewport that holds the
-  expanded copy. A copy outside exactly one viewport, or a declared eye
-  without a copy, rejects.
-- **Lifetime.** `observed_ns` is the last marker sample's read time and
-  `expires_ns` is the first sample's read time plus `--lifetime-seconds`
-  (1-300). A lifetime that ends before the last sample rejects. These are the
-  observer's monotonic read times, not exposure times.
-- **Evidence.** One `observer` entry names the report file and the SHA-256 of
-  its exact bytes. Its kind is `synthetic_fixture` when the report came from
-  the validation bridge or a synthetic driver, and `device_report` otherwise;
-  either way the digest establishes identity, not truth. The other four roles
-  stay missing.
-
-What the observer cannot establish is an explicit unknown, null with its
-reason, never 0:
-
-| Unknown term | Why it is unknown | Record field |
-| --- | --- | --- |
-| `eye_composition` | The observer assigns no eye; `declared_eye` is positional | None |
-| `unseen_or_occluded_copies` | Finite visible-copy samples cannot rule out an unrecognized, clipped or occluded copy | None |
-| `capture_freshness` | A changed clear baseline does not establish mirror or camera freshness | None |
-| `motion_displacement_bound` | Drift sampled at up to 5 Hz does not bound unobserved motion | None; `maximum_drift_px` is the sampled drift |
-| `localization_error_px` | Corner localization uncertainty was not measured | Null in every copy |
-| `filter_support_px` | Compositor and raster filter support were not measured | Null in every copy |
-| `operating_limits` | Head pose, angular speed and display mode were neither measured nor monitored | All five limits null |
-
-The result is at best `candidate_valid_unqualified` with exit 2, whatever the
-input claims. `MappingCandidate.calibration()` stays unvalidated, `HudMask`
-rejects it and no gate changes. Under the [G4 method](../hud-qualification.md#proposed-g4-method) a
-candidate with any unknown error term cannot qualify.
+This turns a saved report of the marker observer into a record. **No report of a real run can be turned into
+one:** its tracking tokens would be unknown, and the observer's headset runs are
+[retired](../guides/hud-checkpoint.md). The tests do it with synthetic reports.
 
 ```bash
 python3 scripts/hud_validation_report.py --from-observer /tmp/observer-report.json \
@@ -204,10 +109,43 @@ python3 scripts/hud_validation_report.py --check-candidate /tmp/candidate.json \
   --current-context /tmp/current-context.json --now-ns 123456789
 ```
 
-`/tmp/declared-context.json` holds only the six declared fields and must not
-carry a session token. `--check-candidate` still compares a complete current
-context, all eleven fields including the current run's session tokens, so it
-takes a different file. `--candidate-output` is optional and is created
-exclusively; an existing file is never replaced. The example paths are local
-metadata records, and the time must come from the record's declared timebase.
-These options were checked against the command's `--help`.
+**What goes in:**
+
+- **A clean report:** `observed_unqualified` with exit 2, closed cleanly, at least three samples without a
+  gap, and session tokens recorded. Anything else is refused with a named reason and exit 1, and no file is
+  written.
+- **The declared context:** a file with exactly six fields, `source_id`, `native_format`, `crop_xyxy`,
+  `orientation_degrees`, `capture_layout` and `hud_config_sha256`. Its format must equal the observed one,
+  `metadata` included (`hud_observer_format_context_mismatch`). The digest must be the current one
+  (`hud_config_changed`).
+- **No session token in that file.** Tokens come from the report only, and
+  [session identity](hud-session.md#observed-session-tokens-for-the-candidate) lists their refusals.
+- **The lifetime:** 1 to 300 seconds (`hud_candidate_lifetime_invalid`). It must end after the last sample
+  (`hud_candidate_lifetime_shorter_than_observation`).
+
+`--candidate-output` is optional. It makes a new file and never replaces one.
+
+**What comes out:** a version 2 record, at best `candidate_valid_unqualified` with exit 2.
+
+- Its time begins at the last sample. It ends the chosen number of seconds after the **first** sample. Both
+  are read times, not exposure times.
+- The observer's area includes the margin; `rect_native` does not. Both must agree with the samples.
+- `declared_eye` says in which eye's part of the picture the copy lies. That is a position, not proof of the
+  eye. A copy that is not inside exactly one part is refused (`hud_observer_copy_outside_declared_eye`).
+- There is one evidence entry, with the role `observer`. Its kind is `synthetic_fixture` for a validation or
+  synthetic run, otherwise `device_report`. The other four roles stay missing.
+
+Seven terms stay unknown in every such record:
+
+| Unknown term | Why |
+| --- | --- |
+| `eye_composition` | The observer cannot tell which eye it sees |
+| `unseen_or_occluded_copies` | A few samples cannot rule out a hidden, clipped or unrecognised copy |
+| `capture_freshness` | A changed picture before the marker does not prove a live mirror or camera |
+| `motion_displacement_bound` | Movement sampled five times a second does not limit the movement in between |
+| `localization_error_px` | The error of the corner positions was not measured |
+| `filter_support_px` | The blur of the compositor and the picture filter was not measured |
+| `operating_limits` | Head position, turning speed and display mode were neither measured nor watched |
+
+With any unknown error, a mapping could not have qualified under the
+[G4 method](../hud-qualification.md#proposed-g4-method).

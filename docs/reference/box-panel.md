@@ -1,728 +1,568 @@
-# Box panel: contract, renderer, `camera_boxes` and the bridge's layout
+# Box panel reference
 
-Work-order items B1, B2 and B3 of
-[lane B](../live-capture.md#lane-b-the-box-panel): the cloud-side pieces of
-the head-fixed box panel (Level 1 of the
-[box display scope change](../live-capture.md#box-display-scope-change-adopted-2026-11-24)).
-A box and a name are drawn around each recognised object on a transparent
-panel fixed in front of the head.
+<a id="box-panel-contract-renderer-camera_boxes-and-the-bridges-layout"></a>
 
-**Status: cloud-checked only.** These
-are a contract, a pure renderer, a pure mapping and, since item B3, a second
-fixed layout of the bridge's `--fixed-hud` mode, tested on generated boxes
-against a fake runtime. Since the first part of item B5 a one-run scope
-record can name the panel, and the one permission site admits a client
-with the panel if and only if such a record verifies. Since its second
-part `CameraHudStage` draws the panel and `camera_hud --camera --layout
-head-fixed-box-panel-v1` names it
-([two layouts](camera-hud.md#two-layouts-and-a-region-of-view-items-b5-and-l17)).
-No record exists on any
-device, and every gate is closed, so its callers can show it only to the
-fake runtime of the tests and to the validation bridge, which displays
-nothing. That is a property of the repository's callers and of the
-procedure, not of the bridge binary, which takes the layout from whoever
-launches it ([who may show it](#who-may-show-it)). The wearer's
-alignment step is B4 ([finding the alignment](#finding-the-alignment-by-matching-item-b4)). Nothing here has
-displayed anything on a headset, opens a gate or reads calibration data. The
-strip (`fixed-edge-hud-v1`, [row selection](hud-runtime.md#row-selection)) is
-unchanged, byte for byte, and stays the names-only fallback.
+The box panel is a transparent picture fixed in front of the wearer's head. A box and a name are drawn on it around each
+recognised object. Its layout is called `head-fixed-box-panel-v1`.
 
-| Piece | Where |
+Read this page before you change the panel's size, its drawing, or how a camera box lands on it. To run anything, use
+the [camera HUD guide](../guides/camera-hud.md).
+
+From the detector to the view:
+
+1. [`camera_boxes`](#camera_boxes) chooses which detections get a box and places them on the panel, using the wearer's
+   [alignment](#the-alignment).
+2. [`draw_boxes`](#the-renderer) draws one picture of 512 × 512 pixels. In step `LIVE`,
+   [`draw_neon_boxes`](#the-apps-look) does.
+3. The [overlay bridge](#the-bridge-and-the-panel) hands it to SteamVR.
+
+**Where it stands.** The headset has shown the panel in
+[eleven runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, five of them with the
+camera. No final alignment has been chosen.
+
+**Nothing on this page approves a run.** Every gate is closed. [Current work](../live-capture.md#current-work-order)
+says what is stopped and what comes next.
+
+The older [edge strip](hud-runtime.md#row-selection), layout `fixed-edge-hud-v1`, shows names without boxes.
+`camera_hud --camera` still uses it unless `--layout` names the panel.
+
+## What you see, and why
+
+| You see | Why |
 | --- | --- |
-| Geometry `head-fixed-box-panel-v1` (`BoxPanelConfig`, `BOX_PANEL_CONFIG`), `PanelBox`, `panel_box_valid`, `select_boxes` | `sightcircuit/hud/contract.py` |
-| The name font: hand-drawn glyph bitmaps for the 65 characters a label can hold | `sightcircuit/hud/box_font.py` |
-| Renderer `draw_boxes(boxes, config)` and its geometry `layout(boxes, config)` | `sightcircuit/hud/box_render.py` |
-| The same boxes in the app window's look, `draw_neon_boxes(boxes, config)`, for step `LIVE` ([the app's look](#the-apps-look)) | `sightcircuit/hud/box_neon.py` |
-| `Alignment`, `camera_boxes`, `panel_point`, `boxes_report` | `sightcircuit/hud/boxes.py` |
-| The bridge's fixed layouts (`FIXED_LAYOUTS`, `fixed_layout`), and the header's copy of the panel | `sightcircuit/hud/contract.py`, `sightcircuit/hud/native.py`, `tools/hud_contract.hpp`, `tools/overlay_frame.hpp` |
-| The client's `layout`, and the comparison of it with the layout a scope record binds (`layout_bound`, inside the one permission site) | `sightcircuit/observed_frames.py`, `sightcircuit/runtime/scope.py` |
-| `orientation_scene`: five boxes named by where they are drawn | `sightcircuit/hud/box_scenes.py` |
-| Tests | `tests/test_hud_box_panel.py`, `tests/test_box_neon.py`, `tests/test_hud_camera_boxes.py`, `tests/test_box_panel_bridge.py` |
+| A box beside its object | No [alignment](#the-alignment) is final yet, and each fits one region and about one distance |
+| A box that trails in a head turn | The panel moves with the head, and each picture shows what the camera saw [a moment before](../live-capture.md#risks). A new one comes five times a second by default |
+| A box with an open side | It ends at [the panel's edge](#the-mapping), and the object may go on |
+| A box that ends before its object | It was cut to [the region](#the-mapping), whose edge can lie inside the panel |
+| A magenta line inside a box | In step `LIVE`: the line of a larger box [behind this one](#the-apps-look) |
+| A cut name | It is wider than 190 pixels, or it had to go [inside a narrow box](#where-a-name-plate-goes) |
+| No box | The model did not find the object, or its detection was dropped for [one of seven reasons](#selection) |
+| All boxes vanish | Nothing in the newest camera picture got a box, so the panel goes at once. Or no newer picture came: none stays up [longer than one second](hud-runtime.md#one-maximum-age) |
+
+## Where the code is
+
+| Part | File |
+| --- | --- |
+| Geometry, `PanelBox`, `panel_box_valid`, `select_boxes`, `FIXED_LAYOUTS`, `fixed_layout` | `sightcircuit/hud/contract.py` |
+| The name font | `sightcircuit/hud/box_font.py` |
+| `camera_boxes`, `Alignment`, `panel_point`, `boxes_report` | `sightcircuit/hud/boxes.py` |
+| `draw_boxes`, `layout` | `sightcircuit/hud/box_render.py` |
+| `draw_neon_boxes`, the look of step `LIVE` | `sightcircuit/hud/box_neon.py` |
+| The test picture, `orientation_scene` | `sightcircuit/hud/box_scenes.py` |
+| The bridge's copy of the geometry | `sightcircuit/hud/native.py`, `tools/hud_contract.hpp`, `tools/overlay_frame.hpp` |
+| The check of who may show it, `layout_bound` | `sightcircuit/observed_frames.py`, `sightcircuit/runtime/scope.py` |
+| The alignment targets and the solver | `sightcircuit/hud/synthetic_targets.py`, `sightcircuit/hud/alignment_solver.py` |
 
 ## The geometry
 
-`head-fixed-box-panel-v1` is named in the style of `fixed-edge-hud-v1`: what
-it is fixed to (the head, which is Level 1's claim and its limit), what it is
-(a box panel) and a version, so a Level 2 panel placed in the room is a new
-name and not a silent change of this one. `config_digest(BOX_PANEL_CONFIG)`
-pins every field below, drawing style, colours and the font's glyphs
-included.
-
-A configuration checks itself when it is built (`box_panel_config_invalid`),
-so the selector and the renderer rely on one rule and neither re-checks:
-whole positive sizes within the bridge's `MAX_SIDE`; the placement within
-`BOX_PANEL_LIMITS`, the contract's copy of the bridge's panel limits (a test
-keeps it equal to `overlay.PANEL_LIMITS`); at most 16 boxes; a smallest box
-with a transparent inside; the font this checkout holds; colours that are
-never the transparent pixel's; and a panel large enough that a name plate
-can always avoid its own box (at least 416 × 80 with these name sizes).
-
 | Field | Value | Meaning |
 | --- | --- | --- |
-| `width_px`, `height_px` | 512 × 512 | the panel image |
-| `panel_width_m`, `distance_m`, `x_m`, `y_m` | 0.9, 0.75, 0, 0 | head-fixed placement: centred in the view, 0.75 m ahead, 0.9 m wide and (square) as tall |
-| `opacity` | 1.0 | the overlay's own alpha; transparency is per pixel |
-| `max_boxes` | 5 | the cap |
-| `outline_px`, `casing_px` | 2, 1 | a bright core between two dark lines: a 4-pixel band |
-| `min_box_px` | 12 | the smallest box drawn |
-| `name_font`, `name_font_sha256` | `sightcircuit-cell-5x9-v1` and the digest of its glyphs | the project's own bitmap font |
-| `name_scale`, `name_pad_px`, `name_max_px` | 2, 3, 190 | panel pixels per glyph cell, the plate's padding, the widest name (16 characters) |
-| `outline_rgb`, `casing_rgb`, `plate_rgb`, `name_rgb` | (130, 230, 70), (16, 16, 16), (16, 16, 16), (235, 235, 235) | colours, as R, G, B |
+| `layout_id` | `head-fixed-box-panel-v1` | What it is fixed to, what it is, and its version |
+| `width_px`, `height_px` | 512, 512 | The picture's size |
+| `panel_width_m` | 0.9 | Metres wide, and as tall |
+| `distance_m` | 0.75 | Metres ahead |
+| `x_m`, `y_m` | 0, 0 | Centred in the view |
+| `opacity` | 1.0 | The overlay's own. Transparency is set pixel by pixel |
+| `max_boxes` | 5 | The most boxes drawn |
+| `outline_px`, `casing_px` | 2, 1 | A bright line between two dark ones: 4 pixels together |
+| `min_box_px` | 12 | The smallest box drawn |
+| `name_font`, `name_font_sha256` | `sightcircuit-cell-5x9-v1` and its digest | The project's own font of 65 characters |
+| `name_scale`, `name_pad_px` | 2, 3 | Panel pixels for each cell of a letter; the plate's margin |
+| `name_max_px` | 190 | The widest name: 16 characters |
+| `outline_rgb` | (130, 230, 70) | The bright line, green |
+| `casing_rgb`, `plate_rgb` | (16, 16, 16) | The dark lines, and the plate behind a name |
+| `name_rgb` | (235, 235, 235) | The name |
+
+The colours and the font are the plain look's. Step `LIVE` has [the app's look](#the-apps-look).
+
+**Other numbers need another name.** A changed panel is `-v2`, never a silent change of this one. A panel placed in the
+room would be a new name too. `config_digest(BOX_PANEL_CONFIG)` covers every field, colours and font included.
+
+A configuration checks itself when it is built, and nothing checks it again. Any fault is `box_panel_config_invalid`.
+The limits:
+
+- whole pixels, at most 512 a side (`MAX_SIDE`), and at least 416 × 80 with these name sizes, so that a name plate never
+  has to cover its own box's outline;
+- width 0.25 to 1.5 m, distance 0.5 to 3 m, x and y −1 to 1 m, opacity 0.2 to 1 (`BOX_PANEL_LIMITS`; a test keeps them
+  equal to the bridge's `PANEL_LIMITS`);
+- at most 16 boxes, and a smallest box with a transparent inside;
+- this checkout's font, and no colour of (0, 0, 0), which is the transparent pixel's.
 
 ### Why these numbers
 
-None of them is a measurement. Each is a cloud choice with its reason, to be
-looked at on the Frame in the retargeted displayed steps.
+Each is a choice with a reason. None is a measurement.
 
-- **512 × 512 pixels.** The largest square the pipe protocol takes today:
-  `MAX_SIDE` is 512, so no limit of the bridge has to move. Square because
-  the camera image is square (2464 × 2464) and every scan window is a square
-  fraction of it; a region of another shape still fills the panel, since the
-  mapping scales each axis by itself.
-- **0.9 m wide at 0.75 m: about 62° across.** The camera's field of view is
-  not measured, so the panel's angular size cannot be derived from it and is
-  not a calibration: the wearer's [alignment](#the-alignment) scales and
-  moves the region inside the panel. The panel only has to be large enough to
-  hold the region of view where the wearer looks and small enough to keep
-  names readable. 2·atan(0.45 / 0.75) is 61.9°, the middle of the view. If
-  L-D1b's region turns out wider than that, the alignment's scale goes above
-  1 and boxes near the region's edge are cut at the panel's edge; the
-  remedy is a `-v2` with other numbers, not a change to this one.
-- **Pixels per degree and names.** 512 pixels over 61.9° is 8.3 pixels per
-  degree on average and 7.45 at the centre, where a flat panel has the
-  fewest. A glyph cell is 5 × 9 at 2 panel pixels per cell: capitals and
-  digits are 14 pixels tall, 1.9° at the centre; a small letter's body is
-  10 pixels, 1.3°; one stroke is 2 pixels, 0.27°. The outline band is 4
-  pixels: about half a degree. A larger panel in degrees or a smaller one in
-  pixels would push small letters towards one degree and under; a much
-  smaller panel in degrees would not cover a useful region.
-- **0.75 m ahead, not the strip's 1.25 m.** The panel is drawn for both
-  eyes at its own distance, and the acceptance object is held within 1 m. A
-  box drawn at 1.25 m around a bottle at 0.5 m differs from it in vergence
-  by about 4.3° (0.063 m between the eyes × (1/0.5 − 1/1.25) m⁻¹), which is
-  seen double; at 0.75 m the difference is 2.4° for an object at 0.5 m and
-  1.2° at 1 m. This is arithmetic with an assumed eye separation, not an
-  observation. Width and distance lie inside the bridge's existing panel
-  limits (`PANEL_LIMITS`).
-- **Five boxes.** The panel sits where the wearer looks
-  ([risks](../live-capture.md#box-display-scope-change-adopted-2026-11-24)),
-  the acceptance is about one object, and a wrong label is more visible as a
-  box than as a name in a strip. Five leaves room for the object and a few
-  neighbours and bounds the drawing.
-- **Binary alpha and the project's own font.** A pixel is `(0, 0, 0, 0)` or
-  has alpha 255; nothing is anti-aliased. Then the image means the same
-  whether a compositor reads its alpha as straight or premultiplied (which
-  is unverified on the Frame). Every drawn pixel is filled by the renderer
-  itself: rectangles, and names from glyph bitmaps drawn by hand for this
-  project (`box_font`; no font file and no third-party glyph data). No
-  library draws a line or a letter, so the image does not depend on a
-  rasteriser's version. (The first draft drew names with OpenCV's Hershey
-  font, and OpenCV 4.12 and 4.13 rasterise it differently; review caught the
-  digests failing on the Frame's Python 3.14 set.) The font is fixed-cell
-  and coarse on purpose: 2-pixel strokes survive the headset's resampling
-  better than 1-pixel ones. (This is the plain look. Step `LIVE` smooths its
-  letters and slants, on opaque pixels only: [the app's look](#the-apps-look).)
-- **Colours over a bright or a dark room.** No single colour contrasts with
-  every background, so each mark carries its own contrast: the outline is a
-  bright core between two dark lines, and the name is light on a dark plate.
-  Core against casing is about 12:1 and name against plate about 16:1 (WCAG
-  contrast ratio; a test requires at least 7:1). Over a white wall the dark
-  casing is the visible edge, over a dark room the bright core is. The green
-  is the strip's arrow colour. (These are the plain look's colours; step
-  `LIVE` draws [the app's look](#the-apps-look).)
+- **512 × 512 pixels** is the largest square the bridge takes, and the camera's picture is square too (2464 × 2464).
+- **0.9 m wide at 0.75 m** covers about 62 degrees. That is no calibration: the camera's field of view has not been
+  measured, and the alignment does the matching. If the region is wider than the panel, the stretch goes above 1 and
+  boxes near the region's edge are cut. The remedy is a `-v2`.
+- **0.75 m ahead**, because the object is held within 1 m and a box at another distance is seen double. For an object at
+  0.5 m, the angle between the eyes differs by 2.4 degrees from the box's. With the strip's 1.25 m it would differ by
+  4.3. This is arithmetic with an assumed 0.063 m between the eyes, not an observation.
+- **Readable names.** The panel has 7.45 pixels a degree at its centre, 8.3 on average. A capital is 14 pixels tall (1.9
+  degrees), a small letter's body 10 (1.3 degrees). A box's outline is 4 pixels wide, about half a degree.
+- **Five boxes** leave room for the object and a few neighbours.
+- **Every pixel is fully transparent or fully opaque**, so it does not matter whether SteamVR reads transparency as
+  straight or premultiplied.
+- **No library draws a line or a letter**, so the picture does not depend on a library's version.
+- **Each mark carries its own contrast**, for bright and dark rooms: about 12:1 for the bright line on its dark edges,
+  about 16:1 for a name on its plate. A test asks for at least 7:1.
 
-### Bytes per update
+<a id="the-generated-header"></a>
 
-One update is 512 × 512 × 4 = **1,048,576 bytes** (`update_bytes`), 6.4 times
-the strip's 163,840 and exactly the largest frame the packet format carries
-(`kMaxSide` × `kMaxSide` × 4), so the packet format and its limits did not
-move. With the 12-byte packet header and the 32-byte observed-frame prefix
-one update is 1,048,620 bytes on the pipe; at 5 updates a second that is
-5.2 MB/s against the strip's 0.8 MB/s. What that costs on a cloud host is
-measured [below](#the-megabyte-measured-in-the-cloud); what it costs on the
-Frame is unknown.
+### After a change of a number
 
-### The generated header
+Give the layout a new name, write the bridge's header again and rebuild every overlay bridge
+([the commands](hud-development.md#change-a-value-that-python-and-the-bridge-share)). One-run records and checkpoint
+manifests that hold another digest for a layout are refused: `scope_geometry_mismatch`,
+`scope_manifest_layout_mismatch`.
 
-Since item B3 `tools/hud_contract.hpp` carries the panel:
-`sightcircuit/hud/native.py` emits every field of `BOX_PANEL_CONFIG` as
-`kBoxPanel*` and its digest as `kBoxPanelConfigDigest`, in the change that
-made the bridge use them. The bridge reads the name, the size, the placement
-and the digest; the drawing fields are carried so that `kContractDigest`
-pins the whole record. `kContractDigest` therefore changed (from
-`70663bdc…6c98` to `8192f645…0531`), and **every bridge has to be rebuilt**:
-a bridge built before B3 reports the old digest and rejects `--layout`. The
-strip's block of the header, `kHudConfigDigest` (`82f3f630…f392`) and the
-strip's four tile digests are what they were; `tests/test_hud_box_panel.py`
-and `tests/test_box_panel_bridge.py` hold both sides.
+The header, `tools/hud_contract.hpp`, holds every field (`kBoxPanel…`), so even a changed colour is a new digest and
+needs a rebuild. The bridge itself uses only the name, the size, the placement and the digest. The strip's own digest
+stays as it is.
 
-## The renderer
+**A run does not notice a bridge built from older numbers until its end.** At the start it compares only the layout's
+name (`overlay_bridge_layout_mismatch`). The digest is compared at the end, where a difference leaves the cleanup
+unconfirmed. The unit tests do compare the built bridge, and say "rebuild the bridge".
 
-`draw_boxes(boxes, config)` returns a read-only `uint8` array of shape
-(512, 512, 4), RGBA. Its input is at most `max_boxes` `PanelBox` values (a
-sanitised name, a score, an integer rectangle `x0, y0, x1, y1` in
-`box_panel_pixels` with the lower bounds inclusive and the upper exclusive)
-and the configuration. It takes no frame and no image, and a test pins that
-the module imports only the contract, the font and NumPy: no camera pixel can
-reach the panel through it, and no text rasteriser is involved. More boxes
-than the cap, or a box that `panel_box_valid` refuses, is a `ValueError`; the
-renderer never drops silently. `layout(boxes, config)` returns the same
-decisions as integer rectangles without drawing (each box's rectangle, open
-sides, outline strips, the name as drawn, the plate and its placement); the
-tests sweep it.
+The refusal `contract_digest_mismatch` is something else: it is about the camera helper.
+
+<a id="camera_boxes"></a>
+
+## Choosing the boxes: `camera_boxes`
+
+`camera_boxes(detections, mapping, config, *, threshold, alignment=NEUTRAL)` returns a `BoxSelection`: the boxes to
+draw, a count of every detection that got none, and the settings it was made with.
+
+| Input | What it is | Refused as |
+| --- | --- | --- |
+| `detections` | At most 128, with their boxes in the box space, as `Mapping.result` returns them | `hud_detection_budget_exceeded` |
+| `mapping` | The `region.Mapping` of the frame: the piece of the picture in use, its rotation, and the size of the box space | `box_mapping_invalid` |
+| `config` | The geometry above | `box_panel_config_invalid` |
+| `threshold` | The caller's, 0 to 1. The project uses 0.5 (`POC_THRESHOLD`) | `hud_threshold_invalid` |
+| `alignment` | [The five numbers](#the-alignment) | `box_alignment_invalid` |
+
+The box space is the whole camera frame, scaled down to at most 960 pixels a side (`whole_frame_processing_pixels`).
+Boxes, scores, `threshold` and the alignment's scales and offsets may be any real number, NumPy's included, but not a
+`bool`. The numbers in `mapping` and `turn` must be plain `int`.
+
+<a id="selection"></a>
+
+### Which detections get a box
+
+Each detection without a box is counted once, under the first reason that applies (`DROP_REASONS`):
+
+| Reason | When |
+| --- | --- |
+| `invalid` | Not a `Detection`; a box that is not four finite numbers, is empty or leaves the box space; a score outside 0 to 1; a label that is not text |
+| `below_threshold` | The score is under `threshold` |
+| `unnamed` | Nothing printable is left of the name. ASCII letters, digits, space, `_` and `-` are kept, at most 20 characters |
+| `outside_region` | The box's centre is outside the region |
+| `off_panel` | The box's centre lands off the panel |
+| `duplicate` | The same name and rectangle as a box before it. Two objects of one name are two boxes |
+| `over_cap` | More than five boxes (`max_boxes`) |
+
+Boxes are ordered by score, highest first, then by name, then by rectangle. So the most confident stay, and a tie never
+depends on the detector.
+
+<a id="the-mapping"></a>
+
+### Where a box lands
+
+Four steps lead from the camera's picture to the panel. They use exact fractions and round once, at the end.
+`panel_point(x, y, mapping, config, alignment)` gives one point unrounded, for tests and tools.
+
+1. **Region.** This is the piece of the camera's picture in use. A box whose centre is outside it is dropped. Any other
+   box is cut to it.
+2. **Upright.** The region is turned clockwise by its rotation, so the panel shows it as the detector saw it. At 90 the
+   point `(u, v)` goes to `(1 − v, u)`.
+3. **Alignment.** First its own turn, then on each axis `0.5 + (p − 0.5) · scale + offset`, where `p` runs from 0 to 1
+   across the upright region.
+4. **Panel.** A box whose centre is off the panel is dropped. Any other box is cut to the panel and rounded to whole
+   pixels, halves up. It stays at least one pixel wide and tall.
+
+With the neutral alignment the region fills the panel exactly, whatever its shape or rotation. A box at the region's
+edge is then drawn with that side open, like a box cut by the panel's edge. With another alignment the region's edge
+can lie inside the panel, and a box cut there has a closed side.
+
+An object that is mostly outside leaves no thin box at the edge, because the centre decides.
+
+<a id="resolution"></a>
+
+### How exact a box is
+
+Boxes arrive in whole pixels of the box space. In a small region one such pixel covers several panel pixels. The table
+is for a stretch of 1. A larger stretch makes both numbers larger.
+
+| Region, share of the frame's side | One pixel of the box space, in panel pixels | Worst error of a box edge, in panel pixels |
+| --- | --- | --- |
+| The whole frame | 0.53 | 0.8 |
+| Half | 1.07 | 1.0 |
+| A quarter | 2.13 | 1.6 |
+| 5 %, the smallest allowed | 10.6 | 5.8 |
+
+An edge stays within 2 panel pixels, a quarter of a degree, while the region is at least 0.178 of the frame's side: 438
+of the camera's 2464 pixels. A smaller region is allowed, but its boxes are coarser.
+
+## The alignment
+
+The alignment stretches and moves the region on the panel, so that a box sits on its object. It is five numbers, in the
+order `--alignment` takes them:
+
+| Number | What it does | Range | Refused as |
+| --- | --- | --- | --- |
+| `scale_x`, `scale_y` | Stretch across and up-down, about the panel's centre | 0.25 to 4 | `box_alignment_scale_invalid` |
+| `offset_x`, `offset_y` | Move across and up-down, in panel widths and heights. Positive is right and down | −1 to 1 | `box_alignment_offset_invalid` |
+| `turn` | A further clockwise turn, before the stretch | 0, 90, 180, 270 | `box_alignment_turn_invalid` |
+
+`1,1,0,0,0` is neutral and changes nothing. `turn` is not `--rotation`, which turns the region of the camera's picture.
+
+**The numbers are the project's own.** They may be saved and reported. They are never read or derived from the Arcturus
+camera SDK's calibration; a test holds that the module imports nothing that has one.
+
+**They belong to the region and the rotation they were judged in.** Another region needs other numbers. A box also sits
+[off to the side](../live-capture.md#risks) when its object is nearer or farther than the one they were judged on.
+
+So far they have been set by hand. The wearer judged three sets, for the region `0.19,0.33,0.83,0.97` turned 90 degrees
+([E109](../evidence/e109.md), [E118](../evidence/e118.md)):
+
+- `1,1,0,0,0`: the box overlapped the bottle but sat too high.
+- `1,1,0,0.05,0` was right straight ahead. Toward the edges, boxes sat too near the centre.
+- `1.1,1.1,0,0.055,0` was still on the object straight ahead, and right upward. At the sides, boxes went too far out.
+
+[What comes next](../live-capture.md#what-comes-next) has the numbers the next session starts with. The other way to
+find them is [matching](#finding-the-alignment-by-matching).
+
+<a id="the-renderer"></a>
+
+## Drawing the boxes: `draw_boxes`
+
+`draw_boxes(boxes, config)` returns one picture: a read-only `uint8` array of 512 × 512 × 4, RGBA.
+`layout(boxes, config)` returns the same decisions as rectangles, without drawing.
+
+Each box is a `PanelBox`: a cleaned name, a score and a whole-pixel rectangle `x0, y0, x1, y1` in `box_panel_pixels`.
+The low sides belong to the box, the high sides do not.
+
+**No camera pixel can reach the panel through the renderer.** It takes no camera picture and imports only the contract,
+the font and NumPy. A test holds this.
+
+It never drops a box silently. Too many boxes are `box_panel_box_budget_exceeded`; a box that `panel_box_valid` rejects
+is `box_panel_box_invalid`.
 
 | Case | What is drawn |
 | --- | --- |
-| Not part of an outline or a name plate | fully transparent, RGB 0. The inside of a box is transparent |
-| A box | a 4-pixel band inwards from its rectangle: dark, two bright, dark |
-| A side of the box that lies on the panel's edge | nothing: the side is left open and its two neighbours run out to the edge, so a box cut there reads as continuing. Only the box's own side counts: a tiny box moved inwards (next row) keeps all its sides, also where it then touches the edge. A box that fills the panel has no side left and is its name alone |
-| A box under 12 pixels wide or tall | 12 pixels on that axis about its own centre (an odd pixel goes right or down), moved back inside the panel when it would leave it |
-| A name | light on a dark plate 24 pixels tall and as wide as the name plus 3 pixels each side |
-| A name wider than 190 pixels (16 characters) | cut to its longest prefix that fits, without a trailing space and without a mark. Every COCO class name fits whole (the longest have 14 characters, 166 pixels) |
-| Boxes that overlap | every outline is drawn before any plate, and within each pass the first box (the most confident, by `select_boxes`) is drawn last: it is on top, and no outline is drawn over a name |
+| Outside outlines and name plates, also inside a box | Nothing: fully transparent |
+| A box | A band of 4 pixels inwards from its rectangle: dark, bright, bright, dark |
+| A side of the box on the panel's edge | Left open. The two sides next to it run to the edge, so the box reads as going on |
+| A box that fills the panel | Its name alone |
+| A box under 12 pixels on an axis | 12 pixels on that axis about its own centre, moved back inside the panel. Moving it opens no side |
+| A name | Light on a dark plate, 24 pixels tall and 3 pixels wider than the name on each side |
+| A name over 190 pixels | Cut to the longest part that fits, without a mark. Every COCO class name fits |
+| Boxes that overlap | All outlines first, then all plates. In each pass the most confident box is on top |
+
+A camera run draws plain names: "tv" for the detector's `tvmonitor`, "dining table" for `diningtable`. The selection and
+every report keep the detector's names. The plain names have been checked in the cloud only.
+
+Six reference pictures have fixed SHA-256 digests in the tests, for each of the two looks. A change of the drawing has
+to change them on purpose.
 
 ### Where a name plate goes
 
-A plate never covers any part of its own box's outline. The places are tried
-in this order (`PLACEMENTS`):
+A plate never covers the outline of its own box. The places are tried in this order (`PLACEMENTS`):
 
-1. `above`: on top of the box, from its upper left corner;
-2. `below`: under the box, from its lower left corner;
-3. `above_right`, 4. `below_right`: the same, ending at the box's right
-   corners;
-5. `right`, 6. `left`: beside the box, from its top;
-7. `inside`: in the box's upper left corner, within the outline's band, the
-   name cut further if the inside is narrower than the name.
+1. `above` the box, from its left corner
+2. `below` it, from its left corner
+3. `above_right`: above, ending at the right corner
+4. `below_right`: below, ending at the right corner
+5. `right` of the box
+6. `left` of the box
+7. `inside` the box, in its upper left corner, where the name may be cut further
 
-A plate above or below is moved along the box only as far as the panel's
-edge requires, and one beside it likewise. A place is possible when the
-plate lies whole on the panel. Boxes are placed in their order, the most
-important first, and each takes the first possible place that touches
-neither a plate already placed nor the outline of any other box; failing
-that, the first that touches no plate already placed; failing that, the first
-possible. At least one place is always possible: a box too tall for a plate
-above or below and too wide for one beside it has an inside that holds one
-(the configuration's size rule guarantees it).
+A place counts only if the whole plate fits on the panel. A plate moves along its box only as far as the panel's edge
+requires.
 
-So a lone box always shows its whole outline, and at least 40 bright core
-pixels of it (the smallest box in a corner of the panel, with two sides
-open). Tests check this for every place offered to more than 80,000 small
-boxes near the edges, corners and middle of the panel, for every position on
-a small panel, and as pixels for a sample.
+The most confident box chooses first. Each box takes the first place that touches no other plate and no other box's
+outline. Failing that, it takes the first that touches no other plate; failing that, the first possible one. One is
+always possible.
 
-What can still collide: the outlines of two boxes cross where the boxes
-overlap (the earlier box is on top); a plate may lie over the transparent
-inside of another box; and when every place of a later box is taken, its
-plate covers part of another box's outline or lies partly under an earlier
-plate. With five boxes and seven places that needs a crowded panel.
-
-Six reference scenes (empty, one box, boxes on the edges, tiny boxes, a
-full panel with a long name, and all 65 characters) have pinned SHA-256
-digests of their RGBA bytes. One digest per scene holds on both locked sets:
-Python 3.12 with NumPy 2.2.6 and Python 3.14 with NumPy 2.3.2 (OpenCV is not
-used). All are synthetic: names and rectangles written in the test.
+So a single box always shows its whole outline. With several boxes, outlines can cross, and a plate can lie over the
+transparent inside of another box. On a crowded panel a plate can also cover part of another outline or lie partly under
+an earlier plate.
 
 ### The app's look
 
-Work-order item L35, on the owner's words of 2026-12-23, "Can the boxes them
-selves have some of this theme" and, shown whole frames and corners alone, "I
-think full frames, otherwise it gets confusing when the overlap, maybe on
-overlapping linel goes magenta when they do?": `draw_neon_boxes(boxes, config)`
-(`sightcircuit/hud/box_neon.py`) draws the same boxes as light in the look of
-[the app's window](camera-hud.md#the-apps-window). Step `LIVE` alone shows it,
-on the panel: `CameraHudStage(box_look="neon")`, chosen by
-`commands/camera_hud.py`'s `look_of` and stated in the report as
-`config.box_look`. Every other step draws the plain boxes, as before, and
-the default is plain.
-
-The look is not in `BOX_PANEL_CONFIG`. The configuration's drawing fields
-describe the plain look; the generated header carries them, so another
-colour there would be another contract digest and a rebuilt bridge, and the
-other steps would show another picture. What binds the look to a run is the
-checkpoint manifest, which pins every module of the package. The look's line
-and letters are made for this one panel, and any other configuration is
-refused (`box_panel_config_invalid`).
-
-What is the same: the input, the panel, its transparency (alpha 0 or 255; how
-the headset reads a half-clear pixel is unproven), open sides and the smallest
-box. Names lie over every outline, and the first name is whole. One rule,
-`layout`, finds the places of the names of both looks; `Lettering` tells it
-their sizes, so that a name can stand elsewhere than in the plain look. What
-differs:
+In step `LIVE` the same boxes are drawn like [the app's window](../guides/camera-hud.md#the-apps-window): cyan frames,
+and names in capitals. Every other step keeps the plain look above. This look has been checked in the cloud only; how it
+reads in the headset is unseen.
 
 | Part | In the app's look |
 | --- | --- |
-| A line | two pixels of the window's cyan, (42, 240, 255), in a dark blue casing, (6, 38, 56), one pixel on either hand; contrast 11.2:1. It has this width along every side |
-| Upper right and lower left corner | cut off at 45 degrees, as the window's panel and buttons are: 12 pixels, or a seventh of a small box's shorter side, and nothing under 3. The light gathers there: the slanted piece is a pixel wider than the sides, with a pale thread in its middle, and its light fades along both sides within 24 pixels |
-| Upper left and lower right corner | square and plain; so is every corner of a tiny box, and one beside an open side, which runs out to the panel's edge |
-| Boxes that overlap | the smaller one stands in front: its frame stays whole and cyan, and the larger one's line is magenta, (255, 116, 223) in a dark violet casing, contrast 7.4:1, where it runs through it. So each frame can be followed around, and a magenta line inside a frame is not its own. A box inside another, clear of its edge and corners, crosses nothing, and all stays cyan. Of two as large the more confident is in front. The plain look puts the more confident box on top; here the sizes decide, because the confidence changes from one result to the next and the colours would change with it. Two boxes of nearly the same size can still change places |
-| A name | in capitals, in the window's tube letters: 13 pixels tall (1.7° at the centre; the plain look's small letters are 10, its capitals 14), strokes of two pixels, nearly white, with cyan light around them |
-| A plate | dark glass, 19 pixels tall (24 in the plain look) and as wide as the name plus 6 pixels each side, with a thin rim. It touches its box's line and takes a little of its light there; its upper right and lower left corner are cut where they stand clear of the box. Inside its box it keeps off the slanted corners too. A name's contrast is at least 9:1 on the brightest glass beside its letters |
-| A name cut short | only when it can stand whole nowhere clear of the names before it; the plain look cuts a name inside its box sooner than it lays a whole one over another box's line |
-| Colours | the window's cyan and magenta. Nothing drawn is greener than it is blue, and nothing is red or amber: a green view can then only be the fault at which the wearer stops at once, and red and amber stay Stop's and the warnings' |
+| A line | Two pixels of cyan, (42, 240, 255), with a dark blue one, (6, 38, 56), on either side. Contrast 11.2:1 |
+| The upper right and lower left corner | Cut off at 45 degrees: 12 pixels, or a seventh of a small box's shorter side, and nothing under 3. The cut is brighter, and its light fades along both sides within 24 pixels |
+| A corner beside an open side | Not cut |
+| Boxes that overlap | The smaller one is in front and stays cyan. The larger one's line is magenta, (255, 116, 223), where it runs through it. Contrast 7.4:1 |
+| A name | In capitals, 13 pixels tall (1.7 degrees), with strokes of two pixels, nearly white. Contrast at least 9:1 |
+| A name plate | Dark glass, 19 pixels tall (24 in the plain look) and as wide as the name plus 6 pixels each side |
+| A name cut short | Only where it can stand whole nowhere clear of the names before it |
 
-It covers about as much of the panel as the plain look (5.7 % against 6.5 %
-in the made-up room it was designed in, five boxes) and takes three to
-four times as long to draw (1.4 ms against 0.4 ms for five boxes, three of them
-overlapping, in a cloud container). A
-letter is worked out once, in whole numbers: each pixel is looked at in 25
-places, and what is counted there mixes its colour, so the picture is the same
-on every machine and no library draws anything. `CameraHudStage.prime` draws
-every letter before the run, so that no name's first box waits for its own.
-Six reference scenes are pinned by their digests here too.
+**Which box is in front depends on size, not on confidence**, because the confidence changes from one result to the
+next. Of two boxes of one size, the more confident is in front; two of nearly one size can still swap. A box inside
+another, clear of its line, crosses nothing, and both stay cyan.
 
-Cloud pictures only: how it reads in the headset is unseen.
+**Nothing in this look is green, red or amber.** So a green view can only be the fault at which the wearer stops at
+once. Red stays the colour of Stop, amber that of the warnings.
 
-## `camera_boxes`
+Everything else is as in the plain look: which boxes are drawn, the transparency, the open sides, the smallest box and
+the order of places for a name. The letters have other sizes, so a name can stand elsewhere.
 
-`camera_boxes(detections, mapping, config, *, threshold, alignment=NEUTRAL)`
-in `sightcircuit/hud/boxes.py` stands beside
-[`camera_rows`](hud-runtime.md#row-selection) and returns a `BoxSelection`:
-the `PanelBox` values for the renderer and a count of every detection that
-got no box.
+**The look is not part of the geometry.** `BOX_PANEL_CONFIG` holds the plain look's colours, so no bridge is rebuilt for
+this one. The checkpoint manifest binds it to a run, because it pins every module. Any other configuration is refused
+(`box_panel_config_invalid`).
 
-- `detections` are `Detection` values whose boxes are in
-  `whole_frame_processing_pixels`, the one box space of the
-  [region of view](../guides/camera-recognize.md#a-region-of-view) (item L14): what `Mapping.result`
-  returns.
-- `mapping` is the `region.Mapping` the frame was prepared with. It carries
-  the region in use as the native crop actually taken, the rotation, and the
-  size of the box space, so the region's rectangle is exact and not a
-  rounded copy. The boxes themselves are not exact: see
-  [resolution](#resolution).
-- `threshold` is the caller's, as for `camera_rows` (`POC_THRESHOLD`, 0.5).
-- At most 128 detections are accepted per frame.
-- Numbers: any real number is taken, NumPy scalars of every width included,
-  converted once to a plain `int` or `float`; a `bool` is not a number. This
-  is the one place the two selectors differ: `camera_rows` takes `int`,
-  `float` and their subclasses, so to it `np.float64` and `True` are numbers
-  and `np.float32` and `np.int64` are not. No detector in the checkout emits
-  either today.
+`look_of` in `sightcircuit/commands/camera_hud.py` chooses the look, and `CameraHudStage(box_look=…)` takes it. The
+report says `plain` or `neon` in `config.box_look`, or null for the strip. A build from before #204 draws `LIVE` plain
+too, and its report has no such field.
 
-The selection carries what it was made with: the configuration's digest, the
-mapping's space, crop and rotation, the threshold and the alignment.
+Five boxes, three of them overlapping, take about 1.4 ms to draw in a cloud container, against 0.4 ms in the plain look.
 
-### The alignment
+## The report block
 
-`Alignment(scale_x=1.0, scale_y=1.0, offset_x=0.0, offset_y=0.0, turn=0)` is
-five numbers, frozen and checked when built:
+`boxes_report(selection, config)` describes one frame, with exactly the keys of `BOX_REPORT_KEYS`. It holds counts and
+settings, never a name, a score, a box or a pixel.
 
-| Number | Does | Range |
-| --- | --- | --- |
-| `scale_x`, `scale_y` | stretch the picture about the panel's centre, one axis each | 0.25 to 4 |
-| `offset_x`, `offset_y` | move it, in panel widths and heights, positive right and down | −1 to 1 |
-| `turn` | a further clockwise quarter turn about the centre, before the scale | 0, 90, 180 or 270 |
-
-`+offset_y` increases the row index of the panel image. The bridge hands
-row 0 to the overlay call first; whether the Frame displays row 0 at the top
-is unproven ([row direction and alpha](#row-direction-and-alpha)).
-
-`Alignment()` is neutral. The numbers are the project's own: the wearer sets
-them in item B4, and they are format metadata that may be saved and reported
-(the owner's answer 6 of 2026-11-24). They are not the SDK's calibration and
-are never derived from it; the module reads no calibration value and a test
-pins that it imports nothing that holds one.
-
-### Finding the alignment by matching (item B4)
-
-The owner's decision of 2026-11-28 ("Yes go with B"): the numbers are found
-by matching, not by nudging a live box. `camera_hud --synthetic-targets`
-(`sightcircuit/hud/synthetic_targets.py`) shows one plain target at a time,
-drawn by `draw_boxes` and derived from no camera, at the panel fractions
-`(0.5, 0.5)`, `(0.25, 0.5)`, `(0.75, 0.5)`, `(0.5, 0.25)` and `(0.5, 0.75)`
-(`centre`, `left`, `right`, `up`, `down`), each `TARGET_SIZE` = 7/64 by
-20/64 of the panel, the bottle's own size at 0.59 m; `camera_guide --script targets` records the bottle held
-inside each one; `camera_hud --solve-alignment`
-(`sightcircuit/hud/alignment_solver.py`) joins the two reports on the host
-monotonic clock and fits, per axis, panel position as a straight line
-`a + b · u` of upright camera position `u` (the bottle's whole-frame centre
-turned by the rotation, `boxes.turned`). For a region whose upright
-rectangle spans `[g0, g1]` on an axis, step 3 above gives the numbers
-directly: `scale = b · (g1 − g0)` and `offset = a − 0.5 + b · g0 + scale / 2`,
-turn 0. Where `a + b · u` is 0 and 1 is the panel's footprint: as a region,
-its alignment is neutral. The procedure, the constants and the refusals are
-in the [camera HUD guide](../guides/camera-hud.md#the-alignment-targets-step-b4-nothing-camera-derived-displayed);
-`tests/test_synthetic_targets.py` feeds the solved numbers back through
-`camera_boxes` and checks that each bottle's box lands on its target, at
-rotations 0, 90 and 270.
-
-What five matches cannot show: with three places per axis, an end target held
-outward looks exactly like a wider footprint, and no check on five matches
-refuses it reliably. The solver therefore reports two landing estimates and
-gates on neither: `expected_if_held_well`, a model's 95th percentile when
-every target was held within the assumed precision (0.03), and
-`worst_if_one_target_held_off`, the largest landing error of any camera
-mapping consistent with the matches when one target may have been held off
-by up to its width plus that precision (0.139) and the other four within it
-(`worst_landing`), each within the targets' span and over the whole panel.
-A solve that passes the consistency checks is for a scope record; a worst
-case larger than the bottle's size on the panel (0.0994, 0.3125) is a
-`caution`. The first displayed boxes (L-D4, L-D5) are the check of the
-alignment.
-
-### The mapping
-
-Exact rational arithmetic (`fractions.Fraction`), rounded once at the end.
-`panel_point(x, y, mapping, config, alignment)` is the unrounded map of one
-point, for tests and for item B4.
-
-1. **Region.** The region's rectangle in the box space is the native crop
-   times `space / native_size`. A box whose centre is outside it is dropped
-   (`outside_region`); a kept box is cut to it.
-2. **Upright.** A point becomes fractions `(u, v)` of that rectangle and is
-   turned clockwise by the mapping's rotation, in `region.Mapping`'s
-   convention: at 90 the pixel `(x, y)` of a `w` × `h` image goes to
-   `(h − y, x)`, so `(u, v)` goes to `(1 − v, u)`. The panel therefore shows
-   the region as the detector saw it.
-3. **Alignment.** The alignment's turn, then on each axis
-   `0.5 + (p − 0.5) · scale + offset`.
-4. **Panel.** Fractions times the panel's size. A box whose centre is off
-   the panel is dropped (`off_panel`); a kept box is cut to the panel,
-   rounded to whole pixels with halves up, and kept at least one pixel wide
-   and tall.
-
-With the neutral alignment the region's rectangle lands exactly on the
-panel's rectangle, for every frame size, region and rotation. A box on the
-region's edge therefore lies on the panel's edge and is drawn with that side
-open, as a box cut by the panel is: in both cases the object may continue
-where the picture ends.
-
-The two drop rules are one rule used twice: a box is kept by its centre and
-then cut. So a sliver of an object that is mostly out of the region or off
-the panel is not shown as a small box at the edge.
-
-### Resolution
-
-A detection's box reaches `camera_boxes` as whole pixels of the box space:
-`Mapping.to_frame` rounds it there, before this module. One frame pixel is
-`512 · native / (crop · space)` panel pixels on an axis:
-
-| Region, as a share of the frame's side | One frame pixel in panel pixels | Worst error of a box edge |
-| --- | --- | --- |
-| whole frame | 0.53 | 0.8 |
-| half (the centre half) | 1.07 | 1.0 |
-| a quarter | 2.13 | 1.6 |
-| 5%, the smallest region allowed | 10.6 | 5.8 |
-
-The worst error is half a frame pixel plus the half panel pixel of the final
-rounding. A box edge stays within 2 panel pixels (a quarter of a degree)
-while the region is at least 512 / (3 · 960) = 0.178 of the frame's side:
-171 box-space pixels, 438 of the Frame's 2464. Below that the panel is
-finer than the boxes it is given; a finer box space is a change to item
-L14, not to this mapping.
-
-### Selection
-
-In this order, each detection counted under exactly one reason
-(`DROP_REASONS`) when it gets no box:
-
-| Reason | Rule |
+| Keys | What they say |
 | --- | --- |
-| `invalid` | not a `Detection`, a box that is not four finite numbers, empty or outside the box space, a score that is not a number from 0 to 1, a label that is not text |
-| `below_threshold` | score under `threshold` |
-| `unnamed` | `row_label` leaves nothing printable: the vocabulary handling of `camera_rows` (ASCII letters, digits, space, `_` and `-`, at most 20 characters) |
-| `outside_region`, `off_panel` | the mapping's two rules |
-| `duplicate` | the same name and panel rectangle as a box ordered before it. Two objects of one name are two boxes |
-| `over_cap` | beyond `max_boxes` |
+| `layout_id`, `config_sha256`, `panel_px`, `max_boxes` | The geometry |
+| `box_coordinate_space`, `source_coordinate_space` | `box_panel_pixels` and `whole_frame_processing_pixels` |
+| `source_space_px`, `region_crop_native_xyxy`, `region_rotation` | The size of the box space, and the region as taken from the camera's picture |
+| `alignment`, `alignment_neutral`, `threshold` | The settings used |
+| `detections`, `boxes_shown`, `boxes_dropped`, `dropped` | The counts. `dropped` has one for each reason |
 
-The order is descending score, then name, then rectangle
-(`contract.select_boxes`), so the cap keeps the most confident boxes and a
-tie never depends on the detector's order.
+A selection that does not add up is `box_selection_invalid`. A configuration other than the selection's own is
+`box_selection_config_changed`.
 
-### The report block
+In [the stage's report](camera-hud-report.md) this is the block `boxes`: the settings of the first counted result,
+and the counts of all of them summed. There `boxes_shown` is called `boxes_selected`, because a box can be selected and
+then not sent. `results_counted`, `results_sent` and `boxes_sent` stand beside it. A detection the stage drops before
+the mapping counts as `invalid`. None of these counts says that a person saw a box.
 
-`boxes_report(selection, config)` returns the counts-only block for one
-frame, with exactly the keys of `BOX_REPORT_KEYS`. The region, the threshold
-and the alignment are the selection's own, the ones `camera_boxes` used, so a
-caller cannot report other settings than were applied; a configuration other
-than the one the selection was made for is refused
-(`box_selection_config_changed`).
+<a id="the-bridge-and-the-panel-item-b3"></a>
 
-| Keys | Kind |
-| --- | --- |
-| `layout_id`, `config_sha256`, `panel_px`, `max_boxes` | the geometry, as format metadata |
-| `box_coordinate_space` (`box_panel_pixels`), `source_coordinate_space` (`whole_frame_processing_pixels`), `source_space_px`, `region_crop_native_xyxy`, `region_rotation` | the two spaces and the region |
-| `alignment` (the five numbers), `alignment_neutral`, `threshold` | the settings |
-| `detections`, `boxes_shown`, `boxes_dropped`, `dropped` (a count per reason) | counts |
+## The bridge and the panel
 
-It holds no label, score, box or pixel. The camera stage's `check_report`
-accepts it as a block, and since item B5 it is the `boxes` block of
-`CameraHudStage`'s report on the panel: per processed frame,
-`region.prepare(frame, region)`, the detector, `mapping.result(result)`,
-`camera_boxes(...)`, `draw_boxes(selection.boxes, config)`, and for the
-report `boxes_report(selection, config)`: the metadata from the first
-counted result and the four counts summed over all of them, with
-`results_counted`. In the stage's block `boxes_shown` is named
-`boxes_selected` (a result can be selected and drawn and then not sent),
-beside `results_sent` and `boxes_sent`.
+`--fixed-hud --layout head-fixed-box-panel-v1` makes the bridge show the panel; `--fixed-hud` alone is the strip. The
+layout is chosen at launch and never changes in a run.
 
-## The bridge and the panel (item B3)
+The bridge places the panel once, from the numbers compiled in. No packet can move it. It takes pictures of exactly 512
+× 512 and hands their bytes to SteamVR unchanged. The [overlay reference](overlay.md#the-two-layouts) has the rest,
+which is the same for both layouts: packets, expiry, refusals and report lines.
 
-The bridge's real-output mode has two fixed layouts, chosen at launch and
-never afterwards: `--fixed-hud` alone is the strip, exactly as before, and
-`--fixed-hud --layout head-fixed-box-panel-v1` is the panel
-([overlay reference](overlay.md#fixed-layouts-work-order-item-b3-2026-11-24)).
-With the panel named, the bridge:
-
-| What | How |
-| --- | --- |
-| Places the overlay | once, at connect, from the contract: 0.9 m wide, 0.75 m ahead, centred on the head (`x`, `y` zero), overlay opacity 1.0. No packet can move it; a settings packet ends the run |
-| Takes frames | observed frames (opcode 6) of exactly 512 × 512. Any other size ends the run with `fixed_hud_frame_size`, and the strip's own 320 × 128 with `frame_for_other_layout`, before anything is uploaded |
-| Presents pixels | the frame's bytes go to `SetOverlayRaw` unchanged, four bytes a pixel, in the order `draw_boxes(...).tobytes()` wrote them: row 0 first, each pixel R, G, B, A. The bridge does not convert, premultiply, flip or copy them, and the overlay's own opacity is 1.0, so transparency is the image's alpha alone |
-| Expires, acknowledges, hides | by the strip's code: the deadline rule, the hide at the deadline, `frame_presented` and `frame_refused`, the visibility requests, the final hide and the watchdogs do not read the layout. The stream loop and the lifecycle unit do not contain the word (a test pins it) |
-| Reports | the `fixed_hud` block with the strip's fourteen keys and the panel's values: `config_id`, `config_digest`, `width`, `height`, the placement as applied (`panel_width_m`, `distance_m`, `x_m`, `y_m`, `opacity`) and the three refusals. Numbers, booleans and two closed names. The `ready` line carries `layout_id` |
-
-`--validate-stdin --layout head-fixed-box-panel-v1` applies the same size
-rule without a runtime and reports a `validation_layout` block (name,
-digest, size; no placement, since validation places nothing).
-
-**No digest of a panel image is reported.** The strip's reports carry no
-digest of a displayed tile either: `config_digest` is the digest of the
-geometry's fields (sizes, placement, colours, the font's glyphs), which are
-this repository's own values and say nothing about any frame. The panel's
-equivalent is the same kind of value, `config_digest(BOX_PANEL_CONFIG)`. The
-bridge's lines for a frame hold its identity, its times and whether it was
-presented; no line or report holds a pixel, a count of drawn pixels or a
-hash of an image.
+No line and no report holds a pixel, a count of drawn pixels or a digest of a picture. `config_digest` is a digest of
+the geometry's fields.
 
 ### Who may show it
 
-`ObservedFrameClient(layout=BOX_PANEL_CONFIG)` launches the bridge with the
-layout, requires the `ready` line to repeat it, refuses any frame that is
-not 512 × 512 × 4 bytes before queueing it (`observed_frame_not_layout_size`)
-and confirms cleanup only when the bridge's own report names the layout. A
-client without `layout` is the strip's client, unchanged.
+**The panel is shown only under a [one-run record](one-run-record.md) that names it**, by its name
+and its digest (`hud_config_id`, `hud_config_sha256`). A record for the strip never admits the panel, nor the other way
+round. `FIXED_LAYOUTS` lists what the bridge can show; standing in that list permits nothing.
 
-Real output with a layout is admitted if and only if a
-[one-run scope record](camera-hud.md#the-one-run-scope-record) that verifies
-names that layout (work-order item B5, 2026-11-25). A record binds the
-layout by id and by the digest of its fields (`hud_config_id`,
-`hud_config_sha256`), and the one site that permits real output,
-`observed_frames.fixed_hud_output_permitted`, compares them with the layout
-the client is about to launch. A record for the strip never admits the
-panel, and a record for the panel never admits the strip. There is no list
-of layouts allowed real output: the contract's `FIXED_LAYOUTS` says what the
-bridge can show, a record says what one run may, and the site compares the
-two (`layout_bound`). The stopgap of item B3, a second list beside the
-record that admitted the strip alone (`layout_output_permitted`,
-`REAL_OUTPUT_LAYOUT_IDS`), is removed.
+**The bridge program itself has no such check.** Typed in a shell on the headset,
+`sightcircuit-overlay-bridge --fixed-hud --layout head-fixed-box-panel-v1` shows whatever pictures it is given. So every
+launch of the bridge on the headset happens inside an approved step.
+[The guide](../guides/camera-hud.md#the-operators-rebuild) has the rules for building it there.
 
-The comparison is made three times, in this order, and the order is chosen
-so that a difference costs no record wherever it can be seen without one:
+In this repository's Python the check stands in one place, `observed_frames.fixed_hud_output_permitted`. It compares the
+layout of the client, `ObservedFrameClient(layout=BOX_PANEL_CONFIG)`, three times. The scope (`RunScope`) is the object
+that reads the record for one run.
 
-| When | What is compared | A difference |
+| When | What is compared | The record |
 | --- | --- | --- |
-| Before the record is read (the site's preconditions) | the client's layout value with the layout the run's scope was asked for: the contract's own object, by identity, so a copy or an edited copy is another layout | refused, the record unread and unspent |
-| When the scope reads the record (its step 3, before the clock, the revision, the manifest and the ledger) | the scope's layout with the record's id and digest | refused as `scope_layout_mismatch`, the record unspent |
-| After the scope's answer, each time the client asks (the check and the start) | the record the scope now holds with the client's layout, id and digest | refused; by then the record is spent, as any record is once it verified |
+| Before the record is read | The client's layout and the one the scope was asked for. They must be the same object; a copy is another layout | Unspent |
+| While the record is checked | The scope's layout and the record's name and digest (`scope_layout_mismatch`) | Unspent |
+| After the record has verified, each time the client asks | The client's layout and the record's | Spent |
 
-In all three the client is refused under the name
-`fixed_hud_layout_not_approved`, through the `LIVE_HUD_OUTPUT` gate's one
-`require` call; every other refusal of the site keeps the name
-`fixed_hud_output_not_approved`. A record that verified in full is spent
-whatever happens next, and a refused or failed run gives its scope back, as
-before ([which refusals spend the record](camera-hud.md#the-one-run-scope-record)).
+A difference in any of them is refused as `fixed_hud_layout_not_approved`, everything else as
+`fixed_hud_output_not_approved`. Around that check:
 
-The manifest binds the layout as well: since its schema version 4 it records
-each fixed layout's digest, and the scope refuses a manifest whose digest
-for the record's layout is not the record's
-(`scope_manifest_layout_mismatch`) before it verifies the rest.
+- What is launched is what was judged: the client reads its layout once and builds the command line from that value.
+- The bridge's `ready` line must repeat the layout's name. A picture of another size is refused before it is queued
+  (`observed_frame_not_layout_size`). The cleanup counts as confirmed only if the bridge's report names the layout.
+- For a camera run the stage also compares the region, the rotation, the alignment and the need for the presence watch.
 
-The layout launched is the layout judged. `start` reads the client's
-layout once, hands that value to the permission site
-(`require_real_output`) and builds the command line from the same value with
-`launch_arguments`, a plain function. No method or property of the client
-lies between the two, and the start does not go through `check_start`, so a
-subclass that answers "the strip" when asked, that would put another layout
-on the command line, that replaces `check_start`, or whose layout changes
-from one read to the next changes nothing; a test tries each.
+<a id="bytes-per-update"></a>
+<a id="the-megabyte-measured-in-the-cloud"></a>
 
-So, **through this repository's Python**, the panel reaches a runtime only
-under a scope record that names it. The tests do exactly that on the fake
-`vrclient.so`, with a record written in a temporary checkout and no
-permission patched; the validation bridge needs no record and displays
-nothing. `CameraHudStage` draws the panel when it is built with it, and
-its camera site refuses a scope whose layout, region, rotation, alignment
-or presence-watch requirement is not the stage's own
-([the two sites](camera-hud.md#the-one-run-scope-record)).
+### One megabyte per update
 
-**The bridge binary itself has no gate for the layout, and never had one
-for anything.** Once a Frame's bridge is rebuilt from this source,
-`sightcircuit-overlay-bridge --fixed-hud --layout head-fixed-box-panel-v1`
-typed in a shell there would present whatever observed frames are piped to
-it, exactly as `--fixed-hud` typed in a shell already would with the strip
-(`--stdin`, which did the same with a replay frame, is removed from the binary since L24). "Only the fake runtime and the validation
-bridge" is a property of the callers in this repository and of the
-procedure, not of the binary: the rebuild and every launch of the bridge on
-the Frame happen inside approved device steps, and that procedural model is
-what stands between the binary and a headset, for the panel as for
-everything else it can show.
+One picture is 512 × 512 × 4 = 1,048,576 bytes (`update_bytes`): the largest a packet can carry, and 6.4 times the
+strip's. With its header and prefix it is 1,048,620 bytes on the pipe, or 5.2 MB a second at five updates.
 
-### The megabyte, measured in the cloud
+**On the headset**, two runs of 90 seconds each presented all 405 updates ([E116](../evidence/e116.md),
+[E117](../evidence/e117.md)). The upload's time there has not been measured, nor its cost in processor time and heat.
 
-**Cloud figures, not Frame figures.** One x86_64 cloud container (4 virtual
-cores of an Intel Xeon at 2.1 GHz, Linux 6.18, g++ 13.3, Python 3.12), the
-real bridge against the fake runtime, whose `SetOverlayRaw` returns without
-copying the image (0.04 ms). They show that the bridge's and the client's
-own handling of a megabyte is small; they say nothing about the Frame's
-compositor.
+**In a cloud container**, writing one update took 1.5 ms, and `frame_presented` followed 1.6 ms after the start of the
+write (medians). The stand-in for SteamVR copies nothing, so this is only the bridge's own share.
 
-| Measured, 100 frames at 5 a second | Strip (163,840 B) | Panel (1,048,576 B) |
-| --- | --- | --- |
-| Building the packet in Python (prefix and header joined to the image: two copies) | 0.08 ms median, 0.2 max | 0.29 ms median, 1.9 max |
-| Writing it to the default 65,536-byte pipe | 0.44 ms median, 1.4 max | 1.49 ms median, 3.4 max |
-| From the start of the write to `frame_presented` | 0.56 ms median, 0.9 p95, 1.5 max | 1.57 ms median, 2.5 p95, 3.5 max |
-| A hide request written right behind a frame, to `hide_returned` | 0.78 ms median, 1.1 max | 2.10 ms median, 2.8 max |
-| A tile's deadline to its hide returning, nothing arriving (40 runs, lives spread over one poll) | 0.5 to 19.8 ms, median 10.0 | 1.0 to 20.1 ms, median 11.1 |
-| The same with the next frame one third arrived | 0.8 to 20.1 ms, median 10.3 | 1.2 to 20.1 ms, median 10.7 |
-| Drawing the panel (`draw_boxes`, five boxes) and `tobytes()` | | 0.67 ms and 0.07 ms median |
+- **Deadlines hold as with the strip.** The bridge looks at them whenever bytes arrive, and at least every 20 ms.
+- **Nothing can be hidden during an upload**, because it blocks the bridge's only thread. The bridge reads the deadlines
+  again afterwards. A picture that is too late by then is [taken down at once](overlay.md#expiry). Until that moment it
+  can be seen, if the picture before it was still up. A watchdog of 5 seconds ends an upload that does not return.
+- **A hide request waits** for the picture written before it. The bridge's own deadline, not the request, limits how
+  long an old picture stays.
+- **The pipe keeps its default size.** A larger one saved half a millisecond in 200, and it could not hold a whole
+  update either.
 
-What follows from them:
+<a id="row-direction-and-alpha"></a>
 
-- **The deadline is acted on within one 20 ms poll, for both layouts.**
-  The bridge re-checks the deadline each time its input wait returns: when
-  bytes arrive, or after 20 ms without any. Two cases follow, and the bound
-  covers both. *Nothing arriving, or a frame partly arrived and then held*
-  (the two rows of the table, and a sender that stalls): the wait runs its
-  full 20 ms, so a hide comes anywhere from 0 to 20 ms after its deadline,
-  about 10 ms in the middle, depending only on where in a poll the deadline
-  falls. *Bytes still flowing* (a megabyte actually mid-arrival): every
-  piece wakes the wait and the deadline is re-checked before the next read,
-  so the hide follows the deadline by about the gap between pieces; the
-  review measured 0.1 to 2.2 ms, median about 1 ms, for both layouts. A
-  frame of 16 pipe-fulls therefore gives the bridge more checks, not a
-  longer wait. The lives of the measured tiles are spread over 200 to
-  219.5 ms so that the held case samples the whole poll. (A first version of this table used a 200 ms life in every
-  run, a whole number of polls, which always put the deadline just before a
-  wake-up and reported "within 6 ms" with differences between the layouts;
-  both were artefacts of the test's timing.)
-  `test_a_megabyte_in_flight_cannot_hold_a_tile_past_its_deadline` asserts
-  one poll plus this host's scheduling margin at three split points, each at
-  four places in the poll, and that the latenesses differ.
-- **While a frame is being written to the overlay nothing can be hidden**,
-  for either layout: `SetOverlayRaw` is synchronous and the bridge is one
-  thread. The rule is the strip's and so is its bound: both deadlines are
-  re-read when the call returns, a late frame is never shown, and the 5 s
-  step watchdog ends a call that does not return. The strip's slow-upload
-  tests pass on the panel. How long the Frame takes to copy a megabyte is
-  the unknown that this bound waits on.
-- **A hide request behind a frame trails by that frame's read and upload.**
-  This in-band limit of the [stage](camera-hud.md#the-stage) grows with the
-  frame: 2.1 ms median here against the strip's 0.8 ms. The new limit is the
-  megabyte's read (about 1.3 ms more on this host) plus the Frame's unknown
-  upload time; the bridge's own deadline, not the request, is what bounds a
-  stale panel.
-- **The pipe is not enlarged.** A 1 MiB pipe (`F_SETPIPE_SZ`) brought the
-  write from 1.49 to 0.92 ms and write-to-presented from 1.57 to 1.03 ms:
-  half a millisecond in a 200 ms period. It cannot hold a whole update
-  either (1,048,620 bytes against this host's unprivileged ceiling of
-  1,048,576, `/proc/sys/fs/pipe-max-size`, the kernel's default), and a
-  kernel may refuse the request (`EPERM` above that ceiling or over the
-  per-user pipe page limit), which would leave two transport configurations
-  to qualify on the Frame. The default pipe is the one configuration measured and tested. The
-  question returns only if a Frame measurement shows the read of a megabyte
-  to matter: with the default pipe the bridge takes one update in at least
-  17 reads, each preceded by one poll of the runtime's event queues, and the
-  cost of those polls on the Frame's runtime is not known.
-- **Copies of the megabyte per update.** In Python three: `tobytes()`, then
-  the prefix and the header each joined in front (`observed_frame_packet`).
-  Into the kernel's pipe and out again: two. In the bridge none of its own:
-  the payload is read into one buffer (allocated and zeroed per packet) and
-  `SetOverlayRaw` is handed a pointer into it. What the runtime's client
-  library and the compositor copy is theirs and unmeasured.
-- **At 5 updates a second** every frame was presented and no update hid the
-  tile (`test_five_updates_a_second_are_each_presented_and_the_tile_stays_up`).
+### Which way up, and transparency
 
-### Row direction and alpha
+**Both are settled on the headset** ([E108](../evidence/e108.md)). The panel is the right way up and not mirrored: row 0
+of the picture is at the top, column 0 at the left. The room is visible where nothing is drawn, so transparency works
+pixel by pixel. The names are readable.
 
-The cloud establishes what the bridge hands over. On the fake runtime the
-bytes `SetOverlayRaw` received are compared with the renderer's, and they
-are identical: 1,048,576 bytes, width 512, height 512, 4 bytes a pixel, the
-image's row 0 first, alpha 0 or 255 as drawn, colour 0 wherever alpha is 0,
-and overlay opacity 1.0 set once.
+The test picture is `orientation_scene`: five boxes named by where they are drawn, `top left`, `top right`,
+`bottom left`, `bottom right` and `centre`. **The largest box, wider than tall, is the picture's top left.** Any flip or
+quarter turn breaks one half of that rule. `camera_hud --synthetic-boxes` shows this picture, under a record that names
+the panel. The session's click must name each showing.
 
-It cannot establish what the Frame's runtime then does. **Unproven:**
-whether row 0 is displayed at the top of the panel and column 0 at its left
-(no test here or earlier was built to show it), and whether the Frame's
-compositor honours per-pixel alpha for a raw overlay (every image this
-bridge has been given so far, the test pattern, the marker and the strip's
-tile, is opaque throughout).
+<a id="finding-the-alignment-by-matching-item-b4"></a>
 
-`box_scenes.orientation_scene(BOX_PANEL_CONFIG)` is the scene of the
-synthetic displayed step that is to settle both
-([`camera_hud --synthetic-boxes`](camera-hud.md#the-command-l9), which
-draws it five times a second under a record that names the panel). Its five boxes are named by where
-they are drawn in the image, `top left`, `top right`, `bottom left`,
-`bottom right` and `centre`, and the four corner boxes differ in size and
-shape, so a flip or a turn is visible without reading: **the largest box,
-wider than tall, is the image's top left.** Both halves of that rule are
-needed. Of the seven ways a square picture can be flipped or turned by
-quarter turns, six move the largest box out of the top left, and the
-seventh, a flip about the diagonal, leaves it there but stands it taller
-than wide (160 × 96 pixels becomes 96 × 160); a test checks all seven. If
-the wearer sees the largest box at the top left, wider than tall, named
-`top left` with names reading left to right, row 0 is the top; if the room is
-visible between and inside the boxes, alpha is honoured. Its RGBA digest is
-pinned (`b4219d8d…8d0e`). The scene is boxes written in the module, not
-detections; showing it is device work that needs its own approval and is
-not built.
+## Finding the alignment by matching
 
-## Cloud checks and what is unproven
+The alignment can be measured instead of judged by eye. The panel shows five boxes, one after another. The wearer holds
+a bottle inside each, and the camera records where the bottle is. This is step B4, and the
+[steps page](../guides/camera-hud-steps.md#the-alignment-targets-by-window-b4) has the procedure. It has been tested in
+the cloud only: no report from the headset has been solved yet.
 
-`tests/test_hud_box_panel.py`: the strip's fields, configuration digest and
-tiles unchanged; the generated header, which since B3 holds the panel under
-its own names with a new contract digest while the strip's block and digest
-are what they were; the geometry's pins and its validation; that only the
-listed files name the panel itself and only the listed files use the layout
-mechanism (two separate lists), and that the package re-exports neither; the
-font (exactly the 65 characters, fixed
-cells, distinct glyphs, pinned); the layout (open sides, tiny boxes, cut
-names, the placement order, the sweeps above, collisions, random scenes);
-the renderer's transparency, outline, glyph pixels, order, refusals and
-digests. `tests/test_hud_camera_boxes.py`: the alignment's validation; the
-identity and each alignment number over seven frame sizes (square and not),
-six regions and four rotations; agreement with `region.Mapping` point by
-point and through `Mapping.result`; the resolution table; the drop, cut and
-rounding rules on the region's and the panel's edges; threshold, vocabulary,
-NumPy numbers, order, cap and duplicates; the report block, what it carries
-and its acceptance by the stage's schema; a generated frame through
-`region.prepare` at each rotation. Both modules and
-`tests/test_hud_camera_rows.py` pass on the Python 3.12 and the Python 3.14
-locked sets. `tests/test_box_neon.py` (item L35): the app's look under the same
-rules, as geometry and as pixels, its contrasts, that nothing in it is green,
-every name of both detectors, and its digests; which run draws in it is
-checked with the stage and the command.
+1. `camera_hud --synthetic-targets` shows the boxes. They come from no camera.
+2. `camera_guide --script targets` runs beside it and records the bottle.
+3. `camera_hud --solve-alignment` reads the two reports. It works offline and writes nothing but its own report. The
+   headset window shows a result of its own at the end, but the numbers to use come from this command, because its
+   report names both files.
 
-`tests/test_box_panel_bridge.py` (item B3): the strip's whole fake-runtime
-suite (`tests/test_fixed_hud_runtime.py`, unedited) run a second time on the
-panel, a megabyte per tile, which is the evidence that expiry, renewal,
-refusals, slow and failing hides, stalled uploads, end of input, SIGTERM and
-the input timeout are one code path for both layouts; a megabyte in flight
-at a deadline, at several places in the bridge's poll; a writer that stalls
-mid-panel within and beyond the panel's life; thirty panels back to back;
-input ending mid-panel; a hide request behind a megabyte; five updates a second; the
-bytes handed to the overlay call; the report block; the launch arguments and
-the validation stream's size rule; the bridge retiring the overlay when its
-launcher is killed; the client's layout, its refusals and a bridge killed
-under it; real output with the panel under a scope record that names it, on
-the fake runtime with no permission patched, and its refusal under a strip's
-record or none; and the orientation scene under all seven flips and turns.
-The binding itself is `tests/test_scope_record.py`'s: each field a record
-binds, alone; the record's first schema; and the site's comparison, also
-against subclasses that would part the layout judged from the layout
-launched.
+The five places, as fractions of the panel, are `centre` (0.5, 0.5), `left` (0.25, 0.5), `right` (0.75, 0.5), `up` (0.5,
+0.25) and `down` (0.5, 0.75). Each box is 7/64 by 20/64 of the panel (`TARGET_SIZE`): about the bottle's size at 0.59 m.
 
-Unproven, all of it device work that needs its own approval: that names at
-7.5 pixels per degree (capitals 1.9°) are readable in the headset; that 0.75 m is a
-comfortable distance for a box around a hand-held object; that 62° holds the
-region L-D1b chooses; that the Frame's compositor honours per-pixel alpha
-for a raw overlay, and which way up it shows the image; what a one-megabyte
-`SetOverlayRaw` costs on the Frame at 5 a second, inside the proposed 400 ms,
-and whether the third-party reports of a freeze after many raw updates
-([risks](../live-capture.md#risks)) apply at this size; whether a
-compositor that filters the texture darkens the border of a mark by blending
-it with transparent black (the outermost drawn pixel of every mark is
-already dark); and row G8, on which showing anything over the scene depends.
-The Frame's bridge predates the layout and has to be rebuilt inside an
-approved device step before any of this. Whether the
-hand-drawn font reads well in the headset is likewise unseen.
+### How it is computed
+
+1. **Frames.** A camera frame counts for a target if it shows the bottle and was taken while that target was up. The
+   first 1.5 s, for the arm to move, and the last 0.25 s are left out (`SETTLE_SECONDS`, `END_SECONDS`).
+2. **Places.** Each target gives the median of the bottle's centre, turned by `--rotation` into the upright picture.
+3. **Lines.** Each axis gives one straight line by least squares: panel position = `a + b · u`, with `u` the upright
+   position.
+4. **Numbers.** For a region from `g0` to `g1` on an axis of the upright picture, `scale = b · (g1 − g0)` and
+   `offset = a − 0.5 + b · g0 + scale / 2`. The turn is 0.
+
+The panel's *footprint* is the part of the camera's picture that it covers: from where the line gives 0 to where it
+gives 1. With the footprint as the region, the alignment is neutral.
+
+### What the solution holds
+
+Give the solver the `--region` and `--rotation` that the camera run will use. Without `--rotation` it takes 0. The exit
+code is 0 for `solved` and `rehearsal_solved`, and 1 for `refused`.
+
+| Field | What it says |
+| --- | --- |
+| `status`, `refusals` | `solved`, `rehearsal_solved` or `refused`, and [why](#when-it-refuses) |
+| `given` | The alignment for `--region`. [This is the one](../guides/camera-hud-steps.md#which-solution-stages-l-d4) for the first camera boxes |
+| `clipped` | The alignment for the footprint cut to the frame. It shows where the panel lies in the camera's picture |
+| `footprint` | The footprint as a region, and whether it lies inside the frame |
+| `for_scope_record`, `not_for_scope_record` | True only for `solved`. The second can give the reason: `refused`, or `validation_reports` for a rehearsal |
+| `landing_estimate`, `caution` | [How far to trust it](#how-far-to-trust-a-solution) |
+| `staging` | For `solved` only: the same in one line, "usable, to be checked by first boxes: …" |
+| `targets`, `fit`, `checks` | Frames, medians, spreads and residuals of each target; the lines; the two checks of the places |
+| `segments_skipped`, `display_notes` | What was missing in the display run |
+| `inputs` | Both files by SHA-256 and size |
+
+**A one-run record does not prove that its alignment came from a solve.** Only the procedure and the owner's approval
+tie the two together.
+
+### How far to trust a solution
+
+**A solved alignment is not proven right.** With three places on each axis, an end target held too far out looks exactly
+like a wider footprint, and its residual stays small. The first camera boxes are the check.
+
+In seeded cloud runs the solver refused this many in 100:
+
+| How the bottle was held | Refused |
+| --- | --- |
+| Every target within 0.03 of the panel | About 3 at frame noise up to 0.004 of the picture, about 8 at 0.012. About half if the footprint is much smaller than the frame |
+| A middle target 0.10 off | About 96 |
+| An end target 0.10 inward | About 85 |
+| An end target 0.10 outward | 54 to 61 |
+
+The 0.03 (`SLACK`) is an assumption about how well a person fits a bottle to a box. The first run on the headset has to
+check it.
+
+`landing_estimate` says how far beside its object a box may land, as a fraction of the panel; times 90 gives
+centimetres. It has two values for each axis: `span` between the outer targets, and `edge` for the whole panel.
+
+| Estimate | Assumes | Usual `span` | Usual `edge` |
+| --- | --- | --- | --- |
+| `expected_if_held_well` | Every target was held within 0.03. A model's 95th percentile, no guarantee | 0.03 | 0.06 |
+| `worst_if_one_target_held_off` | One target was off by up to 0.139 (`FREE_TARGET_LIMIT`), the others within 0.03. Rounded up | 0.097 to 0.191, median 0.142 | 0.172 to 0.322, median 0.242 |
+
+Neither value refuses a solve, except a worst case without any limit. If the worst `span` is larger than the bottle on
+the panel (0.0994 across, 0.3125 up-down), `caution` says `worst_case_<axis>_over_bottle_size`. On x that is usual.
+
+### When it refuses
+
+| Refusal | What it means |
+| --- | --- |
+| `target_<name>_too_few_frames` | Fewer than 5 frames count for this target (`MIN_FRAMES`) |
+| `target_<name>_spread_too_large` | The bottle was not held still: its median deviation is over 0.05 of the picture (`MAX_SPREAD`) |
+| `targets_<axis>_not_evenly_spaced` | The middle place is more than 0.0396 of the panel off the midpoint of the ends (`SPACING_BOUND`) |
+| `middle_targets_<axis>_disagree` | The three middle places differ by more than 0.075 (`MIDDLE_BOUND`) |
+| `rotation_looks_a_quarter_turn_off`, `rotation_looks_a_half_turn_off` | `--rotation` does not fit the matches |
+| `fit_<axis>_degenerate`, `fit_<axis>_mirrored` | The places hardly differ (under 0.02 of the picture), or run backwards |
+| `worst_case_<axis>_unbounded` | The matches are too loose to limit the error |
+| `clipped_region_too_small` | The footprint inside the frame is under 5 % of a side |
+| `clipped_alignment_outside_limits`, `given_alignment_outside_limits` | The numbers leave [the alignment's ranges](#the-alignment) |
+| `reports_not_from_one_boot` | The two reports' clocks differ by more than 2 s |
+| `display_report_status_not_usable` | The display run was `cancelled` or ended with `error`: the wearer may have stopped holding the bottle early |
+| `recognition_report_not_recognized` | The camera run did not end as `recognized` |
+| `display_report_validation_only`, `recognition_report_validation_only` | A validation run's report. `--accept-validation-reports` allows it, for tests and rehearsals only |
+
+The other names mean that a file is not what the two commands write. They begin with `display_report_` or
+`recognition_report_`:
+
+- either: `unreadable`, `not_a_file`, `too_large` (over 1 MiB for the display's report, 16 MiB for the camera's),
+  `not_json`, `not_an_object`, `kind_invalid`, `validation_only_invalid`, `anchor_invalid`
+- the display's only: `segments_invalid`, `too_many_segments`, `segment_invalid`, `segments_out_of_order`,
+  `segment_not_the_plan`, `segment_box_not_the_targets`, `segment_time_invalid`
+- the camera's only: `not_targets`, `frames_invalid`, `frame_invalid`
+
+**A display run need not be complete.** A segment is one target's time on the panel. The solver uses every segment that
+misses at most one planned update and keeps the planned pace (`segment_intact` has the limits). `segments_skipped` names
+the others that reached the panel: `updates_missing`, `span_off_cadence` or `overlaps_previous`. `display_notes` can
+hold `display_not_complete`, `stops_not_within_bound` and `display_stopped_early`.
+
+**A display run ended by Stop or a signal cannot be solved**, because `camera_hud` reports it as `cancelled`.
+
+<a id="cloud-checks-and-what-is-unproven"></a>
+
+## What is checked, and what is open
+
+These tests run in the cloud and in CI, without a headset:
+
+| Tests | What they hold |
+| --- | --- |
+| `tests/test_hud_box_panel.py` | The geometry, the font, the drawing and its digests |
+| `tests/test_box_neon.py` | The app's look: its rules, sizes, contrasts, colours and digests |
+| `tests/test_hud_camera_boxes.py` | The alignment, the mapping, the choice of boxes, the report block |
+| `tests/test_box_panel_bridge.py` | The real bridge with the panel on a stand-in for SteamVR, the client, the permission, the test picture. It also runs the strip's whole suite on the panel |
+| `tests/test_camera_hud_stage_panel.py` | The camera stage with the panel |
+| `tests/test_scope_record.py` | What a one-run record binds |
+| `tests/test_synthetic_targets.py` | The targets and the solver, its numbers fed back through `camera_boxes` |
+
+The headset has settled [which way up the panel is](#which-way-up-and-transparency) and taken
+[five updates a second](#one-megabyte-per-update). Still open there:
+
+- a final alignment, and matching with targets;
+- whether 0.75 m is comfortable;
+- whether 62 degrees are enough: boxes of objects low in the view were cut off at the bottom
+  ([E118](../evidence/e118.md)), and whether the panel's edge did that has not been checked;
+- the upload time, processor time and heat;
+- [a displayed run longer than 110 seconds](../live-capture.md#risks);
+- whether SteamVR's scaling darkens the border of a mark;
+- whether the camera sees the panel itself (row G8).

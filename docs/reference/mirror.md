@@ -1,129 +1,152 @@
 # Mirror acquisition and recognition reference
 
-Use [the mirror guide](../guides/mirror-recognition.md) for device commands.
-This reference describes source validation, bounded acquisition, output
-publication, report fields, and offline regression tests.
+For developers who change or test the two mirror commands, and for anyone who reads their reports. The
+steps for the headset are in the [mirror guide](../guides/mirror-recognition.md).
 
-## Existing SteamVR mirror diagnostic
+The SteamVR mirror is a virtual video device with the picture that SteamVR shows, our own panels included
+([E18](../evidence/e018.md)). It is a diagnostic now, and a source of pictures for
+[comparing detectors](detector-evaluation.md#detector-evaluation). The HUD uses the camera, not the
+mirror.
 
-`python3 scripts/mirror_check.py` performs sysfs-only discovery. Opt-in capture
-uses Python's standard library and the current V4L2 format; no PyAV, OpenCV, Qt,
-OpenVR or system package installation is needed. It supports Linux x86_64 and
-ARM64 single-plane V4L2 loopback mirrors named `SteamVR` that advertise `read()`.
-Format support is intentionally explicit: GREY, NV12/NV21, YU12/YV12,
-YUYV/UYVY/YVYU/VYUY and RGB3/BGR3. Other formats/capabilities are reported.
+**A mirror picture does not prove a live camera.** The reports say `physical_camera_identity: unverified`
+and `camera_timestamps_available: false`.
 
-The worker opens the verified node with `O_RDONLY | O_NONBLOCK | O_NOFOLLOW`,
-uses only `VIDIOC_QUERYCAP` and `VIDIOC_G_FMT`, and calls nonblocking `read()`.
-The first read is not gated on `select()`/`poll()`: some v4l2loopback releases
-register file-I/O capture inside that call, before readability can be signaled.
-The driver can initialize capture internally; no explicit queue or stream-on
-ioctl is sent by this tool. Read attempts and would-block/interrupted reads are
-reported separately from complete images. A lazy-start backend regression check
-exercises first-read registration followed by frame delivery without polling.
-No `S_FMT`, buffer-queue setup or explicit stream-on operation is requested.
-Raw buffers are bounded at 64 MiB and dimensions at 16 Mi pixels; samples skip
-padding and chroma. The supervisor enforces the driver deadline and handles
-Ctrl+C/SIGTERM; Linux parent-death signaling stops the worker if its launcher dies.
+| | `mirror_check.py` | `mirror_recognize.py` |
+| --- | --- | --- |
+| Without `--capture` | Looks for the mirror and opens nothing | The same |
+| With `--capture` | Reads pictures | Reads pictures and recognises objects |
+| Needs | Only Python | `.venv-replay` and the downloaded models |
+| Pixel formats | All that are [listed below](#existing-steamvr-mirror-diagnostic) | RGB3 and BGR3 |
+| `--seconds` | 1 to 10, default 10 | 1 to 10, default 10 |
+| Pictures a second | At most 10 read | At most 10 read, 1 to 5 recognised (`--max-fps`, default 5) |
+| Whole time limit | `--seconds` + 3 | `--seconds` + 15, to load the model |
+| `--preview` | The last picture, grey, at most 640 pixels | The last result with its boxes, in colour, at most 640 pixels |
+| `--still` | Not available | The same picture without boxes, in the mirror's own size |
+| Good result | `captured` | `recognized` |
 
-Since 2026-11-07 (work-order item B5) the worker runs under the
-[supervision primitive](pipeline.md#the-supervision-primitive) instead of a
-spawned `multiprocessing` worker. `sources.mirror.launch` names the command's
-module-level worker function and starts an interpreter that imports and runs
-it (`run_worker`): the worker enters with the parent-death guard, arms its
-stop event, streams the capture's snapshots as `progress` events and ends
-with a `result` event whose `exit_code` (0 for `captured` or `recognized`
-with cleanup confirmed, else 1) is also its process exit code. The launcher's
-report keeps the fields of the earlier supervisor (`worker_pid`,
-`worker_exit_code`, `worker_forced_termination`, `worker_elapsed_ms`,
-`cleanup_ok`, `exit_code`; `timed_out` with `worker_deadline`, `error` with
-`worker_exited_without_result`, `worker_exit_failure` or
-`worker_did_not_exit`, `cancelled` with `signal`), with progress delivered
-before a deadline or a result-less exit kept under the final outcome, and
-adds the primitive's (`worker_armed`, `worker_reaped`, `worker_tree_reaped`,
-`report_reader_stopped`, `worker_termination_requested`,
-`supervisor_elapsed_seconds`). Three meanings differ from the spawned worker
-and are stated here: a stop now reaches the worker as SIGTERM to the handler
-`stop_on_signals` installed, so a worker that never polls its stop event is
-ended by SIGKILL inside the budgets below and reported forced, where the
-spawned worker's stop event could be ignored for as long; a worker whose
-result contradicts its exit code keeps its result content under `error` /
-`worker_exit_failure`, as before, but `cleanup_ok` is false and the exit code
-1 come from the launcher, not the result; and a worker that survives SIGKILL
-is `error` / `worker_did_not_exit` with `worker_reaped` false. The cleanup
-budgets are the earlier ones: half a second of cooperative stop after SIGTERM,
-then one second each for SIGTERM and SIGKILL on the worker's group
-(`WORKER_GRACE`); a cancellation first waits up to one second for a worker
-that has not yet armed.
+Neither opens a window or a panel, or uses OpenVR.
 
-The launcher is the shared `sightcircuit/sources/mirror.py` `launch`, which mirror
-recognition also uses. An unsuitable `--preview` path stops it before the worker
-starts. The worker writes the reserved grayscale PNG after capture has closed,
-and the launcher links it into place only after a `captured` run with confirmed
-cleanup. A clean run that produced no preview fails with `requested_output_missing`.
-A destination created during the run is kept, and the run fails with
-`preview_publish_failed`.
+<a id="existing-steamvr-mirror-diagnostic"></a>
+
+## How the mirror is found and read
+
+**Finding the mirror.** The search reads only `/sys`. A device is a candidate if it is virtual and its
+name is `SteamVR`. `discovery.status` is `candidates_found` or `unavailable`, and `discovery.candidates`
+lists what was found. A device that has the name but is not virtual is listed under
+`unverified_named_nodes` and is never opened.
+
+If there are several candidates, choose one with `--device`. Any other path is refused
+(`unverified_device`). There is no fallback to a physical camera.
+
+**Reading it.** This works on Linux, on x86_64 and ARM64, with a v4l2loopback device that supports
+`read()`.
+
+- The device is opened for reading only, without blocking. The tool asks for its abilities and its format
+  (`VIDIOC_QUERYCAP`, `VIDIOC_G_FMT`) and then calls `read()`. It never changes the format, sets up
+  buffers or starts the stream.
+- **Do not wait with `poll()` or `select()` before the first read.** Some v4l2loopback versions start
+  only inside that first `read()`, so the wait would never end. An early version waited and got no
+  picture ([E11](../evidence/e011.md)); without the wait, pictures came ([E12](../evidence/e012.md)).
+- Formats: GREY, NV12, NV21, YU12, YV12, YUYV, UYVY, YVYU, VYUY, RGB3 and BGR3. Others and interlaced
+  pictures are refused with `unsupported_format`; `observed_format` in the report says what the device
+  offered.
+- Limits: 64 MiB for a picture, 16 Mi pixels, 8,192 pixels a side.
+- A device that changed since it was found is refused (`device_changed`). If the format changes during
+  the run, the run ends (`format_changed`).
+- The process must not be able to leave a core file, because it could contain a picture. If that cannot
+  be ensured, nothing is read (`core_files_not_prevented`).
+
+In the report, `frames_read` counts complete pictures. `read_attempts`, `would_block_reads`,
+`interrupted_reads` and `short_reads` are counted apart from it. `grayscale_sample_changes` counts how
+often the picture had changed. That does not prove a live camera either.
+
+## Launch, time limits and report
+
+Both commands use `launch` in `sightcircuit/sources/mirror.py`. It picks the device, reserves the output
+files, runs the worker and publishes the files. The worker is a second Python process under the
+[supervisor](pipeline.md#the-supervision-primitive).
+
+A run can be stopped with Ctrl-C, SIGTERM, Ctrl-\\ or Ctrl-Z, or by closing the terminal. The worker then
+has half a second to finish. After that its process group gets one second to end and is then killed. A
+stop that comes before the worker is ready first waits up to one second for it.
+
+| `status` | `reason` | Meaning | Exit code |
+| --- | --- | --- | --- |
+| `discovery_only` | None | It only looked | 0 |
+| `captured`, `recognized` | None | It worked, and the cleanup is confirmed | 0 |
+| `no_frames` | None | The device gave no picture | 1 |
+| `stale_input` | `all_selected_observations_stale` | Every picture was too old | 1 |
+| `stale_input` | `last_observed_input_too_old` | The last picture was too old when the run ended | 1 |
+| `unavailable` | `mirror_unavailable` | There is no mirror | 1 |
+| `timed_out` | `worker_deadline` | The whole time limit was used up | 1 |
+| `cancelled` | `signal` | Stopped; `signal` has the number | 128 plus that number |
+| `error` | `worker_exited_without_result` | The worker ended without a report | 1 |
+| `error` | `worker_exit_failure` | Its report and its exit code did not agree | 1 |
+| `error` | `worker_did_not_exit` | It survived the kill; `worker_reaped` is `false` | 1 |
+| `error` | `ambiguous_device`, `unverified_device`, `device_changed` | Several mirrors, a path that is not one, or a device that changed | 1 |
+| `error` | `unsupported_driver`, `unsupported_capabilities`, `unsupported_platform` | Not SteamVR's mirror driver, or not a computer this reader supports | 1 |
+| `error` | `unsupported_format`, `invalid_format`, `format_changed` | The picture format is not one it reads, does not add up, or changed | 1 |
+| `error` | `stream_ended` | The device stopped sending | 1 |
+| `error` | Any other | See `error` | 1 |
+
+Wrong options, such as `--preview` without `--capture`, give exit code 2. What the worker reported before
+a time-out or a crash stays in the report. `worker_elapsed_ms` is how long the worker ran. The other
+`worker_…` fields and `cleanup_ok` are [the supervisor's](pipeline.md#read-the-supervisors-report).
+
+## Output files
+
+Nothing is saved without `--preview` or `--still`.
+
+- Each needs a new `.png` path in an existing folder. Otherwise the run stops before the worker starts
+  (`invalid_preview_path`, `invalid_still_path`). The two must be different files.
+- The worker writes a temporary file after the device is closed. The launcher puts it in place only after
+  a good run with a confirmed cleanup. **An existing file is never replaced**, even if it appeared during
+  the run.
+- With two files, both are published or neither. If one cannot be put in place, the reason is
+  `preview_publish_failed` or `still_publish_failed`. If you stop the run at that moment, both are
+  removed and the run is `cancelled`.
+- A good run without the picture that was asked for ends with `requested_output_missing`.
+
+## Bounded mirror recognition
+
+`mirror_recognize.py` reads the mirror in the same way and passes the pictures through the shared
+[pipeline](pipeline.md#how-frames-move). One picture waits at most, and a newer one replaces it. Pictures
+and results older than one second are dropped. The detector gets at most 960 pixels on the longer side.
+
+`--detector` chooses the [detector](detection.md) (default `mobilenet-ssd`), and `--threshold` the lowest
+score, 0 to 1 (default 0.5).
+
+| Field | Meaning |
+| --- | --- |
+| `labels_seen` | Every name in the whole run |
+| `last_result` | The last picture only: its names, at most 20 detections, sizes and times |
+| `frames_processed`, `pending_frames_replaced` | Pictures recognised; pictures replaced by a newer one |
+| `detector_requested`, `detector` | The detector that was asked for; the one that ran, with its runtime and number of classes |
+| `capture` | The reading itself, with the counts [described above](#existing-steamvr-mirror-diagnostic), such as `frames_read` |
+| `pipeline` | The engine's numbers, with the [latency statistics](pipeline.md#latency-statistics) |
+| `inference_p95_budget_ms`, `inference_p95_within_budget` | The [200 ms budget](detection.md#poc-threshold-and-live-budget); whether this run's own p95 kept it, `null` before a picture was timed |
+| `still_sha256` | The checksum of the still. It is checked again before the file is published |
+| `still_detector`, `still_source`, `still_sequence`, `still_width`, `still_height` | Where the still came from. `still_sequence` equals `last_result.read_sequence` |
+
+- **Only a run on the headset measures the budget.**
+- The still has the mirror's own size. The evaluation scales it as the live run does, so a detector there
+  sees what the live detector saw.
+- `scripts/frame_session_manifest.py --still-report REPORT` checks that the still has not changed. It
+  copies the checksum, detector, source and sequence into the manifest entry, which then passes
+  `--require-input-digests`.
+
+On the headset, a run processed 51 pictures in about 10 seconds, with a mean detector time of 42 ms and
+normal passthrough ([E17](../evidence/e017.md)). In a later run the names and the box matched the objects
+([E48](../evidence/e048.md)). No accuracy has been measured.
+
+## Tests
 
 ```bash
 python3 -m unittest discover -s tests -p test_mirror_check.py -v
 python3 -m unittest tests.test_mirror_launcher tests.test_report_characterization -v
 ```
 
-With bare Python the second command covers the launcher and the
-`mirror_check.py` characterization; its mirror-recognition and synthetic-run
-characterization tests skip without NumPy/OpenCV and run under `.venv-replay`
-in [bounded mirror recognition](#bounded-mirror-recognition).
-Tests use controlled sysfs/device backends and real subprocesses. The ABI test
-compiles a tiny Linux-header program when `g++` and UAPI headers are installed;
-otherwise that check is explicitly skipped. With PyAV available, preview testing
-also decodes the generated PNG. No test opens an actual camera. Read the
-[device procedure](../guides/mirror-recognition.md#check-an-existing-steamvr-mirror) before opt-in
-acquisition, and [status](../status.md#e8-mirror-diagnostic-cloud-checks) for actual
-validation evidence.
-
-
-## Bounded mirror recognition
-
-`scripts/mirror_recognize.py` reuses the guarded capture loop and supervised
-process deadline, and runs recognition through the latest-only
-[shared pipeline](pipeline.md#python-package-and-pipeline). Its worker runs
-`sightcircuit/runtime/live.py` `run_recognition` on `run_report`, the report
-runner the synthetic run also uses, and `sources.mirror.launch` starts it and
-publishes its outputs. Default execution performs metadata-only discovery. Opt-in
-capture/inference needs the existing OpenCV/NumPy environment and checked model
-fixtures, with no Qt, PyAV or OpenVR initialization. The recognizer accepts only
-RGB3/BGR3, respects row padding and converts to owned BGR images of at most 960
-pixels on the longer side. A capture thread retains one latest pending read;
-slow inference replaces old input rather than accumulating a queue.
-
-`--detector` picks a `DETECTORS` entry through `create_detector`; the default
-stays `mobilenet-ssd`. The report records `detector_requested` and `detector`
-(name, runtime and class count). Two optional outputs come from the last
-processed result: `--preview`, the annotated image scaled to at most 640
-pixels, and `--still`, the unannotated frame at its native mirror size, for
-[evaluation sets](detector-evaluation.md#detector-evaluation). Each refuses an existing path, is
-written to an owned temporary file after the source closes, and is hard-linked
-into place only after a recognized run with confirmed cleanup
-(`sightcircuit/runtime/output.py`). The two need paths that resolve to different
-files, and publication is all or nothing: if a later hard link fails, outputs
-this run already linked are withdrawn and the report gives
-`<kind>_publish_failed`; Ctrl+C or SIGTERM during publication also withdraws
-them, and the run is `cancelled`. The still is the native frame, not the
-960-pixel detector input that the flag saved before `9b765ee` removed it:
-`evaluate_detectors.py` applies the same conversion, so its baseline input
-equals what the live detector saw, and its `native-size` audit variant keeps a
-meaning. The report records `still_sha256` (of the PNG bytes written, checked
-again before publication; a still reported without it is not published),
-`still_detector`, `still_source`, `still_sequence`
-(equal to `last_result.read_sequence`) and `still_width`/`still_height`.
-`scripts/frame_session_manifest.py --still-report <report>` checks that the
-image still matches and copies the digest, detector, source and sequence into
-the manifest entry, which then passes `--require-input-digests`. The report
-also carries `inference_p95_budget_ms`, the
-[live budget constant](detection.md#poc-threshold-and-live-budget), and
-`inference_p95_within_budget`, the run's `pipeline.inference_ms.p95` against
-it (null until a frame has been timed); only a run on the Frame measures the
-budget.
+These need only Python. Tests that need NumPy or OpenCV skip here; run them with:
 
 ```bash
 .venv-replay/bin/python -m unittest discover -s tests -p test_mirror_recognize.py -v
@@ -131,27 +154,8 @@ budget.
 .venv-replay/bin/python -m unittest tests.test_report_characterization tests.test_mirror_launcher -v
 ```
 
-Tests cover guards, channel order/padding, overload and exact source/result
-association, old/empty input, model/read/close failures, cancellation and real
-spawned-model/preview/still publication with the checked fixture. Image encoding is
-checked to occur after source closure. Destinations created concurrently remain
-untouched. A fixture mirror larger than 960 pixels and a fixture model drive
-`--capture --still` end to end: the still equals the native frame of
-`last_result`, the evaluator's conversion of it reproduces the live detector
-input, and its manifest entry passes `--require-input-digests`.
-`tests/test_frame_session_commands.py` parses every `scripts/*.py` command line
-in `scripts/frame_session.sh` with that script's own parser and exact option
-names, without running it; the session helper's own tests replace Python with a
-fake, so they cannot see a removed flag. Dependency-specific tests skip without OpenCV/NumPy; the replay
-CI job installs these and exercises the complete suite. Existing supervision
-tests cover hard deadlines, abnormal worker exit and process reaping.
-
-The final report carries at most 20 detections from the last processed input,
-local observation/processing timing, captured/processed counts and replaced
-pending inputs. One pending read, one in-flight inference and bounded result
-storage limit memory; the kernel driver's own buffering is separate. The
-supervisor budget includes 15 seconds beyond capture duration for model startup
-and completion, then bounded cleanup. File output is opt-in and published only
-after capture/inference finishes. Read [the device procedure](../guides/mirror-recognition.md#run-bounded-recognition-from-the-mirror)
-before the first Frame trial; [status](../status.md#e16-bounded-mirror-recognition-cloud-checks)
-records cloud-only validation and the model-quality limitation.
+- No test opens a real video device. They use stand-in devices and real child processes.
+- One test compares our structures with the Linux headers. It skips without `g++` and those headers.
+- `tests/test_frame_session_commands.py` checks every command line in `scripts/frame_session.sh` against
+  the options that the called script really has. The session helper's own tests cannot see a removed
+  option.

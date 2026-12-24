@@ -1,802 +1,671 @@
 # Overlay bridge reference
 
-Use the [replay panel guide](../vr-overlay.md) to build, launch and stop a panel.
-This reference describes the native bridge and its transport; cloud validation
-is separate from [device evidence](../status.md). The [current plan](../live-capture.md)
-owns remaining device work.
+The overlay bridge is the native program that draws in the headset. Python sends it pictures over a private pipe.
+It shows them through SteamVR and takes each one down at its deadline.
 
-## Presentation path
+This page is the bridge's exact contract: modes, packets, report lines, expiry, the end of a run and the names it fails
+with. Read it before you change the bridge or its Python clients, or when a run's report names a bridge error. To run
+anything, use the [camera HUD guide](../guides/camera-hud.md).
 
-The native runtime owner uses `IVROverlay_028`. Python sends tightly packed
-RGBA images resized to at most 512 × 512 over a bounded pipe; replay defaults
-to a cap of 10 processed fps. This CPU-copy prototype is not a measured
-low-latency graphics path. A named `SetOverlayRaw` error is runtime evidence,
-not proof of general Frame compatibility.
+E108, E112 and the like are [evidence records](../evidence/README.md) of runs on the headset.
 
-## Connect order, output and watchdog (package K, 2026-11-04)
+<a id="presentation-path"></a>
 
-`--fixed-hud` is the bridge's one runtime mode and the one mode that shows anything; it joins an already
-running SteamVR only. The replay stream's real output (`--stdin`), the marker's
-(`--calibration-marker --seconds N --allow-calibration-output`) and the test panel are removed from the binary
-(the third and second parts of L24): each, in every spelling, is an unknown mode, exit 64 before any OpenVR call,
-and `--allow-calibration-output` is no longer an argument of any mode. Since 2026-11-29 only `--fixed-hud` is launched
-from Python, by `camera_hud` under a one-run scope record: the stream client's real output
-(`overlay_stream_real_output_retired`), the marker client's (`hud_marker_calibration_output_retired`) and
-`replay_window --overlay` (`replay_window_overlay_retired`) are retired and refused by name before any process
-exists, and the bridge's own test panel is removed (`--test-panel` is an unknown mode, exit 64, since the
-second part of L24, after L23; owner decision, work-order item L24,
-[scope](../poc-scope.md#architecture-decisions-2026-11-07)). The route guard in `tests/test_scope_record.py` (`route_violations`, held to its own mutations by `RouteGuardTests`) reads every Python file under `sightcircuit/` and `scripts/` and every shell script under `scripts/`. It fails when a Python file outside its lists spells a real-output mode (a str or bytes literal, a `+` of literals, or an f-string's literal text) or names the bridge (`DEFAULT_BRIDGE`, `BRIDGE`, `PINNED_BRIDGE`, `FIXED_HUD_MODE`, `VALIDATION_MODE`, `USE_BINARIES`, `PINNED_BINARIES`, or the binary's path); when, in a file that names the bridge or a mode, the number of direct calls changes of `subprocess`'s launchers, `os.exec*`, `os.spawn*`, `os.posix_spawn*`, `os.system`, `os.popen`, `asyncio`'s subprocesses, `pty.spawn` or the repository's own launchers (`supervise`, `supervise_owned`, `_supervise_owned`, `run_task`); when a class derives from the stream client or its subclasses outside `ObservedFrameClient` and `MarkerClient`; and when a shell line spells a mode, its stem or `--overlay`, builds a `--` option from a variable, or names the binary beyond the build's two lines. It does not catch a mode or path assembled at run time from non-literal pieces, or a client's `.binary` read, in a file that names neither; a launcher passed as a value, wrapped in `functools.partial` or loaded through `importlib`; a launcher or bridge name it does not list; or code outside those folders. (The read-only `--headset-view-record` mode
-stops after the Background probe; see
-[the prediction cross-check](../hud-qualification.md#geometric-prediction-cross-check-2026-11-04).)
+## Modes and who may start them
 
-1. `VR_Init` as `VRApplication_Background`. A Background client never starts a
-   vrserver. If it fails, the bridge exits with one JSON report whose `error` is
-   `vrserver_not_running:<VRInitError symbol>` and never attempts the Overlay
-   connect.
-2. Otherwise the probe is shut down and the bridge connects as
-   `VRApplication_Overlay`, up to three attempts 250 ms and 500 ms apart. Each
-   retry re-probes first; a server that went away ends the run as
-   `vrserver_lost_before_overlay_connect:<symbol>`. A server that exits in the
-   short window between a probe and the Overlay `VR_Init` can still be started
-   by that call: the window is narrowed, not closed.
+The program is `artifacts/overlay-bridge/sightcircuit-overlay-bridge`. It draws through OpenVR's `IVROverlay_028`.
+[Build the overlay bridge](hud-development.md#build-the-overlay-bridge) has the command.
 
-The final report's `connect` object records the probes, the probe result, the
-Overlay attempts and their errors.
-
-**Background-only opt-in (owner decision, 2026-11-04).** frame-passthrough-pip's
-source says a Background client gets the full `IVROverlay`. If that holds on
-Frame, step 2 is unnecessary. To test it, a runtime mode may end with
-`--connect-as background`: the bridge then keeps the Background client as its
-connection and never connects as Overlay (`connect.sequence` is
-`background_only_opt_in`, `application_type` `VRApplication_Background`).
-`--connect-as overlay` is the default and is refused, like `background`, by
-the validation-only and view-record modes. The device check was to be a person-run
-`--test-panel --seconds 10 --connect-as background` with the owner wearing the
-headset, then the HUD, `SetOverlayRaw` and overlay-event checks listed below;
-it never ran, and the test panel is removed from the bridge (L24). Until a Frame result exists the
-Python clients keep the default. The validation-only modes make no OpenVR
-call and carry no `connect` object.
-
-The bridge keeps a duplicate of the real stdout for the JSON protocol and points
-fd 1 at stderr before anything can load the SDK, so SDK output cannot corrupt a
-report. A SIGALRM watchdog (6 s for the connect, 5 s for any one loop step,
-re-armed per step, and for cleanup 3 s re-armed for each step of the paced
-retirement) writes one prepared JSON error. The
-connect budget is `kBridgeConnectBudgetSeconds` from the generated contract
-header, and the Python clients' 8 s ready wait is derived from the same value
-(`BRIDGE_READY_WAIT_SECONDS`), so the two move together
-([pre-attempt review](hud-observation.md#pre-attempt-review-of-the-stops-before-a-marker-2026-11-07)). The watchdog
-(`watchdog_expired:<phase>`, exit code 124, `cleanup_ok: false`) and calls
-`_exit` without running cleanup. It sits beside `sightcircuit/runtime/guard.py`
-and the Python client's bounded termination; it does not replace them. A torn
-protocol line is terminated before the watchdog line, so the last line always
-parses. The handler pattern is adapted from frame-testbench (MIT; see
-[THIRD_PARTY](../../THIRD_PARTY.md#overlay-bridge-lifecycle)).
-
-The connect order follows the idea in coah80/framecorder
-[`src/openvr.rs` L11-L21](https://github.com/coah80/framecorder/blob/130840c871d3fa740fcf494f96ba046b29d76cf4/src/openvr.rs#L11-L21)
-and Sippbox/frame-passthrough-pip
-[`src/app/main.cpp` L94-L110](https://github.com/Sippbox/frame-passthrough-pip/blob/babae0b9d8f1a0955207bcca3d91c4db6e2474b2/src/app/main.cpp#L94-L110);
-no code was copied. Upstream reports that a SteamVR server started outside its
-launcher leaves the Frame black or stuck on passthrough. That is a third-party
-claim, not SightCircuit evidence.
-
-Cloud checks cover the no-server refusal in every mode (with and without
-`--connect-as background`), the validation modes and scripted fakes of the
-connect order, isolation and watchdog (`tests/test_overlay_bridge.py`);
-[E84](../evidence/e084.md) records the later review and cloud/CI checks.
-[E81](../evidence/e081.md) submitted 400 replay-panel frames on Frame without a
-freeze, but used the old connect order and does not qualify the changed
-lifecycle or HUD-size output. Still unverified on Frame: the HUD,
-`SetOverlayRaw` and overlay events under the new connect order, and a
-`SetOverlayRaw` soak past 300 calls at HUD size. Those device follow-ups need
-their recorded approval (see [G6 risks](../live-capture.md#risks)).
-
-## Transport and cloud verification
-
-The binary protocol uses little-endian `FJO1`, a uint32 opcode, a uint32 payload
-length, and a bounded payload. It is private to these two project components.
-The opcodes, layouts and frame-side limit below are defined once in
-`sightcircuit/hud/contract.py`, and the settings ranges in
-`sightcircuit/overlay.py` (`PANEL_LIMITS`); the bridge reads both from the
-generated [`tools/hud_contract.hpp`](../development.md#generated-hud-contract-header).
-The ten- and three-second input timeouts are the bridge's own.
-
-| Opcode | Payload |
+| Mode | What it does |
 | --- | --- |
-| `1`: frame | uint32 width, uint32 height, tightly packed RGBA bytes; each side 1–512 |
-| `2`: settings | five float32 values: width, distance, x, y, opacity; then uint32 visibility (0 or 1) |
-| `3`: quit | Empty |
-| `4`: expiring frame (validation-only) | uint64 absolute `CLOCK_MONOTONIC` nanosecond expiry, uint32 width/height, RGBA bytes |
-| `5`: visibility request (fallback item F1, 2026-11-08) | uint32 cycle, uint32 visible (0 or 1); the stream modes and, since F3a, the [marker modes](#marker-mode-input-fallback-item-f3a-2026-11-08) answer with the timestamped lines `hide_requested`/`show_requested`, `hide_returned`/`show_returned`, `overlay_hidden`/`overlay_shown` and `visibility_event_missing`, each carrying `cycle` and `validation_only`, as [the fallback reference](hud-fallback.md#bridge-events) specifies; the return line names the call made and a request without its runtime event within `VISIBILITY_EVENT_BOUND_NS` (250 ms, a cloud default, unmeasured on the Frame), or superseded or ended first, gets one `visibility_event_missing` line. Encoded by `sightcircuit.overlay.visibility_packet`, sent and answered through the [visibility cycle API](#visibility-cycle-api-fallback-item-f2-2026-11-08) (F2) |
-| `6`: observed frame ([`--fixed-hud`](#fixed-hud-mode-work-order-item-l7-2026-11-16) and `--validate-stdin` only; work-order item L7, 2026-11-16) | uint64 frame identity, uint64 `CLOCK_MONOTONIC` nanosecond observation time, uint64 absolute expiry, uint32 width/height, RGBA bytes; the bridge refuses an expiry later than the observation plus 1 s, an observation in the future, and an identity or observation older than the one already taken |
+| `--fixed-hud` | The only mode that shows anything. It joins a SteamVR that is already running |
+| `--validate-stdin` | Reads the same packets and shows nothing |
+| `--validate-calibration-marker --seconds N` | Runs the calibration marker's timer and input for 1 to 20 seconds. Shows nothing |
+| `--render-calibration-marker NEW_RGBA_FILE` | Writes the marker's picture to a new file |
+| `--headset-view-record --allow-runtime-query` | Reads the headset view's settings for the [prediction cross-check](hud-observation.md#geometric-prediction). Changes nothing |
+| `--help` | Prints the usage |
 
-Settings ranges match the UI: width 0.25–1.5 m, distance 0.5–3 m, offsets −1–1 m,
-opacity 0.2–1. Input rejects nonfinite values and malformed lengths. The sender
-retains one pending image; a blocked native upload does not block the Qt thread
-or build an unbounded frame queue. Settings heartbeat every second keeps paused
-sessions alive. Input idles out after ten seconds, and partial packet reads time
-out after three seconds; synchronous OpenVR calls are separate from these bounds.
+Only `--fixed-hud` and `--headset-view-record` call OpenVR. `--fixed-hud` and `--validate-stdin` take `--layout ID`
+right after the mode; see [the two layouts](#the-two-layouts). `--fixed-hud` also takes `--connect-as` at the end of
+the line; see [connecting](#connecting-output-and-the-watchdog).
 
-`--validate-stdin` runs the same parser without initializing OpenVR. Reports
-explicitly mark `validation_only: true`, `runtime_initialized: false` and zero
-submitted frames. The offscreen integration test uses that mode to exercise the
-Qt controls and real anonymous-pipe transport. It cannot validate rendering.
-
-The synthetic pipeline uses opcode 4 and requires the bridge's
-`frame_expiry_supported` handshake. Expiry is derived from source observation
-time, capped at one second; already-expired arrivals are dropped. The native
-loop checks it during every input wait (20 ms polling, subject to scheduling),
-including partial-header/payload waits. Heartbeats change settings only; they
-cannot extend the deadline or revive expired content. A fresh frame replaces
-the previous expiry. `frame_expired` events and final presentation fields report
-software state; `presentation_state_scope` explicitly disclaims headset evidence.
-Expiry is separate from the three/ten-second transport timeouts.
-
-Both Python and the bridge reject opcode 4 for real output. The one
-real-output mode with expiry, [`--fixed-hud`](#fixed-hud-mode-work-order-item-l7-2026-11-16),
-takes opcode 6 instead; its client refuses to start it
-([camera HUD reference](camera-hud.md#the-observed-frame-client)). Existing replay opcode
-1 and paused-replay behavior remain available under their existing
-authorization. A stalled native process, blocked API call or stuck kernel I/O
-can prevent timely expiry, and no real-time bound or headset hide result is
-claimed.
-
-```bash
-bash scripts/build_overlay_bridge.sh
-.venv-replay/bin/python -m unittest discover -s tests -v
-```
-
-With window dependencies and model fixtures installed, this covers valid and
-malformed packets, named missing-runtime failure, signal/EOF cleanup, read
-timeouts, channel order, resizing, Qt forwarding and the existing replay tests.
-
-## Fixed-HUD mode (work-order item L7, 2026-11-16)
-
-`sightcircuit-overlay-bridge --fixed-hud` is the one real-output mode in which
-a frame carries a deadline and the bridge clears the tile itself when the
-deadline passes. It exists for the
-[camera display work order](../live-capture.md#camera-display-work-order-adopted-2026-11-16);
-it is **cloud-checked only**: it has run against a fake runtime in tests, never
-against SteamVR, the Frame's bridge has not been rebuilt with it, and no gate
-changes.
-
-| Rule | In `--fixed-hud` |
+| Exit code | Meaning |
 | --- | --- |
-| Arguments | none, apart from `--layout ID` ([fixed layouts](#fixed-layouts-work-order-item-b3-2026-11-24)) and the trailing `--connect-as` every runtime mode takes; anything else is exit 64 before any connect |
-| Geometry | without `--layout`, the `fixed-edge-hud-v1` placement and opacity (`kHud*` in the generated header), applied once at connect by `hud_settings()`; the final report's `fixed_hud` object records it with the configuration digest |
-| Settings packet (opcode `2`) | refused: `fixed_hud_refuses_settings`, exit 1, the usual cleanup. Nothing on the pipe can move, resize or fade the tile |
-| Frame without a deadline (opcode `1`), expiring frame of the validation layout (opcode `4`) | refused: `fixed_hud_requires_observed_frame` |
-| Observed frame (opcode `6`) | accepted at exactly the layout's size, 320 × 128 without `--layout` (`fixed_hud_frame_size` otherwise) |
-| Visibility request (opcode `5`) and stop (opcode `3`) | as in the stream modes; a show request cannot bring back an expired tile, because a show with no image presented is a `HideOverlay` call (`no_image`) |
-| `ready` line | `frame_expiry_supported: true`, `observed_frames_supported: true` and `fixed_hud: true`; `layout_id` only when `--layout` was given |
+| 0 | The run ended cleanly |
+| 1 | An error, or a cleanup that failed or was not confirmed |
+| 3 | No arguments; the report's `event` is `not_run` |
+| 64 | Wrong arguments, refused before any OpenVR call |
+| 124 | [The watchdog](#the-watchdog) stopped a step that hung. No cleanup ran |
 
-`frame_expiry_supported` and `observed_frames_supported` are true in
-`--validate-stdin` and `--fixed-hud`, the two stream modes left, and the validation marker still takes the
-visibility request alone. (The replay stream's real output, `--stdin`, which refused every frame with a deadline,
-and the test panel, which read no input, are removed since L24; `observed_frames_fixed_hud_or_validation_only`,
-the refusal only `--stdin` gave, is gone with it.)
+Wrong arguments are refused with one of these names:
 
-### Fixed layouts (work-order item B3, 2026-11-24)
+- `unknown_mode_or_arguments; --help shows usage`, also for a second `--layout` or one without a name, and for the
+  removed modes `--stdin`, `--calibration-marker` and `--test-panel`
+- `unknown_layout`
+- `connect_as_requires_runtime_mode_and_overlay_or_background`
+- `view_record_requires_explicit_opt_in`
+- `validation_marker_requires_seconds`, `seconds_out_of_range`, or `stoi` when N is not a number
+- `render_requires_one_new_output_path`
 
-The mode has two fixed geometries, both from the generated contract header:
-the strip and the [box panel](box-panel.md#the-bridge-and-the-panel-item-b3).
-The layout is chosen on the command line, once, and nothing on the pipe can
-change it. **Cloud-checked only**, on the fake runtime; the Frame's bridge
-predates it. A caller in this repository starts real output with a layout
-only under a one-run scope record that names that layout
-([who may show it](box-panel.md#who-may-show-it)). The camera HUD stage
-draws for either layout and `camera_hud --layout` names one
-([two layouts](camera-hud.md#two-layouts-and-a-region-of-view-items-b5-and-l17)).
+`--render-calibration-marker` never replaces a file. If the file exists or cannot be created, it ends with exit code 1 and
+`render_output_open_failed`. A write that fails is `render_output_write_failed` or `render_output_close_failed`.
 
-| Launch | Layout | Frame taken | Placement |
+### Who may start real output
+
+**Every start of `--fixed-hud` on the headset belongs to an approved step.** The bridge itself asks for no record:
+started by hand with frames on its input, it would show them.
+[Who may show the panel](box-panel.md#who-may-show-it) has the full rule.
+
+From Python, only `camera_hud` starts `--fixed-hud`, and only after a [one-run record](one-run-record.md) has
+verified. That opens no gate. Its client is [`ObservedFrameClient`](camera-hud.md#the-observed-frame-client).
+`OverlayClient` starts `--validate-stdin` and nothing else, `MarkerClient` only `--validate-calibration-marker`.
+
+Three older routes to the headset are refused by name before any process exists:
+
+| Name | Refused route |
+| --- | --- |
+| `overlay_stream_real_output_retired` | Real output through `OverlayClient` |
+| `hud_marker_calibration_output_retired` | Real output through `MarkerClient` |
+| `replay_window_overlay_retired` | `replay_window --overlay` |
+
+`OverlayClient` refuses two calls for real output as well, whatever the bridge reports, because the `LIVE_HUD_OUTPUT` gate
+is closed: `submit_frame(expires_ns=...)` as `expiring_live_output_not_approved_or_supported`, and `freeze_settings` as
+`fixed_live_hud_not_approved`.
+
+`RouteGuardTests` in `tests/test_scope_record.py` fails when another file under `sightcircuit/` or `scripts/` opens a new
+route. It guards against accidents only. It does not see a mode or path put together at run time, a launcher passed as a
+value or loaded through `importlib`, or code outside those two folders.
+
+<a id="connect-order-output-and-watchdog-package-k-2026-11-04"></a>
+
+## Connecting, output and the watchdog
+
+`--fixed-hud` joins a SteamVR that is already running. It never starts one on purpose. Other projects report that a
+server started outside its launcher leaves the headset black or stuck on passthrough. That is their claim, not our
+evidence.
+
+1. The bridge connects as `VRApplication_Background`, which never starts a server.
+2. It closes that probe and connects as `VRApplication_Overlay`. It tries at most three times, 250 ms and then 500 ms
+   apart, and probes again before each retry.
+
+| Error | Meaning |
+| --- | --- |
+| `vrserver_not_running:<symbol>` | The first probe found no server |
+| `vrserver_lost_before_overlay_connect:<symbol>` | The server went away between two attempts |
+| `overlay_connect_failed:<symbol>` | All three attempts failed |
+| `IVROverlay_028_unavailable`, `IVRHeadsetView_001_unavailable` | The runtime does not offer this interface |
+| `headset_not_connected` | SteamVR reports no headset |
+| `<call>:<error>` | An OpenVR call failed, for example `SetOverlayRaw` |
+
+`<symbol>` is OpenVR's `VRInitError` name. One small gap remains: a server that exits between the probe and step 2 can
+still be started by that connection.
+
+The final report's `connect` object holds `sequence`, `application_type`, `background_probes`,
+`background_probe_result`, `vrserver_running`, `overlay_connect_attempted`, `overlay_connect_attempts`,
+`overlay_connect_attempt_limit`, `overlay_connect_errors`, `connected` and `background_only_requested`. The validation
+modes have no `connect` object. `--headset-view-record` stops after step 1.
+
+In the recorded starts, SteamVR's server log holds one line marked as an error: "Old connection found for pid … Forcing
+it to disconnect". It is step 1 followed by step 2, and no fault (E112, E116).
+
+`--connect-as overlay` is the default. `--connect-as background` keeps the connection of step 1, and the report says
+`sequence: background_only_opt_in`. **It has never been tried on the headset** and would need its own approved step.
+
+### Output and start-up checks
+
+During a run, every line the bridge writes is one JSON object with `report_kind: sightcircuit_overlay_bridge` and
+`schema_version: 1`. The bridge keeps the real stdout for these lines and sends everything else to stderr. So OpenVR's own
+output cannot break a report.
+
+Before it connects, the bridge can end with exit code 1 and one of these names:
+
+| Name | What could not be done |
+| --- | --- |
+| `stdout_isolation_failed` | Keep the output for the report lines |
+| `core_files_not_prevented` | Rule out core files, which could hold pictures |
+| `watchdog_unavailable`, `watchdog_arm_failed` | Set up the watchdog |
+| `parent_death_signal_unavailable` | Ask to be told when the parent process dies |
+
+### The watchdog
+
+The watchdog is an alarm inside the bridge. Each phase has its own time:
+
+| Phase | Time |
+| --- | --- |
+| `connect` | 6 s |
+| `run` | 5 s for any one step of the loop |
+| `cleanup` | 5 s, then 3 s for each step of the [retirement](#how-a-run-ends) |
+| `report` | 5 s |
+
+When the time is up, the bridge writes one last line and exits with 124 at once. **It does not hide the picture first.**
+The line has `error: watchdog_expired:<phase>`, `watchdog_phase`, `watchdog_seconds`, `cleanup_ok: false` and
+`cleanup_skipped_by_watchdog: true`. A line that was cut off is ended first, so the last line always parses.
+
+The clients wait 8 s for the bridge's `ready` line, 2 s longer than its connect time. A bridge that gives up can then
+name its reason before the client ends it. Both numbers come from `sightcircuit/hud/contract.py`
+(`BRIDGE_CONNECT_BUDGET_SECONDS`, `BRIDGE_READY_WAIT_SECONDS`).
+
+The watchdog does not replace the run supervisor (`sightcircuit/runtime/guard.py`) or the client's own bounded stop.
+Its pattern is [adapted from another project](../../THIRD_PARTY.md#overlay-bridge-lifecycle).
+
+<a id="transport-and-cloud-verification"></a>
+
+## Packets
+
+Every packet is little-endian: the four bytes `FJO1`, a uint32 opcode, a uint32 payload length, then the payload. Only
+this project's own programs use the format. All times are absolute nanoseconds of the host's `CLOCK_MONOTONIC`. The
+bridge, the camera helper and the Python programs compare them, so they must run in one
+[time namespace](hud-session.md#timebase_id).
+
+In the table, the streams are `--fixed-hud` and `--validate-stdin`. The marker is `--validate-calibration-marker`.
+
+| Opcode | Packet | Payload | Taken by |
 | --- | --- | --- | --- |
-| `--fixed-hud` | `fixed-edge-hud-v1`, as before layouts existed: the same lines, report and error names, byte for byte | 320 × 128 | 0.32 m wide, 1.25 m ahead, `x` 0.55, `y` −0.35, opacity 1.0 |
-| `--fixed-hud --layout fixed-edge-hud-v1` | the same, named | 320 × 128 | the same |
-| `--fixed-hud --layout head-fixed-box-panel-v1` | the box panel | 512 × 512 (1,048,576 bytes, the largest frame a packet carries) | 0.9 m wide, 0.75 m ahead, centred, opacity 1.0 |
-| `--validate-stdin --layout ID` | the layout's size rule, without a runtime | the layout's | none: validation places nothing |
+| 1 | Frame | uint32 width, height; RGBA bytes | `--validate-stdin` |
+| 2 | Settings | float32 width, distance, x, y, opacity; uint32 visible | `--validate-stdin` |
+| 3 | Stop | Empty | Both streams |
+| 4 | Expiring frame | uint64 deadline; uint32 width, height; RGBA bytes | `--validate-stdin` |
+| 5 | [Visibility request](#visibility-requests-and-the-keepalive) | uint32 cycle; uint32 visible | Both streams and the marker |
+| 6 | [Observed frame](#the-observed-frame) | uint64 frame identity, observation time, deadline; uint32 width, height; RGBA bytes | Both streams. The only frame of `--fixed-hud` |
 
-`--layout` comes right after the mode, before a trailing `--connect-as`. An
-unknown name is `unknown_layout`; `--layout` after any other mode, twice, or
-without a name is the usual argument error. All are exit 64 before any
-connect.
+- A frame's sides are 1 to 512 pixels, four bytes a pixel.
+- `visible` is 0 or 1.
+- Settings ranges: width 0.25-1.5 m, distance 0.5-3 m, x and y -1 to 1 m, opacity 0.2-1.
 
-What a named layout changes, and it is all it changes:
+Layouts and limits are defined once, in `sightcircuit/hud/contract.py`. The settings ranges are `PANEL_LIMITS` in
+`sightcircuit/overlay.py`. The bridge takes both from a
+[generated header](hud-development.md#generated-hud-contract-header). The two input timeouts below are the bridge's own.
 
-- **The size rule.** A frame of another size ends the run before any upload:
-  `frame_for_other_layout` when it is exactly another layout's size (its
-  sender drew for the wrong one), `fixed_hud_frame_size` otherwise. A run
-  without `--layout` keeps the one name it has always given,
-  `fixed_hud_frame_size`.
-- **The placement**, applied once at connect (`layout_settings`), within the
-  panel limits every settings packet is held to (a `static_assert` in
-  `overlay_frame.hpp`).
-- **The lines that name it.** The `ready` line carries `layout_id`; the final
-  report's `fixed_hud` block has the same fourteen keys for both layouts
-  (`config_id`, `config_digest`, `width`, `height`, the placement as applied,
-  the display-age and tolerance limits and the three refusals), with the
-  layout's values. A validation run reports `validation_layout` (`config_id`,
-  `config_digest`, `width`, `height`) and no `fixed_hud` block.
+**Bad input ends the run** with exit code 1. The opcode and the length are judged before the payload is read.
 
-Everything else is the same code and does not read the layout: the packet
-rule, the observed frame and its deadline, expiry with its hide, the
-per-frame `frame_presented` and `frame_refused` lines, the visibility
-requests, cleanup and the watchdogs. The layout is one process-wide value
-(`pinned_layout` in `overlay_frame.hpp`) written while the arguments are
-read and consulted by `check_frame_size`, the entry point and the report;
-the sensing and lifecycle units do not mention it, which a test pins.
-
-**Pixels and alpha.** A frame's bytes go to `SetOverlayRaw` as they arrived,
-four bytes a pixel, row 0 first, R, G, B, A. The bridge neither converts nor
-flips them and makes no new OpenVR call for the panel; with the overlay's
-opacity at 1.0 the image's own alpha is the only transparency. What the
-Frame's compositor does with that alpha, and which way up it shows row 0, is
-[unproven](box-panel.md#row-direction-and-alpha).
-
-**The megabyte.** One panel is 6.4 times the strip's bytes. On a cloud host
-the deadline is still acted on within one poll (0 to 20 ms after it, for
-either layout) while a panel is arriving,
-and writing and handing one over takes about 1.6 ms; the pipe is left at its
-default size. The figures, the machine and what they do not show are in the
-[box panel reference](box-panel.md#the-megabyte-measured-in-the-cloud).
-
-### The observed frame (opcode 6)
-
-The mode's only frame says which frame it is and when its source was observed,
-so that the bridge, not only the producer, bounds how long a picture may stay
-up. `observed_ns` is the capture time on the host's `CLOCK_MONOTONIC` (the
-clock of `Frame.observed_ns` and of every time the bridge reports);
-`frame_id` increases with each new frame. The bridge judges each one when it
-arrives (`FrameDeadline::judge` in `tools/overlay_frame.hpp`):
-
-| Arrival | Result |
+| Name | Cause |
 | --- | --- |
-| `expires_ns` later than `observed_ns + MAX_DISPLAY_AGE_NS` (1 s), or not after `observed_ns` | the run ends: `invalid_frame_expiry` |
-| `observed_ns` more than `OBSERVATION_FUTURE_TOLERANCE_NS` (10 ms, a cloud choice) ahead of the bridge's clock | the run ends: `frame_observed_in_future` |
-| the identity already taken, with the same observation and deadline | a retransmission: ignored, counted in `frames_retransmitted`, nothing uploaded; before the deadline or after it |
-| the identity already taken, with another observation or deadline | the run ends: `frame_identity_changed` |
-| a lower identity, or an earlier observation, than the frame already taken | stale: refused, counted in `stale_frames_dropped` |
-| its deadline already passed | expired on arrival: refused, counted in `stale_frames_dropped`, never uploaded; the tile presented keeps its own deadline |
-| otherwise | uploaded and presented |
+| `invalid_packet_magic` | The packet does not start with `FJO1` |
+| `invalid_packet_header` | Unknown opcode, or a payload longer than any packet may have |
+| `invalid_packet_size` | The payload length does not fit the opcode |
+| `invalid_rgba_frame` | A side is 0 or over 512, or the bytes do not match the sides |
+| `expiring_frames_validation_only` | A packet of opcode 4 is too short to hold its own numbers |
+| `panel_setting_out_of_range` | A setting is outside its range or not a finite number |
+| `invalid_visibility` | `visible` is neither 0 nor 1 |
+| `truncated_packet` | The input ended inside a packet |
+| `stdin_timeout` | No complete header within 10 s, or no complete payload within 3 s |
+| `stdin_read_failed`, `stdin_poll_failed` | The pipe could not be read |
 
-The bridge answers every observed frame with one line (work-order item L8):
+The timeouts do not bound an OpenVR call; the watchdog does. SteamVR can also report that a picture failed; the run then
+ends as `overlay_image_failed`.
 
-- `frame_presented` once its pixels are presented: `frame_id`,
-  `frame_observed_ns`, `deadline_ns`, `presented_ns` and `visible`. In real
-  output `presented_ns` is read after `SetOverlayRaw` and the show-or-hide
-  call have returned; it is the return of the runtime's calls, never a
-  display time. `visible` is false when the tile was taken down by a hide
-  request and waits for a show.
-- `frame_refused` otherwise: `frame_id`, `frame_observed_ns`, `refused_ns`
-  and `reason`, one of `stale`, `expired_on_arrival`, `retransmission` and
-  `expired_before_show` (its deadline passed during the upload; the
-  `frame_expired` line with that outcome precedes it).
+Four more names stand in the code as guards that no input can reach: `invalid_settings_size`, `invalid_frame_kind`,
+`calibration_deadline_before_show` and `monotonic_clock_failed`.
 
-The validation bridge writes the same lines and, for an observed frame
-within its deadline, now answers a show request `ok` true (`call` `none`),
-as it would have an image to show; frames of opcodes `1` and `4` get neither
-line and are answered `no_image` as before.
+The sender keeps at most one waiting picture, so a slow upload neither blocks the caller nor builds up a queue. A pipe
+write that takes longer than 2 s fails as `overlay_write_timeout`.
 
-A deadline is therefore renewed only by a frame with a newer identity, and
-never beyond one second after what that frame says it observed. A producer
-whose send loop outlives its detector, re-sending one observation under new
-identities with the longest deadline it may claim, loses its tile one second
-after that observation. What the bridge still cannot know is whether
-`observed_ns` is true: a producer that stamps a stale picture with the current
-time is believed. That rule (`observed_ns` is the source frame's capture time)
-stays with the producer and its tests.
+### The validation stream
 
-The validation bridge takes opcode `6` under the same rules, and still takes
-opcode `4` exactly as before, bounded at one second from arrival; the
-synthetic pipeline and its ledger are unchanged.
-`sightcircuit.overlay.observed_frame_packet` encodes the packet and refuses
-what the bridge would; `ObservedFrameClient` (L8) is its only sender.
+`--validate-stdin` runs the same parser without OpenVR. Its `ready` line says `validation_only: true` and
+`runtime_initialized: false`, and its final report counts zero submitted frames. **It cannot show that anything renders.**
+
+`OverlayClient` scales a picture down to at most 512 pixels a side. It repeats its settings every second, which keeps a
+paused session alive.
+
+The synthetic pipeline sends opcode 4, and first requires `frame_expiry_supported` on the `ready` line. The deadline may
+be at most one second after arrival, or the run ends as `invalid_frame_expiry`. A frame that arrives expired is dropped.
+Repeated settings cannot extend a deadline or bring an expired picture back; only a new frame can.
+
+The bridge and the client both refuse opcode 4 for real output.
+
+To build the bridge and run its tests, see [the build](hud-development.md#build-the-overlay-bridge) and
+[the checks before a push](../development.md#run-the-development-checks).
+
+<a id="fixed-hud-mode-work-order-item-l7-2026-11-16"></a>
+
+## Real output: `--fixed-hud`
+
+This is the one mode that shows anything. Each frame carries a deadline, and the bridge itself takes the picture down
+when it passes.
+
+| In this mode | Rule |
+| --- | --- |
+| Placement | Compiled in and applied once, when the bridge connects. No packet can move, resize or fade the picture |
+| Settings (opcode 2) | The run ends: `fixed_hud_refuses_settings` |
+| Frames of opcodes 1 and 4 | The run ends: `fixed_hud_requires_observed_frame` |
+| Observed frames (opcode 6) | Taken at the layout's exact size only |
+| Visibility requests and stop | Taken |
+
+The first line is `ready`. It has `frame_expiry_supported: true`, `observed_frames_supported: true` and
+`fixed_hud: true`. The first two are also true for `--validate-stdin`. `layout_id` appears only when `--layout` was given.
+Every `ready` line also has `validation_only`, `runtime_initialized` and `overlay_interface`.
+The first picture is announced once, with its `width` and `height`: as `frame_submitted`, or as `frame_validated` in
+validation.
+
+The final report's `fixed_hud` block says what the run was fixed to:
+
+- the layout: `config_id`, `config_digest`, `width`, `height`
+- the placement as applied: `panel_width_m`, `distance_m`, `x_m`, `y_m`, `opacity`
+- the limits: `max_display_age_ns`, `observation_future_tolerance_ns`
+- three refusals, always false: `settings_accepted`, `frames_without_deadline_accepted`,
+  `frames_without_observation_accepted`
+
+**On the headset** the box panel has run in this mode (E108, E109, E110, E112, E116, E117, E118). The longest displayed
+run lasted 110 seconds (E112). No record shows a run with the edge strip.
+
+<a id="fixed-layouts-work-order-item-b3-2026-11-24"></a>
+
+### The two layouts
+
+| Layout | Picture | Placement |
+| --- | --- | --- |
+| `fixed-edge-hud-v1`, the edge strip. Also used without `--layout` | 320 x 128 pixels | 0.32 m wide, 1.25 m ahead, x 0.55, y -0.35 |
+| `head-fixed-box-panel-v1`, the [box panel](box-panel.md) | 512 x 512 pixels, 1,048,576 bytes: the largest frame a packet can carry | 0.9 m wide, 0.75 m ahead, centred |
+
+The layout is chosen once, on the command line. Real output needs a one-run record that names the same layout. With
+`--validate-stdin`, a layout only sets the size of the pictures; nothing is placed. The report then has a
+`validation_layout` block (`config_id`, `config_digest`, `width`, `height`) and no `fixed_hud` block.
+
+A frame of the wrong size ends the run before any upload:
+
+| Name | When |
+| --- | --- |
+| `frame_for_other_layout` | The run named a layout and the frame has exactly the other layout's size |
+| `fixed_hud_frame_size` | Any other wrong size, and every wrong size in a run without `--layout` |
+
+Everything else is the same code for both layouts, which a test pins. A layout outside the settings ranges does not
+compile.
+
+**Pixels.** The bytes reach `SetOverlayRaw` unchanged: R, G, B, A, the top row first. The overlay's own opacity is 1.0,
+so the picture's alpha is the only transparency. On the headset the box panel was the right way up, not mirrored, and
+transparent where nothing was drawn (E108).
+
+One panel is 6.4 times the strip's bytes. Handing it over takes about 1.6 ms on a cloud host; see
+[the megabyte](box-panel.md#the-megabyte-measured-in-the-cloud).
+
+<a id="the-observed-frame-opcode-6"></a>
+
+### The observed frame
+
+Each frame says which one it is (`frame_id`), when its source was observed (`observed_ns`), and until when it may be up
+(`expires_ns`). So the bridge itself limits how long a picture stays. `frame_id` rises with each new frame. The bridge
+judges each frame as it arrives:
+
+| The frame | Result |
+| --- | --- |
+| Its deadline is more than 1 s after its observation, or not after it | **The run ends:** `invalid_frame_expiry` |
+| Its observation is more than 10 ms ahead of the bridge's clock | **The run ends:** `frame_observed_in_future` |
+| The frame already taken, with other times | **The run ends:** `frame_identity_changed` |
+| The frame already taken, unchanged | Ignored as `retransmission`. Counted in `frames_retransmitted` |
+| A lower identity or an earlier observation than the frame already taken | Refused as `stale`. Counted in `stale_frames_dropped` |
+| Its deadline has passed | Refused as `expired_on_arrival`, never uploaded. Counted in `stale_frames_dropped` |
+| Any other frame | Uploaded and presented |
+
+"Already taken" means already presented. A frame refused on arrival changes nothing: the picture that is up keeps its own
+deadline.
+The limits are `MAX_DISPLAY_AGE_NS` and `OBSERVATION_FUTURE_TOLERANCE_NS`. The second was chosen without a measurement on
+the headset.
+
+The bridge answers each observed frame with one line:
+
+| Line | Fields |
+| --- | --- |
+| `frame_presented` | `frame_id`, `frame_observed_ns`, `deadline_ns`, `presented_ns`, `visible` |
+| `frame_refused` | `frame_id`, `frame_observed_ns`, `refused_ns`, `reason` |
+
+Both also have `validation_only`.
+
+- **`presented_ns` is when SteamVR's calls returned. It is never a display time.**
+- `visible` is false when a hide request has taken the picture down and no show has followed.
+- `reason` is one of the three names above or `expired_before_show`: the deadline passed during the upload. Such a frame
+  also gets a `frame_expired` line, once its hide is settled.
+
+Only a new frame renews a deadline, and never beyond one second after its own observation. So a sender that outlives its
+detector loses its picture within a second.
+
+**The bridge cannot know whether `observed_ns` is true.** The sender must put in the source frame's own capture time.
+`observed_frame_packet` in `sightcircuit/overlay.py` builds the packet and refuses what the bridge would refuse.
+`ObservedFrameClient` is its only sender.
+
+The validation bridge judges and answers in the same way. Frames of opcodes 1 and 4 get no answer line.
 
 ### Expiry
 
-- **At the deadline the bridge takes the tile down.** Every input wait polls
-  for 20 ms at most, so a deadline is noticed within one poll period of
-  passing whether or not anything arrives, including in the middle of a
-  partial packet. `Overlay::withdraw()` then calls `HideOverlay` and asks
-  `IsOverlayVisible`. It no longer calls `ClearOverlayTexture` mid-run (L23
-  native review: no texture call microseconds after a hide while the
-  runtime may still be using the buffer). Nothing is shown again without a
-  fresh upload, and only the paced retirement clears the texture, so
-  `texture_cleared` is now always false in a `frame_expired` line.
-- **The withdrawal settles within a bound.** On the Frame (SteamVR 2.19.5,
-  2026-11-28) the hide takes effect after it returns: `IsOverlayVisible`
-  asked in the same instant still answered true, and the bridge then ended
-  the run although the panel went. So the instant answer is kept but not
-  judged. The withdrawal is settled when `IsOverlayVisible` reads false or
-  `VREvent_OverlayHidden` is polled, within `kVisibilityEventBoundNs`
-  (250 ms) after the hide returned. That is the bound the visibility path
-  already gives the hidden event, and the allowance row G9 gives the hide
-  after the deadline; no Frame measurement of the delay exists yet, and the
-  first run's lines will give one. The input loop looks every 10 ms while
-  it waits and keeps reading, except while a frame waits for the hide's
-  answer (below). A frame that arrives meanwhile is not shown over the
-  hide still unanswered: the bridge first awaits that hide's answer, until
-  25 ms before the withdrawal's bound, so the withdrawal usually settles
-  by its own answer. Only when the hide is still unanswered then does the
-  frame end the wait (`settled_by` `next_frame`) and get shown; if the
-  bridge's look at that point comes more than 25 ms late, the bound passes
-  first and the run ends `overlay_visible_after_hide`, as for any
-  withdrawal still unsettled at its bound. `next_frame` can also mean the
-  next frame was uploaded but expired before it was shown. Both readings
-  are watched for the whole bound, so one run records each.
-- **No show over a hide still unanswered.** Before any packet that leads
-  to a `ShowOverlay` (a frame while the panel is wanted visible, or a show
-  request with a picture; never in validation, which calls nothing, nor
-  for a settings packet, which the fixed HUD refuses), the bridge awaits
-  the answer of every hide it called that is still outstanding: a
-  take-down, a no-image hide, a withdrawal. It looks every 1 ms, in one
-  wait of at most `kVisibilityEventBoundNs` (250 ms), or until 25 ms
-  before a pending withdrawal's bound if that is earlier. At each look it
-  also withdraws a shown tile whose deadline has passed and ends the run
-  on a signal, with no show after it. The deadlines are judged again when
-  the wait ends. So a show that follows a hide is made after that hide's
-  answer, or after the bound, and a frame whose life ends during the wait
-  is refused (`expired_on_arrival`) or withdrawn, never shown late. No
-  hide the bridge decides on waits for an answer. Input is not read while
-  a show waits, so a take-down, a stop packet, the client's final hide or
-  a settings packet that arrives then is acted on when the wait ends:
-  after the earlier hide's answer, within about 10 ms on the Frame (an
-  upper bound: the bridge's next look, [E110](../evidence/e110.md),
-  [E112](../evidence/e112.md)), and at most 250 ms for each wait it is
-  queued behind when that hide stays unanswered (on the fake runtime about
-  180 ms with a 200 ms hide lag and about 231 ms with a hide never
-  answered, the packet sent 20 ms into the wait). Packets that each lead
-  to a show wait one after another: on the fake runtime a take-down queued
-  behind a show request and a frame that each waited for a hide never
-  answered was acted on about 425 ms after it was sent, and with
-  take-downs and show requests alternating every 5 ms at a 60 ms hide lag
-  packets were held up to about 830 ms. A signal ends the wait at once
-  (within about 2 ms on the fake runtime). The overlay's quit, closed and
-  image-failed events polled during the wait are acted on when it ends. A
-  take-down's hidden event polled during the wait is not reported as
-  `overlay_hidden`: the show request then reports the take-down
-  `visibility_event_missing`, as before the change. The reason for the
-  wait: the OpenVR header promises no event for a hide that a show
-  overtakes before it takes effect, and the fake runtime drops such a hide
-  unanswered; the record below would then keep that hide at its front for
-  good and never credit a later hide, and the run would end unconfirmed
-  although the panel went (row L28). A hide still unanswered when a wait
-  reaches its limit is marked waited out and not waited for again: the
-  show is made as before, later frames are not held by it, each tile is
-  withdrawn at its deadline, and the record still fails closed on that
-  hide as before. A hide called after it is awaited in its own right;
-  while the record stays stuck on the earlier hide, that wait runs the
-  full bound even when the later hide was answered (about 250 ms for each
-  later take-down or withdrawal followed by a show, on the fake runtime),
-  and the run ends unconfirmed.
-- **Only an answer that belongs to the hide settles it.** The bridge keeps
-  every show and hide it called, in order, until the runtime answers it. A
-  true reading answers the shows at the front of that record, a false
-  reading the hides at the front, and an event the calls of its kind at
-  the front, only when the front is of its kind (otherwise it answers no
-  call). So no show is called over a hide still unanswered (above): a hide
-  that nothing answers would stay at the front and starve every later
-  answer. A reading that answers a call leaves that call's event owed,
-  and the owed event is consumed when it comes, never counted for a later
-  call. So a reading or an event left over from an earlier show or hide
-  cannot settle a later hide. A reading that answers no call changes no
-  state. After an event answers a call, readings answer nothing until one
-  shows that answered state again: on the Frame the reading lags the event
-  by hundreds of ms. A hidden answer to a hide also answers the hides called
-  right after it with no show between (the client's take-down, then the
-  retirement's hide). An event clears the owed events of the other kind,
-  since events arrive in call order. A show or hide that changes nothing
-  (the overlay already answered in that state, nothing outstanding) is
-  answered at once. The withdrawal and the retirement each take one reading
-  and one event poll at or after the bound before judging. A hide called when nothing was outstanding
-  and the overlay was already answered hidden is recorded as
-  `already_not_visible: true`: its own state, not a confirmation. A signal
-  or a stop packet that arrives while a withdrawal waits gives the same
-  outcome: the line is written once the bound has passed, and a panel still
-  visible ends the run as `overlay_visible_after_hide`.
-- **The record says when the tile went.** One `frame_expired` line per
-  deadline: `deadline_ns`, `observed_ns` (when the bridge saw the deadline had
-  passed), the frame's `frame_id` and `frame_observed_ns`, and in real output
-  `outcome`, `hide_called_ns`, `hide_returned_ns`, `hide_ok` (with
-  `hide_error`), `api_visible_after_hide` (the instant answer) and
-  `texture_cleared` (false since the mid-run clear was removed). After a
-  successful hide the line also carries what settled it: `api_hidden_ns` and
-  `hidden_event_ns` with their `..._after_hide_ms`, `withdrawal_settled`,
-  `already_not_visible`, `settled_by` (`api_reading`, `hidden_event`,
-  `next_frame` or `already_not_visible`), `settle_bound_ms` and
-  `settle_bound_from: hide_returned`. The two bounds are counted from
-  different points. The bridge's 250 ms counts from the hide's return. The
-  stop rule's 250 ms (`settled_after_deadline_ms`, with
-  `settled_allowance_from: deadline`) counts from the frame's deadline, as
-  row G9 is written. So a hidden event 240 ms after the hide passes the
-  bridge but can fail the stop: with E108's 15.2 ms notice it is 255.2 ms
-  after the deadline. The line is written
-  once the withdrawal is settled or its bound has passed. The earliest the
-  tile can be said to be down is the first of `api_hidden_ns` and
-  `hidden_event_ns`; a device criterion should be read against that time,
-  not `observed_ns`. A failed hide ends the run at once
-  (`HideOverlay:<error>`). An overlay still visible when the bound passes
-  ends the run after the line is written (`overlay_visible_after_hide`). In
-  both cases cleanup hides, clears and destroys the overlay.
-- **A late upload is never presented.** A frame is judged on arrival but its
-  deadline is committed only once its pixels are presented. After
-  `SetOverlayRaw` returns, both deadlines are read again before any
-  `ShowOverlay`: if the new frame's has passed, it is not presented and is
-  withdrawn with outcome `expired_before_show` (counted in
-  `frames_expired_in_upload`). Its pixels are in the overlay from the
-  upload's return until that withdrawal's hide, in the same loop pass, and
-  can be seen in that time if the tile they replaced was up (about 0.08 ms on
-  the fake runtime, measured in the review of #164; nothing is measured on a
-  headset). If the tile
-  it replaced outlived its own deadline during the upload, that expiry is
-  recorded under that tile's deadline with outcome `replaced` and the time it
-  was noticed.
-- **End of input clears the tile.** Stop, end of file, a ten-second silence
-  (`stdin_timeout`), SIGINT, SIGTERM, SIGQUIT, SIGHUP (a closed terminal's
-  hang-up reaches the bridge in the foreground group) and the parent's death
-  all end in the cleanup that hides, clears and destroys the overlay.
-  SIGTSTP, SIGTTIN and SIGTTOU are ignored, so Ctrl-Z never leaves the
-  bridge stopped with the tile up.
-- **The retirement is paced.** On the Frame (2026-11-28) SteamVR's
-  compositor died with SIGBUS in its render thread about 100 ms after a
-  close that hid, cleared, destroyed and disconnected within 43
-  microseconds. One crash and one survival cannot tell a race from a state
-  left by the run's hide and show cycling, so every end of a session
-  (`--fixed-hud`, the one runtime mode since L24 removed `--stdin` and the
-  calibration marker's real output, which shared `Overlay::close`; the
-  bound, a stop packet, end of input, a signal, an error, the parent's death)
-  now runs the same sequence:
-  1. `HideOverlay`, as fast as before: the acceptance rows time the hide.
-  2. Wait for the runtime to say the overlay is hidden (`IsOverlayVisible`
-     false or `VREvent_OverlayHidden`, up to 250 ms).
-  3. Wait 250 ms, then `ClearOverlayTexture`.
-  4. Wait 250 ms, then `DestroyOverlay`.
-  5. Wait 250 ms, then `VR_Shutdown`.
+**At the deadline the bridge takes the picture down.** While it waits for input it looks at the deadline at least every
+20 ms, also in the middle of a half-arrived packet. It then calls `HideOverlay` and asks `IsOverlayVisible` for the
+result. Nothing is shown again without a fresh upload.
 
-  The settles are cloud choices, generous by the owner's allowance: about a
-  second in all, each step inside its own re-armed cleanup alarm. A second signal
-  does not shorten them. Nothing is uploaded or shown once the retirement
-  has begun (`upload_after_retirement`, `show_or_hide_after_retirement`).
-  The final report's `retirement_times` carries each step's called and
-  returned time, `hide_confirmed_by` (`api_reading`, `hidden_event`,
-  `already_not_visible` or null) and `hide_confirmed_after_ms`, both
-  readings (`api_hidden_ns`, `hidden_event_ns` and their
-  `..._after_hide_ms`), `already_not_visible`, and the settles waited. A
-  retirement hide that nothing confirmed within the bound does not count as
-  clean: `retirement_hide_confirmed: false`, `cleanup_ok: false`,
-  `cleanup_failure_reason: retirement_hide_unconfirmed` and exit 1. An error
-  that ended the run keeps its status and name. The client's
-  `bridge_closed_cleanly` then gives `cleanup.bridge_ok` false, so the
-  Frame manager asks the wearer. The cleanup alarm is re-armed for each
-  step (`kRetireStepAlarmSeconds`, 3 s), so the deliberate settles never
-  eat into a later step's allowance. The client waits up to 13 s for the
-  bridge to exit after its stop (`BRIDGE_EXIT_SECONDS`, above four steps of
-  3 s), and 4 s more after SIGTERM (`BRIDGE_TERMINATE_SECONDS`). The
-  pinned OpenVR header says only that `ClearOverlayTexture` releases the
-  overlay's texture set and that interface pointers are invalid after
-  `VR_Shutdown`. It says nothing of how long the runtime may use the
-  buffer behind `SetOverlayRaw`.
-- **Each visibility request says when the runtime answered.** After every
-  hide or show request the bridge reads `IsOverlayVisible` on each poll
-  until it answers the requested state. It then writes one
-  `visibility_api_reading` line (`hide`, `request_ns`, `api_turned_ns`,
-  `api_turned_after_request_ms`, `outcome`: `turned`, `bound_passed`,
-  `superseded` or `run_ended`), beside the existing `overlay_hidden` or
-  `overlay_shown` event line. The client pairs each request with both. The
-  camera and synthetic reports' `bridge.visibility_latency` then gives, per
-  kind, the requests and the event's and the API reading's milliseconds
-  after the request (count, minimum, median, maximum). It also counts the
-  requests the next request settled before either came, and those neither
-  answered within the 250 ms bound. A show answered `no_image` (nothing to
-  show, so the bridge hid instead, as each scheduled pause's keepalive is)
-  is counted as `answered_no_image` and kept out of those figures. Input
-  that ends, or a signal or error that ends the run, with a request's event
-  still pending still writes that request's `visibility_api_reading` line
-  (`run_ended`). Counts and times only. SIGSTOP and SIGKILL cannot be answered:
-  the tile then stays until the runtime drops a dead client's overlay
-  (unverified on the Frame).
+On the headset the hide was called about 10 to 15 ms after the deadline (E108, E110, E112, E116, E117). There is one
+[known limit](#no-show-over-an-unanswered-hide).
 
-**Staying connected with nothing to show.** Settings are refused, so there is
-no heartbeat, and ten seconds without a complete packet ends the bridge. A
-producer with no labels to show sends a show request (opcode `5`, visible 1)
-at least that often; every few seconds is ample. With nothing presented the
-bridge answers `show_returned` with `ok` false and reason `no_image` (the
-call it makes is `HideOverlay`), displays nothing, and leaves the tile free to
-show when the next frame arrives. Each such request later counts one
-`visibility_events_missing`, which is expected here. A hide request would
-also keep the connection but leaves the tile hidden until a show request, so
-it is the wrong keepalive.
+The bridge does not clear the overlay's texture during a run. Only the [end of a run](#how-a-run-ends) does.
 
-**Limits.** The loop is one thread and OpenVR's calls are synchronous. While
-`SetOverlayRaw` or `HideOverlay` is running nothing else happens: a tile that
-is up stays up past its deadline for as long as the call takes, and when an
-upload replaces a visible tile the new pixels may be on screen from the moment
-the runtime swaps them until the bridge's hide, which follows the call's
-return directly. What bounds this is the 5 s per-step watchdog, which ends the
-process without cleanup (exit 124); whether the runtime then removes a dead
-client's overlay on the Frame is not established. The records state the
-overrun (`observed_ns` and `hide_returned_ns` against `deadline_ns`); they do
-not prevent it. `frame_expired` reports calls and the runtime's own answer,
-not what the headset displayed.
+#### When a hide counts as done
 
-**Python stays the outer guard.** `OverlayClient` starts `--validate-stdin` and
-nothing else (its real output, `--stdin`, is refused by name since L24,
-`overlay_stream_real_output_retired`), and `submit_frame(expires_ns=...)` and
-`freeze_settings` still refuse real output through `LIVE_HUD_OUTPUT`, whatever
-a bridge reports. The mode's client, `ObservedFrameClient` (L8, the
-[camera HUD reference](camera-hud.md#the-observed-frame-client)), starts the
-validation bridge and refuses to start this mode through the same gate unless
-a [one-run scope record](camera-hud.md#the-one-run-scope-record) verifies
-(L10), which opens no gate. While its tile is
-taken down that client's keepalive is a hide request, not the show described
-above, so that it cannot bring back a tile that has not reached its deadline.
+On the headset a hide takes effect a moment after the call returns. The first reading still says visible, so the bridge
+reports that reading and does not judge it.
 
-**The Frame's bridge.** The binary on the Frame predates this mode and rejects
-`--fixed-hud` as an unknown mode (exit 64). Rebuilding it there
-(`scripts/build_overlay_bridge.sh`) changes the checkpoint manifest's `bridge`
-and `native_sources` digests and the contract digest the bridge reports, and
-happens only inside an approved device step; a cloud session never rebuilds or
-runs it.
+A hide is settled when one of two answers comes within **250 ms of the hide's return** (`VISIBILITY_EVENT_BOUND_NS`):
+`IsOverlayVisible` reads false, or SteamVR's hidden event (`VREvent_OverlayHidden`) arrives. The bridge looks every 10 ms
+meanwhile and goes on reading input. On the headset both answers were there at its next look, about 10 ms after the hide
+(E110, E112). That is an upper bound.
 
-**Cloud checks.** `tests/test_fixed_hud_runtime.py` runs the real binary in
-`--fixed-hud` against `tests/fixtures/fake_vrclient.cpp`, a `vrclient.so` the
-SDK's loader finds through `VR_PATHREG_OVERRIDE`. The fake displays nothing;
-it logs the bridge's calls with their times and can delay or fail them. The
-tests cover expiry with silent input and with a half-sent packet, a slow
-upload with nothing up and with a tile up, a slow hide, a failing hide and an
-overlay that stays visible, renewal attempts, retransmission and stale frames,
-end of input and SIGTERM with a tile up, each refusal with its cleanup, and
-the keepalive against the ten-second timeout. The dispatch fixture
-(`tests/fixtures/overlay_dispatch_fixture.cpp`) runs the packet rule of each
-mode and the deadline rule with a fake clock; `tests/test_overlay_bridge.py`
-(`FixedHudModeTests`) pins that the units use those helpers alone and the set
-of OpenVR calls the bridge names; `tests/test_display_expiry.py` times the
-same rules on the validation bridge and checks the Python gate.
-`tests/test_box_panel_bridge.py` runs the whole of
-`tests/test_fixed_hud_runtime.py` a second time with the bridge launched on
-the box panel's layout and a megabyte per tile, and adds the layout's own
-cases (item B3). None of this is a Frame measurement.
+| What happens | Result |
+| --- | --- |
+| Neither answer comes in time | The line is written, then the run ends: `overlay_visible_after_hide` |
+| `HideOverlay` returns an error | The run ends at once: `HideOverlay:<error>` |
+| A stop packet or a signal comes first | The bridge still waits for the answers or the limit, writes the line and judges it as above |
 
-## Still panel for L-D2 (work-order item L7, 2026-11-16)
+Only an answer that belongs to a hide settles it. The bridge keeps its shows and hides in order until each is answered,
+so an answer left over from an earlier call never settles a later hide. The comments in `tools/overlay_bridge.hpp` have
+the details.
 
-Device step L-D2 shows a public picture at the HUD position and size,
-re-submitted at 5 Hz for 120 s, while a camera recognition run checks that the
-panel is not recognised. The replay window cannot present it: it needs a
-decodable recording, runs a detector on it, starts at the default placement
-(0.8 m wide, centred) and takes another placement only from its spin boxes.
-`sightcircuit/hud/still_panel.py` is the smallest driver that can:
+A hide called when the overlay was already confirmed hidden has `already_not_visible: true`. That is a state of its own,
+not a confirmation. The run goes on.
+
+#### No show over an unanswered hide
+
+Before the bridge shows anything, it waits for the answer to every hide that is still open. It looks every 1 ms, for at
+most 250 ms. If an expired picture's hide is open, the wait stops 25 ms before that hide's own limit.
+
+The reason: OpenVR promises no event for a hide that a show overtakes. The bridge could then wait for that answer for
+good, and the run would end unconfirmed although the panel had gone.
+
+During the wait:
+
+- A picture whose deadline passes is still taken down on time.
+- A signal ends the wait at once, and nothing is shown after it.
+- No input is read. A take-down, a stop or the final hide that arrives now is acted on when the wait ends: after about
+  10 ms on the headset, and after at most 250 ms for each wait it is queued behind. On the fake runtime, several waits in
+  a row came to about 0.8 s.
+- SteamVR's own events, such as quitting or a failed picture, are also acted on when the wait ends.
+
+Afterwards the deadlines are judged again. A frame that expired meanwhile is refused or withdrawn, never shown late.
+
+A hide still unanswered at the limit is marked and not waited for again. Later frames then go on as usual, but no later
+hide counts as answered. So a show after one waits the full 250 ms. A picture that expires with no new frame ends the run:
+`overlay_visible_after_hide`. A run that reaches its end is [unconfirmed](#how-a-run-ends).
+
+**Known limit.** The reverse case is not handled: a hide called over a show that is still unanswered. It matters only if
+shows, too, take effect late on the headset, and no record says whether they do. The first show after such a hide waits
+up to the 250 ms.
+
+#### The `frame_expired` line
+
+The bridge writes one such line for each picture whose deadline passes while it is up or being uploaded. After a hide, it
+writes the line once both answers are in, the limit has passed or the next frame has taken over.
+
+| Field | Meaning |
+| --- | --- |
+| `deadline_ns` | The deadline that passed |
+| `observed_ns` | When the bridge noticed it. Here this is not the capture time |
+| `frame_id`, `frame_observed_ns` | The frame, and when its source was observed |
+| `validation_only`, `content_current` | Whether this was a validation run; always false |
+
+Real output adds:
+
+| Field | Meaning |
+| --- | --- |
+| `outcome` | `hidden`: taken down at its deadline. `replaced`: the next picture took its place during an upload. `expired_before_show`: its own upload ended too late |
+| `hide_called_ns`, `hide_returned_ns` | The times around `HideOverlay` |
+| `hide_ok`, `hide_error` | Whether the call worked, and its error if not |
+| `api_visible_after_hide` | The first reading, not judged |
+| `texture_cleared` | Always false |
+
+A `replaced` picture had no hide of its own, so its line stops at `outcome`. A hide that worked adds:
+
+| Field | Meaning |
+| --- | --- |
+| `api_hidden_ns`, `hidden_event_ns` | When each answer first said hidden, or null |
+| `api_hidden_after_hide_ms`, `hidden_event_after_hide_ms` | The same, counted from the hide's return |
+| `withdrawal_settled` | Whether one of the two answers came |
+| `settled_by` | `api_reading`, `hidden_event`, `next_frame`, `already_not_visible` or null |
+| `already_not_visible` | The overlay was already confirmed hidden |
+| `settle_bound_ms`, `settle_bound_from` | 250, `hide_returned` |
+
+`next_frame` means that a new frame took over while the hide was still unanswered. That new frame may itself have expired
+during its upload.
+
+The earliest moment the picture can be said to be down is the first of `api_hidden_ns` and `hidden_event_ns`. Judge a
+requirement about the headset against that time, not against `observed_ns`.
+
+**Two limits of 250 ms start at different moments.** The bridge counts from the hide's return. The rule for a stop in the
+synthetic boxes run ([row G9](../live-capture.md#what-the-open-rows-ask)) counts from the frame's deadline
+(`settled_after_deadline_ms`, `settled_allowance_from: deadline`). An answer 240 ms after the hide passes the bridge and
+can still fail that rule.
+
+<a id="a-late-upload-is-never-shown"></a>
+
+#### A late upload is taken down at once
+
+When `SetOverlayRaw` returns, the bridge reads two deadlines again before it shows anything: the new frame's, and that of
+the picture before it. A new frame that has expired meanwhile is withdrawn and counted in `frames_expired_in_upload`. If
+the picture before it was up, the new pixels can be seen from the end of the upload until that hide. That took about
+0.08 ms on the fake runtime; it has not been measured on the headset.
+
+### How a run ends
+
+These end a run:
+
+- a stop packet, or the end of the input
+- ten seconds without a complete packet header (`stdin_timeout`)
+- SIGINT, SIGTERM, SIGQUIT or SIGHUP, or the death of the parent process
+- SteamVR quitting or closing the overlay
+- an error
+
+SIGTSTP, SIGTTIN and SIGTTOU are ignored, so Ctrl-Z never leaves the bridge stopped with a picture up.
+
+Every end except a watchdog stop runs the same retirement. It takes about a second:
+
+1. Hide the overlay at once.
+2. Wait until SteamVR confirms the hide, at most 250 ms.
+3. Wait 250 ms, then call `ClearOverlayTexture`.
+4. Wait 250 ms, then call `DestroyOverlay`.
+5. Wait 250 ms, then call `VR_Shutdown`.
+
+The pace is on purpose. SteamVR's compositor crashed about 100 ms after an end that did all of this within 43
+microseconds (E109). It has stayed up at every paced end recorded since (E110, E112, E116, E117, E118). OpenVR's header
+does not say how long the runtime may use a picture's buffer. So the length of the waits is our own choice, not a measured
+need.
+
+A second signal does not shorten the waits. Nothing is uploaded or shown once the retirement has begun
+(`upload_after_retirement`, `show_or_hide_after_retirement`).
+
+**A final hide that nothing confirmed is not a clean end.** The report then has `retirement_hide_confirmed: false`,
+`cleanup_ok: false`, `cleanup_failure_reason: retirement_hide_unconfirmed` and status `cleanup_failure`, and the exit code
+is 1. The run's own report has `cleanup.bridge_ok` false, and **the Frame manager asks the wearer whether the panel is
+gone**. An error that ended the run keeps its own status and name.
+
+The client waits 13 s for the bridge to exit after its stop (`BRIDGE_EXIT_SECONDS`). It then sends SIGTERM and waits 4 s
+(`BRIDGE_TERMINATE_SECONDS`), then SIGKILL and waits 2 s. A forced end is reported and leaves the cleanup unconfirmed.
+`bridge_closed_cleanly` in `sightcircuit/overlay.py` is the one check for a clean close.
+
+#### The final report
+
+The last line has `event` `closed` or `error`, the `mode`, the `exit_code` and, once a run has begun, a `status`. After a
+refused argument, and in the watchdog's line, there is only the `error`.
+
+| `status` | Meaning |
+| --- | --- |
+| `closed` | A stop packet, or the end of the input |
+| `stopped` | A signal, or SteamVR quit or closed the overlay |
+| `error` | `error` has the name |
+| `cleanup_failure` | The run was fine, but its cleanup failed or was not confirmed |
+| `validated`, `validated_marker`, `view_recorded`, `rendered` | The clean end of the other modes |
+
+It also holds:
+
+- counters: `frames_received`, `frames_submitted`, `settings_received`, `expiring_frames_received`,
+  `observed_frames_received`, `expired_frames`, `stale_frames_dropped`, `frames_retransmitted`,
+  `frames_expired_in_upload`, `visibility_requests_received`, `visibility_events_missing`
+- each cleanup step: `overlay_retirement_attempted`, `hide_returned_ok`, `clear_texture_returned_ok`,
+  `destroy_returned_ok`, `runtime_shutdown_returned`, `watchdog_armed_for_cleanup`
+- `retirement_times`: when each step was called and returned, `hide_confirmed_by` (`api_reading`, `hidden_event`,
+  `already_not_visible` or null), `hide_confirmed_after_ms`, both answers, and the waits taken
+- the bridge's own last state: `content_current`, `presentation_visible`
+
+**None of this says what the headset showed.** The report says so itself: `presentation_state_scope` names software state
+only, and `physical_display_recovery_verified` is always false.
+
+### Visibility requests and the keepalive
+
+Opcode 5 asks the bridge to hide the picture or to show it again. Its number, `cycle`, comes back in every line about the
+request, beside `validation_only`.
+
+| Line | When | Fields |
+| --- | --- | --- |
+| `hide_requested`, `show_requested` | Before the call | `request_ns` |
+| `hide_returned`, `show_returned` | After the call | `returned_ns`, `ok`, `call`, and `reason` when `ok` is false |
+| `overlay_hidden`, `overlay_shown` | SteamVR's event arrived | `observed_ns` |
+| `visibility_event_missing` | No event within 250 ms of the request, or the next request or the end came first | `waited_ns` |
+| `visibility_api_reading` | `IsOverlayVisible` answered as asked, or the bridge stopped asking | `hide`, `request_ns`, `api_turned_ns`, `api_turned_after_request_ms`, `outcome` |
+
+- `call` is the call made: `HideOverlay`, `ShowOverlay`, or `none` in validation.
+- Each request ends in exactly one event line or one `visibility_event_missing`.
+- An event is matched by its kind only. Two requests within one 20 ms poll can therefore be
+  [mixed up](hud-fallback.md#bridge-events).
+- `visibility_api_reading` comes once for each request, and never in validation. Its `outcome` is `turned`,
+  `bound_passed`, `superseded` or `run_ended`.
+
+**A show cannot bring back an expired picture.** With no picture, the bridge calls `HideOverlay` and answers `ok: false`,
+`reason: no_image`. A failed OpenVR call is named in `reason` and ends the run. In validation a show gets `ok: true` only
+while an observed frame is within its deadline.
+
+On the headset both events arrive (E109, E112). A missing event is often harmless: after a keepalive, for a final hide
+just before the end, or when a show was already waiting for that hide.
+
+The run's report sums this up in `bridge.visibility_latency`. For hides and for shows it gives:
+
+| Field | Meaning |
+| --- | --- |
+| `requests`, `records_kept` | All requests, and how many of them the figures cover: the run's first 4,096, hides and shows together |
+| `event_after_request_ms`, `api_after_request_ms` | Count, minimum, median and maximum |
+| `answered_no_image` | Shows with no picture. They are kept out of the figures |
+| `settled_by_next_request`, `neither_within_bound` | Requests that got neither answer, and why |
+
+For both together: `clock`, `bound_ms`, `max_records` and `records_dropped`, the requests the figures leave out.
+
+**Keepalive.** Ten seconds without a packet end the bridge, and this mode takes no settings. A sender with nothing to show
+must therefore repeat a visibility request, every few seconds:
+
+- **No picture yet, or the last one expired:** send a show. The bridge answers `no_image`, shows nothing, and shows the
+  next frame when it comes.
+- **A picture is taken down and its deadline has not passed:** repeat the hide. A show would bring that picture back.
+
+`ObservedFrameClient` repeats its last request after 2 s of silence, and at most 5 s can be set. Each keepalive can add
+one to `visibility_events_missing`. That is expected: one good run had 33 (E112).
+
+### Limits
+
+- The bridge has one thread, and OpenVR's calls block it. While `SetOverlayRaw` or `HideOverlay` runs, nothing else
+  happens. A picture can stay past its deadline for as long as the call takes.
+- Only the watchdog bounds that, after 5 s, and it ends the bridge without cleanup. **Whether SteamVR then removes the
+  overlay of a dead program is not established on the headset.** The same holds for SIGSTOP and SIGKILL.
+- The records show an overrun (`observed_ns` and `hide_returned_ns` against `deadline_ns`). They do not prevent it. No
+  real-time bound is claimed.
+
+## Offline parts
+
+These parts show nothing in the headset. The last two belong to the mirror route, which is a diagnostic now.
+
+<a id="still-panel-for-l-d2-work-order-item-l7-2026-11-16"></a>
+
+### Still panel
+
+`sightcircuit/hud/still_panel.py` draws one public test picture at a layout's size and sends it to the validation bridge
+five times a second. It rehearses the canary without a headset. The canary is the step that shows the wearer one opaque
+public picture, to see whether the camera picks up what the headset shows.
 
 ```bash
 .venv-replay/bin/python scripts/evaluate_detectors.py --fetch > /dev/null   # the seed images, checksum-pinned
 .venv-replay/bin/python -m sightcircuit.hud.still_panel --validate --seconds 120
 ```
 
-It letterboxes one image of `evaluation/seed.json` (default `darknet-horses`,
-verified by SHA-256 before decoding) into the 320 × 128 tile and sends it
-through `OverlayClient` as frames without a deadline, with the HUD placement
-as the client's settings from its first packet. The only input is a seed image
-id, to the command and to `run_still_panel` alike: the function builds the
-tile itself, hashing and decoding the same bytes, and takes neither pixels nor
-a source label from its caller, so it cannot show camera-derived content. `--validate` uses the validation bridge and displays
-nothing, and is the only mode left. Real output is retired (work-order item
-L21, owner decision of 2026-11-28): `--allow-device-output` is refused by
-name (`still_panel_real_output_retired_use_camera_hud_synthetic_picture`,
-exit 2), and so is `run_still_panel(validation_only=False)`, before any
-client exists, so no command puts this picture in the headset outside a
-one-run record. The JSON report counts `updates_submitted`,
-`updates_acknowledged` (the bridge's `frames_received`) and
-`updates_replaced`, and `complete` is true only when all 5 × seconds updates
-were acknowledged and the bridge closed cleanly. Those are software counts,
-not a picture anyone saw. `tests/test_still_panel.py` covers it.
-
-`--layout` takes the contract's fixed layout ids. The default,
-`fixed-edge-hud-v1`, is the strip and the command above unchanged. Since
-2026-11-24 the box panel is the phase's display and L-D2 shows its panel at
-the box panel's position and size:
+That uses the edge strip's size. For the box panel:
 
 ```bash
 .venv-replay/bin/python -m sightcircuit.hud.still_panel --layout head-fixed-box-panel-v1 --validate --seconds 120
 ```
 
-The image is then letterboxed into the panel's 512 × 512 pixels and placed
-where `BOX_PANEL_CONFIG` places the box panel (0.9 m wide at 0.75 m, centred);
-the report's `geometry` names that layout, its digest, pixel size and
-placement. The picture is fully opaque and the letterbox bars are transparent
-(alpha 0, the panel's transparent pixel). The picture then covers the middle
-of the wearer's view, about 62 degrees wide, and is opaque, so the step is run
-seated.
+- The only input is an image id of `evaluation/seed.json`, by default `darknet-horses`. The file is checked by
+  SHA-256, and no pixels can be passed in. So this program cannot show anything from a camera.
+- `--allow-device-output` is refused with exit code 2:
+  `still_panel_real_output_retired_use_camera_hud_synthetic_picture`. So is `run_still_panel(validation_only=False)`.
+- The report counts `updates_submitted`, `updates_acknowledged` and `updates_replaced`. `complete` is true only when all
+  5 x seconds updates were acknowledged and the bridge closed cleanly. Only then is the exit code 0.
+- The picture is opaque. On the box panel its bars are transparent, and it covers the middle of the view, about 62 degrees
+  wide. That is why the wearer sits for this step.
 
-In the headset the picture is shown only by `camera_hud --synthetic-picture`
-(`sightcircuit/hud/synthetic_picture.py`), the synthetic rows' driver with
-`seed_tile`'s panel tile as its picture: the same bytes, through the
-observed-frame path at 5 Hz, each update with its one-second deadline, under
-a one-run scope record for L-D2 that names the panel and with its own notice
-([camera HUD guide](../guides/camera-hud.md#the-canarys-picture-step-l-d2-nothing-camera-derived-displayed)
-has the staging and run commands). The stream mode carries no deadline, so
-a frozen driver there left the picture up; the observed-frame path takes it
-down by the bridge's own expiry about a second after the last update.
+In the headset this picture is shown only by `camera_hud --synthetic-picture`, under a one-run record:
+[the canary's picture](../guides/camera-hud-steps.md#the-canary-by-window-l-d2-row-g8).
 
-## Visibility cycle API (fallback item F2, 2026-11-08)
+<a id="visibility-cycle-api-fallback-item-f2-2026-11-08"></a>
 
-The Python side of one [fallback cycle](hud-fallback.md#bridge-events), in
-`sightcircuit/overlay.py`; cloud-checked only, no device run. The client keeps
-the bridge's lines and sends the requests; the sink turns them into a hide and
-a show that block on their outcome. Nothing here changes the pipeline (F4) or
-adds the stage (F5).
+### Visibility cycle API (mirror route)
 
-| Call | Does |
-| --- | --- |
-| `OverlayClient.request_visibility(cycle, visible, settings=None)` | Queues the opcode `5` request for the writer thread and returns a `VisibilityRequest` (`cycle`, `visible`, `requested_ns` on `time.monotonic_ns()`, `deadline_ns`). With `settings`, the client's settings change in the same step and are sent right after the request. `MarkerClient.request_visibility` (F3b) writes the request straight to the marker bridge instead (no writer thread, no settings: marker mode refuses a settings packet) and the calls below read its lines unchanged |
-| `OverlayClient.await_visibility(request, deadline_ns=None)` | Blocks until the request's terminal line, the deadline (`request.deadline_ns` by default) or the bridge's end, and returns a `VisibilityOutcome`; it never raises for a failed request |
-| `OverlayClient.visibility_outcome(cycle, visible)` | The same reading without blocking: `None` while the request is pending |
-| `OverlayClient.cycle_lines(cycle)` | Every line the bridge wrote for the cycle, in arrival order; the newest 1,024 cycles are kept (`VISIBILITY_HISTORY_CYCLES`) and dropped cycles are counted in `visibility_cycles_dropped` |
-| `transition_outcome(cycle, visible, lines, ended=None)` | The pure reading of a cycle's lines (below) |
-| `OverlaySink.hide(cycle, deadline_ns=None)` | Starts a cycle on an owned client: sends the hide with the hidden placement and blocks for its outcome. Cycle numbers increase, and the previous cycle's show must have been requested |
-| `OverlaySink.show(cycle, closes_ns, deadline_ns=None)` | Ends the cycle: waits until `closes_ns` (the admission window's close on the same clock, at most `MAX_DISPLAY_AGE_NS` ahead) has passed, sends the show with the visible placement and blocks for its outcome, so the bridge's `request_ns` is at or after `closes_ns` |
-| `OverlaySink.cycle` | The current `FallbackCycle`: `cycle`, the `hide` and `show` outcomes, `hidden` (between the two requests) and `hidden_ns`, the confirmed hide's `observed_ns` from which the admission window opens, or `None`: no window this cycle |
+This is library code in `sightcircuit/overlay.py` for one hide and one show of the [fallback display](hud-fallback.md),
+which was never built. Only `fallback_measure --validate` and tests use it. Its docstrings are the full reference.
 
-A `VisibilityOutcome` is `confirmed` only when the runtime's event line
-(`overlay_hidden` for a hide, `overlay_shown` for a show) followed the
-request's own requested line and a returned line with `ok` true; `observed_ns`
-is then the event's time in the bridge's `CLOCK_MONOTONIC`, the clock of
-`Frame.observed_ns` on the same host. Otherwise `reason` names the failure:
-the returned line's `reason` (`no_image`, or the call's error), the missing
-line's name, `visibility_deadline`, `overlay_bridge_ended` or the client's
-error, or `visibility_lines_out_of_order`. `terminal` names the line that ended
-the request (`None` when none did) and `lines` are the request's own lines.
-The bridge writes a hide's lines before the cycle's show lines and exactly one
-terminal line per request, so a hide's lines end at the first show line and a
-show's begin at `show_requested`; a missing line belongs to the request whose
-lines it falls among, and a returned line with `ok` false ends the request here
-even though the bridge still awaits, and later reports missing, its event. The
-line names come from `VISIBILITY_HIDE_LINES`, `VISIBILITY_SHOW_LINES` and
-`VISIBILITY_MISSING_LINE`, derived from `VISIBILITY_LINES` in the contract.
+- `OverlayClient.request_visibility` queues a request. `await_visibility` waits for its outcome, `visibility_outcome`
+  reads it without waiting, and `cycle_lines` returns the bridge's lines.
+- `OverlaySink.hide` and `OverlaySink.show` run one cycle on the sink's own client. Cycle numbers must rise, and each hide
+  needs its show before the next hide.
+- An outcome is `confirmed` only when SteamVR's event followed the request's own requested line and a returned line with
+  `ok` true. **Without a confirmed hide the caller opens no window.**
+- Otherwise `reason` says why: the returned line's reason, `visibility_event_missing`, `visibility_deadline`,
+  `overlay_bridge_ended`, the client's error or `visibility_lines_out_of_order`.
+- The deadline is 320 ms from queueing: 250 ms for the event, 20 ms for the input poll and 50 ms of margin. After a
+  blocked write the bridge may confirm a hide that the sink has already given up. The sink's outcome counts.
+- A write with a request goes out as frame, request, settings; any other as settings, frame. The settings change with the
+  request, because the bridge treats each settings packet as a show or a hide.
+- The newest 1,024 cycles are kept. `visibility_cycles_dropped` counts the others.
 
-**Deadline.** `VISIBILITY_TERMINAL_DEADLINE_NS` is 320 ms from the moment a
-request is queued: the bridge's `VISIBILITY_EVENT_BOUND_NS` (250 ms), plus one
-of its 20 ms input polls (`BRIDGE_INPUT_POLL_NS`; the missing line is written
-on the first poll at or after the bound, and `tests/test_visibility_cycle.py`
-pins the period against the sensing unit's `poll(2)` call), plus a 50 ms
-margin (`VISIBILITY_DEADLINE_MARGIN_NS`) for this side's pipe write, the
-bridge's decode, the line's write, the reader's `readline` and the waiter's
-wake-up. A cloud choice, **unmeasured on the Frame**; the hidden-event
-delivery measurement (F3) replaces the bound it is built on. The deadline
-passing is a failed request like a missing line: the caller opens no window.
-The deadline counts from the moment the request is queued, not sent: a writer
-blocked in a pipe write (bounded at 2 s) can let it lapse before the request
-reaches the bridge, and the bridge may then perform and confirm that hide
-after the sink has recorded `visibility_deadline`. The sink's recorded
-outcome (`sink.cycle.hide`, `sink.cycle.show`) is the one that counts for the
-cycle; `client.visibility_outcome` reads the queue as it stands and can
-diverge from it after a deadline.
+<a id="marker-mode-input-fallback-item-f3a-2026-11-08"></a>
 
-**Why the settings move with the request.** The bridge applies every settings
-packet as a show or hide call (`configure()` ends in `visibility()`), and the
-client heartbeats the settings every second, so a hide sent by opcode `5`
-alone would be undone by the next heartbeat. The cycle API therefore changes
-the settings' visibility with each request, and in a writer iteration that
-carries a cycle request the order is the pending frame, then the cycle
-requests, then the settings: a tile submitted before a show is presented
-before it, the request's call is the transition the runtime's event answers,
-and the heartbeat then repeats the cycle's state. An iteration without a
-cycle request keeps the pre-F2 order, the settings and then the frame, so an
-interactive hide on the replay window's client still lands before the frame
-it shares an iteration with. While a cycle is hidden, `OverlaySink.submit` leaves the panel down
-(`panel_visible` is false), so the tile submitted during the window is
-presented by the show. A visibility change through the settings packet alone
-remains the pre-F1 path: no cycle, no lines.
+### Marker mode input (mirror route)
 
-**Blocking, not callbacks.** The fallback stage (F5) is a sequential state
-machine on the pipeline's own thread that needs the confirmed hidden time
-before it opens the window; the client's reader thread already fills the
-queue, so a bounded wait on a condition is the smallest consumer that is
-correct, and `visibility_outcome` serves a caller that interleaves. Cloud
-checks: `tests/test_visibility_cycle.py` against the validation bridge (every
-hide ends missing, every show returns `no_image`, the heartbeat keeps a
-cycle's hide, the show waits for `closes_ns`) and against a scripted fake for
-the confirmed paths, the packet order, a bridge that never writes a terminal
-line and one that ends mid-request. No runtime has produced an
-`overlay_hidden` line; the confirmed path is exercised by the fake only.
+`--validate-calibration-marker` reads visibility requests beside its timer, every 10 ms. They get the same lines as in the
+stream. `MarkerClient.request_visibility` sends them.
 
-## Marker mode input (fallback item F3a, 2026-11-08)
-
-(Since 2026-11-29 the marker client starts the validation marker only, and since the third part of L24 the
-bridge has no real marker mode: `--calibration-marker` is an unknown mode, exit 64. What follows is kept as the
-record of F3a; it holds now for `--validate-calibration-marker` alone.)
-The marker modes (`--calibration-marker`, `--validate-calibration-marker`)
-read stdin for one packet kind only, the visibility request (opcode `5`), so
-that the F3 device measurements can hide and show the one tile the device has
-been approved to display, the calibration marker, with F1's lines and
-counters; cloud-checked only, no device run. The rules, each pinned by
-`tests/test_overlay_bridge.py` (`MarkerVisibilityLineTests`) and
-`tests/test_hud_marker_check.py` against the validation marker:
-
-- **The display timer stays the authority.** The marker is generated,
-  submitted and sampled exactly as before; the loop then polls stdin for 10 ms
-  at a time in place of its former 10 ms sleep, beside the runtime's events
-  and the pending request's bound. A run that receives nothing has the same
-  lines (`ready`, the final report), the same timer, the same report fields and
-  the same cleanup as before F3a, plus `visibility_requests_received` and
-  `visibility_events_missing`, both `0`. The observer and the marker command
-  never write to the bridge's stdin, so their runs are these.
-- **End of input never ends the run.** The marker client closes stdin as its
-  stop request and the timer ignores it, as before; a null or closed stdin is
-  the same. Only the polling stops.
-- **Requests write the stream mode's lines.** A hide or show request writes
-  `hide_requested`/`show_requested`, `hide_returned`/`show_returned`, then the
-  event line or `visibility_event_missing` after `VISIBILITY_EVENT_BOUND_NS`,
-  with the same fields, from the same reporting unit and through the one
-  decoded-request path of the sensing unit (`Overlay::visibility_request`)
-  that the stream loop uses. In validation the return line's `call` is `none`
-  and a show returns `no_image`, as in `--validate-stdin`; in the runtime mode
-  the hide is a `HideOverlay` call on the marker and the show a `ShowOverlay`
-  call while the marker image is presented, the calls `visibility()` has
-  always made. A request still pending when the timer ends is reported
-  missing before the final report, so every request ends in exactly one
-  terminal line here too.
-- **Nothing else is accepted.** A frame, settings, stop or expiring-frame
-  packet, or any other opcode, ends the run as `marker_accepts_visibility_only`
-  through the invalid-packet path (exit code 1, the error report, the same
-  cleanup); a bad magic, a wrong payload size, a visibility value above 1 or a
-  packet cut off by end of input end it as `invalid_packet_magic`,
-  `invalid_packet_size`, `invalid_visibility` or `truncated_packet`, as the
-  stream loop names them. Before F3a the marker modes ignored stdin
-  altogether; a stray packet is now a named stop, never an image and never a
-  settings change (the marker's placement is fixed, as before).
-
-The final marker report keeps `overlay_shown_event_seen` and
-`overlay_hidden_event_seen` as the flags they were; an event with no pending
-request is still only a flag. The contract header is unchanged: no new value
-was needed. Two consequences worth knowing: a show request processed inside
-the final poll window, at or after the display deadline, meets
-`Overlay::visibility()`'s existing `calibration_deadline_before_show` and ends
-the run with exit code 1 instead of a missing line (fail closed, the marker's
-late-show rule; not reachable in validation, which makes no call); and a
-marker binary run by hand from a terminal now ends `invalid_packet_magic`
-after twelve bytes of keyboard input, which no documented procedure does. No `overlay_hidden` or `overlay_shown` line has been produced by
-any runtime; in the cloud every request ends missing.
+- The marker's own timer ends the run. The end of the input ends only the reading.
+- If the time is up before the marker is drawn, the run ends as `calibration_deadline_before_marker` or
+  `calibration_submit_overran_deadline`, exit code 1.
+- Any other packet ends the run: `marker_accepts_visibility_only`, exit code 1. Malformed input has the names listed under
+  [packets](#packets).
+- A request still open when the timer ends is reported missing.
+- The marker report keeps two flags, `overlay_shown_event_seen` and `overlay_hidden_event_seen`.
 
 ## Source layout
 
-The bridge is one binary built from five translation units in `tools/`
-(work-order item E1, 2026-11-08). The split moved code only: the modes, their
-protocol lines, report fields, exit codes and error names are those of the
-single-file bridge that the accepted device runs used ([E89](../evidence/e089.md),
-[E90](../evidence/e090.md)), and the offline tests of every validation-only
-mode and no-server refusal pass against the rebuilt binary unchanged.
+The bridge is one program built from five units and a shared header in `tools/`:
 
-| File | Unit | Holds |
-| --- | --- | --- |
-| `overlay_bridge.hpp` | shared header | the `Overlay` state (connection, handle, retirement, event flags, settings), the stop flag, the watchdog budgets, `Settings`, and the declarations of the four units |
-| `overlay_bridge.cpp` | entry point | `main`: argument parsing (`--fixed-hud`, the validation modes, the marker renderer and the view record; every other mode is unknown, exit 64), and the connect, run, cleanup, report sequence |
-| `overlay_bridge_lifecycle.cpp` | lifecycle | the stop signal, arming a watchdog phase, the Background-then-Overlay connect of `--fixed-hud` (`Overlay::init`), error names, and `Overlay::close` |
-| `overlay_bridge_rendering.cpp` | rendering | settings decoding and bounds, `hud_settings`, `layout_settings` and `marker_settings`, the calibration marker, `SetOverlayRaw`, show and hide, and `--render-calibration-marker` |
-| `overlay_bridge_reporting.cpp` | reporting | `emit` (the only JSON writer), the watchdog line, the usage text, the initial, marker, connect and final report fields, and the `ready`, `frame_*` and visibility lines |
-| `overlay_bridge_sensing.cpp` | sensing | `monotonic_ns` (the clock every reported timestamp reads), the stdin protocol loop with its bounded reads and expiry poll, the decoded visibility request shared by both loops and the validation marker's stdin poll (`MarkerInput`), runtime event polling, the visibility queries and the read-only headset view record |
+| File | Holds |
+| --- | --- |
+| `overlay_bridge.cpp` | The entry point: arguments, then connect, run, cleanup, report |
+| `overlay_bridge_lifecycle.cpp` | Connecting, the watchdog's phases, the retirement |
+| `overlay_bridge_rendering.cpp` | Settings and their limits, placement, upload, show and hide, the marker |
+| `overlay_bridge_reporting.cpp` | Every JSON line and report field |
+| `overlay_bridge_sensing.cpp` | The clock, reading packets, expiry, SteamVR's events, the view record |
+| `overlay_bridge.hpp` | The shared state and the declarations |
+| `overlay_lifecycle.hpp`, `overlay_frame.hpp` | Helpers without OpenVR, tested on their own |
 
-`overlay_lifecycle.hpp` (stdout isolation, the SIGALRM handler, the connect
-order) and `overlay_frame.hpp` (packet decoding, each stream mode's packet rule, the fixed layouts and their size rule, the frame deadline, retirement) stay the OpenVR-free
-helpers that the fixture tests compile on their own; every contract value still
-comes from the generated `hud_contract.hpp`. The `Overlay` member functions are
-defined in the unit that owns them, as the header notes beside each group.
+- Every shared value comes from the generated `hud_contract.hpp`. **Never type one by hand.**
+- The list of units stands in three places that must agree: `scripts/build_openvr_tool.sh`, the CI job's `-Werror` check
+  and `NATIVE_SOURCES` in `sightcircuit/runtime/manifest.py`. `tests/test_checkpoint_manifest.py` fails when they differ,
+  or when no unit includes a pinned header.
+- No pinned source may name `SetHeadsetView`: the bridge never changes the headset's view.
 
-`scripts/build_openvr_tool.sh` compiles exactly these five units into
-`artifacts/overlay-bridge/sightcircuit-overlay-bridge`, and the native CI job's
-`-Werror` syntax check names the same five. The checkpoint manifest pins the
-units and every local header they include (`NATIVE_SOURCES` in
-`sightcircuit/runtime/manifest.py`); `tests/test_checkpoint_manifest.py` fails
-when the pin list, the build script's list and the CI line disagree, or when a
-pinned header is included by no unit. A bridge rebuilt from the split sources
-has a different binary digest from one built before it, so a manifest recorded
-after the split differs from an earlier one in `bridge` and `native_sources`:
-the expected checkout difference the device procedure records, not drift.
+**Rebuilding on the headset** needs the owner's word. After it, write a new
+[checkpoint manifest](hud-development.md#the-checkpoint-manifest), because the old one names the digest of the old
+program (`bridge`). A cloud session never rebuilds or runs the headset's bridge.
 
-The source-text tests moved with the code: the panel-limit check reads the
-rendering unit (`tests/test_overlay_bridge.py`), the connect-budget check
-reads the shared header and every pinned source (`tests/test_hud_contract.py`),
-and no pinned source may name `SetHeadsetView`. The fallback design's
-[bridge events](hud-fallback.md#bridge-events) (item F1) land in the reporting
-unit, with the opcode decoded in the sensing unit and the show and hide calls
-in the rendering unit; the marker mode's input (item F3a) reuses that decoded
-request, and `tests/test_overlay_bridge.py` pins that the two loops share it
-and that the entry point writes no visibility line.
+## What is checked, and where
+
+The tests run the real program against a stand-in for SteamVR's library, `tests/fixtures/fake_vrclient.cpp`. It shows
+nothing. It logs the bridge's calls and can delay or fail them. **None of this is a headset measurement**; headset results
+are in the evidence records named above.
+
+| Test module | Covers |
+| --- | --- |
+| `tests/test_overlay_bridge.py` | Packets, modes, the OpenVR calls named, connect order, watchdog, marker input |
+| `tests/test_hud_contract.py` | Packet layouts and limits, in Python and in the header |
+| `tests/test_fixed_hud_runtime.py` | `--fixed-hud` with the edge strip: expiry, hides, ends, refusals, keepalive |
+| `tests/test_box_panel_bridge.py` | The same suite on the box panel, and the panel's own cases |
+| `tests/test_display_expiry.py` | The deadline on the validation bridge, and the Python gate |
+| `tests/test_visibility_cycle.py`, `tests/test_still_panel.py` | The cycle API and the still panel |

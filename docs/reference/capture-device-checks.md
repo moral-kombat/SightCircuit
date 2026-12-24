@@ -1,285 +1,181 @@
 # Retained device checks for the paused capture track
 
-**Deferred reference.** These build, synthetic-validation, GPU-query, shared-memory,
-and advanced-probe procedures belong to the paused dedicated-camera track.
-They are not the next onboarding steps. Use the [current plan](../live-capture.md)
-for active work and [device access](../on-device.md) for execution context.
+**The track is paused. None of these checks is a step to run now, and this page approves nothing.** They
+belong to the [paused capture provider](capture-provider.md). Today's work is in
+[live capture](../live-capture.md).
 
-The procedures retain their original milestone context and restrictions. A
-build or generated-data test does not establish real camera access. GPU queries,
-provider reads, and the advanced camera probe have different effects; read the
-individual prerequisites. The unchanged public probe interrupted passthrough
-and must not be repeated. [Trial history](../history/capture-trials.md) is
-separate from these checks.
+The page is kept for whoever takes the track up again, or has to test one of its tools after a change.
+Repeat a check only when its code or the headset's software has changed.
+
+| Check | What it touches | On the headset so far |
+| --- | --- | --- |
+| [Prerequisites](#check-native-capture-prerequisites) | Reads file facts | Compiler and headers present ([E21](../evidence/e021.md)) |
+| [Reference build](#build-the-capture-reference-without-activation) | Builds, then generated pictures | Passed ([E23](../evidence/e023.md)) |
+| [Transport](#test-the-transport-adaptation-without-capture) | Local sockets | Passed ([E25](../evidence/e025.md)) |
+| [Publication](#test-owned-publication-without-capture) | Temporary files | Passed ([E27](../evidence/e027.md)) |
+| [Vulkan query](#query-vulkan-capture-capabilities) | **Loads Vulkan** and asks questions | Passed, view normal ([E30](../evidence/e030.md)) |
+| [Image import](#test-import-ownership-without-capture) | A stand-in for Vulkan | Passed, without the two-plane case ([E31](../evidence/e031.md)) |
+| [GPU resources](#test-gpu-resource-ownership-without-capture) | A stand-in for Vulkan | No result on record |
+| [Supervisor and provider](#test-the-watchdog-and-provider-without-capture) | Generated files and local sockets | An older version passed ([E35](../evidence/e035.md)) |
+| [Metadata inspection](#test-metadata-only-inspection-without-capture) | Generated clients | Passed ([E37](../evidence/e037.md)) |
+| [Shared memory](#check-existing-luma-shared-memory) | **Reads a provider's file**, if one runs | Only with generated pictures ([E23](../evidence/e023.md)) |
+| [Old OpenVR probe](#advanced-probe-only-for-a-deliberate-future-retest) | **Asks SteamVR for camera frames** | **The view went black**, no picture ([E3](../evidence/e003.md)) |
+
+"Passed" is a report about the version of its day. A build, or a test with generated data, never proves
+that the camera can be read.
+
+## Before any check
+
+- Use a [terminal on the headset](../on-device.md#confirm-where-commands-run), in the top folder of a
+  clean, up-to-date checkout of your own. **Never run these commands in a checkout that was prepared for a
+  session.**
+- Every pull and every build on the headset needs the
+  [owner's word](../live-capture.md#current-work-order).
+- Two checks use the checkout's `.venv-replay`. If there is none,
+  [build it](../development.md#choose-an-environment) first.
+- A good test run has no failures and no skips. Share its summary and the JSON reports.
+
+Every build with `build_capture_reference.sh`:
+
+- needs Bash, Git, Python 3, a C++17 compiler and a `libvulkan.so.1` that it can link;
+- fetches pinned source into the ignored `.cache/`, keeps the license notices, and refuses a cache that
+  was changed;
+- works on a disposable copy, and writes to its own folder below `artifacts/`, with a
+  `build-report.json`;
+- installs nothing, runs no upstream script, writes no manifest or enable marker, and loads nothing;
+- leaves the capture programs without execute permission.
+
+**Do not install the results, make them executable or run `ptgrab`.**
 
 ## Check native capture prerequisites
 
-Use the normal Frame terminal to collect the build metadata needed for a
-capture-only provider. Arcturus is connected, but its selection as the current
-passthrough source is unknown; this command does not select or identify it.
-Update a clean checkout and run:
-
 ```bash
-cd "$HOME/sightcircuit" &&
-git pull --ff-only &&
 python3 scripts/device_check.py --capture-prerequisites
 ```
 
-This standard-library check reports architecture/OS, the C++ compiler version,
-Vulkan `pkg-config` metadata, known header/library paths and existing community
-capture configuration paths. It inspects file metadata without reading images,
-connecting to a socket, loading Vulkan or initializing OpenVR. It does not
-install packages, enable a layer, change settings or restart SteamVR.
+It reports the architecture and the system, the compiler's version, Vulkan's `pkg-config` data, and
+which known headers, libraries and community capture files exist. It opens no picture and no socket,
+starts neither Vulkan nor OpenVR, and changes nothing.
 
-Share the JSON report. Missing development files describe build prerequisites,
-not a camera failure. A runtime `libvulkan.so.1` alone does not establish that
-headers or linker files are installed. Search locations are limited, and
-symlink targets are not verified. Do not unlock SteamOS or run the upstream
-installer to fill gaps; choose the build approach from the report first.
-The [development guide](capture-provider.md#dedicated-capture-build-prerequisites)
-explains the distinction. The Frame report now confirms GCC 15.1.1 and Vulkan
-1.4.309 development metadata/headers; see [E21](../status.md#e21-capture-prerequisites-on-frame).
-Compilation and real capture remain separate checks.
+- A missing development file is a matter for the build. It says nothing about the camera.
+- `libvulkan.so.1` alone does not prove that headers or linker files are installed. Links are not
+  followed.
+- **Do not unlock SteamOS or run the upstream installer to fill a gap.**
 
+What a build needs is in the [provider page](capture-provider.md#dedicated-capture-build-prerequisites).
 
 ## Build the capture reference without activation
 
-The pinned reference build is an intermediate compiler/linker compatibility
-check. It has passed on cloud x86_64 and Frame ARM64, along with all 14 synthetic
-reader tests on Frame; see [E23](../status.md#e23-reference-build-and-controlled-reader-on-frame). Its
-unmodified upstream code still needs the lifecycle and publication fixes in
-the [capture review](../capture-reference-review.md#findings-that-affect-our-implementation)
-before deployment. It does not provide a runnable live-capture command.
-
-In the existing Frame checkout, run:
+This shows only that the unmodified pinned source compiles and links on the headset. It gives no command
+for live capture. The upstream code still needs the fixes in the
+[capture review](../history/2026-11-07-capture-reference-review.md#findings-that-affect-our-implementation).
 
 ```bash
-cd "$HOME/sightcircuit" &&
-git pull --ff-only &&
 bash scripts/build_capture_reference.sh &&
 bash scripts/build_shm_reader.sh &&
 .venv-replay/bin/python -m unittest discover -s tests -p test_shm_capture_check.py -v
 ```
 
-The reference build needs Bash, Git, Python 3, C++17 and a linkable Linux Vulkan
-loader. It fetches pinned source from GitHub into ignored `.cache/`, preserving
-notices and rejecting changed caches. Existing compiler-search-path Vulkan
-headers are used when available; otherwise pinned headers are fetched. No
-package installation or upstream script execution occurs. It writes two
-non-executable inspection artifacts and `build-report.json` under ignored
-`artifacts/capture-reference/`. No manifest or enable marker is generated, and
-neither artifact is loaded or run. SteamVR and camera-source settings are untouched.
-
-Share the build report and test summary. The existing shared-memory tests use
-synthetic images in temporary ordinary files, not cameras or the compositor.
-They check native ARM64 reader behavior without activating a provider. A passed
-build/fixture test does not establish live-camera synchronization or compatibility.
-Keep the reference artifacts for inspection; do not install them, add execute
-permission or run `ptgrab` as the next step.
-
+The build leaves two inspection files and its report in `artifacts/capture-reference/`. The reader's
+tests use generated pictures in temporary files.
 
 ## Test the transport adaptation without capture
 
-The first provider adaptation repairs descriptor ownership and bounded socket
-messages. The adapted build and all seven fixture groups have now passed on
-Frame ARM64; see [E25](../status.md#e25-descriptor-transport-on-frame). Keep this
-procedure for a changed implementation/runtime; the next check is publication below.
-
 ```bash
-cd "$HOME/sightcircuit" &&
-git pull --ff-only &&
 bash scripts/build_capture_reference.sh --transport-fixes &&
 artifacts/capture-transport-reference/sightcircuit-transport-fixture --self-test
 ```
 
-The build applies our versioned patch to a disposable source copy, preserving
-the pinned upstream cache and the earlier reference artifacts. It creates
-separate non-executable capture inspection binaries plus an original synthetic
-test executable. The explicit `--self-test` runs seven test groups using Unix
-sockets and small generated `memfd` payloads; no camera or Vulkan calls occur.
-The tests include partial records, malformed/extra descriptors, mixed generations,
-stalls, disconnects and descriptor closure. A private temporary socket
-directory is removed after its test. Share the build report and fixture JSON.
-
-This remains a transport-only adaptation. GPU import, shared-memory publication,
-provider lifetime and exact restoration still need work before deployment; no
-capture binary is run and no layer configuration is created by this procedure.
-
+The tests use local sockets and small generated memory files. They cover partial records, wrong or extra
+descriptors, mixed generations, stalls, disconnects, and the closing of descriptors. They use no camera
+and no Vulkan.
 
 ## Test owned publication without capture
 
-This adaptation replaces the producer's shared-memory writer and adds bounded
-loop controls. All eight tests passed on cloud x86_64 and on Frame in 1.562
-seconds; see [E27](../status.md#e27-publication-and-loop-controls-on-frame).
-Retain this procedure for changed code/runtime. The GPU query and original
-import suite below have also passed; remaining engineering tasks are in the
-[active plan](../live-capture.md#offline-provider-work-while-the-frame-is-unavailable).
-In the existing Frame checkout, run:
-
 ```bash
-cd "$HOME/sightcircuit" &&
-git pull --ff-only &&
 bash scripts/build_capture_reference.sh --publication-fixes &&
 bash scripts/build_shm_reader.sh &&
 .venv-replay/bin/python -m unittest discover -s tests -p test_capture_publication.py -v
 ```
 
-This build applies both versioned patches to a disposable source copy and keeps
-the pinned cache and earlier builds intact. Capture inspection binaries remain
-non-executable in `artifacts/capture-publication-reference/`. The tests run an
-original fixture using the same publication/control helpers as the adaptation,
-plus the existing native reader. They create generated grayscale frames in
-private temporary directories, validate both slots, preserve existing/foreign
-files, and check deadlines, signals and parent death. No camera, Vulkan or
-OpenVR calls occur. Share the build report and final test summary; expect eight
-tests with no skips.
+The build goes to `artifacts/capture-publication-reference/`. The tests publish generated pictures in
+private temporary folders. They check both slots, that existing and foreign files are kept, time limits,
+signals, and the death of the parent process.
 
-The future provider source is a private runtime file at
-`$XDG_RUNTIME_DIR/sightcircuit-capture/frames.shm`; the upstream
-`/dev/shm/mrhand-pt` file is not used by this publication adaptation. The tests
-use temporary paths and remove their generated inputs. Normal publisher cleanup
-removes only the identity-checked file it created. Abrupt parent death kills
-the writer; a stale file can remain and a new publisher refuses to overwrite it.
-Recovery/lease handling remains part of provider preparation.
-
-The stream loop has a 1–10 second deadline and signal checks. GPU driver calls,
-GPU resource cleanup, registry refresh, layer lifetime and exact restoration
-still need work; this is not a live-capture procedure. No layer manifest or
-enable marker is generated, and no capture binary is run by these commands.
-
+The adapted capture program would publish to `$XDG_RUNTIME_DIR/sightcircuit-capture/frames.shm`, not to
+the upstream file `/dev/shm/mrhand-pt`. It removes only a file that it can identify as its own. After an
+abrupt death a stale file can stay, and a new publisher refuses to overwrite it.
 
 ## Query Vulkan capture capabilities
 
-This check passed on Frame: Turnip Adreno 750 advertises the required import
-capabilities, and the user reports normal passthrough throughout and afterward.
-See [E30](../status.md#e30-vulkan-capabilities-on-frame). Keep this procedure for a
-changed tool/runtime; repeating it unchanged is not the next task. It queries
-the GPU requirements of the reviewed Arcturus import path:
+This asks whether the GPU could import the camera's images.
 
 ```bash
-cd "$HOME/sightcircuit" &&
-git pull --ff-only &&
 bash scripts/build_capture_gpu_check.sh &&
 python3 scripts/capture_gpu_check.py --query-device
 ```
 
-The builder compiles without loading Vulkan. The Python command starts a child
-with a ten-second query budget, then terminates/kills and reaps a stuck worker.
-The worker disables core dumps and is killed if its parent dies. Output sizes
-and driver-provided counts are capped. With no arguments the Python command
-returns `not_run`/exit `3` without starting a worker or loading Vulkan. Use the
-Python command for the watchdog; do not run the native binary directly.
+**Always use the Python command, never the native program.** The Python command holds the time limit:
+ten seconds, then it terminates and kills the worker. Without `--query-device` it answers `not_run` and
+loads nothing.
 
-The opt-in loads the installed Vulkan loader, creates an instance, and queries
-physical-device properties, features, memory/queues and image-format support.
-It creates no logical device, queue, image or GPU allocation; it opens no camera,
-connects to no provider and imports no FD. It installs no layer, changes no
-source selection and restarts no service. Existing Vulkan configuration,
-including already configured implicit layers, is honored during instance creation.
+The worker loads the installed Vulkan, creates an instance and asks questions. It makes no logical
+device, queue, image or GPU memory, and touches no camera and no provider. Vulkan layers that are
+already configured are loaded as usual.
 
-Share the complete build and query JSON, plus any change to normal passthrough.
-`native.devices` lists GPU identity/API, missing required extensions, sampler
-conversion, host-visible/cached memory types, graphics queues, R8 blit features
-and image limits, and the NV12 `0x0500000000000001` modifier's **memory**-plane
-count. Compressed memory planes are not necessarily the two NV12 color planes.
-The external-image query uses DMA-BUF, sampled/transfer-source usage and
-exclusive sharing; it reports importability and the dedicated-allocation flag.
-The reviewed size is 2464 × 2464, with support for up to two array layers.
-The query surveys that broader capability; the initial import adaptation below
-accepts only a single layer because the wire record lacks array-stride metadata.
+| Exit | Meaning |
+| --- | --- |
+| 0 | `queried`: the questions were answered, **even if a device lacks something** |
+| 1 | The query, the driver, the report, the time limit or the cleanup failed |
+| 2 | Wrong options |
+| 3 | `not_run` |
+| 128 plus the signal | `cancelled` |
 
-Exit `0`/`queried` means the queries completed, even if a device reports missing
-capabilities. `capability_checks_passed` describes only the queried requirements,
-not a working import or deployment readiness. Exit `1` means a query/driver,
-format-report, timeout or cleanup failure; inspect the reason and native error.
-`cleanup_ok: false` after forced termination means graceful Vulkan teardown was
-not confirmed. Instance creation is `null` when no complete worker report exists.
-Ctrl+C/SIGTERM yields `cancelled` and exit `128 + signal`. Invalid Python options
-exit `2`. On success, the instance is destroyed before the report is emitted.
+How to read the report:
 
-The Frame's loader API reports 1.3.296 and its physical-device API 1.4.362;
-these differ from the earlier 1.4.309 development-header/pkg-config metadata.
-The NV12 modifier reports two memory planes and dedicated-only DMA-BUF import.
-Gamescope WSI/application-info and option-override messages appeared on stderr
-alongside successful exit/cleanup; no passthrough change was reported.
+- `native.devices` lists each GPU with its missing extensions, memory types, queues and image limits.
+- It also gives the number of **memory** planes for the NV12 modifier `0x0500000000000001`. That is not
+  the number of color planes. The headset reported two.
+- The query asks about images of 2464 × 2464 with up to two layers. The importer accepts one layer.
+- `capability_checks_passed` covers only what was asked. It proves no working import.
+- `cleanup_ok: false` after a forced stop means that a clean end of Vulkan was not confirmed.
+- Different versions are no error. The headset showed 1.3.296 for the loader, 1.4.362 for the device and
+  1.4.309 for the headers.
+- Notes from the driver or Gamescope on stderr are normal.
 
-The cloud has no usable Vulkan driver (`VK_ERROR_INCOMPATIBLE_DRIVER`); its
-fake-loader tests validate dispatch and failure containment. The positive Frame
-capability result still leaves actual FD import, producer
-completion, camera identity, resource lifetime and layer restoration unverified.
-Follow the [active provider work order](../live-capture.md#next-provider-step-query-gpu-capabilities)
-before any camera trial.
+Report any change in the normal passthrough view as well.
 
+The tests of this query need no Vulkan driver. They use a stand-in loader.
 
 ## Test import ownership without capture
 
-The ARM64 build and original ten-test suite passed in 0.015 seconds with no
-skips; see [E31](../status.md#e31-import-build-and-synthetic-tests-on-frame). The
-current suite adds one synthetic test for the two-memory-plane count advertised
-by the real GPU. It passes in the cloud and has not yet been rerun on Frame.
-Keep this procedure for changed code/runtime or batch it with a later native
-validation milestone; there is no need to repeat the original checks unchanged:
-
 ```bash
-cd "$HOME/sightcircuit" &&
-git pull --ff-only &&
 bash scripts/build_capture_reference.sh --import-fixes &&
 python3 -m unittest discover -s tests -p test_capture_import.py -v
 ```
 
-Expect eleven tests with no skips for the updated suite. The build applies three
-patches to a disposable copy and keeps the real capture binaries non-executable. Its original fixture
-uses generated `memfd` data and fake Vulkan function pointers; it neither loads
-Vulkan nor connects to a provider. It checks metadata rejection, allocation/FD
-ownership, rollback, move operations and completion-gated cleanup. No camera,
-layer configuration or service is changed. Share the build report and test
-summary when convenient; no immediate Frame access is required for development.
+The tests use generated memory files and stand-in Vulkan functions. They cover refused metadata, who
+owns memory and descriptors, rollback, and cleanup only after completion. For the case with two memory
+planes, as the headset's GPU reports them, the only result on record is from the cloud
+([E32](../evidence/e032.md)).
 
-The fixture's supported case is synthetic. It does not prove that actual
-Arcturus buffers match the conservative profile, import successfully, have
-finished being written or can be displayed without feedback. Complete the
-[remaining provider work](../live-capture.md#offline-provider-work-while-the-frame-is-unavailable)
-before activation.
-
+A pass does not prove that the camera's real images match the
+[accepted profile](capture-provider.md#image-import), can be imported, or were complete.
 
 ## Test GPU resource ownership without capture
 
-The new resource-lifetime adaptation is cloud-tested; ARM64 execution is pending.
-This optional check can be batched with a later milestone. It does not create
-a real Vulkan device or open a camera:
-
 ```bash
-cd "$HOME/sightcircuit" &&
-git pull --ff-only &&
 bash scripts/build_capture_reference.sh --resource-fixes &&
 python3 -m unittest discover -s tests -p test_capture_gpu_resources.py -v
 ```
 
-Expect nine tests with no skips. The builder applies four versioned patches
-and keeps the capture layer/producer non-executable. Tests run an original fake
-Vulkan backend: startup/resource rollback, memory limits and device/child
-lifetimes, including imported-image ownership. They call no actual Vulkan
-loader/driver and use no camera data. Neither layer installation nor service
-restart is performed. Share the build report and final summary if you run it.
-
-Passing these tests would extend synthetic evidence to ARM64. Actual GPU
-startup/import/copy/teardown and restoration on the device remain separate
-checks. The newer milestone below implements the watchdog/provider/recovery
-prerequisites and can be tested in one batch.
-
+The tests use a stand-in for Vulkan. They cover the start and its rollback, memory limits, and the
+lifetimes of the device and the imported images. The only result on record is from the cloud
+([E33](../evidence/e033.md)).
 
 ## Test the watchdog and provider without capture
 
-The earlier v2 milestone passed all 28 tests (10 watchdog, 11 provider and 7
-recovery) on Frame ARM64; see
-[E35](../status.md#e35-watchdog-provider-and-recovery-tests-on-frame). The current
-full regression includes v3 metadata-only changes. It uses generated files,
-private local sockets and fake Vulkan dispatch, without opening a camera or
-loading the layer. The actual capture artifacts remain non-executable:
-
 ```bash
-cd "$HOME/sightcircuit" &&
-git pull --ff-only &&
 bash scripts/build_capture_supervisor.sh &&
 bash scripts/build_capture_reference.sh --provider-fixes &&
 python3 -m unittest discover -s tests -p test_capture_supervisor.py -v &&
@@ -288,128 +184,103 @@ python3 -m unittest discover -s tests -p test_capture_provider_check.py -v &&
 python3 -m unittest discover -s tests -p test_capture_layer_config.py -v
 ```
 
-Expect **35, 14, 12 and 8 tests**, respectively, with no skips. Share the provider
-build report and test summaries when convenient. Existing ARM64 v2 success does not
-establish ARM64 execution or live capture. This check changes no camera-source
-setting, layer installation or compositor service.
+The tests use generated files, private local sockets and a stand-in for Vulkan. They open no camera and
+load no layer. For the present signal handling of `capture_supervisor.py`, no result from the headset is
+[on record](capture-provider.md#where-the-track-stands).
 
-To prepare an exact configuration backup and inactive bundle using this Frame's
-home paths, choose a new artifact directory:
+**To prepare an inactive bundle,** choose a new folder. An existing one is refused and kept.
 
 ```bash
 python3 scripts/capture_layer_config.py --prepare artifacts/capture-layer-plan-new
 ```
 
-Expect `prepared_inactive_bundle`, with activation/restart both false. Existing
-bundles are preserved; use another new directory if that name exists. The plan
-backs up exact prior bytes/modes or absence for the proposed SightCircuit manifest
-and library. It creates no active manifest/library and does not set the required
-enable environment variable. No install command is provided yet. Keep the bundle
-local; do not commit its backups. Inspection library bytes in the bundle still
-do not constitute a tested layer installation.
+Expect `prepared_inactive_bundle`, with `activation_performed` and `runtime_restart_performed` both
+false. This installs nothing. The bundle holds exact copies of the headset's present manifest and
+library, or a note that there are none. **Keep it on the headset and never commit it.**
 
-The recovery commands below are only for known future trials, not routine
-setup. A stale publication run has its exact session directory in its supervisor
-report; `--recover-session PATH` verifies its recorded process/file identities.
-`capture_layer_config.py --recover-provider-runtime` verifies a dead provider's
-recorded socket identity in the current `$XDG_RUNTIME_DIR`. Both refuse living
-owners or foreign replacements. To restore a staged configuration that still
-matches the bundle:
+**To put a bundle's recorded files back.** This changes files on the headset, and only the pause holds it
+back:
 
 ```bash
 python3 scripts/capture_layer_config.py --restore artifacts/capture-layer-plan-new
 ```
 
-Restoration preserves later edits and does not restart SteamVR or unload a
-library already loaded by the compositor. A controlled restart is required if
-it was loaded. There has been no SightCircuit layer activation to restore yet.
+It keeps files that were edited later. It does not restart SteamVR, and it does not unload a library that
+is already loaded. That needs a new session. Twice so far a metadata-only layer was loaded for one session
+and removed again ([E65](../evidence/e065.md)).
 
-The synchronization review found no coordinated producer handoff. The latest
-layer therefore retains/exports no image FDs and the capture CLI is blocked.
-Next validate metadata-only changes and prepare the controlled layer-load/
-restoration procedure. UUID and
-layout checks do not identify Arcturus versus built-in cameras. During a future
-capture-only trial, verify the selected physical source, orientation, scene
-motion, shutdown and normal passthrough before connecting inference or a VR
-image panel. See the [active plan](../live-capture.md#next-engineering-step-capture-worker-supervision).
+**After a broken earlier trial,** two commands remove what it recorded. Both refuse if the owner still
+lives or the file is foreign.
 
+- `python3 scripts/capture_supervisor.py --recover-session PATH` removes the publication file of a dead
+  run. The path is in that run's report.
+- `python3 scripts/capture_layer_config.py --recover-provider-runtime` removes the socket of a dead
+  provider.
+
+Capture itself is blocked, and the layer hands out no image descriptors.
+[What is missing](capture-provider.md#where-the-track-stands) is in the provider page.
+
+**Before any later capture trial,** check the selected physical camera, its orientation, that the scene
+moves, a clean shutdown and a normal passthrough view. Do this before recognition or a display is
+connected. UUIDs and layouts do not tell the Arcturus camera from the built-in ones.
 
 ## Test metadata-only inspection without capture
 
-This check passed on Frame ARM64: all 24 tests, with no skips; see
-[E37](../status.md#e37-metadata-only-provider-and-diagnostic-on-frame). No unchanged
-rerun is needed. The command is retained for regression testing. It builds
-the metadata-only v3 layer and diagnostic, then runs generated peers and fake
-driver calls. It does not load the layer, contact a real camera provider or
-restart SteamVR:
-
 ```bash
-cd "$HOME/sightcircuit" &&
-git pull --ff-only &&
 git rev-parse HEAD &&
 bash scripts/build_capture_reference.sh --provider-fixes &&
 python3 -m unittest discover -s tests -p test_capture_provider.py -v &&
 python3 -m unittest discover -s tests -p test_capture_provider_check.py -v
 ```
 
-Expect **14 provider/layer tests and 12 metadata diagnostic tests** (E37 ran
-12 and 12), with no skips. The build report should say `provider_protocol_version: 3`,
-`image_fd_export_enabled: false`, `layer_retains_image_fds: false` and
-`deployment_ready: false`. Share the revision, build report and test summaries.
-These checks do not establish actual driver execution or complete camera frames.
+This builds the metadata-only layer and its inspector, then runs generated clients and stand-in driver
+calls. It loads no layer, contacts no real provider and restarts nothing. The build report must say:
 
+- `provider_protocol_version: 3`
+- `image_fd_export_enabled: false`
+- `layer_retains_image_fds: false`
+- `deployment_ready: false`
+
+Share the revision too. A pass proves nothing about a real driver or a complete camera frame.
 
 ## Check existing luma shared memory
 
-This is a separate diagnostic for an **already running** compatible provider.
-SightCircuit has not installed or started that provider. With no flags the
-command only checks file metadata; it does not read a header, map pixels or
-start capture:
+This reads gray pictures that another program already publishes. SightCircuit installs and starts no
+such program.
+
+**1. Look at the file's facts.** This opens nothing:
 
 ```bash
 python3 scripts/shm_capture_check.py
 ```
 
-`source.present: false` is expected when no provider publishes
-`/dev/shm/mrhand-pt`. A present file alone does not prove live camera input.
-Do not install a layer merely to make this check report a file.
+`source.present: false` is the normal answer: no program publishes `/dev/shm/mrhand-pt`. **Do not
+install a layer to make a file appear.** A file that is there does not prove live camera input.
 
-Build the reader on Frame using its existing Bash and C++17 compiler:
+**2. Build the reader on the headset.** Do not copy programs that were built for x86_64:
 
 ```bash
 bash scripts/build_shm_reader.sh
 ```
 
-The build downloads nothing, installs no packages and starts no producer. It
-creates native binaries in ignored `artifacts/shm-reader/`; do not copy the
-cloud's x86_64 binaries onto ARM64 Frame. To exercise generated images first,
-use the [synthetic procedure](shared-memory.md#isolated-luma-reader-and-synthetic-producer).
-That checks the reader on the device without touching a camera or compositor.
+Try it with [generated pictures](shared-memory.md#try-it-with-generated-pictures) first.
 
-Only when a compatible provider is already running, explicitly read one slot:
+**3. Only if a provider already runs,** read one slot:
 
 ```bash
 python3 scripts/shm_capture_check.py --read --camera 0 --seconds 10
 ```
 
-The source must be an ordinary file, not a symlink, device or FIFO. It is opened
-read-only. The reader validates the pinned native layout, exact file length,
-dimensions, slot count and per-slot sequence before and after copying. Copies
-are capped at 10 per second and 16 MiB per slot, with at most two slots. It
-rejects incomplete/changing copies, old or invalid observation timestamps,
-observable counter resets and changes to the file identity, size or header.
-Slot numbers do not establish left/right or physical camera identity.
+- The source must be an ordinary file. The slot number says nothing about left, right or which camera it
+  is.
+- `--max-age-ms` sets how old a picture may be (default 1000). `--frames N` ends the read after N
+  pictures.
+- `native` gives the accepted pictures, their rate and size, the counters, the refused copies and the
+  cleanup.
+- Times say when the provider saw a picture, not when the camera took it.
+- The writer's order stays unverified, even after a good read.
 
-`native` reports accepted frames, observed rate, dimensions, gray8 format,
-sequence/frame counters, stale/busy/rejected copies and cleanup. The default
-maximum observation age is 1,000 ms; `--max-age-ms` changes this diagnostic
-threshold. `--frames N` permits an earlier exit after N accepted publications.
-These are provider observation times on `CLOCK_MONOTONIC`, not exposures.
-Writer ordering and original camera-frame integrity remain explicitly
-unverified even when a copy succeeds. See [status](../status.md#e9-shared-memory-reader-cloud-checks).
-
-No images are saved by default. To request a grayscale still, choose a new PNG
-path in an existing directory:
+**4. To save one gray picture,** ask for it. Nothing is saved otherwise:
 
 ```bash
 mkdir -p artifacts/shm-check
@@ -417,74 +288,63 @@ python3 scripts/shm_capture_check.py --read --camera 0 --seconds 10 \
   --preview artifacts/shm-check/new-preview.png
 ```
 
-The input is unmapped and closed before preview output is written. The still
-fits within 640 × 640 and is published only after successful reader shutdown;
-existing destinations are preserved. Inspect it after the command ends.
+The target must be a new `.png` in an existing folder. The picture is at most 640 × 640 and is written
+after the source is closed. **It is a private picture.**
 
-The supervisor allows the requested duration plus three seconds, then up to
-two seconds of terminate/kill cleanup. Ctrl+C or SIGTERM stops and reaps the
-reader. A concurrent truncation can fault a native mapping; the supervisor
-reports that failure and never publishes a preview. Forced shutdown does not
-claim normal source cleanup. Exit codes are `0` for metadata inspection or
-successful capture, `1` for unavailable/stale/malformed input or another error,
-`2` for invalid arguments, and `130`/`143` for cancellation. Retain the JSON
-instead of restarting services or retrying a disruptive camera path.
+A read takes the seconds you asked for. If the reader hangs, the command stops it three seconds later,
+which can take two more. A crash of the reader is reported and leaves no picture.
 
+| Exit | Meaning |
+| --- | --- |
+| 0 | File facts only, or a good read |
+| 1 | Nothing there, too old, malformed, or another error. Also `core_files_not_prevented` |
+| 2 | Wrong options |
+| 128 plus the signal | `cancelled`: 130 Ctrl-C, 143 SIGTERM, 131 Ctrl-\\, 129 closed terminal |
+
+Keep the JSON. Do not restart services because of a failure.
 
 ## Advanced probe, only for a deliberate future retest
 
-Building the probe does not initialize OpenVR:
+**This old OpenVR probe turned the passthrough view black and returned no picture
+([E3](../evidence/e003.md)). Do not repeat it on an unchanged runtime.** Another test needs a real
+change in the runtime or in the capture code, and the owner's approval.
+
+Current work does not need it: the camera comes through the [camera helper](camera-helper.md). The
+helper's own [probes](../guides/camera-probe.md) are something else.
+
+Building it, and asking for its help, start no OpenVR:
 
 ```bash
 bash scripts/build_camera_probe.sh
 artifacts/camera-probe/sightcircuit-camera-probe --help
 ```
 
-The build uses Git, Bash and a C++17 compiler. It needs no `uv`, Python packages,
-OpenGL or Vulkan development packages. It fetches the pinned Valve OpenVR SDK
-sources into `.cache/openvr` and compiles the portable loader for the current
-machine. The binary goes in `artifacts/camera-probe/`. Both paths are ignored by
-Git. A modified or different cached SDK causes an error rather than a reset.
+The build needs Git, Bash and a C++17 compiler. It fetches the pinned OpenVR SDK into `.cache/openvr`
+and refuses a changed copy.
 
-Running the binary without arguments emits a `not_run` JSON report and exits
-with code `3`, before any OpenVR calls. A deliberate runtime test requires the
-explicit `--allow-passthrough-interruption` flag. This flag acknowledges the
-observed disruption; it does not make the capture route work.
+Without arguments the probe answers `not_run`. A real run needs `--allow-passthrough-interruption`. The
+flag accepts the disruption; it does not make the method work. The probe then:
 
-When explicitly enabled, the probe uses the public `IVRTrackedCamera_006`
-interface in a background OpenVR application. It queries presence, count/layout,
-frame dimensions and calibration statuses, then requests a shared camera stream.
-It checks header-only retrieval for all three frame types and retries failed
-size queries after acquisition.
-Where dimensions are valid, it attempts an actual RGBA frame copy. A successful
-handle alone cannot pass the check.
+1. asks `IVRTrackedCamera_006`, OpenVR's public camera interface, for the camera's presence, sizes and
+   calibration;
+2. opens a shared stream and tries for three seconds to copy a picture of at most 64 MiB (a slow call into
+   SteamVR can make this longer);
+3. releases the stream and prints a report. It saves no picture.
 
-The retrieval loop has a shared three-second polling budget and a 64 MiB buffer
-limit; synchronous runtime calls can add time. It reports metadata and named
-errors as JSON, saves no images, and attempts to release the stream before
-shutting down OpenVR. It does not deliberately change SteamVR settings, open physical video
-nodes, install compositor layers, or select an RGB/monochrome source, but its
-runtime calls have interrupted passthrough on the user's device. A received
-frame would not by itself identify the Arcturus RGB source.
-
-| Exit code | Meaning |
+| Exit | Meaning |
 | --- | --- |
-| `0` | Explicit stream test copied a frame with valid RGBA metadata and stream release succeeded |
-| `1` | Runtime initialization, interface access, cleanup or another probe error; inspect the JSON |
-| `2` | Runtime/interface access succeeded, but no valid frame was received |
-| `3` | Probe was not run because the interruption flag was absent; no OpenVR calls were made |
-| `64` | Invalid command-line arguments; no OpenVR calls were made |
+| 0 | One valid picture was copied and the stream was released |
+| 1 | The start, the interface, the cleanup or something else failed. Also `core_files_not_prevented` |
+| 2 | The interface works, but no valid picture came |
+| 3 | Not run: the flag was missing |
+| 64 | Wrong arguments |
 
-`--help` prints usage and exits `0` without accessing OpenVR.
+- A missing runtime registry or `NoServerForBackgroundApp` is a problem of the session. It does not
+  prove that the camera is unsupported. The probe does not start SteamVR.
+- A picture, if one came, would not prove which camera took it.
 
-An unavailable runtime registry or `NoServerForBackgroundApp` is a runtime/session
-problem, not proof of unsupported camera hardware. Keep the existing home/XDG
-and OpenVR runtime configuration; the loader discovers SteamVR through its
-registered paths. Background initialization does not launch SteamVR.
-
-For a deliberate future retest after a material change, this command saves a
-report and preserves the probe's exit status. It can black out passthrough; do
-not use it to repeat the already failed test on the unchanged runtime:
+For an approved retest, this command saves the report and keeps the probe's exit code. **It can turn the
+passthrough view black:**
 
 ```bash
 (
@@ -499,28 +359,4 @@ not use it to repeat the already failed test on the unchanged runtime:
 )
 ```
 
-Keep any future report with the tested runtime version. No public live-capture
-SDK was found in the sources reviewed. Seek a supported Arcturus or Valve
-live-capture contract first. The [capture plan](../live-capture.md) also defines
-an isolated evaluation of the experimental community Vulkan path, which has
-not been deployed by this project. Neither an active service nor listed sensor
-nodes replace actual frame retrieval.
-
-Do not copy the cloud machine's x86_64 `.venv` to Frame. The existing dependency
-pins and smoke setup were validated on Linux x86_64, not the headset; verify
-native interpreter, wheel and library availability before installing them there.
-The device inventory requires no such installation. Leave compositor-layer
-deployment and camera-source changes out of this initial check.
-
-Use the [overlay guide](../vr-overlay.md) to resume recorded playback and the
-[status record](../status.md) to retain new measurements. For development tasks,
-follow the [active capture work order](../live-capture.md#current-work-order).
-The [architecture milestones](../architecture.md#milestones-and-acceptance-checks)
-describe later acceptance criteria, including spatial labels and offline splats.
-
-
-[valve-setup]: https://partner.steamgames.com/doc/steamhardware/steamframe/setup
-[frame-ssh]: https://github.com/thunderheronight/splat-workshop/blob/a4ef32f28aab0b8372c09a8c221ef0f59bfeff4a/README.md#ssh-access-to-the-frame
-[arcturus-camera]: https://store.steampowered.com/app/4103250
-[arcturus-howto]: https://arcturus.vision/howto
-[recording-folder]: https://github.com/thunderheronight/splat-workshop/blob/a4ef32f28aab0b8372c09a8c221ef0f59bfeff4a/scripts/splat.sh#L35
+Keep the report together with the runtime's version.
