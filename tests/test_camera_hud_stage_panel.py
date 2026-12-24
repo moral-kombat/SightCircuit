@@ -270,7 +270,14 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         strip.CameraHudStageTests.test_a_bridge_that_dies_stops_the_helper_at_once_even_while_the_detector_is_busy)
 
     def test_while_a_thing_moves_pictures_are_drawn_between_the_results_and_the_report_tells_them_apart(self):
-        report = self.stage(Moving()).run()
+        from sightcircuit.hud.camera_stage import CameraHudStage
+        handed, send = [], CameraHudStage._send_glided
+
+        def noted(stage, *picture):
+            handed.append(picture[-1])
+            return send(stage, *picture)
+        with mock.patch.object(CameraHudStage, "_send_glided", noted):
+            report = self.stage(Moving()).run()
         self.assertEqual((report["status"], report["reason"]), ("completed", "max_frames"))
         results = self.results()
         # A box comes up with the second result that finds its thing: the first of the eight shows nothing.
@@ -290,11 +297,11 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
             self.assertEqual(report["timings"][name]["count"], sum(frame_id % 64 == 0 for frame_id in sent), name)
         self.assertEqual(report["timings"]["capture_to_display_age_ms"]["frames_without_acknowledgement"], 0)
         self.assertEqual(report["timings"]["processing_ms"]["to"], "boxes_selected")
+        # Every picture the presenter hands over is sent. On a busy machine the next result can come while one is still
+        # being drawn, one for each result at most: that one is not handed over (its own tests hold it to that).
         steps = {name: report["steps_ms"][name]["count"] for name in ("select", "draw", "pack")}
-        self.assertEqual((steps["select"], steps["pack"]), (8, 7 + between))
-        # On a busy machine the next result can come while a picture is still being drawn, one for each result at most:
-        # that picture is not sent (``BoxPresenter``; its own tests hold it to that).
-        self.assertTrue(0 <= steps["draw"] - steps["pack"] <= 8, steps)
+        self.assertEqual((steps["select"], steps["pack"], len(handed)), (8, 7 + between, 7 + between))
+        self.assertTrue(0 <= steps["draw"] - len(handed) <= 8, steps)
         self.assertEqual((report["config"]["pictures_per_second"], report["config"]["threshold"], report["boxes"]["threshold"]),
                          (30, 0.5, 0.3))
         self.assertEqual((report["identities"]["frame_identity"], report["identities"]["first_frame_id"]),
@@ -328,7 +335,8 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
     def check_made(self, made):
         self.assertGreater(len(made), 8)
         self.assertTrue(all(drawn == boxes_alone for drawn, boxes_alone in made))
-        self.assertEqual([item["rgba"] for item in self.queued], [drawn for drawn, _ in made])
+        self.assertEqual(len(self.queued), len(made))  # What differs is not printed: a megabyte a picture.
+        self.assertTrue(all(item["rgba"] == drawn for item, (drawn, _) in zip(self.queued, made)))
 
     def test_with_a_turned_panel_the_cameras_movement_is_not_read(self):
         from sightcircuit.hud.box_glide import PictureShift

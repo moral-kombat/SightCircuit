@@ -29,13 +29,17 @@ An AI agent that starts a new session can use the [short handoff](execution-prom
 ## Use Steam Frame
 
 Start with [device access](on-device.md). It shows how to be sure that a command runs on the
-headset and not in the cloud. **A guide is a procedure, not a permission:** every run that uses
-the camera or draws over the wearer's view needs the owner's approval, and [all of them are
-stopped](live-capture.md#current-work-order) between sessions. Replaying a recording does neither,
-so it is not stopped. The [box check](guides/box-check.md) also does neither. But it looks at the
-wearer's view of the room, so every check on the headset needs the owner's click for that check. A
-click for the app's run alone is not enough. Before a run of [mirror
-recognition](guides/mirror-recognition.md), ask the coordinator.
+headset and not in the cloud.
+
+**A guide is a procedure, not a permission.** Every run that uses the camera or draws over the
+wearer's view needs the owner's approval, and [all of them are
+stopped](live-capture.md#current-work-order) between sessions. Some things do neither:
+
+- Replaying a recording. It is not stopped.
+- The [box check](guides/box-check.md). But it looks at the wearer's view of the room, so every
+  check on the headset needs the owner's click for that check. A click for the app's run alone is
+  not enough.
+- [Mirror recognition](guides/mirror-recognition.md). Ask the coordinator before a run.
 
 | Task | Guide |
 | --- | --- |

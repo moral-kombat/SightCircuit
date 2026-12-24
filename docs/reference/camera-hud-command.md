@@ -135,8 +135,8 @@ presence watcher. It cannot open a camera: a helper that is not the fake one is 
 (`validate_requires_fake_helper`). It needs that build, the bridge, the fetched seed pictures and, for the window parts,
 PySide6 (`window_needs_pyside6`).
 
-The report is `camera_hud_validation`, schema 10. It has 14 parts, listed in `VALIDATION_PARTS`, each with `ok` and a name
-for its failure. When you change it:
+The report is `camera_hud_validation`, schema 11. It has 14 parts, listed in `VALIDATION_PARTS`, each with `ok` and a
+name for its failure. When you change it:
 
 - `camera_end` is judged by how the run ended, not by the frames shown.
 - `camera_panel` counts one box for each result sent. The pictures drawn between two results are counted apart, in
