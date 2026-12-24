@@ -418,6 +418,19 @@ class ArgumentTests(unittest.TestCase):
                 for called in (camera, rows, validate):
                     called.assert_not_called()
 
+    def test_only_the_app_draws_its_boxes_in_the_apps_look(self):
+        panel = ["--layout", "head-fixed-box-panel-v1", "--alignment", "1,1,0,0,0"]
+        strip = ["--names-only", "--orientation", "identity"]
+        for step, display, look in (("LIVE", panel, "neon"), ("L-D4", panel, "plain"), ("L-D5", panel, "plain"),
+                                    ("LIVE", strip, "plain"), ("L-D5", strip, "plain")):
+            parser = camera_hud.build_parser()
+            args = parser.parse_args(["--camera", "--allow-camera-input", "--allow-hud-output", "--manifest", "m",
+                                      "--scope-record", "r", "--seconds", "20", "--step", step, *display])
+            with self.subTest(step=step, display=display[1]), \
+                    mock.patch.object(camera_hud, "run_camera", return_value={}) as run:
+                camera_hud.prepare(parser, args).execute([])
+                self.assertEqual(run.call_args.kwargs["box_look"], look)
+
     def test_the_command_has_no_option_that_names_another_binary_camera_or_source_for_a_device_mode(self):
         options = {option for action in camera_hud.build_parser()._actions for option in action.option_strings}
         self.assertEqual(options & {"--bridge", "--cameras", "--helper-arg", "--source", "--device", "--mirror",
@@ -1352,10 +1365,11 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
         # ``camera_end_failed``, exit code 1, every other part untouched. The pass's own report, kept from that run
         # before it was spoiled, then goes through ``end_part`` as it came (it passes) and with each of the part's
         # conditions broken alone (each fails), so no condition stands without a test.
-        run_camera, kept = camera_hud.run_camera, []
+        run_camera, kept, looks = camera_hud.run_camera, [], []
 
         def camera(limits, **options):
             report = run_camera(limits, **options)
+            looks.append(report["config"]["box_look"])
             if limits is camera_hud.VALIDATION_END_LIMITS:
                 kept.append(copy.deepcopy(report))
                 report["source"].update(status="stopped", end_reason="stop_signal")
@@ -1372,6 +1386,7 @@ print(json.dumps({"status": report["status"], "primed": report["prime_ms"] is no
                           "synthetic_picture": True})
         self.assertEqual(camera_hud.failed_parts(report), ["camera_end_failed"])
         camera_stage.check_report(report, camera_hud.VALIDATION_BLOCKS, camera_hud.MAX_REPORT_BYTES)
+        self.assertEqual(looks, [None, "neon", None, None])  # The panel's own pass draws the boxes as the app does.
         bounded, = kept
         self.assertIs(camera_hud.end_part(copy.deepcopy(bounded))["ok"], True)  # As it came, the pass passes.
 
@@ -2155,6 +2170,19 @@ class FixedHudCommandTests(DeviceModeCase):
         refused = self.camera(self.camera_scope(other, step="LIVE"), client_env=self.env)
         self.assert_refused(refused, "fixed_hud_output_not_approved", "scope_step_mismatch", camera_hud.CAMERA_BLOCKS)
         self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])  # Only the run that ran spent its record.
+
+    def test_from_the_command_line_live_is_drawn_in_the_apps_look_and_another_step_plain(self):
+        from sightcircuit.hud.contract import BOX_PANEL_CONFIG as PANEL
+        neutral = {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0}
+        for step, look in (("LIVE", "neon"), ("L-D4", "plain")):
+            path, _ = self.staged(step, hud_config=PANEL, alignment=neutral, presence_watch=True)
+            with mock.patch.dict(os.environ, self.runtime_env), \
+                    mock.patch.object(camera_hud, "create_detector", return_value=camera_hud.ValidationDetector()):
+                code, report, _ = run_main(["--camera", "--allow-camera-input", "--allow-hud-output", "--manifest", self.path,
+                                            "--seconds", "1", "--step", step, "--scope-record", path, "--layout",
+                                            PANEL.layout_id, "--alignment", "1,1,0,0,0", "--report", self.out / f"{step}.json"],
+                                           Terminal())
+            self.assertEqual((code, report["status"], report["config"]["box_look"]), (0, "completed", look))
 
     def test_a_headset_removal_ends_the_camera_run_with_the_tile_down_and_exit_zero(self):
         path, _ = self.staged("L-D4")

@@ -89,7 +89,9 @@ presented the first update; Stop ends both, the display first, and either
 half failing ends both, each report saved to its own file. After the run the
 window shows the canary's counts or the alignment solver's staging line.
 Step LIVE's window is the app's own (work-order item L33,
-``hud/app_window.py``): the same window with its own pages, look and words.
+``hud/app_window.py``): the same window with its own pages, look and words,
+and the boxes of a LIVE run are drawn in that look (item L35, ``hud/box_neon.py``);
+every other step draws them plain.
 With ``--next-record`` (one more one-run record for each further run, staged
 beforehand like the first) its last page can offer Start again; ``AppRuns``
 says when, and no record is spent before its own run's Start.
@@ -209,6 +211,12 @@ WINDOW_PARTS = {display_guide.FLOW_BOXES: "window_boxes", display_guide.FLOW_L_D
                 display_guide.FLOW_L_D5: "window_l_d5", display_guide.FLOW_LIVE: "window_live",
                 display_guide.FLOW_CANARY: "window_canary", display_guide.FLOW_TARGETS: "window_targets"}
 assert tuple(WINDOW_PARTS) == display_guide.FLOWS
+
+
+def look_of(step, layout):
+    """How a camera step's boxes are drawn: in the app's look in step LIVE, plain in every other step (work-order item
+    L35). The strip has no boxes."""
+    return camera_stage.NEON if step == LIVE_STEP and layout is not HUD_CONFIG else camera_stage.PLAIN
 
 
 def step_seconds(step):
@@ -584,14 +592,15 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                threshold=POC_THRESHOLD, directions=True, orientation="identity", target_label=None, cues=(),
                mark_labels=(), key_fd=None, terminal=None, confirmed=False, validation_only=False, client_env=None,
                extra_args=(), stop=None, signals=None, mode="camera", layout=HUD_CONFIG, region=None, alignment=None,
-               presence_watcher=None, on_first_frame=None, pipeline_frames=None):
+               presence_watcher=None, on_first_frame=None, pipeline_frames=None, box_look=camera_stage.PLAIN):
     """One bounded camera HUD run; returns the report (the stage's plus this command's blocks). Main thread only.
 
     ``layout`` is the fixed layout the run draws for (the strip unless the
     box panel is named), ``region`` the ``Region`` the detector is given and
     ``alignment`` the panel's ``Alignment``; the stage and the client are
     built from them, and a device run's ``run_scope`` must have been asked
-    for the same, or the sites refuse.
+    for the same, or the sites refuse. ``box_look`` is how the panel's boxes
+    are drawn (``camera_stage.BOX_LOOKS``); the report says which.
 
     ``pipeline_frames`` ends the run once the stage has processed that many frames (``completed``,
     ``max_frames``), the helper's own limits then being only its backstop: the validation's passes, which must not
@@ -682,7 +691,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                            max_frames=0 if pipeline_frames is None else pipeline_frames,
                            alignment=alignment, on_frame=lambda frame: first_frame(frame),
                            target_label=target_label if refusal is None else None, signalled=lambda: bool(signals),
-                           watch=watch)
+                           watch=watch, box_look=box_look)
     status = invalid = None
     if refusal is not None:
         status = ("error", refusal)
@@ -1003,9 +1012,11 @@ def validate(helper=None, bridge=None):
         try:
             stage = run_camera(VALIDATION_LIMITS, presence_watcher=standin, pipeline_frames=VALIDATION_FRAMES,
                                **common)
-            # The same path for the box panel, through a region turned a quarter turn: a megabyte per update.
+            # The same path for the box panel, through a region turned a quarter turn: a megabyte per update, in the
+            # app's look. The windows' runs below draw each step's boxes in that step's own.
             boxed = run_camera(VALIDATION_LIMITS, presence_watcher=standin, layout=panel, region=VALIDATION_REGION,
-                               pipeline_frames=VALIDATION_FRAMES, alignment=Alignment(), **common)
+                               pipeline_frames=VALIDATION_FRAMES, alignment=Alignment(),
+                               box_look=look_of(LIVE_STEP, panel), **common)
             # The strip once more, ended by the helper's own bound, as every device run ends.
             bounded = run_camera(VALIDATION_END_LIMITS, presence_watcher=standin, **common)
             # And a run the watch ends: the stand-in writes SteamVR's standby signal, the tile comes down.
@@ -1287,6 +1298,7 @@ def validation_window_run(spec):
                                     target_label=None if flow == display_guide.FLOW_LIVE else "bottle",
                                     presence_watcher=standin, layout=camera_stage.box_layout(),
                                     region=VALIDATION_REGION, alignment=Alignment(),
+                                    box_look=look_of(display_guide.STEP_OF[flow], camera_stage.box_layout()),
                                     cues=validation_cues(flow), on_first_frame=lambda: presented("first_frame"),
                                     terminal=relay, stop=stop, signals=recorded)
         return window_ended(report, window_stop, confirmation.OPERATOR_WINDOW)
@@ -2253,6 +2265,7 @@ def prepare(parser, args):
             with relayed_stop(recorded, window_stop) as stop:
                 report = run_camera(limits, run_scope=run_scope, detector=detector, threshold=threshold,
                                     layout=layout, region=region, alignment=alignment,
+                                    box_look=look_of(args.step, layout),
                                     directions=True if args.directions is None else args.directions,
                                     orientation="identity" if args.orientation is None else args.orientation,
                                     target_label=args.target_label, cues=cues, mark_labels=mark_labels,

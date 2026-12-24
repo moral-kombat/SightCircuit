@@ -1146,13 +1146,14 @@ class CameraHudStageTests(StageCase):
     def test_what_the_sites_compare_cannot_be_assigned_and_is_what_every_frame_uses(self):
         # The layout, the region, the alignment and the watch are what the permission sites compare with the
         # record. None can be assigned once the stage is built, and whether a frame is prepared is derived from
-        # the same values on every frame, so the sites cannot approve one view and the run use another.
+        # the same values on every frame, so the sites cannot approve one view and the run use another. Nor can the
+        # boxes' look, which the report states.
         from sightcircuit.camera.region import Region
         from sightcircuit.hud.camera_stage import CameraHudStage
         centre = (0.25, 0.25, 0.75, 0.75)
         stage = self.stage()
         for name, value in (("config", HUD_CONFIG), ("region", Region(*centre)), ("alignment", None),
-                            ("presence_watch", True), ("boxed", True), ("prepares", True)):
+                            ("presence_watch", True), ("boxed", True), ("prepares", True), ("box_look", "neon")):
             with self.subTest(assigned=name), self.assertRaises(AttributeError):
                 setattr(stage, name, value)
             self.assertIsNone(getattr(CameraHudStage, name).fset)

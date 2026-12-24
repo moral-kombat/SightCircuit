@@ -32,11 +32,12 @@ unchanged, byte for byte, and stays the names-only fallback.
 | Geometry `head-fixed-box-panel-v1` (`BoxPanelConfig`, `BOX_PANEL_CONFIG`), `PanelBox`, `panel_box_valid`, `select_boxes` | `sightcircuit/hud/contract.py` |
 | The name font: hand-drawn glyph bitmaps for the 65 characters a label can hold | `sightcircuit/hud/box_font.py` |
 | Renderer `draw_boxes(boxes, config)` and its geometry `layout(boxes, config)` | `sightcircuit/hud/box_render.py` |
+| The same boxes in the app window's look, `draw_neon_boxes(boxes, config)`, for step `LIVE` ([the app's look](#the-apps-look)) | `sightcircuit/hud/box_neon.py` |
 | `Alignment`, `camera_boxes`, `panel_point`, `boxes_report` | `sightcircuit/hud/boxes.py` |
 | The bridge's fixed layouts (`FIXED_LAYOUTS`, `fixed_layout`), and the header's copy of the panel | `sightcircuit/hud/contract.py`, `sightcircuit/hud/native.py`, `tools/hud_contract.hpp`, `tools/overlay_frame.hpp` |
 | The client's `layout`, and the comparison of it with the layout a scope record binds (`layout_bound`, inside the one permission site) | `sightcircuit/observed_frames.py`, `sightcircuit/runtime/scope.py` |
 | `orientation_scene`: five boxes named by where they are drawn | `sightcircuit/hud/box_scenes.py` |
-| Tests | `tests/test_hud_box_panel.py`, `tests/test_hud_camera_boxes.py`, `tests/test_box_panel_bridge.py` |
+| Tests | `tests/test_hud_box_panel.py`, `tests/test_box_neon.py`, `tests/test_hud_camera_boxes.py`, `tests/test_box_panel_bridge.py` |
 
 ## The geometry
 
@@ -119,14 +120,16 @@ looked at on the Frame in the retargeted displayed steps.
   font, and OpenCV 4.12 and 4.13 rasterise it differently; review caught the
   digests failing on the Frame's Python 3.14 set.) The font is fixed-cell
   and coarse on purpose: 2-pixel strokes survive the headset's resampling
-  better than 1-pixel ones.
+  better than 1-pixel ones. (This is the plain look. Step `LIVE` smooths its
+  letters and slants, on opaque pixels only: [the app's look](#the-apps-look).)
 - **Colours over a bright or a dark room.** No single colour contrasts with
   every background, so each mark carries its own contrast: the outline is a
   bright core between two dark lines, and the name is light on a dark plate.
   Core against casing is about 12:1 and name against plate about 16:1 (WCAG
   contrast ratio; a test requires at least 7:1). Over a white wall the dark
   casing is the visible edge, over a dark room the bright core is. The green
-  is the strip's arrow colour.
+  is the strip's arrow colour. (These are the plain look's colours; step
+  `LIVE` draws [the app's look](#the-apps-look).)
 
 ### Bytes per update
 
@@ -218,6 +221,57 @@ full panel with a long name, and all 65 characters) have pinned SHA-256
 digests of their RGBA bytes. One digest per scene holds on both locked sets:
 Python 3.12 with NumPy 2.2.6 and Python 3.14 with NumPy 2.3.2 (OpenCV is not
 used). All are synthetic: names and rectangles written in the test.
+
+### The app's look
+
+Work-order item L35, on the owner's words of 2026-12-23, "Can the boxes them
+selves have some of this theme" and, shown whole frames and corners alone, "I
+think full frames, otherwise it gets confusing when the overlap, maybe on
+overlapping linel goes magenta when they do?": `draw_neon_boxes(boxes, config)`
+(`sightcircuit/hud/box_neon.py`) draws the same boxes as light in the look of
+[the app's window](camera-hud.md#the-apps-window). Step `LIVE` alone shows it,
+on the panel: `CameraHudStage(box_look="neon")`, chosen by
+`commands/camera_hud.py`'s `look_of` and stated in the report as
+`config.box_look`. Every other step draws the plain boxes, as before, and
+the default is plain.
+
+The look is not in `BOX_PANEL_CONFIG`. The configuration's drawing fields
+describe the plain look; the generated header carries them, so another
+colour there would be another contract digest and a rebuilt bridge, and the
+other steps would show another picture. What binds the look to a run is the
+checkpoint manifest, which pins every module of the package. The look's line
+and letters are made for this one panel, and any other configuration is
+refused (`box_panel_config_invalid`).
+
+What is the same: the input, the panel, its transparency (alpha 0 or 255; how
+the headset reads a half-clear pixel is unproven), open sides and the smallest
+box. Names lie over every outline, and the first name is whole. One rule,
+`layout`, finds the places of the names of both looks; `Lettering` tells it
+their sizes, so that a name can stand elsewhere than in the plain look. What
+differs:
+
+| Part | In the app's look |
+| --- | --- |
+| A line | two pixels of the window's cyan, (42, 240, 255), in a dark blue casing, (6, 38, 56), one pixel on either hand; contrast 11.2:1. It has this width along every side |
+| Upper right and lower left corner | cut off at 45 degrees, as the window's panel and buttons are: 12 pixels, or a seventh of a small box's shorter side, and nothing under 3. The light gathers there: the slanted piece is a pixel wider than the sides, with a pale thread in its middle, and its light fades along both sides within 24 pixels |
+| Upper left and lower right corner | square and plain; so is every corner of a tiny box, and one beside an open side, which runs out to the panel's edge |
+| Boxes that overlap | the smaller one stands in front: its frame stays whole and cyan, and the larger one's line is magenta, (255, 116, 223) in a dark violet casing, contrast 7.4:1, where it runs through it. So each frame can be followed around, and a magenta line inside a frame is not its own. A box inside another, clear of its edge and corners, crosses nothing, and all stays cyan. Of two as large the more confident is in front. The plain look puts the more confident box on top; here the sizes decide, because the confidence changes from one result to the next and the colours would change with it. Two boxes of nearly the same size can still change places |
+| A name | in capitals, in the window's tube letters: 13 pixels tall (1.7° at the centre; the plain look's small letters are 10, its capitals 14), strokes of two pixels, nearly white, with cyan light around them |
+| A plate | dark glass, 19 pixels tall (24 in the plain look) and as wide as the name plus 6 pixels each side, with a thin rim. It touches its box's line and takes a little of its light there; its upper right and lower left corner are cut where they stand clear of the box. Inside its box it keeps off the slanted corners too. A name's contrast is at least 9:1 on the brightest glass beside its letters |
+| A name cut short | only when it can stand whole nowhere clear of the names before it; the plain look cuts a name inside its box sooner than it lays a whole one over another box's line |
+| Colours | the window's cyan and magenta. Nothing drawn is greener than it is blue, and nothing is red or amber: a green view can then only be the fault at which the wearer stops at once, and red and amber stay Stop's and the warnings' |
+
+It covers about as much of the panel as the plain look (5.7 % against 6.5 %
+in the made-up room it was designed in, five boxes) and takes three to
+four times as long to draw (1.4 ms against 0.4 ms for five boxes, three of them
+overlapping, in a cloud container). A
+letter is worked out once, in whole numbers: each pixel is looked at in 25
+places, and what is counted there mixes its colour, so the picture is the same
+on every machine and no library draws anything. `CameraHudStage.prime` draws
+every letter before the run, so that no name's first box waits for its own.
+Six reference scenes are pinned by their digests here too.
+
+Cloud pictures only: how it reads in the headset is unseen.
 
 ## `camera_boxes`
 
@@ -634,7 +688,10 @@ NumPy numbers, order, cap and duplicates; the report block, what it carries
 and its acceptance by the stage's schema; a generated frame through
 `region.prepare` at each rotation. Both modules and
 `tests/test_hud_camera_rows.py` pass on the Python 3.12 and the Python 3.14
-locked sets.
+locked sets. `tests/test_box_neon.py` (item L35): the app's look under the same
+rules, as geometry and as pixels, its contrasts, that nothing in it is green,
+every name of both detectors, and its digests; which run draws in it is
+checked with the stage and the command.
 
 `tests/test_box_panel_bridge.py` (item B3): the strip's whole fake-runtime
 suite (`tests/test_fixed_hud_runtime.py`, unedited) run a second time on the

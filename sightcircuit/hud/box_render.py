@@ -57,10 +57,29 @@ from dataclasses import dataclass
 from . import box_font
 from .contract import BoxPanelConfig, panel_box_valid
 
-__all__ = ("PLACEMENTS", "BoxLayout", "draw_boxes", "layout", "name_drawn", "outline_rect", "outline_strips",
-           "plate_places")
+__all__ = ("PLACEMENTS", "BoxLayout", "Lettering", "draw_boxes", "layout", "name_drawn", "outline_rect",
+           "outline_strips", "plate_places")
 
 PLACEMENTS = ("above", "below", "above_right", "below_right", "right", "left", "inside")
+
+
+@dataclass(frozen=True)
+class Lettering:
+    """What the places of names depend on in how a look writes them, in pixels: ``width(text)``, the plate's padding on
+    either side and its height, and ``room(rect, opened)``, the rectangle inside a box's outline that a plate can stand
+    in, from its upper left corner on. With ``whole_first`` a name is cut only when it can stand whole nowhere clear of
+    the names before it, though it lies over another box's line."""
+    width: object
+    pad_px: int
+    plate_height_px: int
+    room: object
+    whole_first: bool = False
+
+
+def plain_lettering(config):
+    """How ``draw_boxes`` writes names: ``box_font`` at the configuration's scale, on its plates."""
+    return Lettering(lambda text: box_font.text_width(text, config.name_scale), config.name_pad_px,
+                     config.name_plate_height_px, lambda rect, opened: within(rect, opened, config.outline_band_px))
 
 
 def _check_config(config):
@@ -115,34 +134,44 @@ def outline_strips(rect, opened, config):
     return tuple(layers)
 
 
-def name_drawn(label, config, max_px=None):
+def within(rect, opened, band):
+    """``rect`` less the ``band`` pixels its outline takes on every closed side."""
+    x0, y0, x1, y1 = rect
+    left, top, right, bottom = opened
+    return x0 + (0 if left else band), y0 + (0 if top else band), x1 - (0 if right else band), y1 - (0 if bottom else band)
+
+
+def name_drawn(label, config, max_px=None, lettering=None):
     """The name as drawn: ``label``, or its longest prefix at most ``max_px`` (``name_max_px``) wide, no trailing space."""
     limit = config.name_max_px if max_px is None else min(max_px, config.name_max_px)
+    width = (lettering or plain_lettering(config)).width
     text = label
-    while len(text) > 1 and box_font.text_width(text, config.name_scale) > limit:
+    while len(text) > 1 and width(text) > limit:
         text = text[:-1].rstrip()
     return text
 
 
-def _plate(text, config):
-    return box_font.text_width(text, config.name_scale) + 2 * config.name_pad_px, config.name_plate_height_px
+def _plate(text, lettering):
+    return lettering.width(text) + 2 * lettering.pad_px, lettering.plate_height_px
 
 
 def _touch(first, second):
     return first[0] < second[2] and second[0] < first[2] and first[1] < second[3] and second[1] < first[3]
 
 
-def plate_places(rect, opened, label, config):
+def plate_places(rect, opened, label, config, lettering=None):
     """Every possible place for the name plate of the box drawn at ``rect``: ``(placement, text, plate)`` in order.
 
     Each plate lies whole on the panel and touches no part of the box's own
-    outline: the first six are outside ``rect``, the last inside the
-    outline's band.
+    outline: the first six are outside ``rect``, the last in the room inside
+    its outline. ``lettering`` is a ``Lettering``, the plain look's unless
+    another is given.
     """
     x0, y0, x1, y1 = rect
+    lettering = lettering or plain_lettering(config)
     panel_width, panel_height = config.width_px, config.height_px
-    text = name_drawn(label, config)
-    width, height = _plate(text, config)
+    text = name_drawn(label, config, None, lettering)
+    width, height = _plate(text, lettering)
     from_left, from_right = max(0, min(x0, panel_width - width)), max(0, min(x1 - width, panel_width - width))
     down = max(0, min(y0, panel_height - height))
     places = []
@@ -155,11 +184,9 @@ def plate_places(rect, opened, label, config):
     if x0 - width >= 0:
         places.append(("left", x0 - width, down))
     found = [(name, text, (left, top, left + width, top + height)) for name, left, top in places]
-    band = config.outline_band_px
-    ix0, iy0 = x0 + (0 if opened[0] else band), y0 + (0 if opened[1] else band)
-    ix1, iy1 = x1 - (0 if opened[2] else band), y1 - (0 if opened[3] else band)
-    inner = name_drawn(label, config, ix1 - ix0 - 2 * config.name_pad_px)
-    inner_width, _height = _plate(inner, config)
+    ix0, iy0, ix1, iy1 = lettering.room(rect, opened)
+    inner = name_drawn(label, config, ix1 - ix0 - 2 * lettering.pad_px, lettering)
+    inner_width, _height = _plate(inner, lettering)
     if inner_width <= ix1 - ix0 and height <= iy1 - iy0:
         found.append(("inside", inner, (ix0, iy0, ix0 + inner_width, iy0 + height)))
     return tuple(sorted(found, key=lambda place: PLACEMENTS.index(place[0])))
@@ -177,14 +204,16 @@ class BoxLayout:
     plate: tuple
 
 
-def layout(boxes, config):
+def layout(boxes, config, lettering=plain_lettering):
     """One ``BoxLayout`` per box, in the boxes' order. Pure integer geometry; nothing is drawn.
 
     ``boxes`` is at most ``config.max_boxes`` valid ``PanelBox`` values
     (``contract.panel_box_valid``), most important first; anything else is a
-    ``ValueError``.
+    ``ValueError``. ``lettering`` gives the ``Lettering`` for a configuration:
+    how names are written, the plain look's unless another look's is given.
     """
     _check_config(config)
+    lettering = lettering(config)
     if not isinstance(boxes, (list, tuple)) or len(boxes) > config.max_boxes:
         raise ValueError("box_panel_box_budget_exceeded")
     if not all(panel_box_valid(box, config) for box in boxes):
@@ -195,13 +224,18 @@ def layout(boxes, config):
         outlines.append((rect, opened, *outline_strips(rect, opened, config)))
     placed, plates = [], []
     for index, (box, (rect, opened, casing, core)) in enumerate(zip(boxes, outlines)):
-        places = plate_places(rect, opened, box.label, config)
+        places = plate_places(rect, opened, box.label, config, lettering)
         others = [strip for other, outline in enumerate(outlines) if other != index for strip in outline[2]]
 
         def clear_of(plate, rects):
             return not any(_touch(plate, rect) for rect in rects)
-        choice = next((place for place in places if clear_of(place[2], plates) and clear_of(place[2], others)), None)
-        choice = choice or next((place for place in places if clear_of(place[2], plates)), None) or places[0]
+
+        def first_clear(places):
+            return (next((place for place in places if clear_of(place[2], plates) and clear_of(place[2], others)), None)
+                    or next((place for place in places if clear_of(place[2], plates)), None))
+        name = name_drawn(box.label, config, None, lettering)
+        whole = [place for place in places if place[1] == name] if lettering.whole_first else []
+        choice = first_clear(whole) or first_clear(places) or places[0]
         plates.append(choice[2])
         placed.append(BoxLayout(rect, opened, casing, core, choice[1], choice[0], choice[2]))
     return tuple(placed)
