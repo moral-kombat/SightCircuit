@@ -308,12 +308,12 @@ def preprocessing(name):
 
 
 def sure_scores(name):
-    """The scores between which a box of detector ``name`` goes from as unsure as the app shows one to as sure as it gets.
+    """The two scores between which a box of detector ``name`` goes from faint, as faint as one is drawn, to solid.
 
     A score is not how often a box is right: what 0.9 is worth differs from model to model, and 1 is no certainty.
     These two were read from how often the boxes of each score were right on 725 public photographs of rooms
-    (docs/reference/detection.md#what-a-score-is-worth). The app draws a box between them the more solid, the nearer
-    its score is to the second (``hud/box_glide.py``).
+    (docs/reference/detection.md#what-a-score-is-worth): from the second on this detector is as sure as it gets. The
+    app draws a box between them the more solid, the nearer its score is to the second (``hud/box_glide.py``).
     """
     return registered(name).sure_scores
 

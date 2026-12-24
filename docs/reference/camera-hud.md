@@ -906,7 +906,7 @@ and presented, in the cycle's order, else `synthetic_targets_failed`; the
 picture's part needs the default seed picture, every update presented and a
 positive span from the first presented to the last, else
 `synthetic_picture_failed`, and the seed images fetched). The report's
-schema version is 10 since the LIVE window's part (item L32; 9 since each camera part's `prime_ms`, 8 since the end pass and each camera part's own counts, 7 since part 2's paired flows, 6 since
+schema version is 11 since the panel's `frames_between` (item L39; 10 since the LIVE window's part, item L32, 9 since each camera part's `prime_ms`, 8 since the end pass and each camera part's own counts, 7 since part 2's paired flows, 6 since
 the window's flows, 5 since the picture's part, 4 since the targets', 3 since the watch's and the boxes' parts, 2
 since the panel's). The presence watcher needs a running
 SteamVR, which a validation has not, so the camera passes hold their watch
@@ -1101,7 +1101,7 @@ reason `stop_button`, exit code 1; `command.confirmation` is
 to `--window`, which needs `--report` and takes no `--cue`, `--key-marks` or
 `--mark-labels`. `--validate` runs the six flows offscreen
 (`window_boxes`, `window_l_d4`, `window_l_d5`, `window_live`,
-`window_canary`, `window_targets`; validation schema 10): each
+`window_canary`, `window_targets`; validation schema 11): each
 window's worker runs on the validation bridge, the camera flows with the fake
 helper and the presence stand-in, and a part passes when the run completed
 from the window's Start with every answer and cue recorded and the watch

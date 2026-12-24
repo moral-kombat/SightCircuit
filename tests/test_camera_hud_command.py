@@ -1143,8 +1143,9 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(report["window_targets"]["alignment_status"], "refused")
         # 2 since the panel's part, 3 since the watch and the boxes, 4 since the targets, 5 since the picture,
         # 6 since the window's flows, 7 since part 2's two, 8 since the end pass and each camera part's own counts,
-        # 9 since each camera part's ``prime_ms``, 10 since the LIVE window's part (item L32).
-        self.assertEqual(report["schema_version"], 10)
+        # 9 since each camera part's ``prime_ms``, 10 since the LIVE window's part (item L32), 11 since the panel's
+        # ``frames_between`` (item L39).
+        self.assertEqual(report["schema_version"], 11)
         self.assertEqual(set(report), set(camera_hud.VALIDATION_BLOCKS))
 
     def test_both_camera_passes_end_on_their_own_progress_however_slow_the_first_frame(self):
