@@ -69,6 +69,17 @@ class ComingAndGoingTests(unittest.TestCase):
                              [2, 2, 3, 5, None], after)
         self.assertEqual(self.looks(0.9, after=0), 2)
 
+    def test_a_sighting_under_the_threshold_brings_nothing_up_and_renames_nothing_at_any_pace(self):
+        for threshold in (0.3, 0.5, 0.9, 1.0):
+            for paces in ((125,), (100,), (75, 175), (20,), (0,)):
+                run = Run(threshold)
+                for look in range(60):
+                    self.assertEqual(run.see(("cup", threshold - 0.001, CUP), after=paces[look % len(paces)] * MS), ())
+        run = Run()
+        run.know(("cup", 0.9, CUP))
+        shown = [run.see(("cat", 0.499, CUP), after=50 * MS) for _ in range(40)]
+        self.assertEqual((shown[0], set(shown)), (("cup",), {("cup",), ()}))  # It holds no other name's box either.
+
     def test_a_name_found_once_now_and_then_is_never_shown_however_sure_the_detector_was(self):
         for score, every in ((0.7, 7), (0.99, 7), (0.99, 3)):
             run = Run()
@@ -76,6 +87,32 @@ class ComingAndGoingTests(unittest.TestCase):
             for look in range(60):
                 shown = run.see(("cup", 0.9, CUP), *([("cat", score, (350, 350, 450, 450))] if look % every == 1 else []))
                 self.assertEqual(shown, ("cup",))
+
+    def test_a_name_found_once_where_something_else_is_found_is_never_shown_either(self):
+        cup, cat, weak, none = ("cup", 0.9, CUP), ("cat", 0.9, CUP), ("cup", 0.38, CUP), None
+        for looks in ((cat, cup, cup, cup), (cup, cup, none, none, none, cat, cup, cup), (cup, cup, weak, weak, weak, weak, cat, weak, weak),
+                      (cup, cup, weak, weak, weak, weak, weak, cat, none, none, none), (cat, none, cup, cup), (cup, cat, none, cup, cup)):
+            run = Run()
+            shown = {name for look in looks for name in run.see(*([look] if look else []))}
+            self.assertEqual(shown, {"cup"}, looks)
+
+    def test_every_name_shown_was_found_twice_in_a_short_time_the_last_time_at_the_threshold_or_above(self):
+        generator, names, came = random.Random(119), ("cup", "cat", "tv"), 0
+        for threshold in (0.4, 0.5, 0.7) * 20:
+            run, up, now, seen = Run(threshold), (), 0, {name: [] for name in names}
+            for look in range(120):
+                name = generator.choices(names, (6, 3, 1))[0] if generator.random() < 0.8 else None
+                score, after = generator.uniform(threshold - 0.25, 1.0), generator.choice((60, 125, 125, 180, 300))
+                was, up = up, run.see(*([(name, score, CUP)] if name else []), after=after * MS)
+                now += min(after, 125)  # Milliseconds in which belief fades: at most an eighth of a second a result.
+                if name:
+                    seen[name].append(now)
+                self.assertLessEqual(len(up), 1)
+                for new in set(up) - set(was):
+                    came += 1
+                    self.assertEqual((new, score >= threshold), (name, True))
+                    self.assertGreaterEqual(sum(now - at < 600 for at in seen[new]), 2)
+        self.assertGreater(came, 200)
 
     def test_what_is_shown_is_kept_by_weaker_sightings_and_through_a_few_misses_but_not_for_long(self):
         run = Run()
@@ -121,10 +158,10 @@ class ComingAndGoingTests(unittest.TestCase):
         names = [run.see(("chair", 0.8, TV)) for _ in range(6)]  # Now a chair for good: renamed once, and soon.
         self.assertEqual(names, [("sofa",)] * names.count(("sofa",)) + [("chair",)] * names.count(("chair",)))
         self.assertTrue(1 <= names.count(("sofa",)) <= 3, names)
-        for every in (EIGHTH, 200 * MS):  # Called one and the other by turns it keeps the first name.
+        for every in (EIGHTH, 200 * MS):  # Called one and the other by turns it gets one of the names, and keeps it.
             run = Run()
             shown = [run.see((name, 0.9, TV), after=every) for name in ("sofa", "chair") * 20]
-            self.assertEqual((shown[0], set(shown[1:])), ((), {("sofa",)}))
+            self.assertEqual((set(shown[:4]), set(shown[4:])), ({()}, {("sofa",)}))
 
     def test_two_things_of_one_name_and_things_that_overlap_a_little_stay_apart(self):
         run, other, table = Run(), moved(CUP, 95), (60, 150, 400, 420)
@@ -138,18 +175,36 @@ class ComingAndGoingTests(unittest.TestCase):
 
     def test_of_two_boxes_over_one_another_and_of_more_things_than_fit_those_that_are_up_stay(self):
         run = Run()
-        run.know(("sofa", 0.8, TV))
+        for _ in range(3):
+            run.see(("sofa", 0.6, TV))
         for _ in range(10):  # The same place under two names in one result: the sofa was there first.
-            self.assertEqual(run.see(("sofa", 0.75, TV), ("chair", 0.95, moved(TV, 6))), ("sofa",))
+            self.assertEqual(run.see(("sofa", 0.6, TV), ("chair", 0.95, moved(TV, 6))), ("sofa",))
         places = [(10 + 100 * index, 300, 90 + 100 * index, 400) for index in range(5)]
-        run, first = Run(), [(f"thing{index}", 0.75, rect) for index, rect in enumerate(places)]
-        run.know(*first)
+        run, first = Run(), [(f"thing{index}", 0.6, rect) for index, rect in enumerate(places)]
+        for _ in range(3):
+            run.see(*first)
         for _ in range(10):  # A sixth, better recognized, waits for a place.
             run.see(*first, ("cat", 0.99, (200, 60, 300, 160)))
             self.assertEqual(run.names(), [f"thing{index}" for index in range(CONFIG.max_boxes)])
         for _ in range(6):
             run.see(*first[1:], ("cat", 0.99, (200, 60, 300, 160)))
         self.assertEqual(run.names(), ["thing1", "thing2", "thing3", "thing4", "cat"])
+
+    def test_what_is_found_only_weakly_gives_way_to_what_is_found_well_and_then_nothing_changes_places(self):
+        places = [(10 + 100 * index, 300, 90 + 100 * index, 400) for index in range(5)]
+        run, five = Run(), [(f"thing{index}", 0.9, rect) for index, rect in enumerate(places)]
+        run.know(*five)
+        weak, cat = [(name, 0.36, rect) for name, _score, rect in five], ("cat", 0.99, (200, 60, 300, 160))
+        shown = [run.see(*weak, cat) for _ in range(30)]  # Kept up one and all by such sightings, had there been room.
+        self.assertTrue(all(len(names) == CONFIG.max_boxes for names in shown), shown)
+        first = next(look for look, names in enumerate(shown) if "cat" in names)
+        self.assertLess(first, 6)
+        self.assertEqual({names for names in shown[first:]}, {shown[first]})
+        run, sofa = Run(), ("sofa", 0.9, TV)  # The same for two names in one place.
+        run.know(sofa)
+        shown = [run.see(("sofa", 0.36, TV), ("bed", 0.99, moved(TV, 6))) for _ in range(30)]
+        self.assertEqual((shown[0], sorted(set(shown)), shown[-1]), (("sofa",), [("bed",), ("sofa",)], ("bed",)))
+        self.assertEqual(sum(a != b for a, b in zip(shown, shown[1:])), 1)
 
     def test_after_a_clearing_nothing_is_known(self):
         run = Run()

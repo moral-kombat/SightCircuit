@@ -10,15 +10,17 @@ stood where the last result had it until the next one came, 5 or 8 times a secon
 where. It holds no clock, no thread and no picture: it is told times and boxes in panel pixels, and answers in the same.
 ``box_presenter`` draws what it says, between the results too. Its rules:
 
-* **A thing is shown once the detector has been sure enough of it, and never for one look alone.** Every sighting adds
-  belief, more for a better score; belief fades within a fraction of a second. A thing recognized well is up at its
-  second look, one recognized less well after a few more, and a name found once and not again is never shown.
+* **A thing is shown once the detector has been sure enough of its name, and never for one look alone.** Every sighting
+  adds belief in the name it gives, more for a better score; belief fades within a fraction of a second. A thing
+  recognized well is up at its second look, one recognized less well after a few more; a name found once and not again
+  is never shown, and a sighting under the run's threshold brings nothing up.
 * **It stays until it has been missed for a while.** A shown thing is kept by weaker sightings than it needed to come,
   and one that is not found for a moment is not taken away at once, but at the latest by the first result whose picture
   was taken more than ``HOLD_NS`` after the last it was found in.
 * **One thing has one box and one name.** What is found where a thing already is, is that thing, whatever its name in
-  this result; the name shown changes only when another has clearly more belief. Of two boxes that cover nearly the
-  same, and of more things than can be shown, those that are up already stay.
+  this result; the name shown changes only when another, found more than once too, has clearly more belief. Of two boxes
+  that cover nearly the same, and of more things than can be shown, those that are up already stay, unless there is
+  clearly more belief in another.
 * **Small corrections are taken a little at a time, large ones nearly whole.** The detector's boxes shake by a few
   pixels though nothing moves; a thing that has moved is followed.
 * **Everything goes with the picture.** How far the camera's picture moved since the result before (``PictureShift``)
@@ -38,15 +40,16 @@ __all__ = ("DOUBT", "HOLD_NS", "THINGS", "Glide", "PictureShift", "Shown")
 SECOND = 1e9  # Times are in nanoseconds of the host's monotonic clock.
 THINGS = MAX_PANEL_BOXES  # The most things of one result that are followed: more than are drawn.
 
-# Belief, in sightings of a well recognized thing. A score ``DOUBT`` under the threshold adds nothing and one ``SURE``
-# over it (or 1, the best there is) adds one, the most a sighting can; a thing is shown from ``SHOWN`` on, so never for
-# one sighting, and gone under ``GONE``.
-DOUBT, SURE, SHOWN, GONE, MOST = 0.2, 0.2, 1.4, 0.3, 2.0
+# Belief in a name, in sightings of a well recognized thing. A score ``DOUBT`` under the threshold adds nothing and one
+# ``SURE`` over it (or 1, the best there is) adds one, the most a sighting can; a thing is shown when a name of its has
+# ``SHOWN``, so never for one sighting, and until that name has less than ``GONE``. Another name can take its place from
+# ``AGAIN`` on: it was found twice in about half a second.
+DOUBT, SURE, SHOWN, AGAIN, GONE, MOST = 0.2, 0.2, 1.4, 1.2, 0.3, 2.0
 # Belief falls to a third (1/e) of what it was in ``FADES``. Between two results it fades for ``APART`` at most, however far
 # apart they are, so that a slow detector's things come up after as many sightings as those of one that keeps the pace.
 FADES, APART = 0.25 * SECOND, 0.125 * SECOND
 HOLD_NS = 500_000_000  # A thing not found for longer than this is gone, whatever was believed of it.
-RENAMED = 2.5  # Another name is shown when it has this many times the belief of the one shown: not for one result.
+CLEARLY = 2.5  # Clearly more belief is this many times as much: for another name of a thing, or another thing's box.
 
 # Which sighting is which thing, by how much their boxes overlap (the part of both that is in both): one of a name the
 # thing has had needs little, or to be this near (the distance of the middles, as a part of both boxes' diagonals);
@@ -85,15 +88,21 @@ def distance(a, b):
 
 class Thing:
     """One thing followed from result to result."""
-    __slots__ = ("belief", "left", "name", "names", "rect", "seen_ns", "stood", "up_ns")
+    __slots__ = ("boxed", "left", "name", "names", "rect", "seen_ns", "stood", "up_ns")
 
     def __init__(self, box, seen_ns):
         self.name, self.names = box.label, {}  # The name shown, and the belief in each name it was found under.
         self.rect = [float(side) for side in box.box_xyxy]  # Where it was when the last result's picture was taken.
         self.left = [0.0] * 4  # How far from there it was still drawn when that result came.
-        self.belief, self.seen_ns = 0.0, seen_ns
-        self.up_ns = None  # Since which result it is believed enough to be shown; None when it is not.
+        self.seen_ns = seen_ns
+        self.up_ns = None  # Since which result its name is believed enough to be shown; None when it is not.
+        self.boxed = False  # Whether it had one of the panel's boxes when the last result came.
         self.stood = None  # Where beside its box its name stood in the last picture: the presenter's note.
+
+    @property
+    def belief(self):
+        """In the name shown."""
+        return self.names.get(self.name, 0.0)
 
 
 @dataclass(frozen=True)
@@ -136,7 +145,6 @@ class Glide:
         for thing in self.things:
             thing.rect = [side + moved[index % 2] for index, side in enumerate(thing.rect)]
             thing.left = [part * settled for part in thing.left]
-            thing.belief *= faded
             thing.names = {name: belief * faded for name, belief in thing.names.items()}
         for box, thing in self.matched(boxes):
             if thing is None:
@@ -146,12 +154,13 @@ class Glide:
             self.believe(thing, box, taken_ns)
         self.things = [thing for thing in self.things if taken_ns - thing.seen_ns <= HOLD_NS]
         for thing in self.things:
-            if thing.belief < (SHOWN if thing.up_ns is None else GONE):
+            if thing.belief < GONE:
                 thing.up_ns = None
-            elif thing.up_ns is None:
-                thing.up_ns = taken_ns
         self.drawn = None  # A new result is always drawn: it renews how long the picture may stand.
-        return tuple(dict.fromkeys(box.label for box in self.standing(now_ns).boxes))
+        shown = self.standing(now_ns)
+        for thing in self.things:
+            thing.boxed = thing in shown.things
+        return tuple(dict.fromkeys(box.label for box in shown.boxes))
 
     def agree(self, boxes, shift):
         """Whether the boxes found lie on the things as well when all have moved by ``shift`` as when none has."""
@@ -165,7 +174,7 @@ class Glide:
         pairs = []
         for index, box in enumerate(boxes):
             for number, thing in enumerate(self.things):
-                same = box.label == thing.name or box.label in thing.names
+                same = box.label in thing.names
                 common, apart = overlap(thing.rect, box.box_xyxy), distance(thing.rect, box.box_xyxy)
                 if (same and (common > SAME_OVERLAP or apart < SAME_NEAR)) or common > OTHER_OVERLAP:
                     pairs.append((same, common - apart, -index, -number))
@@ -177,13 +186,17 @@ class Glide:
         return [(box, found.get(-index)) for index, box in enumerate(boxes)]
 
     def believe(self, thing, box, seen_ns):
-        """One more sighting of ``thing``, under the box's name."""
+        """One more sighting of ``thing``, under the box's name, which may be the one to show from now on."""
         nothing, one = self.threshold - DOUBT, min(self.threshold + SURE, 1.0)
         much = min(1.0, max(0.0, (box.confidence - nothing) / (one - nothing)))
-        thing.belief = min(MOST, thing.belief + much)
-        thing.names[box.label] = min(MOST, thing.names.get(box.label, 0.0) + much)
+        belief = thing.names[box.label] = min(MOST, thing.names.get(box.label, 0.0) + much)
         thing.seen_ns = seen_ns
-        if thing.names[box.label] >= RENAMED * thing.names.get(thing.name, 0.0):
+        if box.confidence < self.threshold:
+            return  # Such a sighting keeps a name up, but brings none up.
+        if thing.up_ns is None:
+            if belief >= SHOWN:
+                thing.name, thing.up_ns = box.label, seen_ns
+        elif belief >= AGAIN and belief >= CLEARLY * thing.belief:
             thing.name = box.label
 
     def correct(self, thing, found):
@@ -215,20 +228,22 @@ class Glide:
         return tuple(speed * on + left * still for speed, left in zip(self.speed, self.left))
 
     def standing(self, now_ns):
-        """Everything shown at ``now_ns``: whole boxes on the panel. What is up longest comes first, so a thing that is
-        shown keeps its place before any that comes later."""
+        """Everything shown at ``now_ns``: whole boxes on the panel, the one that is up longest first. Who has a box
+        keeps it before any other thing in which there is not ``CLEARLY`` more belief."""
         width, height, least = self.config.width_px, self.config.height_px, self.config.min_box_px
-        by, still, kept = self.carried(now_ns), self.unsettled(now_ns, SETTLES_ONE), []
-        for thing in sorted((thing for thing in self.things if thing.up_ns is not None), key=lambda thing: thing.up_ns):
+        by, still, kept = self.carried(now_ns), self.unsettled(now_ns, SETTLES_ONE), {}
+        up = sorted((thing for thing in self.things if thing.up_ns is not None), key=lambda thing: thing.up_ns)
+        for thing in sorted(up, key=lambda thing: -thing.belief * (CLEARLY if thing.boxed else 1.0)):
             x0, y0, x1, y1 = (side + by[index % 2] + thing.left[index] * still for index, side in enumerate(thing.rect))
             if (min(x1, width) - max(x0, 0) < min(least, x1 - x0) or
                     min(y1, height) - max(y0, 0) < min(least, y1 - y0)):
                 continue  # Next to nothing of it is left on the panel.
             (x0, x1), (y0, y1) = whole(x0, x1, width), whole(y0, y1, height)
-            if len(kept) < self.config.max_boxes and all(overlap((x0, y0, x1, y1), other) <= TWINS for _thing, other in kept):
-                kept.append((thing, (x0, y0, x1, y1)))
-        return Shown(tuple(PanelBox(thing.name, thing.belief / MOST, rect) for thing, rect in kept),
-                     tuple(thing for thing, _rect in kept), min((thing.seen_ns for thing, _rect in kept), default=now_ns))
+            if len(kept) < self.config.max_boxes and all(overlap((x0, y0, x1, y1), other) <= TWINS for other in kept.values()):
+                kept[thing] = x0, y0, x1, y1
+        up = tuple(thing for thing in up if thing in kept)
+        return Shown(tuple(PanelBox(thing.name, thing.belief / MOST, kept[thing]) for thing in up), up,
+                     min((thing.seen_ns for thing in up), default=now_ns))
 
     def picture(self, now_ns):
         """What to draw at ``now_ns``, or None when it is what was last drawn as far as can be seen."""

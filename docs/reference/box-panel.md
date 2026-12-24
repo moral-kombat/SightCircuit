@@ -298,9 +298,9 @@ each result once, as every other step does).
 
 | Rule | How |
 | --- | --- |
-| A box comes up once the detector has been sure enough of the thing, and never for one look alone | every sighting adds belief, from nothing at 0.2 under the threshold to one, the most it can, at 0.2 over it (or at a score of 1). Belief fades to a third in a quarter of a second, between two results for an eighth of a second at most, and a thing is up from 1.4. So at threshold 0.5 and 8 results a second or fewer, a thing found with 0.65 or more each time is up at its second look, one with 0.6 at the third, with 0.55 at the fifth; one that is never found above the threshold itself, and a name found once and not again, are never shown |
-| It stays through three missed results | what is up stays while at least 0.3 of belief is left: through three results that miss it at 8 a second, two at 5; and it is gone at the first result whose picture was taken more than half a second after the last one its thing was seen in. For this the detector's boxes are looked at from 0.2 under the threshold (not under 0.05, unless the threshold is): weak ones keep a box up and bring none up |
-| One thing, one box, one name | a box found where a thing is, is that thing, whatever its name in that result; the name changes when another has 2.5 times its belief. Of two that cover nearly the same (70 %) the one that is up already stays, and so it does when there are more things than the five that are drawn |
+| A box comes up once the detector has been sure enough of its thing's name, and never for one look alone | every sighting adds belief in the name it gives, from nothing at 0.2 under the threshold to one, the most it can, at 0.2 over it (or at a score of 1). Belief fades to a third in a quarter of a second, between two results for an eighth of a second at most. A thing comes up when a sighting at the threshold or above brings one name of its to 1.4. So at threshold 0.5 and 8 results a second or fewer, a thing found with 0.65 or more each time is up at its second look, one with 0.6 at the third, with 0.55 at the fifth, and one with 0.52 or less not at all; nor is a name that is found once and not again, wherever it is found |
+| It stays through three missed results | what is up stays while at least 0.3 of belief in its name is left: through three results that miss it at 8 a second, two at 5; and it is gone at the first result whose picture was taken more than half a second after the last one its thing was seen in. For this the detector's boxes are looked at from 0.2 under the threshold (not under 0.05, unless the threshold is): weak ones keep a box up and bring none up |
+| One thing, one box, one name | a box found where a thing is, is that thing, whatever its name in that result; the name changes when another was found twice within about half a second (1.2 of belief) and has 2.5 times the belief of the one shown. Of two things that cover nearly the same (70 %), and of more than the five that are drawn, those that have a box keep it, unless there is 2.5 times as much belief in another |
 | Small corrections are taken a little at a time | a side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) is moved by three tenths of it; one four and a half times as far off, or more, by 85 % |
 | Everything goes with the picture | how far the camera's picture moved since the result before (`PictureShift`: phase correlation of two grey copies of 128 × 128 pixels) says how far the head turned. Every box is moved by it, those the detector missed too, and goes on at half its speed until 0.22 s after the picture was taken, unless it moved slower than 25 pixels a second. A movement of 10 pixels or more does not count when the boxes found contradict it. With a quarter turn in the alignment the movement is not read |
 | Nothing jumps | what a result changes is what a box is still short of: that falls to a third in 30 ms for what the whole picture did and in 80 ms for what one box did |
@@ -326,20 +326,24 @@ gliding with the new pace's (102 ms):
 
 | | Session 2's way | Gliding |
 | --- | --- | --- |
-| The photographs: wrong names up, seconds; how often they came | 54.1; 156 | 25.5; 26 |
+| The photographs: wrong names up, seconds; how often they came | 54.1; 156 | 28.4; 23 |
 | the same at threshold 0.6 | 41.6; 123 | not measured |
 | the right names up, seconds | 401.8 | 400.8 |
-| The room: how often a name came up, run by run | 100, 98, 48, 71 | 16, 17, 7, 10 |
-| how much of the time a thing in view had its box, run by run | 44, 44, 60, 62 % | 59, 59, 65, 82 % |
+| The room: how often a name came up, run by run | 100, 98, 48, 71 | 16, 17, 7, 11 |
+| how much of the time a thing in view had its box, run by run | 44, 44, 60, 62 % | 58, 58, 65, 80 % |
 | how often a second a box moved by more than two pixels within a sixtieth of a second: the run with the head at rest; the other three | 5.0; 4.2 to 6.0 | 0.5; 1.8 to 3.8 |
-| how far a box is from its thing in a head turn (the middle value), pixels | 46 to 55 | 48 to 52 |
+| how far a box is from its thing in a head turn (the middle value), pixels | 46 to 55 | 47 to 52 |
 
-Two things this does not solve. A name the detector gives a thing in every
+Three things this does not solve. A name the detector gives a thing in every
 picture stays, right or wrong: in the photographs a giraffe, which it has no name
 for, was a "bird" for 59 seconds either way, and the first row leaves that one
-out. And a box is drawn where its thing was
+out; and on photographs of rooms wrong names came a quarter as often but were up
+for as long as before ([a better recognizer](detection.md#recognizers-compared-in-rooms-cloud-2026-12-24)
+is for those). A box is drawn where its thing was
 when the camera looked, which in a head turn is behind by what the head did in the
-meantime. Cloud numbers; how it looks in the headset is unseen.
+meantime. And a small thing that by itself moves about three quarters of its own
+width or more from one result to the next is not known for the same thing, and has
+no box while it does. Cloud numbers; how it looks in the headset is unseen.
 
 ## `camera_boxes`
 

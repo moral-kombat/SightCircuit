@@ -131,6 +131,22 @@ class OverlayCleanupTests(unittest.TestCase):
         self.assertIs(report["cleanup_confirmed"], verdict)
         check.assert_called_once_with(report)
 
+    def test_a_bridge_that_closed_while_it_started_is_given_the_moment_it_takes_to_leave(self):
+        # As on a signal before it was ready: its closing report, the end of its output, and then the process's own end.
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "fixture"
+            closed = {"event": "closed", "exit_code": 0, "cleanup_ok": True, "runtime_initialized": False}
+            binary.write_text(f"#!{sys.executable}\nimport os, time\nprint({json.dumps(closed)!r}, flush=True)\n"
+                              "os.close(1)\ntime.sleep(0.5)\nos._exit(0)\n")
+            binary.chmod(0o700)
+            client = OverlayClient(binary, validation_only=True)
+            with self.assertRaisesRegex(RuntimeError, "did not initialize"):
+                client.start()
+            report = client.close()
+        self.assertEqual((report["worker_exit_code"], report["forced_termination"], report["escalated"], report["error"]),
+                         (0, False, False, None))
+        self.assertIs(report["cleanup_confirmed"], True)
+
     def test_sigterm_escalation_is_forced_even_if_helper_reports_success(self):
         client = self.client("time.sleep(60)")
         report = client.close()

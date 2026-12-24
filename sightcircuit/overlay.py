@@ -627,7 +627,9 @@ class OverlayClient:
             return False
 
     def _end_process(self, cooperative):
-        if cooperative and self._wait_cooperative():
+        # A bridge that has written its closing report is leaving by itself, also one that never got ready (a signal while
+        # it started): its output ends a moment before the process does.
+        if (cooperative or self.final_report) and self._wait_cooperative():
             return
         if self.process.poll() is not None:
             return

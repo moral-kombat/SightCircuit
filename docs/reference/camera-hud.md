@@ -296,8 +296,8 @@ from 61 to 1 ms and the time from frame to box from 125 to 65 ms (p50, 8 a
 second); on the Frame it is not measured yet. This holds for every step. With
 gliding boxes the 65 ms are to the result's own picture, in which a box that was
 up already still stands where it was: it glides to its new place in the next
-fifth of a second; and a thing that was not up yet has its box with the
-second result that finds it, an eighth of a second later.
+fifth of a second; and a thing that was not up yet has its box, when it is
+recognized well, with the second result that finds it, an eighth of a second later.
 
 `run(stop=None)` must be called on the main thread, because the source's
 supervision primitive takes the process's signals. It calls

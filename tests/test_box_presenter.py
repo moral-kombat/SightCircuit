@@ -68,6 +68,8 @@ class PresenterTests(unittest.TestCase):
         self.until(lambda: self.sent() and self.sent()[-1][1], "the first picture")
         time.sleep(0.4)
         self.assertEqual({(token, first) for token, first, _shown, _image in self.sent()}, {("still", True)})
+        moments, picture = [], presenter.glide.picture
+        presenter.glide.picture = lambda now_ns: moments.append(now_ns) or picture(now_ns)
         told = time.monotonic_ns()
         self.see(presenter, "moved", moved(CUP, 40))
         self.until(lambda: self.done[-1][2] == "moved", "the picture of the move")
@@ -78,8 +80,9 @@ class PresenterTests(unittest.TestCase):
         self.assertGreaterEqual(len(pictures), 4)  # A result, and what lies between it and where it glides to,
         self.assertEqual((lefts, len(set(lefts))), (sorted(lefts), len(lefts)))  # each a step further,
         self.assertGreater(lefts[-1] - CUP[0], 25)
-        # never more often than allowed (its result's own first picture may follow another's at once),
-        self.assertTrue(all(b[0] - a[0] > 15_000_000 for a, b in zip(pictures[1:], pictures[2:])))
+        # never of moments nearer to each other than allowed (when each is sent is also the machine's doing),
+        self.assertGreaterEqual(len(moments), len(pictures))
+        self.assertTrue(all(b - a >= 20_000_000 for a, b in zip(moments, moments[1:])), moments)
         self.assertLess(pictures[-1][0] - told, 500_000_000)  # and nothing once it has come to rest.
         self.assertEqual((len(self.milliseconds), self.failures), (len(self.sent()), []))
         self.assertTrue(presenter.stop() and presenter.stop())

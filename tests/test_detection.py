@@ -231,6 +231,13 @@ class YoloxDecodeTests(unittest.TestCase):
             for a, b in zip(first, second):
                 self.assertLessEqual(max(abs(x - y) for x, y in zip(a.box_xyxy, b.box_xyxy)), 2)
 
+    @unittest.skipUnless(importlib.util.find_spec("onnxruntime"), "Run scripts/setup_window.sh for ONNX Runtime")
+    @requires_assets("yolox_nano.onnx")
+    def test_its_threads_sleep_between_two_pictures(self):  # Not a busy wait, which is the runtime's own default.
+        options = detection.create_detector("yolox-nano", runtime="onnxruntime").session.get_session_options()
+        self.assertEqual((options.get_session_config_entry("session.intra_op.allow_spinning"),
+                          options.intra_op_num_threads, options.inter_op_num_threads), ("0", 2, 1))
+
 
 @unittest.skipUnless(AVAILABLE, "Run scripts/setup_window.sh for OpenCV checks")
 class PreprocessingDescriptionTests(unittest.TestCase):
