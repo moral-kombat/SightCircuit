@@ -1676,15 +1676,15 @@ at the revision merged with #204 and used in six runs, the longest 4 min 53 s
 ended a run, Start again worked, and its readings of the charger and the heat
 were found on that SteamOS (0.5.12). Later that day the version merged with
 #209, its boxes gliding, ran there for 100 seconds
-([E120](../evidence/e120.md)). In the cloud: the record's bounds, the
-window's flow with a scripted worker, the step on
-the camera stand-in and the fake OpenVR runtime, 30 minutes of simulated
-frames through the stage's bookkeeping (each result drawn once, not with
-gliding boxes), and the app's pages drawn offscreen
-at 640 by 480 to 1920 by 1080. Not shown: how the headset, the helper or
-SteamVR behave over 30 minutes, how the window and the names read through the
-headset's lenses (the wearer was not asked about the one and did not answer
-on the other), and anything of the gliding boxes (item L36) on a headset.
+([E120](../evidence/e120.md)). In the cloud: the record's bounds, the window's
+flow with a scripted worker, the step on the camera stand-in and the fake
+OpenVR runtime, 30 minutes of simulated frames through the stage's bookkeeping
+(each result drawn once, not with gliding boxes), and the app's pages drawn
+offscreen at 640 by 480 to 1920 by 1080. Not shown: how the headset, the
+helper or SteamVR behave over 30 minutes, how the window and the names read
+through the headset's lenses (the wearer was not asked about the one and did
+not answer on the other), the gliding boxes there for longer than those 100
+seconds, and anything of item L40's colours and gentler glide there.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
