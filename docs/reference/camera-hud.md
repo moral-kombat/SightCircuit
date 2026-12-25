@@ -299,7 +299,7 @@ second). This holds for every step. On the Frame, in session 3, the wait went
 from 107 to 59 ms and the time from frame to box from 193 to 179 (p50,
 [E120](../evidence/e120.md)), with another recognizer, whose looking and
 finding took 104 ms instead of 78. With
-gliding boxes the 65 ms are to the result's own picture, in which a box that was
+gliding boxes the cloud's 65 ms are to the result's own picture, in which a box that was
 up already still stands where it was: it glides to its new place, most of the way
 in the next fifth of a second where something has clearly moved
 ([how the boxes move](box-panel.md#how-the-apps-boxes-move)); and a thing that was not up yet has its box, when it is

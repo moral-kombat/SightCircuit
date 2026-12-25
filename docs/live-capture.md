@@ -252,10 +252,12 @@ owner's decisions.
    run starts and the headset rests, off the head, until a reading is clear;
    if it is still not clear after ten minutes the owner is asked by dialog
    whether to go on: a pause, not a stop. In a session a sampler may also read
-   every 10 seconds during the long runs, and a second small reader for a
-   minute of a run on which processor cores the app works, if that session's
-   click names it
-   (session 2's did, [E119](evidence/e119.md)). Between two runs started
+   every 10 seconds during the long runs (session 2's click named it,
+   [E119](evidence/e119.md)), and a second small reader, a script that the
+   session's page gives in full, may note for one minute of a run which
+   processor cores the app's threads work on and how fast those cores run,
+   reading `/proc` and `/sys` only and keeping numbers only; each only if that
+   session's click names it. Between two runs started
    from one app window (item L33) the app takes these readings itself: it
    offers and starts no further run once the compositor or the server is not
    the process it was when the app opened, nor while it reads that the

@@ -1551,7 +1551,7 @@ have been on, in a ring that closes towards the run's limit, with a mark for
 every minute of a ten-minute run. Nothing moves but the clock and its ring,
 once a second. What the wearer sees:
 
-1. **Home.** The app's name and one question, "Does the room look normal: in
+1. **Home.** The app's name, a line on what the boxes' colours mean, and one question, "Does the room look normal: in
    colour and steady?": "Yes, it looks normal", or "No", which ends there
    with nothing launched. The charger and the heat are read again every five
    seconds; a charger that is not connected or a headset that has slowed

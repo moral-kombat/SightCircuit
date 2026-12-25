@@ -108,7 +108,8 @@ class PresenterTests(unittest.TestCase):
             time.sleep(0.6)
         _token, _first, shown, _image = self.sent()[-1]
         rest = presenter.glide.standing(time.monotonic_ns() + 10**10)
-        # Up to 4 pixels by when the last picture happens to be drawn; 9 and more if the pictures stopped too soon.
+        # Up to 4 pixels by when the last picture happens to be drawn; 9 and more if the pictures stopped as they
+        # did before, after 0.3 s (one that stopped after 0.4 s would leave 5 to 6 and is not noticed here).
         self.assertLessEqual(max(abs(a - b) for a, b in zip(shown.boxes[0].box_xyxy, rest.boxes[0].box_xyxy)), 6)
 
     def test_the_picture_is_the_apps_look_of_the_boxes_that_are_said_to_be_in_it(self):

@@ -989,16 +989,18 @@ class PageTests(Pages):
         for family in (None, *(name for name in ("Inter", "DejaVu Sans", "Liberation Sans", "Noto Sans") if name in installed)):
             self.app.setFont(usual if family is None else QtGui.QFont(family))
             for size in (*window_tests.SIZES, (640, 480)):
-                for grow in (1.0, 1.5):
-                    window = self.app_window(size=size, read_headset=lambda: reading(charger_online=False, throttled=True))
+                # The first page once more with its other line, of a run whose boxes are all cyan.
+                for grow, one_colour in ((1.0, False), (1.5, False), (1.0, True), (1.5, True)):
+                    window = self.app_window(size=size, one_colour=one_colour,
+                                             read_headset=lambda: reading(charger_online=False, throttled=True))
                     window.setStyleSheet(re.sub(r"font-size: (\d+)px",
                                                 lambda m: f"font-size: {round(int(m.group(1)) * grow)}px", window.styleSheet()))
                     window.final = final
-                    for page, prepare in pages:
+                    for page, prepare in pages[:1] if one_colour else pages:
                         prepare(window)
                         window.fit_texts()
                         self.app.processEvents()
-                        with self.subTest(font=family, size=size, grow=grow, page=page):
+                        with self.subTest(font=family, size=size, grow=grow, page=page, one_colour=one_colour):
                             for widget in window.findChildren(label):
                                 if widget.isVisible() and not window.notice_area.isAncestorOf(widget):
                                     self.assertGreaterEqual(widget.height() + 1, widget.heightForWidth(widget.width()),

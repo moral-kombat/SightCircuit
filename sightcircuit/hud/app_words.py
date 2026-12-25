@@ -28,7 +28,7 @@ from . import display_guide as flows
 
 APP_NAME = "SIGHTCIRCUIT"
 TAGLINE = "Neon boxes name what you see: cyan is sure, white is not"  # Their colours: ``box_neon``.
-TAGLINE_ONE_COLOUR = "Neon boxes name what you see: all in cyan, sure or not"  # ``--one-colour``.
+TAGLINE_ONE_COLOUR = "Neon boxes name what you see: all in cyan, sure or not"  # ``--one-colour``, or no pictures between.
 HOME_QUESTION = "Does the room look normal: in colour and steady?"
 # The wearer's two stops, said where there is time to read them. SteamVR says that the headset is off 5 to 8 s after it
 # comes off (``display_guide.REMOVAL_SIGNAL_MS``): a short lift is no stop.
