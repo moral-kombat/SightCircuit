@@ -920,7 +920,9 @@ on a stand-in (`sightcircuit/camera/presence_standin.py`): the watcher's
 protocol spoken by a process that asks nothing of anyone, with one scripted
 standby signal for the pass the watch ends. That signal is asked for by the run
 itself, when the detector is given the frame after the first it answered,
-so the part does not depend on how fast the host starts the helper. The strip's and the
+so the part does not depend on how fast the host starts the helper. The watch's own SIGTERM, at a run's end,
+the stand-in takes from the stop relay as a worker does
+([why](development-checks.md#the-validation-stand-ins-stop-handler-2026-12-25)). The strip's and the
 panel's passes end on their own progress too: each ends once the stage has processed six of the stand-in's
 frames (`completed`, `max_frames`) and the helper is asked to stop, the helper's own bound (100 frames, 20 s)
 being only the backstop. Until 2026-12-03 the helper's six frames in 3 s were the end, and a first frame of about
