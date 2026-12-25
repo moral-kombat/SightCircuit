@@ -1317,6 +1317,13 @@ reports. A tracking service that is not
 the same process after a run is named in the last page's small print
 (`tracking_restarted`); whether the view is normal is the wearer's to say.
 
+**A desktop that goes away** (work-order item L42) counts as SIGHUP: when Qt
+says that the connection to the display server its window is on has broken, the
+window notes that signal itself, once. A run still going is stopped, nothing
+is asked, and the report is written, with exit 129. Before, such a window could
+be neither seen nor closed and kept its report until a signal came
+([E121](../evidence/e121.md)).
+
 After a presence end the result page says "The run ended: the camera stopped
 or the headset came off." (it said "when the headset came off, as planned"
 until item L32, which was wrong for a run the helper ended because camera

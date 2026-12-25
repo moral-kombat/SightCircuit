@@ -1,9 +1,10 @@
 // Overlay bridge, rendering unit: settings decoding and bounds, the
-// calibration marker, the SetOverlayRaw upload, show and hide,
+// calibration marker, the upload, show and hide,
 // and the validation-only --render-calibration-marker mode. Every size,
 // position, gray level, corner id, limit and default comes from the generated
 // contract header; this unit keeps no copy of those values.
 #include "overlay_bridge.hpp"
+#include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
@@ -62,7 +63,7 @@ Settings hud_settings() {
 }
 Settings layout_settings(const sightcircuit_overlay::FixedLayout& layout) {
     // A named layout's placement (item B3): the contract's values, visible, and its own opacity. The pixels of a
-    // frame are handed to SetOverlayRaw as they arrive, four bytes each, so their alpha is the sender's.
+    // frame are handed to the overlay as they arrive, four bytes each, so their alpha is the sender's.
     return Settings{layout.panel_width_m, layout.distance_m, layout.x_m, layout.y_m, layout.opacity, true};
 }
 Settings marker_settings() {
@@ -83,7 +84,7 @@ void Overlay::configure(const Settings& s) {
 void Overlay::visibility() {
     if (retirement_attempted) throw std::runtime_error("show_or_hide_after_retirement");  // Nothing after it began.
     if (config.visible && has_image) {
-        // A late SetOverlayRaw return must not initiate a new ShowOverlay.
+        // A late upload's return must not initiate a new ShowOverlay.
         // A call that never returns still requires external containment.
         if (calibration_show_deadline_ns && monotonic_ns()>=calibration_show_deadline_ns)
             throw std::runtime_error("calibration_deadline_before_show");
@@ -94,10 +95,44 @@ void Overlay::visibility() {
 }
 void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
     if (retirement_attempted) throw std::runtime_error("upload_after_retirement");  // Nothing after it began.
-    check(api->SetOverlayRaw(handle,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
+    const auto* bytes = static_cast<const std::uint8_t*>(rgba);
+    const std::size_t size = std::size_t(w)*h*contract::kRgbaBytes;
+    // A shared picture that is up already (has_image: not withdrawn since) is not given again; its deadline is the
+    // stream's. Copies go as they always have.
+    if (pictures.ready() && has_image && last_picture.size()==size && !std::memcmp(last_picture.data(),bytes,size)) {
+        ++picture_counts.unchanged;
+        return;
+    }
+    const auto began = monotonic_ns();
+    if (pictures.ready()) {
+        const auto texture = pictures.write(rgba);
+        const auto error = api->SetOverlayTexture(handle,&texture);
+        if (error != vr::VROverlayError_None && !picture_counts.shared) {
+            // The runtime takes no picture this way: the run goes on with copies, and the report says why. Once one
+            // was taken, a refusal ends the run like any other call's.
+            const std::string why = std::string("SetOverlayTexture:")+api->GetOverlayErrorNameFromEnum(error);
+            pictures.close();
+            pictures.reason = why;
+        } else {
+            check(error, "SetOverlayTexture");
+            ++picture_counts.shared;
+            last_picture.assign(bytes,bytes+size);
+        }
+    }
+    if (!pictures.ready()) {
+        check(api->SetOverlayRaw(handle,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
+        ++picture_counts.copied;
+    }
+    const auto took = monotonic_ns()-began;
+    picture_counts.call_ns += took;
+    picture_counts.call_max_ns = std::max(picture_counts.call_max_ns,took);
 }
 void Overlay::present() {
     has_image = true;
+    // Over a picture that is up, answered and read to be up just now, a shared picture needs no show: naming the texture
+    // was all. (A show for each would be a call and an event for each, up to thirty times a second.)
+    if (pictures.ready() && config.visible && outstanding.empty() && known_visible && read_visible() && outstanding.empty())
+        return;
     visibility();
 }
 void Overlay::frame(std::uint32_t w, std::uint32_t h, const void* rgba) {

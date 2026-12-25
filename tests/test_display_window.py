@@ -7,6 +7,7 @@ Cloud checks only: offscreen windows, the validation bridge, the fake helper,
 a fixture checkout whose launches are stopped. Nothing here reaches a device.
 """
 import ast
+import contextlib
 import io
 import json
 import os
@@ -519,6 +520,23 @@ class WindowTests(unittest.TestCase):
                                   final["window"]["ended_by"], final["window"]["started_ns"], FakeWorker.made),
                                  ("cancelled", "signal", 128 + number, "signal", None, []))
                 self.assertTrue(window.leave)
+
+    def test_a_desktop_that_goes_away_ends_the_window_with_a_report_like_a_closed_terminal(self):
+        # Session 4, 2026-12-25: SteamVR's compositor crashed and took the desktop with it. The run ended, and the window,
+        # which nobody could see or press any more, waited for its Close until Ctrl-C four minutes later: no report till then.
+        from PySide6 import QtCore
+        for name in ("X11", "Wayland"):
+            with self.subTest(name=name), contextlib.redirect_stderr(io.StringIO()) as said:
+                window = self.window()
+                with display_window.signals_noted(lambda window=window: window):
+                    QtCore.qWarning("Something else that Qt says")
+                    self.assertIsNone(window.signal_number)
+                    for _ in range(2):  # Qt can say it more than once: one end, not a second signal.
+                        QtCore.qWarning(f"The {name} connection broke (error 1). Did the {name} server die?")
+                self.assertEqual((window.signal_number, window.signal_count), (1, 1))
+                self.advance(50)
+                self.assertEqual((window.final["reason"], window.final["command"]["exit_code"], window.leave), ("signal", 129, True))
+                self.assertIn("Something else that Qt says\nThe ", said.getvalue())
 
     def test_the_boxes_questions_wait_for_the_display_and_are_all_asked_after_the_run(self):
         window, worker = self.started()

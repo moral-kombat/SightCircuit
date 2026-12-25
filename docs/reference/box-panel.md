@@ -591,7 +591,7 @@ With the panel named, the bridge:
 | --- | --- |
 | Places the overlay | once, at connect, from the contract: 0.9 m wide, 0.75 m ahead, centred on the head (`x`, `y` zero), overlay opacity 1.0. No packet can move it; a settings packet ends the run |
 | Takes frames | observed frames (opcode 6) of exactly 512 × 512. Any other size ends the run with `fixed_hud_frame_size`, and the strip's own 320 × 128 with `frame_for_other_layout`, before anything is uploaded |
-| Presents pixels | the frame's bytes go to `SetOverlayRaw` unchanged, four bytes a pixel, in the order `draw_boxes(...).tobytes()` wrote them: row 0 first, each pixel R, G, B, A. The bridge does not convert, premultiply, flip or copy them, and the overlay's own opacity is 1.0, so transparency is the image's alpha alone |
+| Presents pixels | the frame's bytes go to the overlay unchanged ([shared, or as a copy](overlay.md#shared-pictures-work-order-item-l42-2026-12-25)), four bytes a pixel, in the order `draw_boxes(...).tobytes()` wrote them: row 0 first, each pixel R, G, B, A. The bridge does not convert, premultiply or flip them, and the overlay's own opacity is 1.0, so transparency is the image's alpha alone |
 | Expires, acknowledges, hides | by the strip's code: the deadline rule, the hide at the deadline, `frame_presented` and `frame_refused`, the visibility requests, the final hide and the watchdogs do not read the layout. The stream loop and the lifecycle unit do not contain the word (a test pins it) |
 | Reports | the `fixed_hud` block with the strip's fourteen keys and the panel's values: `config_id`, `config_digest`, `width`, `height`, the placement as applied (`panel_width_m`, `distance_m`, `x_m`, `y_m`, `opacity`) and the three refusals. Numbers, booleans and two closed names. The `ready` line carries `layout_id` |
 
@@ -749,9 +749,10 @@ What follows from them:
   cost of those polls on the Frame's runtime is not known.
 - **Copies of the megabyte per update.** In Python three: `tobytes()`, then
   the prefix and the header each joined in front (`observed_frame_packet`).
-  Into the kernel's pipe and out again: two. In the bridge none of its own:
-  the payload is read into one buffer (allocated and zeroed per packet) and
-  `SetOverlayRaw` is handed a pointer into it. What the runtime's client
+  Into the kernel's pipe and out again: two. In the bridge two since item
+  L42: the payload is read into one buffer (allocated and zeroed per packet),
+  written from there into a shared buffer, and kept to compare the next with;
+  where pictures go as copies `SetOverlayRaw` is handed a pointer into the first. What the runtime's client
   library and the compositor copy is theirs and unmeasured.
 - **At 5 updates a second** every frame was presented and no update hid the
   tile (`test_five_updates_a_second_are_each_presented_and_the_tile_stays_up`).

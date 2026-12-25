@@ -9,9 +9,11 @@ owns remaining device work.
 
 The native runtime owner uses `IVROverlay_028`. Python sends tightly packed
 RGBA images resized to at most 512 × 512 over a bounded pipe; replay defaults
-to a cap of 10 processed fps. This CPU-copy prototype is not a measured
-low-latency graphics path. A named `SetOverlayRaw` error is runtime evidence,
-not proof of general Frame compatibility.
+to a cap of 10 processed fps. In real output the bridge writes them into
+buffers it shares with the runtime ([below](#shared-pictures-work-order-item-l42-2026-12-25)),
+or hands over a copy of each where that cannot be done. A named
+`SetOverlayTexture` or `SetOverlayRaw` error is runtime evidence, not proof of
+general Frame compatibility.
 
 ## Connect order, output and watchdog (package K, 2026-11-04)
 
@@ -169,7 +171,7 @@ attended sessions since 2026-11-28 ([E108](../evidence/e108.md) to
 | Frame without a deadline (opcode `1`), expiring frame of the validation layout (opcode `4`) | refused: `fixed_hud_requires_observed_frame` |
 | Observed frame (opcode `6`) | accepted at exactly the layout's size, 320 × 128 without `--layout` (`fixed_hud_frame_size` otherwise) |
 | Visibility request (opcode `5`) and stop (opcode `3`) | as in the stream modes; a show request cannot bring back an expired tile, because a show with no image presented is a `HideOverlay` call (`no_image`) |
-| `ready` line | `frame_expiry_supported: true`, `observed_frames_supported: true` and `fixed_hud: true`; `layout_id` only when `--layout` was given |
+| `ready` line | `frame_expiry_supported: true`, `observed_frames_supported: true` and `fixed_hud: true`; `layout_id` only when `--layout` was given; `pictures`, `shared` or `copied` ([shared pictures](#shared-pictures-work-order-item-l42-2026-12-25)) |
 
 `frame_expiry_supported` and `observed_frames_supported` are true in
 `--validate-stdin` and `--fixed-hud`, the two stream modes left, and the validation marker still takes the
@@ -226,9 +228,9 @@ requests, cleanup and the watchdogs. The layout is one process-wide value
 read and consulted by `check_frame_size`, the entry point and the report;
 the sensing and lifecycle units do not mention it, which a test pins.
 
-**Pixels and alpha.** A frame's bytes go to `SetOverlayRaw` as they arrived,
+**Pixels and alpha.** A frame's bytes go to the overlay as they arrived,
 four bytes a pixel, row 0 first, R, G, B, A. The bridge neither converts nor
-flips them and makes no new OpenVR call for the panel; with the overlay's
+flips them and makes no OpenVR call for the panel alone; with the overlay's
 opacity at 1.0 the image's own alpha is the only transparency. What the
 Frame's compositor does with that alpha, and which way up it shows row 0, is
 [unproven](box-panel.md#row-direction-and-alpha).
@@ -263,8 +265,8 @@ The bridge answers every observed frame with one line (work-order item L8):
 
 - `frame_presented` once its pixels are presented: `frame_id`,
   `frame_observed_ns`, `deadline_ns`, `presented_ns` and `visible`. In real
-  output `presented_ns` is read after `SetOverlayRaw` and the show-or-hide
-  call have returned; it is the return of the runtime's calls, never a
+  output `presented_ns` is read after the picture's call (`SetOverlayTexture`
+  or `SetOverlayRaw`) and the show-or-hide call, if one was needed, have returned; it is the return of the runtime's calls, never a
   display time. `visible` is false when the tile was taken down by a hide
   request and waits for a show.
 - `frame_refused` otherwise: `frame_id`, `frame_observed_ns`, `refused_ns`
@@ -756,10 +758,59 @@ marker binary run by hand from a terminal now ends `invalid_packet_magic`
 after twelve bytes of keyboard input, which no documented procedure does. No `overlay_hidden` or `overlay_shown` line has been produced by
 any runtime; in the cloud every request ends missing.
 
+## Shared pictures (work-order item L42, 2026-12-25)
+
+`SetOverlayRaw` gives the runtime a copy of every picture. Public reports of
+other programs describe overlays updated so as flickering
+([openvr #772](https://github.com/ValveSoftware/openvr/issues/772)), one of
+them with both ways side by side in one headset: through `SetOverlayRaw` a
+small panel flickered at 10 updates a second, through `SetOverlayTexture` it
+did not ([d47 #1132](https://github.com/dseelinger/d47/issues/1132); another
+headset, Windows). In session 4 the wearer saw the app's boxes flicker, and
+the memory free on the headset fell through a long run
+([E121](../evidence/e121.md)).
+
+So in real output the bridge makes three buffers of the panel's size once,
+before anything is shown, and hands them to the runtime once:
+
+1. `libgbm.so.1`, a part of the system's graphics driver, is loaded, not
+   linked, and makes three linear buffers (`AB24`: R, G, B, A in memory) on the
+   first render node in `/dev/dri` that opens.
+2. Each is mapped, and given to the runtime as a dma-buf
+   (`IVRIPCResourceManagerClient::ImportDmabuf`), with the layout "linear" if
+   `GetDmabufModifiers` names it, and with none if the runtime names none.
+3. A picture is written into the buffer written longest ago, between the
+   buffer's own begin and end calls (`DMA_BUF_IOCTL_SYNC`), and
+   `SetOverlayTexture` names that buffer (`TextureType_SharedTextureHandle`).
+4. At the end the runtime's handles and the buffers are let go after the
+   overlay is destroyed and that has settled, before the disconnect.
+
+With shared buffers a picture equal to the one that is up is not handed over
+again; its frame is presented all the same, with its own deadline. And a
+picture over one that is up, by the runtime's own answer just then, is not
+followed by a `ShowOverlay`. Copies go exactly as they did before. The deadlines, the hide, the
+acknowledgements and the retirement are the same for both ways.
+
+If any step fails, everything made is let go and the run goes on with copies.
+So it does when the runtime refuses the very first shared picture; a later
+refusal ends the run by name, like any other call's. The `ready` line says
+`pictures`, `shared` or `copied`, as it stood then. The final report's `pictures` block says which way
+was in use at the end (`way`), why not the shared one (`not_shared_reason`), how many went
+each way (`shared`, `copied`), how many needed no handing over
+(`unchanged_not_sent`), how many writes the begin or end call did not take
+(`sync_failures`) and what handing one over took (`call_mean_ms`,
+`call_max_ms`). **With copies the Python client ends real output after 100
+seconds at the latest** (`COPIED_PICTURES_SECONDS`), as at the run's own bound.
+
+Nothing of this has run on a Frame: whether its driver and its runtime take
+such buffers, which way up they show them, and whether the flicker and the
+loss of memory end with them are open. The tests drive the real binary against
+a pretend driver and a pretend runtime (`tests/test_shared_pictures.py`).
+
 ## Source layout
 
-The bridge is one binary built from five translation units in `tools/`
-(work-order item E1, 2026-11-08). The split moved code only: the modes, their
+The bridge is one binary built from six translation units in `tools/`
+(work-order item E1, 2026-11-08; the pictures unit since item L42). The split moved code only: the modes, their
 protocol lines, report fields, exit codes and error names are those of the
 single-file bridge that the accepted device runs used ([E89](../evidence/e089.md),
 [E90](../evidence/e090.md)), and the offline tests of every validation-only
@@ -767,10 +818,11 @@ mode and no-server refusal pass against the rebuilt binary unchanged.
 
 | File | Unit | Holds |
 | --- | --- | --- |
-| `overlay_bridge.hpp` | shared header | the `Overlay` state (connection, handle, retirement, event flags, settings), the stop flag, the watchdog budgets, `Settings`, and the declarations of the four units |
+| `overlay_bridge.hpp` | shared header | the `Overlay` state (connection, handle, retirement, event flags, settings), the stop flag, the watchdog budgets, `Settings`, and the declarations of the other units |
 | `overlay_bridge.cpp` | entry point | `main`: argument parsing (`--fixed-hud`, the validation modes, the marker renderer and the view record; every other mode is unknown, exit 64), and the connect, run, cleanup, report sequence |
 | `overlay_bridge_lifecycle.cpp` | lifecycle | the stop signal, arming a watchdog phase, the Background-then-Overlay connect of `--fixed-hud` (`Overlay::init`), error names, and `Overlay::close` |
-| `overlay_bridge_rendering.cpp` | rendering | settings decoding and bounds, `hud_settings`, `layout_settings` and `marker_settings`, the calibration marker, `SetOverlayRaw`, show and hide, and `--render-calibration-marker` |
+| `overlay_bridge_pictures.cpp` | pictures | the buffers shared with the runtime (`SharedPictures`): libgbm, the import, the writing and the letting go |
+| `overlay_bridge_rendering.cpp` | rendering | settings decoding and bounds, `hud_settings`, `layout_settings` and `marker_settings`, the calibration marker, the upload (`SetOverlayTexture` or `SetOverlayRaw`), show and hide, and `--render-calibration-marker` |
 | `overlay_bridge_reporting.cpp` | reporting | `emit` (the only JSON writer), the watchdog line, the usage text, the initial, marker, connect and final report fields, and the `ready`, `frame_*` and visibility lines |
 | `overlay_bridge_sensing.cpp` | sensing | `monotonic_ns` (the clock every reported timestamp reads), the stdin protocol loop with its bounded reads and expiry poll, the decoded visibility request shared by both loops and the validation marker's stdin poll (`MarkerInput`), runtime event polling, the visibility queries and the read-only headset view record |
 
@@ -780,9 +832,9 @@ helpers that the fixture tests compile on their own; every contract value still
 comes from the generated `hud_contract.hpp`. The `Overlay` member functions are
 defined in the unit that owns them, as the header notes beside each group.
 
-`scripts/build_openvr_tool.sh` compiles exactly these five units into
+`scripts/build_openvr_tool.sh` compiles exactly these six units into
 `artifacts/overlay-bridge/sightcircuit-overlay-bridge`, and the native CI job's
-`-Werror` syntax check names the same five. The checkpoint manifest pins the
+`-Werror` syntax check names the same six. The checkpoint manifest pins the
 units and every local header they include (`NATIVE_SOURCES` in
 `sightcircuit/runtime/manifest.py`); `tests/test_checkpoint_manifest.py` fails
 when the pin list, the build script's list and the CI line disagree, or when a

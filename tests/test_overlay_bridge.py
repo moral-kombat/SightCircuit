@@ -468,11 +468,13 @@ class FixedHudModeTests(unittest.TestCase):
         self.assertLess(entry.index("overlay.config=hud_settings();"), entry.index("overlay.init("))
 
     def test_the_bridge_names_no_openvr_call_outside_the_present_set(self):
-        """The mode adds no API: the calls the units make are exactly those made before it."""
+        """Exactly these: the calls made before the mode, and since item L42 the two for its shared pictures."""
         calls = set()
         for name, text in self.units.items():
             calls |= {f"IVROverlay::{call}" for call in re.findall(r"\bapi->(\w+)\(", text)}
             calls |= {f"IVRSystem::{call}" for call in re.findall(r"\bsystem->(\w+)\(", text)}
+            calls |= {f"IVRIPCResourceManagerClient::{call}" for call in re.findall(r"\bmanager->(\w+)\(", text)}
+            calls |= {f"IVRIPCResourceManagerClient::{call}" for call in re.findall(r"VRIPCResourceManager\(\)->(\w+)\(", text)}
             calls |= {f"IVRHeadsetView::{call}" for call in re.findall(r"\bview->(\w+)\(", text)}
             calls |= set(re.findall(r"\bvr::(VR\w*)\(", text))
             self.assertNotIn("SetHeadsetView", text, name)
@@ -484,7 +486,10 @@ class FixedHudModeTests(unittest.TestCase):
             "IVROverlay::SetOverlayTextureColorSpace",
             "IVROverlay::SetOverlayWidthInMeters", "IVROverlay::SetOverlayAlpha",
             "IVROverlay::SetOverlayTransformTrackedDeviceRelative", "IVROverlay::ShowOverlay",
-            "IVROverlay::HideOverlay", "IVROverlay::SetOverlayRaw", "IVROverlay::ClearOverlayTexture",
+            "IVROverlay::HideOverlay", "IVROverlay::SetOverlayRaw", "IVROverlay::SetOverlayTexture",
+            "IVROverlay::ClearOverlayTexture",
+            "VRIPCResourceManager", "IVRIPCResourceManagerClient::GetDmabufModifiers",
+            "IVRIPCResourceManagerClient::ImportDmabuf", "IVRIPCResourceManagerClient::UnrefResource",
             "IVROverlay::DestroyOverlay", "IVROverlay::IsOverlayVisible",
             "IVROverlay::PollNextOverlayEvent",
             "IVRSystem::IsTrackedDeviceConnected", "IVRSystem::PollNextEvent", "IVRSystem::AcknowledgeQuit_Exiting",

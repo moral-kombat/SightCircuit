@@ -61,7 +61,7 @@ jobs:
       - name: Build the native overlay bridge
         run: bash scripts/build_overlay_bridge.sh
       - name: Check the bridge source under -Werror
-        run: g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -I.cache/openvr/headers -I.cache/openvr/src -fsyntax-only tools/overlay_bridge.cpp tools/overlay_bridge_lifecycle.cpp tools/overlay_bridge_rendering.cpp tools/overlay_bridge_reporting.cpp tools/overlay_bridge_sensing.cpp
+        run: g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -I.cache/openvr/headers -I.cache/openvr/src -fsyntax-only tools/overlay_bridge.cpp tools/overlay_bridge_lifecycle.cpp tools/overlay_bridge_pictures.cpp tools/overlay_bridge_rendering.cpp tools/overlay_bridge_reporting.cpp tools/overlay_bridge_sensing.cpp
       - name: Build the presence watcher (its unit under -Werror; presence signals only, no SteamVR call here)
         run: |
           bash scripts/build_presence_watcher.sh

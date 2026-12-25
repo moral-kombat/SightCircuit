@@ -57,6 +57,12 @@ LAYOUT_REFUSAL = "fixed_hud_layout_not_approved"
 # The bridge ends after ten seconds without a complete packet and takes no settings heartbeat in ``--fixed-hud``, so
 # the client repeats its last visibility request once this long has passed without a packet. A cloud choice.
 KEEPALIVE_SECONDS = 2.0
+# How a bridge in real output says it hands its pictures over: buffers the runtime was given once, or a copy of each
+# (``SetOverlayRaw``). Sessions 3 and 4 ran 100 seconds with copies; the longer run of session 4 ended after some eight
+# minutes with the compositor's crash, for which the copies are a suspected cause, not a proven one. So a run with copies
+# ends after 100 seconds at the latest, as at any bound of its own.
+SHARED, COPIED = "shared", "copied"
+COPIED_PICTURES_SECONDS = 100.0
 KEEPALIVE_MAX_SECONDS = 5.0  # Half the bridge's ten-second input timeout: a longer interval is refused.
 MAX_EXPIRY_EVENTS = 1024  # ``frame_expired`` lines kept; later ones are counted in ``expiry_events_dropped``.
 # What the client keeps of a ``frame_expired`` line: times, identities, flags and the bridge's outcome word.
@@ -329,6 +335,9 @@ class ObservedFrameClient(OverlayClient):
         self.max_output_seconds = max_output_seconds
         self.output_bound_reached = False
         self._output_deadline = None  # ``time.monotonic()`` after which real output ends; set by ``start``.
+        # How the bridge hands its pictures to the runtime ("shared" or "copied", its ready line); None before, and in
+        # validation. With copies real output ends after COPIED_PICTURES_SECONDS at the latest (item L42).
+        self.pictures = None
         self.prerequisites = ()  # Callables the output site asks, each for a literal True, before it consumes.
         self.keepalive_seconds, self.listener = float(keepalive_seconds), listener
         self.scope = scope  # Read only by the two permission sites.
@@ -465,6 +474,10 @@ class ObservedFrameClient(OverlayClient):
             # A bridge names its layout exactly when it was launched with one: the name asked for, or none.
             if message.get("layout_id") != (None if self._layout is None else self._layout.layout_id):
                 raise RuntimeError("overlay_bridge_layout_mismatch")
+            if not self.validation_only:
+                self.pictures = SHARED if message.get("pictures") == SHARED else COPIED  # Unsaid: as copies.
+                if self.pictures == COPIED and self._output_deadline is not None:
+                    self._output_deadline = min(self._output_deadline, time.monotonic() + COPIED_PICTURES_SECONDS)
         elif event in FIRST_FRAME_LINES and self.first_frame is None:
             self.frames_sent_before_first_frame_line = self.frames_sent
             self.first_frame = {"event": event, "width": message.get("width"), "height": message.get("height"),

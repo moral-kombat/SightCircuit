@@ -1,7 +1,8 @@
 // Internal interface of the overlay bridge: the state and declarations its
 // units share. overlay_bridge.cpp holds main() (argument parsing and the
-// connect, run, cleanup, report sequence); the four units are
+// connect, run, cleanup, report sequence); the five units are
 //   overlay_bridge_lifecycle.cpp  the stop flag, the watchdog phases, connect and close
+//   overlay_bridge_pictures.cpp   the shared pictures: textures made once, written in turn, never copied by the runtime
 //   overlay_bridge_rendering.cpp  settings decoding, the marker image, upload, show and hide
 //   overlay_bridge_reporting.cpp  every protocol line: events, the watchdog message, the final report
 //   overlay_bridge_sensing.cpp    the clock, the stdin protocol, runtime events and visibility queries
@@ -113,6 +114,43 @@ struct ExpiryRecord {
     const Withdrawal* withdrawal = nullptr;
 };
 
+// The pictures the overlay is given (item L42; pictures unit). SetOverlayRaw hands the runtime a copy and, by public
+// reports, a new texture each time: overlays updated so flicker, and on the Frame free memory fell through a run of
+// 10,050 pictures and came back when the compositor was replaced. So a few buffers of the panel's size are made once
+// (linear, through libgbm, which is loaded and not linked), imported once (ImportDmabuf) and written in turn, and
+// SetOverlayTexture names the one just written. The one the runtime may still be reading is never the next written.
+class SharedPictures {
+public:
+    static constexpr unsigned kCount = 3;
+    ~SharedPictures() { close(); }
+    // Makes and imports every buffer, or none: false with the step that failed in reason (never throws).
+    bool open(std::uint32_t width, std::uint32_t height) noexcept;
+    bool ready() const noexcept { return is_ready; }
+    // Writes the picture into the buffer written longest ago and returns what SetOverlayTexture is to be given.
+    vr::Texture_t write(const void* rgba) noexcept;
+    // Lets go of the runtime's handles, then of the buffers. Before VR_Shutdown, after the overlay is destroyed.
+    void close() noexcept;
+    std::string reason;             // Why the buffers are not there; empty when they are.
+    std::uint32_t stride = 0;       // A row's bytes in the buffers.
+    unsigned sync_failures = 0;     // Writes the buffer's own begin or end call did not take.
+private:
+    struct Buffer {
+        void* object = nullptr; int fd = -1; void* mapped = nullptr; std::size_t size = 0;
+        vr::SharedTextureHandle_t shared = INVALID_SHARED_TEXTURE_HANDLE;
+    };
+    bool make(Buffer& buffer, std::uint64_t modifier);
+    Buffer buffers[kCount];
+    void* library = nullptr; void* device = nullptr; int node = -1;
+    std::uint32_t width = 0, height = 0;
+    unsigned next = 0;
+    bool is_ready = false;
+};
+// How this run's pictures went to the runtime: the final report's "pictures" block.
+struct PictureCounts {
+    std::uint64_t shared = 0, copied = 0, unchanged = 0;  // SetOverlayTexture, SetOverlayRaw, and neither.
+    std::uint64_t call_ns = 0, call_max_ns = 0;           // Writing the picture and the runtime's call together.
+};
+
 // The one overlay and its connection. The state is shared; the member
 // functions are defined in the unit named beside each group.
 class Overlay {
@@ -164,6 +202,10 @@ public:
     bool withdrawal_pending = false;    // The input loop polls faster while a withdrawal awaits its settling.
     std::uint64_t calibration_show_deadline_ns = 0;
     Settings config;
+    std::uint32_t picture_width = 0, picture_height = 0;  // The size every picture of this run has.
+    SharedPictures pictures;
+    PictureCounts picture_counts;
+    std::vector<std::uint8_t> last_picture;  // The last shared picture; the same again is not given again.
     // The one visibility request (opcode visibility, stream or marker mode) whose runtime event is awaited, and
     // whether this run is validation-only (reported on every visibility line). Fallback item F1.
     bool validation_only = false;
@@ -188,7 +230,8 @@ public:
     void visibility();
     void frame(std::uint32_t w, std::uint32_t h, const void* rgba);
     // The two halves of frame(), for a frame with a deadline: the stream loop re-checks the deadline between
-    // them, so an upload that returns late never leads to a ShowOverlay. upload() is SetOverlayRaw alone.
+    // them, so an upload that returns late never leads to a ShowOverlay. upload() gives the runtime the
+    // picture, and nothing more: a shared texture, or a copy (SetOverlayRaw) where those could not be made.
     void upload(std::uint32_t w, std::uint32_t h, const void* rgba);
     void present();
     // Take the tile down at its deadline: HideOverlay, then IsOverlayVisible at once (recorded, not judged), then
@@ -256,9 +299,12 @@ void describe_fixed_hud(Json::Value& report, const sightcircuit_overlay::FixedLa
 // The validation_layout block of a validation run that named a layout: the name, digest and tile size alone,
 // since validation places nothing.
 void describe_validation_layout(Json::Value& report, const sightcircuit_overlay::FixedLayout& layout);
-// layout is the layout named at launch, or null; the ready line then carries its name as layout_id.
+// The pictures block: how the pictures reach the runtime and, at the end, how many went which way.
+void describe_pictures(Json::Value& report, const Overlay& overlay);
+// layout is the layout named at launch, or null; the ready line then carries its name as layout_id. pictures is how
+// they reach the runtime ("shared" or "copied"), or null in validation, where none does.
 void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64_t marker_deadline_ns,
-                const sightcircuit_overlay::FixedLayout* layout = nullptr);
+                const sightcircuit_overlay::FixedLayout* layout = nullptr, const char* pictures = nullptr);
 void emit_frame_expired(const ExpiryRecord& record);
 void emit_first_frame(bool validate, std::uint32_t width, std::uint32_t height);
 // One line per observed frame (work-order item L8): frame_presented once its pixels are presented (in real

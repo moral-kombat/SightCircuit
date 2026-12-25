@@ -73,6 +73,9 @@ void Overlay::init(bool background_only, Json::Value& report) {
     check(api->CreateOverlay(key.c_str(), "SightCircuit replay", &handle), "CreateOverlay");
     check(api->SetOverlayInputMethod(handle, vr::VROverlayInputMethod_None), "SetOverlayInputMethod");
     check(api->SetOverlayTextureColorSpace(handle, vr::ColorSpace_Gamma), "SetOverlayTextureColorSpace");
+    // Before anything is shown: the pictures' buffers, of the size this run is pinned to. Without them it goes on with
+    // copies (SetOverlayRaw), and the report says so and why.
+    if (picture_width && picture_height) pictures.open(picture_width, picture_height);
     configure(config);
 }
 namespace {
@@ -163,6 +166,7 @@ bool Overlay::close() noexcept {
         times.settled_after_destroy_ns =
             settle_until(times.destroy_returned_ns + kRetireSettleAfterDestroyMs * 1000000ULL);
     }
+    pictures.close();  // The overlay that named them is destroyed, and settled; the runtime is still connected.
     if (active || probe_active) {
         times.shutdown_called_ns = monotonic_ns();
         vr::VR_Shutdown();
