@@ -56,9 +56,15 @@ YOLOX-Nano instead letterboxes its input: the image is scaled to fit 416 × 416
 without distortion, padded at the bottom/right with gray 114, and boxes are
 mapped back through the inverse transform (`sightcircuit/preprocess.py`). Its
 scores are objectness × class probability after class-aware NMS at IoU 0.45.
-ONNX Runtime runs it on two threads that sleep between two calls (the
+ONNX Runtime runs it on two threads that sleep between two calls: the
 runtime's own default is to wait busily, which at 8 frames a second is as much
-processor time as the calls).
+processor time as the calls. Within a call they do wait busily
+(`session.force_spinning_stop`, not `allow_spinning`): in items L37 to L39 they
+slept there too, and each call took longer for it, 17.6 ms instead of 13.0 in a
+cloud container (p50, 8 calls a second), at no less processor time. On the
+Frame a call took 80 ms so ([E120](../evidence/e120.md)) where it had taken 26
+([E103](../evidence/e103.md)); how much of that this gives back is for the next
+report to say.
 Detectors keep native label names in reports (`sofa` for MobileNet-SSD,
 `couch` for YOLOX); evaluation compares them through canonical COCO names.
 
