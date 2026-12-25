@@ -840,6 +840,13 @@
       "file": "e120.md",
       "kind": "device_report",
       "reconstructed": false
+    },
+    {
+      "id": "E121",
+      "title": "Session 4, the app ran 100 seconds with white and cyan boxes and then almost eight minutes of free use on Frame, good by the wearer's account but for flicker and a little jitter, until SteamVR's compositor was killed and the view went blank",
+      "file": "e121.md",
+      "kind": "device_report",
+      "reconstructed": false
     }
   ]
 }

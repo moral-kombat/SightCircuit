@@ -35,8 +35,8 @@ ended by Stop, from the headset window, on 2026-12-12 and 2026-12-20
 ([E116](../evidence/e116.md), [E117](../evidence/e117.md)); four runs of
 camera boxes of at most 84 s from the headset window under L-D5 records on
 2026-12-22 ([E118](../evidence/e118.md)); and step `LIVE` from the app's window
-in seven runs on 2026-12-24, the longest 4 min 53 s
-([E119](../evidence/e119.md), [E120](../evidence/e120.md)). None of it is
+in nine runs on 2026-12-24 and 2026-12-25, the longest 7 min 54 s
+([E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md)). None of it is
 accepted. Everything
 else here (the canary, the alignment targets, L-D5's own timeline and
 the strip) has been checked in the cloud only, against the camera

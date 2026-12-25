@@ -8,7 +8,7 @@ A box and a name are drawn around each recognised object on a transparent
 panel fixed in front of the head.
 
 **Status: checked in the cloud; shown on the Frame since 2026-11-28, in
-attended sessions ([E108](../evidence/e108.md) to [E120](../evidence/e120.md)),
+attended sessions ([E108](../evidence/e108.md) to [E121](../evidence/e121.md)),
 not accepted.** These are a contract, a pure renderer, a pure mapping and,
 since item B3, a second fixed layout of the bridge's `--fixed-hud` mode, tested
 on generated boxes against a fake runtime. Since the first part of item B5 a
@@ -841,7 +841,8 @@ launched.
 Shown since on the Frame, by device reports: the panel is upright and see-through
 ([E108](../evidence/e108.md)); a one-megabyte update takes about a millisecond
 there, and one run made 2,458 of them in 100 seconds, none refused and SteamVR's
-memory the same but for 1.4 MB ([E120](../evidence/e120.md)). Unproven, all
+memory the same but for 1.4 MB ([E120](../evidence/e120.md)); in a run of 10,050 the wearer saw
+flicker and free memory fell ([E121](../evidence/e121.md); [shared pictures](overlay.md#shared-pictures-work-order-item-l42-2026-12-25) are the answer to be tried). Unproven, all
 of it device work that needs its own approval: that names at
 7.5 pixels per degree (capitals 1.9°) are readable in the headset; that 0.75 m is a
 comfortable distance for a box around a hand-held object; that 62° holds the
