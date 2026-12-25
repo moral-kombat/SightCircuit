@@ -302,6 +302,93 @@ QT_QPA_PLATFORM=offscreen .venv-replay/bin/python scripts/replay_window.py \
   --report artifacts/replay-pacing/realtime-2-threads.json
 ```
 
+### The validation stand-in's stop handler (2026-12-25)
+
+One runner failure on main at `8374d02`, the push run after #212 was merged
+(Development checks, job `x86_64 / replay`, attempt 1), in one test of 2,858:
+`test_camera_hud_command.ValidateTests.test_validate_runs_the_whole_path_with_nothing_real_in_it`
+reported `validation_failed` with `window_targets_failed`, every other part
+ok. Its message named the part and gave none of the part's fields. The same
+tree had passed on the pull request's head (`b36a354`, x86_64 and ARM64) and
+passed main's ARM64 run. What the log does give is the test's time: 127.45 s, where the five passing runs of the same test on
+GitHub's x86_64 runners since 2026-12-22 took 119.51 to 120.45 s.
+
+Those seven seconds are a signature. A paired flow's camera half whose report
+does not confirm its cleanup makes the window hold the pages after the run
+until the helper's own bound has certainly passed, 28 s after the half's
+start (`CameraHalf.helper_gone_ns`: the run's 3 s, the helper's launch margin
+and the watch's arming), so the part takes 31.2 s on the cloud container
+where it takes 23.2 s: eight seconds more, measured with the half's report
+spoiled both ways (its cleanup not confirmed; no report at all). A half that
+fails with its cleanup confirmed ends the part early instead, and a worker
+that answers nothing takes far longer.
+
+The cause found is the handler of the held-signal flake above, in a module
+written after that fix (2026-11-25, item B5) without it: the presence
+watcher's stand-in (`sightcircuit/camera/presence_standin.py`) set its stop
+event from its signal handler, `lambda *_: stop.set()`. The watch's SIGTERM
+at the end of a camera run lands, now and then, while the stand-in is inside
+its own `stop.wait()` between two heartbeats and holds the event's lock; the
+handler then waits for that lock on the very thread that holds it. The
+stand-in never leaves, the watch kills it after `STOP_WAIT_SECONDS`
+(`forced_kill`, exit -9), the camera report reads `cleanup_failed`, and the
+part is not ok.
+
+Shown on the cloud container (x86_64, 4 cores, Python 3.12.3):
+
+- **The stand-in alone.** Its `main` with the heartbeat period set to 0.2 ms,
+  so that it is inside the wait far more often, and SIGTERM after a random 0
+  to 10 ms, 3,000 times: 38 never left, each stopped where the traceback
+  below shows or a few lines on, as the wait took the lock back (read with
+  `faulthandler` on SIGUSR1), and 2,962 left with exit 0 and their
+  `stop_signal` line. With the fix, by the same loop: 0 of 3,000.
+
+  ```text
+  File "threading.py", line 300 in __enter__     # Condition.__enter__: acquiring the event's lock
+  File "threading.py", line 623 in set           # Event.set
+  File "sightcircuit/camera/presence_standin.py", line 59 in <lambda>   # the stop handler
+  File "threading.py", line 348 in wait          # Condition.wait, the lock still held
+  File "threading.py", line 655 in wait          # Event.wait
+  File "sightcircuit/camera/presence_standin.py", line 84 in main
+  ```
+- **At the place itself** (`tests/test_presence_watch.py`, `StandInTests`):
+  SIGTERM raised inside the stand-in's first wait with the event's lock held.
+  The old handler never returns and the test fails after its 10 s; the fixed
+  stand-in writes `end` with `stop_signal` and exits 0.
+- **The part.** The validation's `window_targets` part with main's stand-in
+  locked up on its stop in that way: `cancelled`, `camera_half_ended`,
+  `camera_status` `cleanup_failed`, `ended_pair` `camera_half`, no alignment
+  status; the watcher `forced_kill` true with exit -9; 31.2 s.
+
+Not shown: that the run on main failed in this way, since its log has no
+field of the part. The cause fits its reason, its other parts and its time,
+and it is rare enough for a first sighting: one cycle of the shortened
+stand-in is 0.34 ms, so 38 in 3,000 is about 4 µs of each heartbeat in which
+a signal locks it up, which at its real period of 100 ms is about 4 stops in
+100,000; the whole-path test stops a stand-in nine times. No other way to an
+unconfirmed cleanup was seen: 24 runs of the part beside six busy loops and
+360 of the camera half alone beside four all passed.
+
+The fix is the primitive's, as then: the stand-in takes its stop from the
+stop relay (`supervision.stop_on`), whose handler takes no lock. The marker
+observer's test worker (`tests/test_hud_marker_observer.py`,
+`native_synthetic_worker`) set an event that `observe` waits on in the same
+way and takes the relay too. `tests/test_supervision.py`
+(`HandlersSetNoEventTests`) now searches every `signal.signal` call of the
+checkout for a handler, a lambda or a function of the same file, that calls
+a `set` method: one is left, the fallback for a host without a wakeup pipe.
+And a failed validation says more: the whole-path test's message carries
+each failed part as the validation reports it and each paired flow's camera
+half (`kept_camera_halves`: the window's `paired` block, the camera report's
+status and counts, the helper's supervision block, and of the watcher its
+exit code, `forced_kill` and `cleanup_ok`), so the next sighting of any part
+names its own condition.
+
+These are runner-CPU observations on x86_64; nothing here ran on the Frame.
+A validation on the Frame uses the same stand-in, so until its checkout has
+this change one there can fail the same way: by the count above about once in
+2,500 validations, and typed once more it passes.
+
 ## Generated evidence summaries
 
 Detailed records live under [evidence](../evidence/README.md); the coordinator

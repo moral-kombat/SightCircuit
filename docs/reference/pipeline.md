@@ -263,6 +263,10 @@ The primitive offers:
   both ended a cooperative worker by SIGKILL after the whole cooperative grace
   ([held-signal flake root cause](development-checks.md#held-signal-flake-root-cause-2026-11-08)).
   A forked child forgets the relay, so it cannot write into its parent's pipe.
+  The presence watcher's stand-in set its stop from its own handler until
+  2026-12-25 and locked up in the same way
+  ([the record](development-checks.md#the-validation-stand-ins-stop-handler-2026-12-25));
+  it takes the relay now.
 - **One report block**: `status`, `exit_code`, `cleanup_ok`, `reason`,
   `worker_pid`, `worker_armed`, `worker_reaped`, `worker_exit_code`,
   `worker_tree_reaped`, `report_reader_stopped`, `worker_forced_termination`,
@@ -273,7 +277,8 @@ The primitive offers:
 `tests/test_supervision.py` covers the policies, the hold, the stream, the
 budgets, the handshake and the stop relay (a signal inside the event's own
 critical section, and one the main thread cannot handle yet, both still stop
-the worker promptly); `tests/test_bounded_worker.py` covers the guard on
+the worker promptly), and searches the checkout for a signal handler that
+sets an event itself; `tests/test_bounded_worker.py` covers the guard on
 it with real subprocess chains, including a cancellation that arrives before
 the worker has armed and a worker that never arms.
 
