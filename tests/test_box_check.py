@@ -508,8 +508,11 @@ class WholeCheckTests(unittest.TestCase):
         self.assertLess(parts[1][0]["sideways_deg"], parts[1][2]["sideways_deg"])
 
     def test_a_names_letters_are_too_pale_to_be_looked_at_as_lines(self):
+        # Also once the check has learnt how strong a line is in the pictures it gets: they show a thin line paler than it
+        # is drawn. Nine made-up rooms gave 163 where ``FULL`` is 198; letters are as thin, and are shown paler too.
         red, *others = SURE.ink
-        self.assertLess(min(others) - red, 0.96 * box_check.CYAN * box_check.FULL)
+        self.assertLess(min(others) - red, 0.96 * box_check.CYAN * 163)
+        self.assertGreater(min(others) - red, 60)  # And yet they are cyan, beside an unsure name's white.
 
     def test_with_our_lines_left_in_it_would_be_wrong(self):
         # Why the lines are painted out: the recognizer is not to see them.

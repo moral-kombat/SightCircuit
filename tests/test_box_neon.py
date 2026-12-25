@@ -30,11 +30,11 @@ NAMES = sorted({canonical(name) for detector in ("mobilenet-ssd", "yolox-nano") 
 # Digests of the RGBA bytes: whole numbers all the way, so they are the same on every machine and with every NumPy.
 SCENE_DIGESTS = {
     "empty": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
-    "one": "dfc6f1249eafbdeb868a15f8177945f3fa636941976a24669883d3a81865fa1b",
-    "edges": "d83c256aa0db1515f66d73186e3566e46aad75b454d0c046af3ffff6a3665a1c",
-    "tiny": "8138a6c718c0597b654f90058a6cadd7e8e5356f700f1ddd9907b1943e7be5a8",
-    "full": "9405b84b4dd4500ae6c4db61f848c5b0abefc5d475266ea376eb122f27202dcc",
-    "alphabet": "db7eda96336bfcf726c1c203c474424913a5b882cacbb76d367927ddf3549e3e",
+    "one": "f344b845b7032d3cb79967d51e41dbaca074b4746fd42d7454b385519a562049",
+    "edges": "99e8ad3c97a73899c76bda098675c004565d2403ee8cab745073c01cfb08be89",
+    "tiny": "50281bcff2e34fc0ea7a40d69ca5256362512ea96e99527cf1c3bef91061b6cb",
+    "full": "b3ec2459fa7e1194725ad9f8870ede426f6b6dc6c19e78ac804b391ec76af126",
+    "alphabet": "909c9f91b13a626295ef35dc22f3cf577659e275fdec077d3491509cd04912ec",
 }
 
 
@@ -291,6 +291,9 @@ class NeonPixelTests(unittest.TestCase):
         image = box_neon.painted(placed, CONFIG, [(1.0, 1.0), (0.0, 1.0)])
         self.assertTrue((image[:, :256] == box_neon.painted(placed, CONFIG)[:, :256]).all())
         self.assertTrue((image[:, 256:] == box_neon.painted(placed, CONFIG, [(0.0, 1.0)] * 2)[:, 256:]).all())
+        # And its own strength while it comes or goes, line and name.
+        image = box_neon.painted(placed, CONFIG, [(1.0, 1.0), (1.0, 0.4)])
+        self.assertEqual([set(map(int, np.unique(half))) for half in (image[:, :256, 3], image[:, 256:, 3])], [{0, 255}, {0, 102}])
 
     def test_a_box_that_comes_or_goes_is_as_solid_as_its_light_says(self):
         generator = random.Random(40)

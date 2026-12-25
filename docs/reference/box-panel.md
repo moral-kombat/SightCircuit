@@ -259,8 +259,8 @@ differs:
 | Upper right and lower left corner | cut off at 45 degrees, as the window's panel and buttons are: 12 pixels, or a seventh of a small box's shorter side, and nothing under 3. The light gathers there: the slanted piece is a pixel wider than the sides, with a pale thread in its middle, and its light fades along both sides within 24 pixels |
 | Upper left and lower right corner | square and plain; so is every corner of a tiny box |
 | A side on the panel's edge | closed, like any other (`layout(closed=True)`). The plain look leaves it open, since the thing may go on beyond it; in the headset that looked like a box "cut off at the bottom", with "no bottom uh, boundary" (the owner, [E119](../evidence/e119.md)) |
-| Boxes that overlap | the smaller one stands in front: its frame stays whole and cyan, and the larger one's line is magenta, (255, 116, 223) in a dark violet casing, contrast 7.4:1, where it runs through it. So each frame can be followed around, and a magenta line inside a frame is not its own. A box inside another, clear of its edge and corners, crosses nothing, and all stays cyan. Of two as large the more confident is in front. The plain look puts the more confident box on top; here the sizes decide, because the confidence changes from one result to the next and the colours would change with it. Two boxes of nearly the same size can still change places |
-| A name | in capitals, in the window's tube letters: 13 pixels tall (1.7° at the centre; the plain look's small letters are 10, its capitals 14), strokes of two pixels, in a light cyan, (158, 247, 255), with cyan light around them |
+| Boxes that overlap | the smaller one stands in front: its frame stays whole in its own colour, and the larger one's line is magenta, (255, 116, 223) in a dark violet casing, contrast 7.4:1, where it runs through it. So each frame can be followed around, and a magenta line inside a frame is not its own. A box inside another, clear of its edge and corners, crosses nothing, and all stays cyan. Of two as large the more confident is in front. The plain look puts the more confident box on top; here the sizes decide, because the confidence changes from one result to the next and the colours would change with it. Two boxes of nearly the same size can still change places |
+| A name | in capitals, in the window's tube letters: 13 pixels tall (1.7° at the centre; the plain look's small letters are 10, its capitals 14), strokes of two pixels, in a pale cyan, (176, 248, 255), with cyan light around them |
 | A plate | dark glass, 19 pixels tall (24 in the plain look) and as wide as the name plus 6 pixels each side, with a thin rim. It touches its box's line and takes a little of its light there; its upper right and lower left corner are cut where they stand clear of the box. Inside its box it keeps off the slanted corners too. A name's contrast is at least 7:1 on the brightest glass beside its letters |
 | A name cut short | only when it can stand whole nowhere clear of the names before it; the plain look cuts a name inside its box sooner than it lays a whole one over another box's line |
 | Where a name stands | on the side of its box where it stood in the picture before, while it can stand there whole and clear of the names before it (`layout(stood=…)`). Chosen anew for each picture, a gliding box's name would change sides about once in two seconds on the bench below; kept, one name did so once in 81 seconds |
@@ -292,14 +292,14 @@ clicked "White". In step `LIVE`, while boxes glide:
 
 | Rule | How |
 | --- | --- |
-| Two colours | a sure box is cyan, an unsure one white, (222, 228, 234): its line, and on its name's plate the letters, the rim and the light. The letters are the largest part of a box; so those of a sure one are a light cyan now, where they were nearly white, and no stronger, or the [box check](mirror.md#checking-the-apps-boxes) would take them for lines. Where a line runs through a smaller box it is magenta, whichever it is |
+| Two colours | a sure box is cyan, an unsure one white, (222, 228, 234): its line, and on its name's plate the letters, the rim and the light. On a small box the name is most of what one sees; so the letters of a sure one are a pale cyan now, where they were nearly white, and no stronger, or the [box check](mirror.md#checking-the-apps-boxes) would look for lines in them. Where a line runs through a smaller box it is magenta, whichever it is |
 | By the score, each recognizer's own | from the higher of two scores on a box is sure, under the lower one it is not, and in between it stays what it was, a new one unsure: 0.6 and 0.75 for `yolox-nano`, 0.8 and 0.95 for `mobilenet-ssd`, read from [how often boxes of each score were right](detection.md#what-a-score-is-worth) |
-| Evened out | the score is that of the name shown, over some looks: what was before a look counts for a third after 0.8 s, and a look that calls the thing something else counts as a score of nothing. A corrected name has to earn its cyan, for a second or two. On the bench below a box changes its colour about twice a minute |
+| Evened out | the score is that of the name shown, over some looks: what was before a look counts for a third after 0.8 s, and a look that calls the thing something else counts as a score of nothing. A corrected name has to earn its cyan, for a second or two. On [the moving photographs of rooms](detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) a box changes its colour about twice a minute |
 | One goes over into the other | in about a third of a second, by eight steps between white and cyan, none of them greener than it is blue. A box is one or the other all the same: how sure it is within its colour is not drawn (the owner, 2026-12-24: "Is the color transition binary?") |
-| What the colours are worth | on that bench, with the app's own code: of `yolox-nano`'s cyan boxes 1 in 100 had a wrong name, of its white ones 18; of all wrong names 91 in 100 were white, of the right ones 37. Of `mobilenet-ssd`'s cyan ones 11 in 100, of its white ones 30. Cyan is as sure as the recognizer gets, not certain |
+| What the colours are worth | on those photographs, with the app's own code: of `yolox-nano`'s cyan boxes 1 in 100 had a wrong name, of its white ones 18; of all wrong names 91 in 100 were white, of the right ones 37. Of `mobilenet-ssd`'s cyan ones 11 in 100, of its white ones 30. Cyan is as sure as the recognizer gets, not certain |
 | Coming and going | a new box begins at 40 % of its light and has all of it about a fifth of a second later. One whose thing is not found again fades from the second missed look on (at 8 a second), and is gone when [its rules](#how-the-apps-boxes-move) take it away |
 | Never green | wood, cardboard and cream paint have more green than blue in them, and a half-clear cyan line before them is seen as a pale green, the colour at which the wearer stops. So while a box comes or goes its cyan is bluer. On 182 photographs of rooms a line 40 % opaque would have looked plainly green in 14 places of 100, and now does in 2, before things of a strong yellow |
-| One colour on request | `--one-colour` draws every box in cyan, and whole at once; so do `--pictures-per-second 0` and every other step |
+| One colour on request | `--one-colour` draws every box in cyan, and whole at once; so does `--pictures-per-second 0`. The other steps draw all of theirs in the plain look's one colour, green |
 | In the report | `config.box_sure` has the two scores, `boxes.boxes_sent_sure` how many of the `boxes_sent` were sure, and `boxes.colour_changes` how often a box that was up changed; null where every box has one colour. The first version's report could not say how solid the boxes had been, so what the wearer had before them when they saw no difference is not known |
 
 **Not known: how the headset shows a half-clear pixel**, which is now only what
@@ -348,9 +348,11 @@ at 0.7 to 1.2 times that speed all the time, and trails the turn by 128 ms
 where it was 99. When a quick turn ends, it goes past its thing by as much as
 before, some 30 pixels (3.5 degrees), and has settled 0.35 s after the turn
 instead of 0.24. With `--glide 2` it keeps to 0.9 to 1.06 times the turn's
-speed, trails it by 207 ms and settles after half a second. A thing moved by
-hand, 60 pixels in 0.6 s, has its box 290 ms late where it was 265. (Worked
-out for results that come 103 ms after their pictures, 8 a second.)
+speed, trails it by 207 ms and settles after half a second. A thing 60 pixels
+wide that is moved by hand, 60 pixels in 0.6 s, has its box 290 ms late where
+it was 265; a larger one, whose shaking is taken to be larger, up to 70 ms
+later than before. (Worked out for results that come 103 ms after their
+pictures, 8 a second.)
 
 What stays as it was: a picture's deadline is one second after its camera
 frame, and no box is up longer than that after its own thing was last seen;
@@ -379,7 +381,7 @@ gliding with the new pace's (102 ms):
 | The room: how often a name came up, run by run | 100, 98, 48, 71 | 16, 17, 7, 11 |
 | how much of the time a thing in view had its box, run by run | 44, 44, 60, 62 % | 58, 58, 65, 80 % |
 | how often a second a box moved by more than two pixels within a sixtieth of a second: the run with the head at rest; the other three | 5.0; 4.2 to 6.0 | 0.2; 1.5 to 2.8 (until item L40 0.5; 1.8 to 3.8) |
-| how far a box is from its thing in a head turn (the middle value), pixels | 46 to 55 | 49 to 57 (until item L40 47 to 52) |
+| how far a box is from its thing in a head turn (the middle value), pixels | 46 to 55 | 49 to 57 (until item L40 45 to 52) |
 
 Three things this does not solve. A name the detector gives a thing in every
 picture stays, right or wrong: in the photographs a giraffe, which it has no name
@@ -390,7 +392,7 @@ is for those). A box is drawn where its thing was
 when the camera looked, which in a head turn is behind by what the head did in the
 meantime. And a small thing that by itself moves about three quarters of its own
 width or more from one result to the next is not known for the same thing, and has
-no box while it does. Cloud numbers; how it looks in the headset is unseen.
+no box while it does. Cloud numbers. In the headset the wearer found the first version's movement smooth ([E120](../evidence/e120.md)); this one is unseen there.
 
 ## `camera_boxes`
 

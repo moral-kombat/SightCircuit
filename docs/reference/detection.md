@@ -60,11 +60,13 @@ ONNX Runtime runs it on two threads that sleep between two calls: the
 runtime's own default is to wait busily, which at 8 frames a second is as much
 processor time as the calls. Within a call they do wait busily
 (`session.force_spinning_stop`, not `allow_spinning`): in items L37 to L39 they
-slept there too, and each call took longer for it, 17.6 ms instead of 13.0 in a
+slept there too, and each call took longer for it, 17.6 ms instead of 13.8 in a
 cloud container (p50, 8 calls a second), at no less processor time. On the
-Frame a call took 80 ms so ([E120](../evidence/e120.md)) where it had taken 26
-([E103](../evidence/e103.md)); how much of that this gives back is for the next
-report to say.
+Frame a call took 80 ms so in session 3 ([E120](../evidence/e120.md)) where it
+had taken 26 in a recognition check ([E103](../evidence/e103.md)). This cannot be
+all of the difference: `mobilenet-ssd`, which it does not concern, took longer
+in session 2 than in that check too ([E119](../evidence/e119.md)). The next
+report will say how much it was.
 Detectors keep native label names in reports (`sofa` for MobileNet-SSD,
 `couch` for YOLOX); evaluation compares them through canonical COCO names.
 

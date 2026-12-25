@@ -271,13 +271,13 @@ They are not headset results.
   a random amount (up to 2.6 degrees, up to 8 % too far out or in) and up to
   470 ms late. The check reads the distance straight ahead to 0.1 degrees in
   the middle one of the nine rooms and to 0.4 in the worst; what grows toward
-  the edges to 1 % and 4 %; how late the boxes are to 13 ms and 45 ms, in the
+  the edges to 0.7 % and 4 %; how late the boxes are to 18 ms and 58 ms, in the
   eight rooms where the true delay could be told. In one room one number was
   not known.
 - **With cyan and white boxes** ([item L40](box-panel.md#sure-and-unsure-boxes)),
   in the same nine rooms: a quarter fewer boxes are found, since the check
   looks for cyan. Straight ahead is read to 0.1 and 0.5 degrees, what grows
-  toward the edges to 0.4 % and 6 %, the delay to 17 ms and 46 ms, and in two
+  toward the edges to 0.7 % and 6 %, the delay to 18 ms and 54 ms, and in two
   rooms one or two numbers were not known.
 - **How far the room moves** from picture to picture is read to 0.2 %, also in
   quick turns and with our names in the picture. (Read from the pictures as

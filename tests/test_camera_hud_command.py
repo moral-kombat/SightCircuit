@@ -428,7 +428,7 @@ class ArgumentTests(unittest.TestCase):
             ((*self.LIVE_PANEL, "--glide", "2", "--pictures-per-second", "0"), "--glide needs boxes that glide"),
             (("--validate", "--glide", "1"), "--validate takes no run arguments"),
             (("--solve-alignment", "a.json", "b.json", "--glide", "1"), "--solve-alignment reads two reports"),
-            # And only there can they be anything but cyan (item L40).
+            # And only there do they have more than one colour (item L40).
             ((*self.CAMERA, "--one-colour"), "--one-colour belongs to --step LIVE on the box panel"),
             ((*self.CAMERA[:-1], "LIVE", "--one-colour"), "--one-colour belongs to --step LIVE on the box panel"),
             (("--validate", "--one-colour"), "--validate takes no run arguments"),
@@ -2231,17 +2231,17 @@ class FixedHudCommandTests(DeviceModeCase):
     def test_from_the_command_line_live_is_drawn_in_the_apps_look_and_another_step_plain(self):
         from sightcircuit.hud.contract import BOX_PANEL_CONFIG as PANEL
         neutral = {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0}
-        for step, look, pictures, fps, sure in (("LIVE", "neon", 30, 8, SURE), ("L-D4", "plain", 0, 5, None)):
+        for step, look, pictures, fps, sure, glide in (("LIVE", "neon", 30, 8, SURE, 1.5), ("L-D4", "plain", 0, 5, None, None)):
             path, _ = self.staged(step, hud_config=PANEL, alignment=neutral, presence_watch=True)
             with mock.patch.dict(os.environ, self.runtime_env), \
                     mock.patch.object(camera_hud, "create_detector", return_value=camera_hud.ValidationDetector()):
                 code, report, _ = run_main(["--camera", "--allow-camera-input", "--allow-hud-output", "--manifest", self.path,
                                             "--seconds", "1", "--step", step, "--scope-record", path, "--layout",
-                                            PANEL.layout_id, "--alignment", "1,1,0,0,0", "--report", self.out / f"{step}.json"],
-                                           Terminal())
+                                            PANEL.layout_id, "--alignment", "1,1,0,0,0", "--report", self.out / f"{step}.json",
+                                            *([] if glide is None else ["--glide", str(glide)])], Terminal())
             config = report["config"]
             self.assertEqual((code, report["status"], config["box_look"], config["pictures_per_second"], config["max_fps"],
-                              config["box_sure"]), (0, "completed", look, pictures, fps, sure))
+                              config["box_sure"], config["glide"]), (0, "completed", look, pictures, fps, sure, glide))
 
     def test_a_headset_removal_ends_the_camera_run_with_the_tile_down_and_exit_zero(self):
         path, _ = self.staged("L-D4")

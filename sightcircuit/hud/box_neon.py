@@ -19,7 +19,7 @@ them here too. The drawing differs:
   wider with a pale thread in its middle, and the light goes over into the sides'. Nothing else changes along a line,
   neither its width nor its colour. A small box has less of this and a tiny one nothing.
 * **A line that runs through another box is magenta there.** Of two boxes that overlap, the smaller stands in front:
-  its frame stays whole and cyan, and the larger one's line turns magenta where it passes through it. So each frame can
+  its frame stays whole in its own colour, and the larger one's line turns magenta where it passes through it. So each frame can
   be followed around, and a line of another colour inside it is not its own. Which is in front depends on the sizes
   alone: the detector's confidence changes from one result to the next, and the colours would change with it. (Two boxes
   of nearly the same size can still change places.)
@@ -58,10 +58,10 @@ CYAN = Light((42, 240, 255), (205, 251, 255), (6, 38, 56))
 MAGENTA = Light((255, 116, 223), (255, 214, 245), (46, 8, 48))  # Where it runs through another box.
 WHITE = Light((222, 228, 234), (255, 255, 255), (34, 38, 44))
 GLASS = (8, 18, 30)  # A name's plate.
-# How a box is drawn: its line, and on its name's plate the letters, which are the largest part of a box, and the rim.
-# (A sure one's letters are paler than its line, or ``box_check`` would look for boxes in them.)
+# How a box is drawn: its line, and on its name's plate the letters and the rim. (A sure one's letters are so much paler
+# than its line that ``box_check`` never looks for boxes in them.)
 Look = namedtuple("Look", "light ink rim")
-SURE, UNSURE = Look(CYAN, (158, 247, 255), (20, 96, 116)), Look(WHITE, (244, 246, 250), (112, 120, 128))
+SURE, UNSURE = Look(CYAN, (176, 248, 255), (20, 96, 116)), Look(WHITE, (244, 246, 250), (112, 120, 128))
 SHADES = 8  # In so many steps one becomes the other.
 
 UNIT = 10  # Points are in tenths of a pixel,

@@ -236,7 +236,7 @@ def pictures_of(step, layout, asked=None):
 
 def sure_of(step, layout, detector, pictures, one_colour=False):
     """The two scores that part a camera step's sure boxes, cyan, from its unsure ones, white (``detection.sure_scores``),
-    or None where every box is cyan: in every step but LIVE, where each result is drawn once, and when the caller asks for
+    or None where all boxes have one colour: in every step but LIVE, where each result is drawn once, and when the caller asks for
     ``one_colour`` (work-order item L40)."""
     if one_colour or not pictures or look_of(step, layout) != camera_stage.NEON:
         return None
@@ -635,7 +635,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
     often at most while they glide from one result to the next (0: each
     result is drawn once), ``glide`` how softly (1: as built); ``box_sure``
     the two scores that part sure boxes, cyan, from unsure ones, white (None:
-    every box is cyan). The report says all four.
+    all have one colour). The report says all four.
 
     ``pipeline_frames`` ends the run once the stage has processed that many frames (``completed``,
     ``max_frames``), the helper's own limits then being only its backstop: the validation's passes, which must not

@@ -1,7 +1,8 @@
 """Detector interface, checksum-verified detectors and annotation.
 
-``mobilenet-ssd`` is the device-validated baseline (Pascal VOC, 20 classes).
-``yolox-nano`` is an 80-class COCO candidate under evaluation. Detectors keep
+``mobilenet-ssd`` is the device-validated baseline (Pascal VOC, 20 classes) and
+the default. ``yolox-nano`` (COCO, 80 classes) names things in the app, step
+LIVE of ``camera_hud``, and in ``box_check``. Detectors keep
 their native label names; ``sightcircuit.labels.canonical`` compares them.
 
 Each ``DETECTORS`` class owns everything callers need to know about it: its
@@ -189,8 +190,7 @@ class YoloxDetector:
             # Its threads sleep between two forward calls. As shipped they wait busily for the next: at 8 frames a second
             # that is as much processor time (heat, on a headset) as the calls themselves. Within a call they do wait
             # busily, a moment at a time: a thread that sleeps there has to be woken for each of the model's many small
-            # steps. (Not letting them spin at all, as in items L37 to L39, took a third longer for each call here, and on
-            # the Frame a call took 80 ms where E103 had 26.)
+            # steps, which made a call a quarter longer in the cloud (items L37 to L39 did so).
             options.add_session_config_entry("session.force_spinning_stop", "1")
             self.session = ort.InferenceSession(str(path), sess_options=options,
                                                 providers=["CPUExecutionProvider"])

@@ -467,9 +467,9 @@ class MovingTests(unittest.TestCase):
             self.assertLess(there - path[-1], 0.1)  # It rests when the presenter stops looking.
 
     def test_a_result_changes_neither_the_place_nor_the_speed_of_a_box_at_once(self):
-        # In turns of the head that begin, end and go back, with a cup that is also moved by hand: just before a result and
-        # just after it the box is in the same place and as fast, to a thirtieth of a pixel a millisecond.
-        generator, run, at, fastest = random.Random(40), Run(), 200.0, 0
+        # In turns of the head that begin, end and go back, with a cup that is also moved by hand and changes its size: just
+        # before a result and just after it the box is in the same place and as fast, to a thirtieth of a pixel a millisecond.
+        generator, run, at, fastest = random.Random(40), Run(soft=1.5), 200.0, 0
         for look in range(300):
             turn = generator.choice((0, 0, 0, 25, 40, -30, -45)) if look > 3 else 0
             hand = generator.choice((0, 0, 0, 0, 15, -20))
@@ -477,7 +477,7 @@ class MovingTests(unittest.TestCase):
                 turn, hand = -turn, -hand
             at += turn + hand
             before = [run.rects(EIGHTH + after)["cup"] for after in (-MS, 0)] if look > 3 else None
-            run.see(("cup", 0.9, (at, 100, at + 80, 200)), shift=(turn, 0) if look else None)
+            run.see(("cup", 0.9, (at, 100, at + 80 + 10 * (look % 3), 200)), shift=(turn, 0) if look else None)
             if before:
                 after = [run.rects(after)["cup"] for after in (0, MS)]
                 for (was, there), (still_there, goes) in zip(zip(*before), zip(*after)):

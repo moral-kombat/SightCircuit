@@ -18,7 +18,9 @@ from .box_glide import Glide, PictureShift
 
 __all__ = ("GLIDES_NS", "BoxPresenter")
 
-GLIDES_NS = 500_000_000  # How long after a result its boxes may still be moving: until then pictures are drawn.
+# How long after a result its boxes may still be moving: until then pictures are drawn, or longer where they are to glide
+# more softly (not shorter: going on with a turn, and a change of colour, take their time all the same).
+GLIDES_NS = 500_000_000
 JOIN_SECONDS = 2.0
 
 
@@ -89,7 +91,7 @@ class BoxPresenter:
                     while not (self.ended or self.fresh):
                         now_ns = time.monotonic_ns()
                         gliding = (self.glide.told_ns is not None and
-                                   now_ns < self.glide.told_ns + GLIDES_NS * self.glide.soft)
+                                   now_ns < self.glide.told_ns + GLIDES_NS * max(1.0, self.glide.soft))
                         if gliding and now_ns >= due_ns:
                             break
                         self.wake.wait((due_ns - now_ns) / 1e9 if gliding else None)

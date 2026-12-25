@@ -1452,21 +1452,21 @@ passthrough watch afterwards. What differs:
   `--one-colour` draws all of them in cyan.
 - **Which recognizer.** `yolox-nano`, which knows 80 kinds of things, unless
   `--detector` says otherwise: the owner's choice after session 3. The other
-  steps keep `mobilenet-ssd`.
+  camera steps keep `mobilenet-ssd`.
 - **How the boxes move.** On the box panel they glide from one place to the
   next, setting off and settling gently, in up to 30 pictures a second
   (`--pictures-per-second`; 0 draws each result once, as the other steps do
-  and as `LIVE` did before item L36). A
-  box appears once the detector has found its object twice in a row, an
-  eighth of a second apart, or a few times more when it is less sure of it;
-  a name that turns up once does not show. The box stays while the detector
-  misses the object for about half a second
-  ([reference](../reference/box-panel.md#how-the-apps-boxes-move)).
-  `--glide 1.5` lets the boxes glide more softly, `--glide 0.7` more briskly
-  (0.25 to 4); the softer, the further they trail behind. When the
-  head turns fast, a box still lags: it is drawn where its object was when
-  the picture was taken. `--fps` is how often the camera is looked
-  at: 8 times a second here unless it is given, 5 in the other steps.
+  and as `LIVE` did before item L36). A box appears once the detector has
+  found its object twice in a row, an eighth of a second apart, or a few times
+  more when it is less sure of it; a name that turns up once does not show.
+  The box stays while the detector misses the object for about half a second
+  ([reference](../reference/box-panel.md#how-the-apps-boxes-move)). `--glide
+  1.5` lets the boxes glide more softly, `--glide 0.7` more briskly (0.25 to
+  4); the softer, the further they trail behind. It holds for the window's
+  every run, those after Start again too. When the head turns fast, a box
+  still lags: it is drawn where its object was when the picture was taken.
+  `--fps` is how often the camera is looked at: 8 times a second here unless
+  it is given, 5 in the other steps.
 
 The helper and the presence watcher must have been rebuilt on the Frame from
 this checkout first ([the operator's rebuild](#the-operators-rebuild); camera
