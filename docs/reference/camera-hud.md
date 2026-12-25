@@ -9,7 +9,7 @@ the joint between the left-camera frame source
 
 **Status: checked in the cloud; used on the Frame in attended sessions
 ([E109](../evidence/e109.md), [E118](../evidence/e118.md),
-[E119](../evidence/e119.md), [E120](../evidence/e120.md)), not accepted.** The [`camera_hud` command](#the-command-l9)
+[E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md)), not accepted.** The [`camera_hud` command](#the-command-l9)
 (L9) constructs the stage; it opens no gate, and real output is refused unless a
 [one-run scope record](#the-one-run-scope-record) verifies (L10). Everything below
 is checked against the camera stand-in, the validation bridge and, for the
@@ -1317,6 +1317,15 @@ reports. A tracking service that is not
 the same process after a run is named in the last page's small print
 (`tracking_restarted`); whether the view is normal is the wearer's to say.
 
+**A desktop that goes away** (work-order item L42) counts as SIGHUP: when Qt
+says that the connection to the display server its window is on has broken, the
+window notes that signal itself, once. A run still going is stopped, nothing
+is asked, and the report is written: with exit 129 if this is what ended the
+run; a run that had ended already keeps its own code (1 where SteamVR had gone
+first, as in E121). Before, such a window could
+be neither seen nor closed and kept its report until a signal came
+([E121](../evidence/e121.md)).
+
 After a presence end the result page says "The run ended: the camera stopped
 or the headset came off." (it said "when the headset came off, as planned"
 until item L32, which was wrong for a run the helper ended because camera
@@ -1671,8 +1680,8 @@ watcher of range 1 to 120, is in `tests/test_paired_window.py`, and the
 scope's deadline rule at the check and at the grant in
 `tests/test_scope_record.py`. In review, real-time LIVE runs of 10 and 30
 minutes were made on the stand-ins. None of this is a bridge, a helper or a
-headset over 30 minutes on a Frame: the longest LIVE run there lasted 4 min
-53 s ([E119](../evidence/e119.md)).
+headset over 30 minutes on a Frame: the longest LIVE run there lasted 7 min
+54 s ([E121](../evidence/e121.md)).
 
 The gliding boxes (item L36): the rules themselves on times and boxes made up
 for each (`tests/test_box_glide.py`, all but the picture's movement without

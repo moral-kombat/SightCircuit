@@ -61,7 +61,7 @@ jobs:
       - name: Build the native overlay bridge
         run: bash scripts/build_overlay_bridge.sh
       - name: Check the bridge source under -Werror
-        run: g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -I.cache/openvr/headers -I.cache/openvr/src -fsyntax-only tools/overlay_bridge.cpp tools/overlay_bridge_lifecycle.cpp tools/overlay_bridge_rendering.cpp tools/overlay_bridge_reporting.cpp tools/overlay_bridge_sensing.cpp
+        run: g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -I.cache/openvr/headers -I.cache/openvr/src -fsyntax-only tools/overlay_bridge.cpp tools/overlay_bridge_lifecycle.cpp tools/overlay_bridge_pictures.cpp tools/overlay_bridge_rendering.cpp tools/overlay_bridge_reporting.cpp tools/overlay_bridge_sensing.cpp
       - name: Build the presence watcher (its unit under -Werror; presence signals only, no SteamVR call here)
         run: |
           bash scripts/build_presence_watcher.sh
@@ -197,7 +197,7 @@ jobs:
             tests/test_arcturus_sdk_headers.py tests/test_camera_helper.py tests/test_camera_helper_boundaries.py \
             tests/test_camera_export.py \
             tests/test_camera_contract.py tests/test_camera_export_reader.py tests/test_camera_helper_source.py \
-            tests/test_camera_marks.py tests/test_fixed_hud_runtime.py tests/test_observed_frame_client.py \
+            tests/test_camera_marks.py tests/test_fixed_hud_runtime.py tests/test_shared_pictures.py tests/test_observed_frame_client.py \
             tests/test_presence_watcher_native.py
       - name: Upload the dependency-free suite's module times (also when the suite failed or went over budget)
         if: always()
@@ -279,7 +279,7 @@ jobs:
             tests/test_seed_pin.py tests/test_observer_scene_seed.py \
             tests/test_camera_contract.py tests/test_camera_export_reader.py tests/test_camera_helper_source.py \
             tests/test_camera_marks.py \
-            tests/test_camera_recognize.py tests/test_still_panel.py tests/test_fixed_hud_runtime.py \
+            tests/test_camera_recognize.py tests/test_still_panel.py tests/test_fixed_hud_runtime.py tests/test_shared_pictures.py \
             tests/test_observed_frame_client.py tests/test_camera_hud_stage.py tests/test_scope_record.py \
             tests/test_camera_hud_command.py tests/test_camera_guide.py \
             tests/test_presence_watch.py tests/test_camera_guide_presence.py tests/test_presence_watcher_native.py \

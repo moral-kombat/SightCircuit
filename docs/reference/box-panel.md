@@ -8,7 +8,7 @@ A box and a name are drawn around each recognised object on a transparent
 panel fixed in front of the head.
 
 **Status: checked in the cloud; shown on the Frame since 2026-11-28, in
-attended sessions ([E108](../evidence/e108.md) to [E120](../evidence/e120.md)),
+attended sessions ([E108](../evidence/e108.md) to [E121](../evidence/e121.md)),
 not accepted.** These are a contract, a pure renderer, a pure mapping and,
 since item B3, a second fixed layout of the bridge's `--fixed-hud` mode, tested
 on generated boxes against a fake runtime. Since the first part of item B5 a
@@ -336,8 +336,8 @@ each result once, as every other step does).
 | A box comes up once the detector has been sure enough of its thing's name, and never for one look alone | every sighting adds belief in the name it gives, from nothing at 0.2 under the threshold to one, the most it can, at 0.2 over it (or at a score of 1). Belief fades to a third in a quarter of a second, between two results for an eighth of a second at most. A thing comes up when a sighting at the threshold or above brings one name of its to 1.4. So at threshold 0.5 and 8 results a second or fewer, a thing found under one name with 0.65 or more each time is up at its second look, one with 0.6 at the third, with 0.55 at the fifth, and one with 0.52 or less not at all; one that is called two names by turns takes longer, or never comes up; nor does a name that is found once and not again, wherever it is found |
 | It stays through three missed results | what is up stays while at least 0.3 of belief in its name is left: through three results that miss it at 8 a second, two at 5; and it is gone at the first result whose picture was taken more than half a second after the last one its thing was seen in. For this the detector's boxes are looked at from 0.2 under the threshold (not under 0.05, unless the threshold is): weak ones keep a box up and bring none up |
 | One thing, one box, one name | a box found where a thing is, is that thing, whatever its name in that result; the name changes when another was found twice within about half a second (1.2 of belief) and has 2.5 times the belief of the one shown. Of two things that cover nearly the same, and of more than the five that are drawn, those that have a box keep it, unless they have been found only under the threshold for a second and another has not. Nearly the same is an overlap of 75 % for two that both have a box, and of 55 % for one that has none yet, so that a shake of the detector's between the two changes nothing |
-| Small corrections are taken a little at a time | a side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) is moved by three tenths of it; one four and a half times as far off, or more, by 85 % |
-| Everything goes with the picture | how far the camera's picture moved since the result before (`PictureShift`: phase correlation of two grey copies of 128 × 128 pixels) says how far the head turned. Every box is moved by it, those the detector missed too, and goes on, at the picture's speed at first and slower and slower until the next result: a third of the speed is left 0.17 s after the picture was taken. A picture that moved slower than 25 pixels a second is not followed so. A movement of 10 pixels or more does not count when the boxes found contradict it. With a quarter turn in the alignment the movement is not read |
+| Small corrections are taken a little at a time | a side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) is moved by three tenths of it; one four and a half times as far off, or more, by 85 %. A box whose sides are all, evened out over some looks, off by less than half of what the detector shakes by is not moved at all (item L42), so it can stand off its thing by as much: 2.6 pixels a side for a box of 120, 5.3 for one of 300. On the cloud's bench, without any movement of the picture, the box of a thing that stands still, found with an error of 1 pixel and 1 % of its size, moved by about 0.5 to 1 pixel a second so, and by 3 to 7 before, the larger the more. A thing that moves by itself faster than about 30 pixels a second is followed as before; a slower one is trailed by a few pixels more |
+| Everything goes with the picture | how far the camera's picture moved since the result before (`PictureShift`: phase correlation of two grey copies of 128 × 128 pixels) says how far the head turned. Every box is moved by it, those the detector missed too, and goes on, at the picture's speed at first and slower and slower until the next result: a third of the speed is left 0.17 s after the picture was taken. A picture that moved slower than 25 pixels a second is not followed so. A movement of 10 pixels or more does not count when the boxes found contradict it. With a quarter turn in the alignment the movement is not read. Until item L42 a picture that stood still was read as creeping by up to a fifth of a panel pixel at each result, always the same way, because OpenCV changes the picture it is given; it is given a copy now |
 | Nothing jumps and nothing darts | what a result changes is a way the box still has to go, and it goes as if a spring drew it. It sets off gently and settles gently. Where the whole picture moved, or this thing by itself so far that nearly all of the correction is taken, it is fastest after 0.05 s, half of the way is done after 0.08 s and nine tenths after 0.2 s; where the detector may only have shaken, after 0.11, 0.19 and 0.43 s; in between, in between. A result that comes before that changes neither its place nor its speed at once. `--glide` makes all of these times so many times longer (0.25 to 4) |
 
 Until item L40 a box set off at its highest speed and had two thirds of the
@@ -591,7 +591,7 @@ With the panel named, the bridge:
 | --- | --- |
 | Places the overlay | once, at connect, from the contract: 0.9 m wide, 0.75 m ahead, centred on the head (`x`, `y` zero), overlay opacity 1.0. No packet can move it; a settings packet ends the run |
 | Takes frames | observed frames (opcode 6) of exactly 512 × 512. Any other size ends the run with `fixed_hud_frame_size`, and the strip's own 320 × 128 with `frame_for_other_layout`, before anything is uploaded |
-| Presents pixels | the frame's bytes go to `SetOverlayRaw` unchanged, four bytes a pixel, in the order `draw_boxes(...).tobytes()` wrote them: row 0 first, each pixel R, G, B, A. The bridge does not convert, premultiply, flip or copy them, and the overlay's own opacity is 1.0, so transparency is the image's alpha alone |
+| Presents pixels | the frame's bytes go to the overlay unchanged ([shared, or as a copy](overlay.md#shared-pictures-work-order-item-l42-2026-12-25)), four bytes a pixel, in the order `draw_boxes(...).tobytes()` wrote them: row 0 first, each pixel R, G, B, A. The bridge does not convert, premultiply or flip them, and the overlay's own opacity is 1.0, so transparency is the image's alpha alone |
 | Expires, acknowledges, hides | by the strip's code: the deadline rule, the hide at the deadline, `frame_presented` and `frame_refused`, the visibility requests, the final hide and the watchdogs do not read the layout. The stream loop and the lifecycle unit do not contain the word (a test pins it) |
 | Reports | the `fixed_hud` block with the strip's fourteen keys and the panel's values: `config_id`, `config_digest`, `width`, `height`, the placement as applied (`panel_width_m`, `distance_m`, `x_m`, `y_m`, `opacity`) and the three refusals. Numbers, booleans and two closed names. The `ready` line carries `layout_id` |
 
@@ -749,9 +749,10 @@ What follows from them:
   cost of those polls on the Frame's runtime is not known.
 - **Copies of the megabyte per update.** In Python three: `tobytes()`, then
   the prefix and the header each joined in front (`observed_frame_packet`).
-  Into the kernel's pipe and out again: two. In the bridge none of its own:
-  the payload is read into one buffer (allocated and zeroed per packet) and
-  `SetOverlayRaw` is handed a pointer into it. What the runtime's client
+  Into the kernel's pipe and out again: two. In the bridge two since item
+  L42: the payload is read into one buffer (allocated and zeroed per packet),
+  written from there into a shared buffer, and kept to compare the next with;
+  where pictures go as copies `SetOverlayRaw` is handed a pointer into the first. What the runtime's client
   library and the compositor copy is theirs and unmeasured.
 - **At 5 updates a second** every frame was presented and no update hid the
   tile (`test_five_updates_a_second_are_each_presented_and_the_tile_stays_up`).
@@ -840,7 +841,8 @@ launched.
 Shown since on the Frame, by device reports: the panel is upright and see-through
 ([E108](../evidence/e108.md)); a one-megabyte update takes about a millisecond
 there, and one run made 2,458 of them in 100 seconds, none refused and SteamVR's
-memory the same but for 1.4 MB ([E120](../evidence/e120.md)). Unproven, all
+memory the same but for 1.4 MB ([E120](../evidence/e120.md)); after one of 2,694 in 100 seconds the
+wearer spoke of flicker, and in one of 10,050 free memory fell ([E121](../evidence/e121.md); [shared pictures](overlay.md#shared-pictures-work-order-item-l42-2026-12-25) are the answer to be tried). Unproven, all
 of it device work that needs its own approval: that names at
 7.5 pixels per degree (capitals 1.9°) are readable in the headset; that 0.75 m is a
 comfortable distance for a box around a hand-held object; that 62° holds the

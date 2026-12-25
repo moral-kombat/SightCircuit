@@ -113,8 +113,29 @@ void describe_validation_layout(Json::Value& report, const sightcircuit_overlay:
     block["config_id"]=layout.id; block["config_digest"]=layout.digest;
     block["width"]=layout.width; block["height"]=layout.height;
 }
+void describe_pictures(Json::Value& report, const Overlay& overlay) {
+    const auto& counts=overlay.picture_counts;
+    const auto given=counts.shared+counts.copied;  // Pictures; the clear ones of the trial before it are not counted.
+    auto& block=report["pictures"];
+    block["way"]=overlay.pictures.ready() ? "shared" : "copied";
+    block["shared_buffers"]=overlay.pictures.ready() ? SharedPictures::kCount : 0U;
+    block["not_shared_reason"]=overlay.pictures.reason.empty() ? Json::Value() : Json::Value(overlay.pictures.reason);
+    block["shared"]=Json::UInt64(counts.shared); block["copied"]=Json::UInt64(counts.copied);
+    block["unchanged_not_sent"]=Json::UInt64(counts.unchanged);
+    block["sync_failures"]=overlay.pictures.sync_failures; block["busy"]=overlay.pictures.busy;
+    const auto said=[](const std::string& text) { return text.empty() ? Json::Value() : Json::Value(text); };
+    block["runtime_size_after_trial"]=said(counts.size_after_trial); block["runtime_size_at_end"]=said(counts.size_at_end);
+    block["making_ms"]=double(counts.made_ns)/1e6;
+    block["call_mean_ms"]=given ? Json::Value(double(counts.call_ns)/double(given)/1e6) : Json::Value();
+    block["call_max_ms"]=given ? Json::Value(double(counts.call_max_ns)/1e6) : Json::Value();
+}
+void emit_pictures_copied(const std::string& reason) {
+    Json::Value line;
+    line["event"]="pictures_copied"; line["reason"]=reason; line["validation_only"]=false;
+    emit(line);
+}
 void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64_t marker_deadline_ns,
-                const sightcircuit_overlay::FixedLayout* layout) {
+                const sightcircuit_overlay::FixedLayout* layout, const char* pictures) {
     Json::Value ready;
     ready["event"]="ready"; ready["validation_only"]=validate;
     // Expiry is honoured where the bridge clears the tile itself: validation and the fixed HUD, no other mode.
@@ -122,6 +143,7 @@ void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64
     ready["observed_frames_supported"]=mode=="--validate-stdin" || mode=="--fixed-hud";
     if (mode=="--fixed-hud") ready["fixed_hud"]=true;
     if (layout) ready["layout_id"]=layout->id;  // Only a run that named its layout says which it took.
+    if (pictures) ready["pictures"]=pictures;
     ready["runtime_initialized"]=!validate; ready["overlay_interface"]=vr::IVROverlay_Version;
     if (marker) ready["display_deadline_ns"]=Json::UInt64(marker_deadline_ns);
     emit(ready);

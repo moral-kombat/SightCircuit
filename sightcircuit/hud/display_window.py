@@ -92,6 +92,7 @@ Close) are counted down on the screen.
 import contextlib
 from dataclasses import dataclass, field
 import queue
+import sys
 import time
 
 from ..camera import guide as guidance
@@ -952,9 +953,40 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
     return (Window if view is None else view(Window, PointerButton))()
 
 
+# How Qt says that the X11 server its windows are on has gone, as the Frame's desktop is. It says no more than this, and
+# then nothing in the window can be pressed or closed: without an end of its own the run's report would wait for a Close
+# for ever. (When a Wayland server goes, Qt ends the whole process itself, and nothing here can follow.)
+DESKTOP_GONE = "The X11 connection broke"
+
+
+@contextlib.contextmanager
+def desktop_watched(gone):
+    """While a window is up, ``gone()`` is called once when Qt says that its display server has gone."""
+    from PySide6 import QtCore
+    said = []
+
+    def message(_kind, _context, text):
+        if text.startswith(DESKTOP_GONE) and not said:
+            said.append(text)
+            gone()
+        try:
+            print(text, file=sys.stderr, flush=True)  # As Qt itself would have written it.
+        except (OSError, ValueError, AttributeError):
+            pass  # The terminal may have gone with the desktop.
+    before = QtCore.qInstallMessageHandler(message)
+    try:
+        yield
+    finally:
+        QtCore.qInstallMessageHandler(before)
+
+
 @contextlib.contextmanager
 def signals_noted(current):
-    """While a window is up, a signal is noted on the window ``current()`` names, never raised."""
+    """While a window is up, a signal is noted on the window ``current()`` names, never raised.
+
+    The end of the desktop the window is on is noted as SIGHUP, which is what a closed terminal sends: the run is
+    stopped if it still goes on, and the report is written.
+    """
     import signal
     previous = {}
 
@@ -969,7 +1001,8 @@ def signals_noted(current):
         if hasattr(signal, name):
             previous[getattr(signal, name)] = signal.signal(getattr(signal, name), note)
     try:
-        yield
+        with desktop_watched(lambda: note(int(signal.SIGHUP), None)):
+            yield
     finally:
         for number, handler in previous.items():
             signal.signal(number, handler)

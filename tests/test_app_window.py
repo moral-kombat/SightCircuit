@@ -59,6 +59,13 @@ def report(status, reason, *, launched=True, clean=True, refusal=None, scope=Non
             "labels": {"rows": [{"label": label, "display_seconds": seconds} for label, seconds in rows]}}
 
 
+def kept_short_report(way, given):
+    """The report of a run given ``given`` seconds that ended by itself, its pictures handed over in the ``way``."""
+    finished = report("completed", "output_bound")
+    finished["config"], finished["bridge"]["final_report"] = {"seconds": given}, {"pictures": {"way": way}}
+    return finished
+
+
 class WordTests(unittest.TestCase):
     """Plain words for every end: what happened, what to do, and the report's own name for it once, small."""
 
@@ -71,7 +78,7 @@ class WordTests(unittest.TestCase):
                     words.WATCH_BOXES_STILL_THERE, words.WATCH_COUNTING_STILL_THERE, words.WATCH_PAUSED,
                     words.WATCH_AFTER_PRESENCE_END,
                     words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED, words.CONFIRM, words.NOTHING_NAMED, words.GONE,
-                    words.NOT_GONE, words.STILL_THERE, words.CHANGED, words.CHANGED_ADVICE, *words.UNKNOWN)
+                    words.NOT_GONE, words.STILL_THERE, *words.KEPT_SHORT, words.CHANGED, words.CHANGED_ADVICE, *words.UNKNOWN)
 
     def test_no_sentence_holds_a_program_an_option_a_reason_or_a_step(self):
         for sentence in self.sentences():
@@ -126,6 +133,20 @@ class WordTests(unittest.TestCase):
                 ("fixed_hud_output_not_approved", ("refused", "fixed_hud_output_not_approved"), {"scope": "scope_revoked"})):
             with self.subTest(expected=expected, options=options):
                 self.assertEqual(words.cause_of(report(*arguments, **options)), expected)
+
+    def test_a_run_kept_short_by_the_old_way_of_the_pictures_does_not_say_as_set(self):
+        for way, given, on, early in (("copied", 1800, 100, True), ("copied", 100, 97, False), ("shared", 1800, 100, False),
+                                      (None, 1800, 100, False), ("copied", 600, 595, False)):  # Copies near its end only.
+            with self.subTest(way=way, given=given):
+                finished = kept_short_report(way, given)
+                said = words.ending(finished, on)
+                self.assertEqual((said.title, said.planned), ("DONE", True))
+                self.assertIs(said.happened.startswith("The boxes stopped early after 100 seconds: SteamVR took them "
+                                                       "only the old way, and such a run is kept short.\n"), early)
+                self.assertIs("as set." in said.happened, not early)
+                self.assertEqual(said.advice, "Tell the Frame manager." if early else "")
+        finished["bridge"] = {"final_report": None}  # Nothing there says how: the plain words.
+        self.assertIn("as set.", words.ending(finished, 100).happened)
 
     def test_each_end_says_what_happened_and_claims_the_boxes_gone_only_when_confirmed(self):
         for arguments, options, title, begins, planned in (
@@ -435,6 +456,13 @@ class Pages(window_tests.WindowTests):
                 self.press(display_window.TEXT_CONFIRM_CHANGED)
         self.assertEqual(window.phase, "result")
         return window
+
+    def test_the_last_page_names_the_time_a_run_kept_short_really_took(self):
+        for way, words_of_it in (("copied", "The boxes stopped early after 100 seconds: SteamVR took them only the old way"),
+                                 ("shared", "The boxes stopped by themselves after 10 minutes, as set.")):
+            with self.subTest(way=way):
+                window = self.ended(kept_short_report(way, 600), seconds=100)
+                self.assertTrue(window.ending.happened.startswith(words_of_it), window.ending.happened)
 
     def let_the_reading_arrive(self, window):
         """A run's reading is taken on a thread of its own: go on until the one under way is there."""

@@ -25,6 +25,7 @@ import re
 from ..camera import guide as guidance
 from ..labels import canonical
 from . import display_guide as flows
+from .contract import COPIED, COPIED_PICTURES_SECONDS
 
 APP_NAME = "SIGHTCIRCUIT"
 TAGLINE = "Neon boxes name what you see: cyan is sure, white is not"  # Their colours: ``box_neon``.
@@ -228,6 +229,8 @@ NOT_GONE = ("The app could not confirm that the boxes are gone. If you still see
 STILL_THERE = "You said the boxes are still in your view: take the headset off and tell the Frame manager."
 OVERRAN = ("The boxes went on past their limit, so the app stopped them.", TRY_AGAIN)
 NO_FRAME = ("The time was over before the boxes came on.", TRY_AGAIN)
+COMING_ON_SECONDS = 20
+KEPT_SHORT = ("SteamVR took them only the old way, and such a run is kept short.", "Tell the Frame manager.")
 CHANGED = "You said the room looks different."
 CHANGED_ADVICE = "Tell the Frame manager now what changed."
 
@@ -239,6 +242,17 @@ def boxes_possible(report):
     watch = window.get("watch") if isinstance(window.get("watch"), dict) else {}
     state = watch.get("state")
     return flows.display_possible(report) if state is None else state != guidance.WATCH_NOT_STARTED
+
+
+def kept_short(report, seconds):
+    """Whether the run ended before the time it was given because its pictures went as copies (item L42). ``seconds`` is
+    how long the boxes were on; they come on some seconds after the run's time has begun (``COMING_ON_SECONDS``)."""
+    def block(within, name):
+        return within.get(name) if isinstance(within.get(name), dict) else {}
+    given = block(report, "config").get("seconds")
+    way = block(block(block(report, "bridge"), "final_report"), "pictures").get("way")
+    return (report.get("reason") == "output_bound" and way == COPIED and type(given) in (int, float)
+            and given > COPIED_PICTURES_SECONDS and seconds is not None and seconds < given - COMING_ON_SECONDS)
 
 
 def ending(report, seconds=None):
@@ -264,7 +278,9 @@ def ending(report, seconds=None):
     overran = status == "cancelled" and window.get("ended_by") == flows.ENDED_UNRESPONSIVE
     ended_by = window.get("ended_by") if window.get("ended_by") in ("stop_button", "window_closed") else reason
     slow = status == "cancelled" and ended_by == "stop_button" != reason  # Stop had to be said twice (SIGTERM).
-    if status == "completed" and shown:
+    if status == "completed" and shown and kept_short(report, seconds):
+        happened, advice = f"The boxes stopped early{after}: {KEPT_SHORT[0]}", KEPT_SHORT[1]
+    elif status == "completed" and shown:
         happened = f"The boxes stopped by themselves{after}, as set."
     elif status == "presence_ended":
         happened = (f"The boxes stopped{after}: the headset came off or the camera stopped." if shown else

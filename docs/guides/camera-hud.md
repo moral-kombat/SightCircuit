@@ -35,8 +35,8 @@ ended by Stop, from the headset window, on 2026-12-12 and 2026-12-20
 ([E116](../evidence/e116.md), [E117](../evidence/e117.md)); four runs of
 camera boxes of at most 84 s from the headset window under L-D5 records on
 2026-12-22 ([E118](../evidence/e118.md)); and step `LIVE` from the app's window
-in seven runs on 2026-12-24, the longest 4 min 53 s
-([E119](../evidence/e119.md), [E120](../evidence/e120.md)). None of it is
+in nine runs on 2026-12-24 and 2026-12-25, the longest 7 min 54 s
+([E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md)). None of it is
 accepted. Everything
 else here (the canary, the alignment targets, L-D5's own timeline and
 the strip) has been checked in the cloud only, against the camera
@@ -1413,7 +1413,10 @@ passthrough watch afterwards. What differs:
   by `--max-seconds` when the record is staged, and the run's `--seconds`,
   which may not exceed it (`scope_duration_over_record`). So the same build
   serves a run of 100 seconds, of 10 minutes and of 30 minutes; the run ends
-  by itself at its bound if nothing ended it earlier. The record's validity
+  by itself at its bound if nothing ended it earlier. One exception: a run
+  whose box pictures go to SteamVR as copies ends after 100 seconds whatever
+  its record allows ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)).
+  The record's validity
   (`--valid-minutes`) must cover the whole run: a run that would pass the
   record's deadline is refused before anything is launched
   (`scope_run_would_pass_deadline`), and the staging tool refuses to write
@@ -1676,15 +1679,18 @@ at the revision merged with #204 and used in six runs, the longest 4 min 53 s
 ended a run, Start again worked, and its readings of the charger and the heat
 were found on that SteamOS (0.5.12). Later that day the version merged with
 #209, its boxes gliding, ran there for 100 seconds
-([E120](../evidence/e120.md)). In the cloud: the record's bounds, the window's
+([E120](../evidence/e120.md)), and on 2026-12-25 the one with item L40's colours
+for 100 seconds and then, in free use, for 7 min 54 s, until SteamVR's
+compositor was killed; the wearer told the two colours apart and saw the boxes
+flicker ([E121](../evidence/e121.md)). In the cloud: the record's bounds, the window's
 flow with a scripted worker, the step on the camera stand-in and the fake
 OpenVR runtime, 30 minutes of simulated frames through the stage's bookkeeping
 (each result drawn once, not with gliding boxes), and the app's pages drawn
 offscreen at 640 by 480 to 1920 by 1080. Not shown: how the headset, the
 helper or SteamVR behave over 30 minutes, how the window and the names read
 through the headset's lenses (the wearer was not asked about the one and did
-not answer on the other), the gliding boxes there for longer than those 100
-seconds, and anything of item L40's colours and gentler glide there.
+not answer on the other), where the boxes sit on their things, and anything of
+item L42 there.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:

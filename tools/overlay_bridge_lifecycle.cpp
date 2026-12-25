@@ -73,7 +73,15 @@ void Overlay::init(bool background_only, Json::Value& report) {
     check(api->CreateOverlay(key.c_str(), "SightCircuit replay", &handle), "CreateOverlay");
     check(api->SetOverlayInputMethod(handle, vr::VROverlayInputMethod_None), "SetOverlayInputMethod");
     check(api->SetOverlayTextureColorSpace(handle, vr::ColorSpace_Gamma), "SetOverlayTextureColorSpace");
+    // Before anything is shown: the pictures' buffers, of the size this run is pinned to. Without them it goes on with
+    // copies (SetOverlayRaw), and the report says so and why.
+    if (picture_width && picture_height) {
+        const auto began = monotonic_ns();
+        pictures.open(picture_width, picture_height);
+        picture_counts.made_ns = monotonic_ns() - began;
+    }
     configure(config);
+    try_pictures();
 }
 namespace {
 // Sleep until the monotonic time ``until``; a signal that lands meanwhile does not shorten the settle (the run is
@@ -163,7 +171,12 @@ bool Overlay::close() noexcept {
         times.settled_after_destroy_ns =
             settle_until(times.destroy_returned_ns + kRetireSettleAfterDestroyMs * 1000000ULL);
     }
+    if (pictures.held()) {  // The overlay that named them is destroyed, and settled; the runtime is still connected.
+        step_alarm();
+        pictures.close();
+    }
     if (active || probe_active) {
+        if (times.destroy_called_ns) step_alarm();
         times.shutdown_called_ns = monotonic_ns();
         vr::VR_Shutdown();
         times.shutdown_returned_ns = monotonic_ns();

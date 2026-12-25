@@ -436,6 +436,50 @@ class MovingTests(unittest.TestCase):
         for side, true in zip(zip(*drawn[20:]), TV):
             self.assertAlmostEqual(sum(side) / len(side), true, delta=1)  # And it stands where the thing is.
 
+    def test_a_box_whose_thing_stands_still_stands_still(self):
+        # The owner on 2026-12-25 of the boxes in the headset: "they do flicker and seem a little bit jittery."
+        generator, run, drawn = random.Random(42), Run(), []
+        rect = (150, 150, 290, 330)
+        run.see(("tv", 0.9, rect))
+        for _ in range(8 * 60):
+            run.see(("tv", 0.9, tuple(side + generator.gauss(0, 1 + 0.01 * size) for side, size in zip(rect, (140, 180) * 2))))
+            drawn.append(tuple(map(round, run.rects(100 * MS)["tv"])))
+        changes = sum(before != after for before, after in zip(drawn[16:], drawn[17:]))
+        self.assertLess(changes, 0.1 * len(drawn))  # Before it rested so, its sides changed at more than half of the looks.
+        for side, true in zip(zip(*drawn[16:]), rect):
+            self.assertLess(max(abs(one - true) for one in side), 5)
+
+    def test_a_box_goes_along_with_a_thing_that_creeps_and_never_stays_far_behind(self):
+        for rect, most in ((CUP, 5), ((60, 60, 360, 360), 9)):  # Four pixels a second; a large box may stay behind by more.
+            run, behind = Run(), []
+            run.see(("cup", 0.9, rect))
+            for look in range(8 * 20):
+                run.see(("cup", 0.9, moved(rect, look * 0.5)))
+                behind.append(rect[0] + look * 0.5 - run.rects(100 * MS)["cup"][0])
+            self.assertLess(max(behind), most)
+            self.assertGreater(min(behind), -1)
+
+    def test_a_thing_that_has_clearly_moved_is_followed_from_the_first_look_on(self):
+        for by, taken in ((6.2, 1.8), (8, 2.4)):  # More than one and a half times what the detector shakes by.
+            run = Run()
+            for _ in range(8):
+                run.see(("cup", 0.9, CUP))
+            run.see(("cup", 0.9, moved(CUP, by)))
+            self.assertGreater(run.rects(10**12)["cup"][0], CUP[0] + taken)
+
+    def test_a_box_that_has_been_corrected_rests_again_until_it_is_off_by_enough_once_more(self):
+        run, stood = Run(), []
+        for _ in range(8):
+            run.see(("cup", 0.9, CUP))
+        for _ in range(40):
+            run.see(("cup", 0.9, moved(CUP, 4)))
+            stood.append(run.rects(10**12)["cup"][0])
+        self.assertEqual(stood[0], CUP[0])
+        self.assertGreater(stood[1], CUP[0])
+        self.assertEqual(stood[2], stood[1])  # What was corrected counts no more.
+        self.assertEqual(stood[-10:], stood[-1:] * 10)
+        self.assertLess(CUP[0] + 4 - stood[-1], 0.5 * (1.5 + 0.03 * 80))  # And so near it rests for good.
+
     def test_a_box_whose_thing_has_moved_away_by_itself_follows_within_two_results(self):
         run = Run()
         for _ in range(8):
@@ -446,12 +490,16 @@ class MovingTests(unittest.TestCase):
             self.assertAlmostEqual(side, there, delta=6)
 
     def test_nothing_jumps_when_a_result_comes_and_what_it_changed_is_glided_to(self):
-        # What has clearly moved is followed quickly, what the detector may only have shaken in about twice that time.
-        for by, taken, when, half in ((40, 34, range(4, 7), 0.084), (4, 1.2, range(9, 13), 0.185)):
+        # What has clearly moved is followed quickly; a little way, taken once it was seen a few times, in about twice that
+        # time.
+        for by, taken, when, half, looks in ((40, 34, range(4, 7), 0.084, 1), (4, 1.2, range(9, 13), 0.185, 2)):
             run = Run()
             for _ in range(8):
                 run.see(("cup", 0.9, CUP))
             before = run.rects(EIGHTH)["cup"]
+            for _ in range(looks - 1):
+                run.see(("cup", 0.9, moved(CUP, by)))
+                self.assertEqual(run.rects(EIGHTH)["cup"], before)  # It rests until then.
             run.see(("cup", 0.9, moved(CUP, by)))
             path = [run.rects(after * MS)["cup"][0] for after in range(0, GLIDES_NS // MS + 1, 10)]
             self.assertAlmostEqual(path[0], before[0], places=6)
@@ -690,6 +738,18 @@ class PictureShiftTests(unittest.TestCase):
             with self.subTest(rotation=rotation):
                 self.assertAlmostEqual(moved[0], float(now[0] - was[0]), delta=2.5)
                 self.assertAlmostEqual(moved[1], float(now[1] - was[1]), delta=2.5)
+
+    def test_a_picture_that_stands_still_does_not_move_however_often_it_is_looked_at(self):
+        # OpenCV's phaseCorrelate works in the arrays it is given. When the kept copy went in itself, a still picture was read
+        # as creeping, always the same way, and with it every box.
+        shift, picture = PictureShift(), self.scene()[:500, :500]
+        shift.since_last(shift.small(picture))
+        for _ in range(4):
+            small = shift.small(picture)
+            before = small.copy()
+            right, down = shift.since_last(small)
+            self.assertLess(max(abs(right), abs(down)), 1e-5)
+            self.assertTrue((small == before).all())
 
     def test_what_cannot_be_told_is_not_told(self):
         import numpy as np

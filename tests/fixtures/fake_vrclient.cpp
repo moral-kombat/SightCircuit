@@ -23,7 +23,17 @@
 //   FAKE_VR_EVENT_DELAY_MS   each overlay event can be polled only this long after it was raised (a runtime whose
 //                            events trail its readings, still in order)
 //   FAKE_VR_SHOW_READING_LAG_MS    a show's event comes when it takes effect, its true reading this much later
-//   FAKE_VR_RAW_DUMP         a path: each SetOverlayRaw writes the bytes it was handed there (the last upload stays)
+//   FAKE_VR_RAW_DUMP         a path: each SetOverlayRaw writes the bytes it was handed there (the last upload stays);
+//                            SetOverlayTexture the bytes the named buffer holds when it is called, without its padding
+//   FAKE_VR_SHARED           when set, the runtime has the interface that takes shared buffers (IVRIPCResourceManagerClient);
+//                            "nolinear": it names only a layout no linear buffer has; "nomodifiers": it names none;
+//                            "noanswer": it does not say which
+//                            A buffer nobody asked to keep (RefResource) is gone once another is named in its place.
+//   FAKE_VR_ImportDmabuf_FAIL, FAKE_VR_RefResource_FAIL  as above: the numbered calls are refused
+//   FAKE_VR_IMAGE_FAILS      a number: after so many SetOverlayTexture the runtime says VREvent_ImageFailed, once
+//   FAKE_VR_IMAGES_FAIL_FROM a number: it says so of that SetOverlayTexture and of every one after it
+//   FAKE_VR_COPY_FAILS       a number: it says so of that SetOverlayRaw
+//   FAKE_VR_HIDES_ITSELF_MS  the runtime takes the overlay down by itself so long after the first show, and says nothing
 // For the presence watcher's tests (tools/presence_watcher.cpp), all relative to the first Init:
 //   FAKE_VR_EVENTS           comma-separated ms:eventType[:device[:button]] entries PollNextEvent hands out when due
 //   FAKE_VR_ACTIVITY         comma-separated ms:level entries: the HMD's activity level from that time on (first: 0:1)
@@ -43,7 +53,9 @@
 #include <deque>
 #include <map>
 #include <string>
+#include <sys/mman.h>
 #include <time.h>
+#include <unistd.h>
 
 namespace {
 std::uint64_t now_ns() {
@@ -101,6 +113,55 @@ struct Call {
     }
 };
 
+// The buffers the bridge handed over, kept as the runtime keeps them: by a descriptor of its own.
+struct Shared { int fd; vr::DmabufAttributes_t attributes; int kept; };
+std::map<vr::SharedTextureHandle_t, Shared> shared;
+vr::SharedTextureHandle_t named = 0;  // The one the overlay has.
+bool let_go(vr::SharedTextureHandle_t handle) {
+    const auto one = shared.find(handle);
+    if (one == shared.end()) return false;
+    ::close(one->second.fd);
+    shared.erase(one);
+    return true;
+}
+struct Resources final : FakeIPCResourceManagerClientStubs {
+    static const char* kind() { const char* text = std::getenv("FAKE_VR_SHARED"); return text ? text : ""; }
+    bool GetDmabufModifiers(vr::EVRApplicationType, uint32_t, uint32_t* count, uint64_t* modifiers) override {
+        if (!std::strcmp(kind(), "noanswer")) return false;
+        *count = 1;
+        if (modifiers) modifiers[0] = !std::strcmp(kind(), "nolinear") ? 0x0500000000000001ULL :
+                                      !std::strcmp(kind(), "nomodifiers") ? 0x00ffffffffffffffULL : 0;
+        return true;
+    }
+    bool ImportDmabuf(vr::EVRApplicationType type, vr::DmabufAttributes_t* a, vr::SharedTextureHandle_t* handle) override {
+        Call call("ImportDmabuf");
+        if (!call.fail) {
+            *handle = 100 + calls["ImportDmabuf"];
+            shared[*handle] = Shared{::dup(a->plane[0].nFd), *a, 0};
+        }
+        call.done(false, ",\"type\":" + std::to_string(type) + ",\"width\":" + std::to_string(a->unWidth) + ",\"height\":" +
+                  std::to_string(a->unHeight) + ",\"stride\":" + std::to_string(a->plane[0].unStride) + ",\"format\":" +
+                  std::to_string(a->unFormat) + ",\"modifier\":" + std::to_string(a->ulModifier) + ",\"planes\":" +
+                  std::to_string(a->unPlaneCount) + ",\"offset\":" + std::to_string(a->plane[0].unOffset) + ",\"ones\":[" +
+                  std::to_string(a->unDepth) + "," + std::to_string(a->unMipLevels) + "," + std::to_string(a->unArrayLayers) +
+                  "," + std::to_string(a->unSampleCount) + "]");
+        return !call.fail;
+    }
+    bool RefResource(vr::SharedTextureHandle_t handle, uint64_t*) override {
+        Call call("RefResource");
+        const auto one = shared.find(handle);
+        call.fail = call.fail || one == shared.end();
+        if (!call.fail) ++one->second.kept;
+        call.done(false, ",\"handle\":" + std::to_string(handle));
+        return !call.fail;
+    }
+    bool UnrefResource(vr::SharedTextureHandle_t handle) override {
+        Call call("UnrefResource");
+        call.fail = !let_go(handle) || call.fail;
+        call.done(false, ",\"handle\":" + std::to_string(handle));
+        return !call.fail;
+    }
+};
 struct Overlay final : FakeOverlayStubs {
     bool created = false, visible = false, textured = false;
     // Hides and shows still due (FAKE_VR_HIDE_LAG_MS, FAKE_VR_ORDERED_LAG_MS): when, and whether a show.
@@ -139,7 +200,13 @@ struct Overlay final : FakeOverlayStubs {
             set_visible(false);
         }
     }
+    std::uint64_t first_show_ns = 0;
     void apply_due() {
+        if (const long ms = nth("FAKE_VR_HIDES_ITSELF_MS", 1); ms > 0 && first_show_ns && first_show_ns != UINT64_MAX &&
+                now_ns() >= first_show_ns + std::uint64_t(ms) * 1000000ULL) {
+            first_show_ns = UINT64_MAX;
+            visible = false;
+        }
         while (!due.empty() && now_ns() >= due.front().first) {
             const bool show = due.front().second;
             due.pop_front();
@@ -192,6 +259,7 @@ struct Overlay final : FakeOverlayStubs {
     vr::EVROverlayError ShowOverlay(vr::VROverlayHandle_t) override {
         Call call("ShowOverlay");
         if (!call.fail) {
+            if (!first_show_ns) first_show_ns = now_ns();
             if (const long lag = nth("FAKE_VR_ORDERED_LAG_MS", 1); lag > 0) {
                 due.emplace_back(now_ns() + std::uint64_t(lag) * 1000000ULL, true);
             } else {
@@ -218,6 +286,7 @@ struct Overlay final : FakeOverlayStubs {
                                       uint32_t depth) override {
         Call call("SetOverlayRaw");
         if (!call.fail) textured = true;
+        if (nth("FAKE_VR_COPY_FAILS", 1) == long(calls["SetOverlayRaw"])) push_event(vr::VREvent_ImageFailed);
         // On request, the bytes handed over, exactly: the last upload replaces the file. Test images only.
         if (const char* path = std::getenv("FAKE_VR_RAW_DUMP")) {
             if (std::FILE* file = std::fopen(path, "wb")) {
@@ -229,6 +298,42 @@ struct Overlay final : FakeOverlayStubs {
         return call.done(visible, ",\"width\":" + std::to_string(width) + ",\"height\":" + std::to_string(height) +
                                   ",\"depth\":" + std::to_string(depth) + ",\"first\":" +
                                   std::to_string(static_cast<const unsigned char*>(buffer)[0]));
+    }
+    vr::EVROverlayError SetOverlayTexture(vr::VROverlayHandle_t, const vr::Texture_t* texture) override {
+        Call call("SetOverlayTexture");
+        const auto handle = *static_cast<const vr::SharedTextureHandle_t*>(texture->handle);
+        const auto one = shared.find(handle);
+        call.fail = call.fail || texture->eType != vr::TextureType_SharedTextureHandle || one == shared.end();
+        int first = -1;
+        if (!call.fail) {
+            textured = true;
+            if (named && named != handle && shared.count(named) && !shared[named].kept) let_go(named);
+            named = handle;
+            const long number = long(calls["SetOverlayTexture"]), from = nth("FAKE_VR_IMAGES_FAIL_FROM", 1);
+            if (nth("FAKE_VR_IMAGE_FAILS", 1) == number || (from && number >= from)) push_event(vr::VREvent_ImageFailed);
+            const auto& a = one->second.attributes;
+            const std::size_t stride = a.plane[0].unStride, size = stride * a.unHeight;
+            void* mapped = ::mmap(nullptr, size, PROT_READ, MAP_SHARED, one->second.fd, 0);
+            if (mapped != MAP_FAILED) {
+                const auto* bytes = static_cast<const unsigned char*>(mapped);
+                first = bytes[0];
+                if (const char* path = std::getenv("FAKE_VR_RAW_DUMP")) {
+                    if (std::FILE* file = std::fopen(path, "wb")) {
+                        for (std::size_t y = 0; y < a.unHeight; ++y) std::fwrite(bytes + y * stride, 1, std::size_t(a.unWidth) * 4, file);
+                        std::fclose(file);
+                    }
+                }
+                ::munmap(mapped, size);
+            }
+        }
+        return call.done(visible, ",\"handle\":" + std::to_string(handle) + ",\"color_space\":" +
+                                  std::to_string(texture->eColorSpace) + ",\"first\":" + std::to_string(first));
+    }
+    vr::EVROverlayError GetOverlayTextureSize(vr::VROverlayHandle_t, uint32_t* width, uint32_t* height) override {
+        const auto one = shared.find(named);
+        if (one == shared.end()) return vr::VROverlayError_InvalidTexture;
+        *width = one->second.attributes.unWidth; *height = one->second.attributes.unHeight;
+        return vr::VROverlayError_None;
     }
     vr::EVROverlayError ClearOverlayTexture(vr::VROverlayHandle_t) override {
         Call call("ClearOverlayTexture");
@@ -314,6 +419,7 @@ struct System final : FakeSystemStubs {
 struct Core final : vr::IVRClientCore {
     Overlay overlay;
     System system;
+    Resources resources;
     vr::EVRInitError Init(vr::EVRApplicationType type, const char*) override {
         if (!init_ns) init_ns = now_ns();
         log_system("Init", ",\"application_type\":" + std::to_string(static_cast<int>(type)));
@@ -326,6 +432,8 @@ struct Core final : vr::IVRClientCore {
         if (error) *error = vr::VRInitError_None;
         if (!std::strcmp(name, vr::IVRSystem_Version)) return static_cast<vr::IVRSystem*>(&system);
         if (!std::strcmp(name, vr::IVROverlay_Version)) return static_cast<vr::IVROverlay*>(&overlay);
+        if (!std::strcmp(name, vr::IVRIPCResourceManagerClient_Version) && std::getenv("FAKE_VR_SHARED"))
+            return static_cast<vr::IVRIPCResourceManagerClient*>(&resources);
         if (error) *error = vr::VRInitError_Init_InterfaceNotFound;
         return nullptr;
     }
