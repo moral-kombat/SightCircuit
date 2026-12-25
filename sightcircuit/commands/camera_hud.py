@@ -182,6 +182,7 @@ MAX_FPS, DEFAULT_FPS = 10, 5
 # The app's own two rates (item L36): how often the camera is looked at, the owner's choice of 2026-12-24 between 5 and 8
 # ("8 a second", E119), and how many pictures a second are drawn while its boxes glide.
 LIVE_FPS, LIVE_PICTURES = 8, 30
+LIVE_DETECTOR = "yolox-nano"  # Its model: 80 kinds of things, the owner's choice after session 3 (work-order item L40).
 CAMERA_STEPS = tuple(step for step, (source, _) in scope.STEPS.items() if source == scope.CAMERA_LEFT)
 # The synthetic steps by name: the rows and the boxes run under L-D3, the alignment targets under B4, the canary's
 # picture under L-D2. Each mode asks its scope for its own step, and a record names one step, so a record for one
@@ -232,13 +233,19 @@ def pictures_of(step, layout, asked=None):
     return LIVE_PICTURES if asked is None else asked
 
 
-def fade_of(step, layout, detector, pictures, solid=False):
-    """The scores between which a camera step's boxes go from faint to solid (``detection.sure_scores``), or None where
-    every box is solid: in every step but LIVE, where each result is drawn once, and when the caller asks for ``solid``
-    ones (work-order item L39)."""
-    if solid or not pictures or look_of(step, layout) != camera_stage.NEON:
+def sure_of(step, layout, detector, pictures, one_colour=False):
+    """The two scores that part a camera step's sure boxes, cyan, from its unsure ones, white (``detection.sure_scores``),
+    or None where every box is cyan: in every step but LIVE, where each result is drawn once, and when the caller asks for
+    ``one_colour`` (work-order item L40)."""
+    if one_colour or not pictures or look_of(step, layout) != camera_stage.NEON:
         return None
     return sure_scores(detector)
+
+
+def detector_of(step, asked=None):
+    """The model a camera step names things with: ``asked``, or step LIVE's own (the owner's choice of 2026-12-24, after
+    session 3; work-order item L40), or the project's default in every other step."""
+    return asked or (LIVE_DETECTOR if step == LIVE_STEP else DEFAULT_DETECTOR)
 
 
 def step_seconds(step):
@@ -615,7 +622,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                mark_labels=(), key_fd=None, terminal=None, confirmed=False, validation_only=False, client_env=None,
                extra_args=(), stop=None, signals=None, mode="camera", layout=HUD_CONFIG, region=None, alignment=None,
                presence_watcher=None, on_first_frame=None, pipeline_frames=None, box_look=camera_stage.PLAIN,
-               pictures_per_second=0, box_fade=None):
+               pictures_per_second=0, box_sure=None):
     """One bounded camera HUD run; returns the report (the stage's plus this command's blocks). Main thread only.
 
     ``layout`` is the fixed layout the run draws for (the strip unless the
@@ -625,8 +632,8 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
     for the same, or the sites refuse. ``box_look`` is how the panel's boxes
     are drawn (``camera_stage.BOX_LOOKS``) and ``pictures_per_second`` how
     often at most while they glide from one result to the next (0: each
-    result is drawn once); ``box_fade`` the scores between which a gliding
-    box goes from faint to solid (None: every box is solid). The report says
+    result is drawn once); ``box_sure`` the two scores that part sure boxes,
+    cyan, from unsure ones, white (None: every box is cyan). The report says
     all three.
 
     ``pipeline_frames`` ends the run once the stage has processed that many frames (``completed``,
@@ -718,7 +725,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                            max_frames=0 if pipeline_frames is None else pipeline_frames,
                            alignment=alignment, on_frame=lambda frame: first_frame(frame),
                            target_label=target_label if refusal is None else None, signalled=lambda: bool(signals),
-                           watch=watch, box_look=box_look, pictures_per_second=pictures_per_second, box_fade=box_fade)
+                           watch=watch, box_look=box_look, pictures_per_second=pictures_per_second, box_sure=box_sure)
     status = invalid = None
     if refusal is not None:
         status = ("error", refusal)
@@ -1045,7 +1052,7 @@ def validate(helper=None, bridge=None):
             boxed = run_camera(VALIDATION_LIMITS, presence_watcher=standin, layout=panel, region=VALIDATION_REGION,
                                pipeline_frames=VALIDATION_FRAMES, alignment=Alignment(),
                                box_look=look_of(LIVE_STEP, panel), pictures_per_second=pictures_of(LIVE_STEP, panel),
-                               box_fade=fade_of(LIVE_STEP, panel, DEFAULT_DETECTOR, LIVE_PICTURES), **common)
+                               box_sure=sure_of(LIVE_STEP, panel, LIVE_DETECTOR, LIVE_PICTURES), **common)
             # The strip once more, ended by the helper's own bound, as every device run ends.
             bounded = run_camera(VALIDATION_END_LIMITS, presence_watcher=standin, **common)
             # And a run the watch ends: the stand-in writes SteamVR's standby signal, the tile comes down.
@@ -1329,7 +1336,7 @@ def validation_window_run(spec):
                                     presence_watcher=standin, layout=panel,
                                     region=VALIDATION_REGION, alignment=Alignment(),
                                     box_look=look_of(step, panel), pictures_per_second=pictures_of(step, panel),
-                                    box_fade=fade_of(step, panel, DEFAULT_DETECTOR, LIVE_PICTURES),
+                                    box_sure=sure_of(step, panel, LIVE_DETECTOR, LIVE_PICTURES),
                                     cues=validation_cues(flow), on_first_frame=lambda: presented("first_frame"),
                                     terminal=relay, stop=stop, signals=recorded)
         return window_ended(report, window_stop, confirmation.OPERATOR_WINDOW)
@@ -2016,9 +2023,9 @@ def build_parser():
                         help=f"--step {LIVE_STEP} on the box panel: how many pictures a second are drawn at most while "
                              f"the boxes glide from one result to the next (default {LIVE_PICTURES}; 0 draws each "
                              "result once)")
-    parser.add_argument("--solid-boxes", action="store_true",
-                        help=f"--step {LIVE_STEP} on the box panel: draw every box solid; without it a box is the "
-                             "fainter, the less sure the model is of what it found")
+    parser.add_argument("--one-colour", action="store_true",
+                        help=f"--step {LIVE_STEP} on the box panel: draw every box in cyan; without it a box the model "
+                             "is not sure of is white")
     parser.add_argument("--stops", type=int, metavar=f"0..{synthetic_rows.MAX_STOPS}",
                         help="--synthetic-rows, --synthetic-boxes, --synthetic-picture: scheduled stops in which no "
                              "frame is sent (default 3; 0 for --synthetic-picture)")
@@ -2050,7 +2057,8 @@ def build_parser():
     parser.add_argument("--accept-validation-reports", action="store_true",
                         help="--solve-alignment, for tests and rehearsals only: solve reports of validation runs "
                              "(nothing displayed, no camera); the solution says so either way")
-    parser.add_argument("--detector", choices=DETECTORS, help=f"--camera: the model (default {DEFAULT_DETECTOR})")
+    parser.add_argument("--detector", choices=DETECTORS, help=f"--camera: the model (default {DEFAULT_DETECTOR}; "
+                        f"{LIVE_DETECTOR} for --step {LIVE_STEP})")
     parser.add_argument("--threshold", type=float, help=f"--camera: the detection threshold (default {POC_THRESHOLD})")
     parser.add_argument("--target-label", metavar="CLASS",
                         help="--camera: a class of the detector for the report's G10 window verdict")
@@ -2094,7 +2102,7 @@ def argument_groups(args):
                    or args.cue or args.key_marks or args.mark_labels or args.step or args.fps is not None
                    or args.detector is not None or args.threshold is not None or args.layout is not None
                    or args.region is not None or args.rotation is not None or args.alignment is not None
-                   or args.pictures_per_second is not None or args.solid_boxes)
+                   or args.pictures_per_second is not None or args.one_colour)
     rows_only = args.stops is not None or args.stop_seconds is not None or args.dwell_seconds is not None
     device_only = args.allow_hud_output or args.scope_record or args.manifest or args.seconds
     return camera_only, rows_only, device_only
@@ -2204,11 +2212,11 @@ def prepare(parser, args):
         fps = (LIVE_FPS if args.step == LIVE_STEP else DEFAULT_FPS) if args.fps is None else args.fps
         if args.pictures_per_second is not None and look_of(args.step, layout) != camera_stage.NEON:
             parser.error(f"--pictures-per-second belongs to --step {LIVE_STEP} on the box panel")
-        if args.solid_boxes and look_of(args.step, layout) != camera_stage.NEON:
-            parser.error(f"--solid-boxes belongs to --step {LIVE_STEP} on the box panel")
+        if args.one_colour and look_of(args.step, layout) != camera_stage.NEON:
+            parser.error(f"--one-colour belongs to --step {LIVE_STEP} on the box panel")
         pictures = pictures_of(args.step, layout, args.pictures_per_second)
-        detector = DEFAULT_DETECTOR if args.detector is None else args.detector
-        fade = fade_of(args.step, layout, detector, pictures, args.solid_boxes)
+        detector = detector_of(args.step, args.detector)
+        sure = sure_of(args.step, layout, detector, pictures, args.one_colour)
         threshold = POC_THRESHOLD if args.threshold is None else args.threshold
         try:
             cues = marks.check_cues(marks.parse_cue(text, args.seconds) for text in args.cue)
@@ -2297,7 +2305,7 @@ def prepare(parser, args):
             with relayed_stop(recorded, window_stop) as stop:
                 report = run_camera(limits, run_scope=run_scope, detector=detector, threshold=threshold,
                                     layout=layout, region=region, alignment=alignment,
-                                    box_look=look_of(args.step, layout), pictures_per_second=pictures, box_fade=fade,
+                                    box_look=look_of(args.step, layout), pictures_per_second=pictures, box_sure=sure,
                                     directions=True if args.directions is None else args.directions,
                                     orientation="identity" if args.orientation is None else args.orientation,
                                     target_label=args.target_label, cues=cues, mark_labels=mark_labels,
@@ -2546,7 +2554,7 @@ def main(argv=None):
         not_view = (args.allow_camera_input, args.directions is not None, args.orientation, args.target_label, args.cue,
                     args.key_marks, args.mark_labels, args.step, args.fps is not None, args.detector is not None,
                     args.threshold is not None, args.layout is not None, args.alignment is not None, args.helper,
-                    args.pictures_per_second is not None, args.solid_boxes)
+                    args.pictures_per_second is not None, args.one_colour)
         if any(not_view) or rows_only or device_only:
             parser.error("--solve-alignment reads two reports and takes only --region, --rotation, "
                          "--accept-validation-reports and --report")

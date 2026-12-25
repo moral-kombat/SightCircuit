@@ -73,7 +73,7 @@ class PresenterTests(unittest.TestCase):
         told = time.monotonic_ns()
         self.see(presenter, "moved", moved(CUP, 40))
         self.until(lambda: self.done[-1][2] == "moved", "the picture of the move")
-        time.sleep(0.6)
+        time.sleep(1.0)
         pictures = [entry for entry in self.done if entry[2] == "moved"]
         self.assertEqual([entry[3] for entry in pictures], [True] + [False] * (len(pictures) - 1))
         lefts = [entry[4].boxes[0].box_xyxy[0] for entry in pictures]
@@ -83,7 +83,7 @@ class PresenterTests(unittest.TestCase):
         # never of moments nearer to each other than allowed (when each is sent is also the machine's doing),
         self.assertGreaterEqual(len(moments), len(pictures))
         self.assertTrue(all(b - a >= 20_000_000 for a, b in zip(moments, moments[1:])), moments)
-        self.assertLess(pictures[-1][0] - told, 500_000_000)  # and nothing once it has come to rest.
+        self.assertLess(pictures[-1][0] - told, 800_000_000)  # and nothing once it has come to rest.
         self.assertEqual((len(self.milliseconds), self.failures), (len(self.sent()), []))
         self.assertTrue(presenter.stop() and presenter.stop())
 

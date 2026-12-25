@@ -519,7 +519,8 @@ class ReportTests(unittest.TestCase):
         # Wired in by item B5: the stage's report carries the block, summed over a run. There ``boxes_shown`` is
         # named for what it counts, the boxes selected, beside the boxes in results that were sent.
         renamed = tuple("boxes_selected" if name == "boxes_shown" else name for name in BOX_REPORT_KEYS)
-        self.assertEqual(camera_stage.REPORT_BLOCKS["boxes"], (*renamed, "boxes_sent", "results_counted", "results_sent"))
+        self.assertEqual(camera_stage.REPORT_BLOCKS["boxes"], (*renamed, "boxes_sent", "results_counted", "results_sent",
+                                                               "boxes_sent_sure", "colour_changes"))
         self.assertEqual(set(renamed) ^ set(BOX_REPORT_KEYS), {"boxes_shown", "boxes_selected"})
 
     def test_the_report_states_what_the_selection_was_made_with(self):

@@ -27,7 +27,7 @@ from ..labels import canonical
 from . import display_guide as flows
 
 APP_NAME = "SIGHTCIRCUIT"
-TAGLINE = "Neon boxes name things it knows, like a bottle, a chair or a tv"  # In the window's look: ``box_neon``.
+TAGLINE = "Neon boxes name what you see: cyan is sure, white is not"  # Their colours: ``box_neon``.
 HOME_QUESTION = "Does the room look normal: in colour and steady?"
 # The wearer's two stops, said where there is time to read them. SteamVR says that the headset is off 5 to 8 s after it
 # comes off (``display_guide.REMOVAL_SIGNAL_MS``): a short lift is no stop.
@@ -40,8 +40,8 @@ TITLES = (APP_NAME, *TITLE_NOTICES, TITLE_PANEL, TITLE_WATCH, TITLE_BOXES_OFF, T
           TITLE_NOT_STARTED, TITLE_PROBLEM)
 # While the run is on, a page has no heading and one line under the dial: the owner asked for as little as possible then.
 STARTING = "Getting the camera and the display ready"
-# The line on when Stop is urgent stands where it is needed. Nothing the app draws is green, and a faint box is drawn
-# bluer so that it does not look green over the room either (``box_neon``).
+# The line on when Stop is urgent stands where it is needed. Nothing the app draws is green, and a box that comes or
+# goes is drawn bluer so that it does not look green over the room either (``box_neon``).
 RUNNING = "Press Stop at once if the room turns green, grey or black, or freezes."
 RUNNING_LEGEND = "BOXES ON"  # In the dial, over the time: what it counts.
 STOPPING = "Taking the boxes down. Please wait"

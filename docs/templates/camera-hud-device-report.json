@@ -124,6 +124,8 @@
         "detections": null,
         "boxes_selected": null,
         "boxes_sent": null,
+        "boxes_sent_sure": null,
+        "colour_changes": null,
         "boxes_dropped": null,
         "dropped": {
           "invalid": null,

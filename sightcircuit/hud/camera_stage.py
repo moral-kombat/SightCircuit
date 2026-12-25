@@ -52,8 +52,8 @@ strip, as above, or the box panel, for which each result becomes panel
 boxes (``boxes.camera_boxes`` through the run's ``Alignment``) drawn by
 ``box_render.draw_boxes`` and sent as the panel's 512 x 512 RGBA image; with
 ``box_look="neon"``, which step LIVE alone asks for (work-order item L35), they
-are the same boxes in the app's look (``box_neon``), and with ``box_fade`` each
-as solid as its score is high between two scores (work-order item L39).
+are the same boxes in the app's look (``box_neon``), and with ``box_sure``, two
+scores, the sure ones are cyan and the unsure ones white (work-order item L40).
 Everything else, the deadline, the acknowledgements, the ledger, the end
 and the bridge-death path, is the same code for both. With a ``region``
 (``camera.region.Region``) the detector is given that rectangle of the
@@ -101,7 +101,7 @@ from ..sources import camera_helper
 from ..sources.camera_helper import LEFT_CAMERA, CameraHelperSource
 from . import box_neon
 from .box_render import draw_boxes
-from .box_glide import DOUBT, THINGS, PictureShift, fade_valid
+from .box_glide import DOUBT, THINGS, PictureShift, sure_scores_valid
 from .box_presenter import BoxPresenter
 from .boxes import BOX_REPORT_KEYS, Alignment, boxes_report, camera_boxes
 from .camera import MAX_DETECTIONS, ORIENTATIONS, camera_rows
@@ -167,7 +167,7 @@ PRESENCE_KEYS = ("requested", "armed", "refusal", "protocol", "watcher_sha256", 
                  "bridge_hide_after_signal_ms", "frames_received_after_signal", "lost", "lost_ended_run",
                  "event_count", "heartbeats", "exit_code", "forced_kill", "cleanup_ok", "camera_data_read")
 BOXES_BLOCK = (*("boxes_selected" if name == "boxes_shown" else name for name in BOX_REPORT_KEYS),
-               "boxes_sent", "results_counted", "results_sent")
+               "boxes_sent", "results_counted", "results_sent", "boxes_sent_sure", "colour_changes")
 # Every top-level field of the report, and for each block the keys it may hold (None: a scalar field).
 REPORT_BLOCKS = {
     "report_kind": None, "schema_version": None, "status": None, "reason": None, "error_type": None,
@@ -176,14 +176,16 @@ REPORT_BLOCKS = {
     "physical_display_observed": None, "fields_withheld": None,
     "config": ("hud_config_id", "hud_config_sha256", "tile_px", "rows", "max_boxes", "box_look", "threshold",
                "directions", "orientation", "alignment", "max_fps", "max_frames", "seconds", "max_display_age_ms",
-               "keepalive_seconds", "update_bytes", "pictures_per_second", "box_fade"),
+               "keepalive_seconds", "update_bytes", "pictures_per_second", "box_sure"),
     # The region of view the detector was given (item L17): fractions of the native frame, the quarter turn, and
     # where that lay in the first frame. ``prepared`` says whether the frame went through ``region.prepare``.
     "view": ("region", "rotation", "whole_frame", "prepared", "box_coordinate_space", "source_space_px",
              "crop_native_xyxy", "resized_px", "geometry_constant", "invalid_detections"),
     # The box layout's counts (item B5), null on the strip: ``boxes.boxes_report`` of every counted result,
     # summed. ``boxes_selected`` is that block's ``boxes_shown`` under the name of what it counts here: boxes
-    # selected and drawn, whether or not the result was then sent. ``results_sent`` and ``boxes_sent`` count the
+    # selected and drawn, whether or not the result was then sent. ``boxes_sent_sure`` of the boxes sent were sure ones,
+    # and ``colour_changes`` times a box that was up went from sure to unsure or back (item L40): null where every box
+    # has one colour. ``results_sent`` and ``boxes_sent`` count the
     # results the client accepted for the bridge and the boxes in them.
     "boxes": BOXES_BLOCK,
     "identities": ("frame_identity", "first_frame_id", "last_frame_id", "last_result_index", "source_id"),
@@ -906,7 +908,7 @@ class CameraHudStage:
     def __init__(self, source, detector, client, *, threshold=POC_THRESHOLD, directions=True, orientation="identity",
                  max_fps=5, max_frames=0, seconds=None, config=HUD_CONFIG, convert=to_bgr, target_label=None,
                  signalled=None, region=None, alignment=None, on_frame=None, watch=None, box_look=PLAIN,
-                 pictures_per_second=0, box_fade=None):
+                 pictures_per_second=0, box_sure=None):
         if not isinstance(source, CameraHelperSource):
             raise ValueError("camera_hud_requires_camera_helper_source")
         if watch is not None and not watch_unused(watch):  # That exact type, unused, with the default waits.
@@ -928,9 +930,9 @@ class CameraHudStage:
         if (type(pictures_per_second) is not int or not 0 <= pictures_per_second <= MAX_PICTURES_PER_SECOND or
                 (pictures_per_second and box_look != NEON)):  # Only the app's own look can keep a name where it stood.
             raise ValueError("camera_hud_pictures_per_second_invalid")
-        if box_fade is not None and not (pictures_per_second and fade_valid(box_fade)):  # Only a gliding box can fade.
-            raise ValueError("camera_hud_box_fade_invalid")
-        self.box_fade = None if box_fade is None else tuple(box_fade)
+        if box_sure is not None and not (pictures_per_second and sure_scores_valid(box_sure)):  # By a followed thing's score.
+            raise ValueError("camera_hud_box_sure_invalid")
+        self.box_sure = None if box_sure is None else tuple(box_sure)
         # What the permission sites compare with the scope record: set here, read through properties without setters.
         self._config, self._region, self._alignment = config, regions.Region() if region is None else region, alignment
         self._presence = watch  # The presence watch the stage holds, or None: what ``presence_watch`` answers from.
@@ -961,7 +963,7 @@ class CameraHudStage:
         if pictures_per_second:
             self.looks_from = max(min(self.threshold, LOOKS_FROM), self.threshold - DOUBT)
             self._presenter = BoxPresenter(
-                config, self.threshold, fade=self.box_fade, pictures_per_second=pictures_per_second,
+                config, self.threshold, sure_scores=self.box_sure, pictures_per_second=pictures_per_second,
                 scale=(alignment.scale_x, alignment.scale_y), names=plain_names, send=self._send_glided,
                 take_down=client.take_down, failed=self._presenter_failed, drawn=self.steps["draw"].add)
         self.pictures_per_second = pictures_per_second
@@ -986,7 +988,7 @@ class CameraHudStage:
         self._geometry = None  # ``Mapping`` of the first prepared frame, and whether every later one equalled it.
         self._geometry_constant = True
         self._boxes = None  # ``boxes_report`` of the first counted result with the later ones' counts added.
-        self._boxes_counted = self._boxes_sent = self._results_sent = 0
+        self._boxes_counted = self._boxes_sent = self._boxes_sent_sure = self._results_sent = 0
         self._invalid_detections = 0  # Detections dropped before mapping: no valid box in the detector's input.
         self.run_start_ns = None  # When the bridge was ready (``time.monotonic_ns()``).
         self.ended_ns = None  # When the watcher saw ``stop``.
@@ -1254,9 +1256,9 @@ class CameraHudStage:
         with self._lock:  # The pipeline's thread and the presenter's may both come to the end at once.
             self.counts["results_after_end"] += 1
 
-    def _send(self, frame_id, observed_ns, expires_ns, image, labels, boxes, first=True):
+    def _send(self, frame_id, observed_ns, expires_ns, image, labels, boxes, first=True, sure=0):
         """Pack one drawn picture and queue it for the bridge; False when the run had ended. ``boxes`` is how many are in
-        it (None on the strip), ``first`` whether it is its result's first picture."""
+        it (None on the strip), ``sure`` how many of them are sure, ``first`` whether it is its result's first picture."""
         timer = time.perf_counter
         started = timer()
         width, height, rgba = self._pack(image)
@@ -1274,6 +1276,7 @@ class CameraHudStage:
                 if boxes is not None and first:
                     self._results_sent += 1
                     self._boxes_sent += boxes
+                    self._boxes_sent_sure += sure
             return True
         with self._lock:
             self._queued.pop(frame_id, None)
@@ -1293,7 +1296,8 @@ class CameraHudStage:
         self._sequence = sequence
         if (time.monotonic_ns() < expires_ns and
                 not self._send(sequence * STEPS_PER_FRAME + self._step, observed_ns, expires_ns, image,
-                               tuple(dict.fromkeys(box.label for box in shown.boxes)), len(shown.boxes), first) and first):
+                               tuple(dict.fromkeys(box.label for box in shown.boxes)), len(shown.boxes), first,
+                               sum(thing.sure is not None for thing in shown.things)) and first):
             self._count_after_end()
 
     def _presenter_failed(self, error):
@@ -1755,7 +1759,9 @@ class CameraHudStage:
                 boxes = {("boxes_selected" if name == "boxes_shown" else name): value
                          for name, value in self._boxes.items()}
                 boxes.update(dropped=dict(self._boxes["dropped"]), boxes_sent=self._boxes_sent,
-                             results_counted=self._boxes_counted, results_sent=self._results_sent)
+                             results_counted=self._boxes_counted, results_sent=self._results_sent,
+                             boxes_sent_sure=None if self.box_sure is None else self._boxes_sent_sure,
+                             colour_changes=None if self.box_sure is None else self._presenter.glide.turned)
             invalid_detections = self._invalid_detections
         geometry = self._geometry
         x0, y0, x1, y1 = self.region.fractions
@@ -1821,7 +1827,7 @@ class CameraHudStage:
                        "max_display_age_ms": MAX_DISPLAY_AGE_MS, "keepalive_seconds": client.keepalive_seconds,
                        "update_bytes": self.config.width_px * self.config.height_px * RGBA_BYTES,
                        "pictures_per_second": self.pictures_per_second if self.boxed else None,
-                       "box_fade": None if self.box_fade is None else dict(zip(("faint_score", "solid_score"), self.box_fade))},
+                       "box_sure": None if self.box_sure is None else dict(zip(("unsure_under", "sure_from"), self.box_sure))},
             "view": view,
             "boxes": boxes,
             "identities": {"frame_identity": "camera_frame_sequence" if self._presenter is None else

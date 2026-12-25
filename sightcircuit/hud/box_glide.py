@@ -24,23 +24,29 @@ where. It holds no clock, no thread and no picture: it is told times and boxes i
 * **Small corrections are taken a little at a time, large ones nearly whole.** The detector's boxes shake by a few
   pixels though nothing moves; a thing that has moved is followed.
 * **Everything goes with the picture.** How far the camera's picture moved since the result before (``PictureShift``)
-  says how far the head turned: every box is moved by it, those the detector missed too, and goes on moving a little
-  while the next result is awaited. A picture can be misread, so more than a small movement does not count when the
-  boxes found contradict it.
-* **Nothing jumps.** What a result changes is not drawn at once: a box glides to its new place, quickly where the head
-  turned and more gently where only its own sides are corrected.
-* **A box is as solid as its match is strong** (work-order item L39). The owner on 2026-12-24: "Can the opacity of the
-  box indicate the strength of the match 100 percent opacity doesn't equal 100 per certainty". With ``fade``, the
-  scores between which a box goes from faint to solid (``detection.sure_scores``), a box follows the score of the name
-  it shows, evened out over some looks so that it does not flicker; a look that calls the thing something else speaks
-  against that name. A new box comes on within a moment, and one whose thing is no longer found fades before it goes.
+  says how far the head turned: every box is moved by it, those the detector missed too, and goes on moving, slower and
+  slower, while the next result is awaited. A picture can be misread, so more than a small movement does not count when
+  the boxes found contradict it.
+* **Nothing jumps and nothing darts.** What a result changes is not drawn at once: a box glides to its new place, as a
+  spring would draw it. It sets off gently, settles gently and takes its speed along from one result to the next;
+  quickly where the head turned and in more time where only its own sides are corrected. (The owner, after a first
+  version that set off at full speed and was there at once: "The gliding was better but it could also be a little more
+  pronounced". In a steady turn of the head its boxes all but stood still and then went at 2.6 times the turn's speed,
+  eight times a second; now it is 0.7 to 1.2 times. They trail the turn by 30 ms more for it.)
+* **A box is sure or unsure, and says so by its colour** (work-order item L40). The owner on 2026-12-24 asked for the
+  strength of a match to be seen, first as the box's opacity (item L39), saw no difference in the headset, and then:
+  "Maybe sure vs unsure can be a color instead of opacity?" With ``sure_scores``, the two scores that part them
+  (``detection.sure_scores``), a box goes by the score of the name it shows, evened out over some looks; a look that
+  calls the thing something else speaks against that name. Between the two scores it stays what it was, so that it
+  seldom changes, and then one colour melts into the other. A new box comes on within a moment, and one whose thing is
+  no longer found fades before it goes.
 """
 from dataclasses import dataclass
 import math
 
 from .contract import MAX_PANEL_BOXES, PanelBox
 
-__all__ = ("DOUBT", "HOLD_NS", "THINGS", "Glide", "PictureShift", "Shown", "fade_valid")
+__all__ = ("DOUBT", "HOLD_NS", "THINGS", "Glide", "PictureShift", "Shown", "sure_scores_valid")
 
 SECOND = 1e9  # Times are in nanoseconds of the host's monotonic clock.
 THINGS = MAX_PANEL_BOXES  # The most things of one result that are followed: more than are drawn.
@@ -70,23 +76,33 @@ TWINS, NEW_TWINS = 0.75, 0.55
 SHAKE_PX, SHAKE_PART = 1.5, 0.03
 A_LITTLE, NEARLY_ALL = 0.3, 0.85
 
-# How a correction is drawn: what is left of it falls to a third in this time, for what the whole picture did and for
-# what one box did.
-SETTLES_ALL, SETTLES_ONE = 0.03 * SECOND, 0.08 * SECOND
-# While the next result is awaited the boxes go on with the picture at a part of its speed, for a while; a slow sway
-# of the head is not followed so, or the boxes would sway with every error in it.
-AHEAD, AHEAD_FOR, SWAY = 0.5, 0.22 * SECOND, 25 / SECOND
+# How a correction is drawn (``sprung``), for what the whole picture did and for what one box did: half of it is done after
+# 1.7 of these times, nine tenths after 3.9. With longer ones the boxes glide more and trail more.
+SETTLES_ALL, SETTLES_ONE = 0.05 * SECOND, 0.11 * SECOND
+# While the next result is awaited the boxes go on with the picture as fast as it last went, and slower and slower: a
+# third of that speed is left after ``COASTS``. A slow sway of the head is not followed so, or the boxes would sway with
+# every error in it.
+COASTS, SWAY = 0.17 * SECOND, 25 / SECOND
 UNASKED_PX = 10.0  # A movement of the picture by less than this is taken without asking the boxes.
 SEEN_PX = 1.0  # A picture is worth drawing again when a side of a box is this far from where it was drawn,
 SEEN_LIGHT = 0.04  # or its light this much stronger or weaker.
 
-# A box's light: how solid it is by its score, and how much of it is there while it comes and goes, both 0 to 1. Of a
-# look's score so much is taken that what was before falls to a third in ``EVENS_OUT``; what a look changes is drawn as
-# fast as ``SETTLES_LIGHT``. A new box begins with ``COMES_ON`` of its light. One not found again fades from
+# Of a look's score so much is taken that what was before falls to a third in ``EVENS_OUT``: a box changes its colour
+# about twice a minute so, and four times a minute with half of it.
+EVENS_OUT = 0.8 * SECOND
+# A box's light: its colour, from 0 for an unsure box to 1 for a sure one, and how much of it is there while it comes and
+# goes, 0 to 1. What a look changes is drawn as fast as ``SETTLES_LIGHT``: a third is left of it then, a twentieth after
+# three times that. A new box begins with ``COMES_ON`` of it, in its own colour. One not found again fades from
 # ``FADES_FROM`` after the last picture it was found in, so not for one missed look at 7 looks a second or more, to
 # ``GOES_AT`` at ``HOLD_NS``.
-EVENS_OUT, SETTLES_LIGHT, FADES_FROM = 0.4 * SECOND, 0.1 * SECOND, 0.15 * SECOND
+SETTLES_LIGHT, FADES_FROM = 0.1 * SECOND, 0.15 * SECOND
 COMES_ON, GOES_AT = 0.4, 0.2
+
+
+def sprung(left, goes, after, settles):
+    """``(left, goes)``: what is left of a way and its speed, ``after`` so long, for a spring that settles without swinging."""
+    pull, part = goes + left / settles, math.exp(-after / settles)
+    return (left + pull * after) * part, (goes - pull * after / settles) * part
 
 
 def overlap(a, b):
@@ -104,23 +120,24 @@ def distance(a, b):
         math.hypot(a[2] - a[0], a[3] - a[1]) + math.hypot(b[2] - b[0], b[3] - b[1]))
 
 
-def fade_valid(fade):
-    """Whether ``fade`` is two scores, the one of a faint box and the higher one of a solid box."""
-    return (isinstance(fade, (tuple, list)) and len(fade) == 2 and all(type(score) in (int, float) for score in fade) and
-            0 <= fade[0] < fade[1] <= 1)
+def sure_scores_valid(scores):
+    """Whether these are two scores: the one under which a box is unsure, and the higher one from which it is sure."""
+    return (isinstance(scores, (tuple, list)) and len(scores) == 2 and
+            all(type(score) in (int, float) for score in scores) and 0 <= scores[0] < scores[1] <= 1)
 
 
 class Thing:
     """One thing followed from result to result."""
-    __slots__ = ("boxed", "left", "light", "name", "names", "rect", "scores", "seen_ns", "stood", "sure_ns", "up_ns",
-                 "was_light")
+    __slots__ = ("boxed", "goes", "left", "light", "name", "names", "rect", "scores", "seen_ns", "stood", "sure",
+                 "sure_ns", "up_ns", "was_light")
 
     def __init__(self, box, seen_ns):
         self.name, self.names = box.label, {}  # The name shown, and the belief in each name it was found under.
         self.scores = {box.label: box.confidence}  # The score of each of these names, evened out.
+        self.sure = None  # The name its box is sure of, or None.
         self.light = self.was_light = (0.0, 0.0)  # Its box's light by the last result, and as drawn when that came.
         self.rect = [float(side) for side in box.box_xyxy]  # Where it was when the last result's picture was taken.
-        self.left = [0.0] * 4  # How far from there it was still drawn when that result came.
+        self.left, self.goes = [0.0] * 4, [0.0] * 4  # How far from there it was still drawn when that came, and its speed.
         self.seen_ns = self.sure_ns = seen_ns  # When it was last found, and when at the threshold or above.
         self.up_ns = None  # Since which result its name is believed enough to be shown; None when it is not.
         self.boxed = False  # Whether it had one of the panel's boxes when the last result came.
@@ -135,7 +152,7 @@ class Thing:
 @dataclass(frozen=True)
 class Shown:
     """What one picture shows: the boxes, the ``Thing`` behind each, when the one seen longest ago was seen, and each
-    box's light: how solid it is by its score, and how much of it is there while it comes or goes, both 0 to 1."""
+    box's light: its colour, from 0 for an unsure box to 1 for a sure one, and how much of it is there, 0 to 1."""
     boxes: tuple
     things: tuple
     seen_ns: int
@@ -144,17 +161,19 @@ class Shown:
 
 class Glide:
     """Follows things from result to result; see the module's rules. ``threshold`` is the run's detection threshold, and
-    ``fade`` the scores between which a box goes from faint to solid; without it every box is solid."""
+    ``sure_scores`` the two that part sure boxes from unsure ones; without them every box is sure, and there at once."""
 
-    def __init__(self, config, threshold, fade=None):
-        self.config, self.threshold, self.fade = config, threshold, fade
+    def __init__(self, config, threshold, sure_scores=None):
+        self.config, self.threshold, self.sure_scores = config, threshold, sure_scores
+        self.turned = 0  # How often a box that was up went from sure to unsure or back.
         self.clear()
 
     def clear(self):
         """Forget everything: nothing is shown until something is found again."""
         self.things = []
         self.taken_ns = self.told_ns = None  # When the last result's picture was taken, and when the result came.
-        self.speed = self.left = (0.0, 0.0)  # Pixels a nanosecond, and what is left of the last turn to be drawn.
+        self.speed = (0.0, 0.0)  # The picture's, in pixels a nanosecond.
+        self.left = self.goes = (0.0, 0.0)  # What was left of the last turn to be drawn when that result came, and its speed.
         self.drawn = None  # The names, the sides and the lights of the boxes last drawn.
 
     # -- a result ------------------------------------------------------------------------------------------------
@@ -164,18 +183,20 @@ class Glide:
         known, how far the picture moved since the last result's, in panel pixels. Returns the names now shown."""
         since = None if self.taken_ns is None else max(0, taken_ns - self.taken_ns)
         moved = shift if shift is not None and since is not None and self.agree(boxes, shift) else (0.0, 0.0)
-        # Where everything is drawn at this moment is where it glides on from.
-        going, settled = self.carried(now_ns), self.unsettled(now_ns, SETTLES_ONE)
+        # Where everything is drawn at this moment is where it glides on from, and as fast as it goes now.
+        (going, heading), after = self.carried(now_ns), self.after(now_ns)
         lights = {thing: self.lit(thing, now_ns) for thing in self.standing(now_ns).things}
         speed = (moved[0] / since, moved[1] / since) if since else (0.0, 0.0)
         self.speed = speed if math.hypot(*speed) >= SWAY else (0.0, 0.0)
-        self.taken_ns, self.told_ns, self.left = taken_ns, now_ns, (0.0, 0.0)
-        ahead = self.carried(now_ns)
+        self.taken_ns, self.told_ns, self.left, self.goes = taken_ns, now_ns, (0.0, 0.0), (0.0, 0.0)
+        ahead, sets_off = self.carried(now_ns)
         self.left = tuple(was - by - now for was, by, now in zip(going, moved, ahead))
+        self.goes = tuple(was - now for was, now in zip(heading, sets_off))
         faded = math.exp(-min(since or 0, APART) / FADES)
         for thing in self.things:
             thing.rect = [side + moved[index % 2] for index, side in enumerate(thing.rect)]
-            thing.left = [part * settled for part in thing.left]
+            thing.left, thing.goes = map(list, zip(*(sprung(left, goes, after, SETTLES_ONE)
+                                                     for left, goes in zip(thing.left, thing.goes))))
             thing.names = {name: belief * faded for name, belief in thing.names.items()}
         for box, thing in self.matched(boxes):
             if thing is None:
@@ -188,6 +209,7 @@ class Glide:
         for thing in self.things:
             if thing.belief < GONE:
                 thing.up_ns = None
+            self.judge(thing, thing in lights)
             thing.light = self.light(thing)
             thing.was_light = lights.get(thing, (thing.light[0], COMES_ON))
         self.drawn = None  # A new result is always drawn: it renews how long the picture may stand.
@@ -259,28 +281,46 @@ class Glide:
 
     # -- a moment ------------------------------------------------------------------------------------------------
 
-    def unsettled(self, now_ns, settles):
-        """The part of a correction still to be drawn at ``now_ns``."""
-        return 0.0 if self.told_ns is None else math.exp(-max(0, now_ns - self.told_ns) / settles)
+    def after(self, now_ns):
+        """How long after the last result ``now_ns`` is."""
+        return 0 if self.told_ns is None else max(0, now_ns - self.told_ns)
 
     def carried(self, now_ns):
-        """How far everything is drawn at ``now_ns`` from where it was in the last result's picture."""
+        """How far everything is drawn at ``now_ns`` from where it was in the last result's picture, and how fast it goes:
+        two pairs, right and down."""
         if self.taken_ns is None:
-            return 0.0, 0.0
-        on, still = AHEAD * min(max(now_ns - self.taken_ns, 0), AHEAD_FOR), self.unsettled(now_ns, SETTLES_ALL)
-        return tuple(speed * on + left * still for speed, left in zip(self.speed, self.left))
+            return (0.0, 0.0), (0.0, 0.0)
+        slower = math.exp(-max(0, now_ns - self.taken_ns) / COASTS)
+        parts = [sprung(left, goes, self.after(now_ns), SETTLES_ALL) for left, goes in zip(self.left, self.goes)]
+        return (tuple(speed * COASTS * (1 - slower) + left for speed, (left, _goes) in zip(self.speed, parts)),
+                tuple(speed * slower + goes for speed, (_left, goes) in zip(self.speed, parts)))
+
+    def sides(self, thing, now_ns):
+        """Where ``thing``'s box is drawn at ``now_ns``, exactly, on the panel or beside it."""
+        (by, _goes), after = self.carried(now_ns), self.after(now_ns)
+        return [side + by[index % 2] + sprung(left, goes, after, SETTLES_ONE)[0]
+                for index, (side, left, goes) in enumerate(zip(thing.rect, thing.left, thing.goes))]
+
+    def judge(self, thing, stood):
+        """Say whether ``thing``'s box is sure of the name shown, by that name's score. ``stood``: it was drawn until now."""
+        was = thing.sure
+        if self.sure_scores is None or thing.up_ns is None:
+            thing.sure = None  # A box that comes up again begins anew.
+            return
+        unsure, sure = self.sure_scores
+        thing.sure = thing.name if thing.scores[thing.name] >= (unsure if was == thing.name else sure) else None
+        self.turned += stood and (was is None) != (thing.sure is None)
 
     def light(self, thing):
-        """The light ``thing``'s box is to have (``Shown.lights``) by the score of its name and when it was last found."""
-        faint, solid = self.fade or (0.0, 1.0)
+        """The light ``thing``'s box is to have (``Shown.lights``), by whether it is sure and by when it was last found."""
         lost = max(0, self.taken_ns - thing.seen_ns - FADES_FROM) / (HOLD_NS - FADES_FROM)
-        return min(1.0, max(0.0, (thing.scores[thing.name] - faint) / (solid - faint))), max(GOES_AT, 1 - lost)
+        return float(thing.sure is not None), max(GOES_AT, 1 - lost)
 
     def lit(self, thing, now_ns):
         """The light it is drawn with at ``now_ns``."""
-        if self.fade is None:
+        if self.sure_scores is None:
             return 1.0, 1.0
-        still = self.unsettled(now_ns, SETTLES_LIGHT)
+        still = math.exp(-self.after(now_ns) / SETTLES_LIGHT)
         return tuple(light + (was - light) * still for light, was in zip(thing.light, thing.was_light))
 
     def turn(self, thing):
@@ -291,10 +331,9 @@ class Glide:
     def standing(self, now_ns):
         """Everything shown at ``now_ns``: whole boxes on the panel, the one that is up longest first."""
         width, height, least = self.config.width_px, self.config.height_px, self.config.min_box_px
-        by, still, kept = self.carried(now_ns), self.unsettled(now_ns, SETTLES_ONE), {}
-        up = sorted((thing for thing in self.things if thing.up_ns is not None), key=lambda thing: thing.up_ns)
+        up, kept = sorted((thing for thing in self.things if thing.up_ns is not None), key=lambda thing: thing.up_ns), {}
         for thing in sorted(up, key=self.turn):
-            x0, y0, x1, y1 = (side + by[index % 2] + thing.left[index] * still for index, side in enumerate(thing.rect))
+            x0, y0, x1, y1 = self.sides(thing, now_ns)
             if (min(x1, width) - max(x0, 0) < min(least, x1 - x0) or
                     min(y1, height) - max(y0, 0) < min(least, y1 - y0)):
                 continue  # Next to nothing of it is left on the panel.

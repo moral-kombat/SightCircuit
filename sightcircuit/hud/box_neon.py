@@ -27,17 +27,17 @@ them here too. The drawing differs:
   its buttons. They are taller than the plain look's small letters and stand on a lower plate, which touches its box's
   line and takes a little of its light. A name is cut short only when there is no room for all of it, and it stays on the
   side of its box where it stood in the picture before while it can (``stood``).
-* **A box is as solid as its match is strong** (work-order item L39). The owner on 2026-12-24: "Can the opacity of the
-  box indicate the strength of the match 100 percent opacity doesn't equal 100 per certainty". ``painted`` is told each
-  box's light and lets the room through its line and its name's plate accordingly. A name stays more solid than its
-  box's line, so that it can still be read. ``draw_neon_boxes`` draws every box solid.
-* **Nothing else is half clear.** A pixel is ``(0, 0, 0, 0)`` or has its box's one alpha; no edge is softened, and the glow
-  lies on the glass and in the casing, never over the room. How the headset reads a half-clear pixel is not known. As
-  the runtime's documentation has it (the colour is not multiplied beforehand), it looks as drawn here; otherwise a
-  faint box is lighter than it should be, and still there.
+* **A sure box is cyan, an unsure one white**, its name included (work-order item L40). The owner on 2026-12-24: "Maybe
+  sure vs unsure can be a color instead of opacity?" and, shown violet, yellow and white, "White". ``painted`` is told
+  which box is which, and while one becomes the other draws it in between (``mixed``); ``draw_neon_boxes`` draws every
+  box as a sure one.
+* **A box is solid, but for the moment in which it comes or goes** (``painted``). A pixel is ``(0, 0, 0, 0)`` or has its
+  box's one alpha; no edge is softened, and the glow lies on the glass and in the casing, never over the room. How the
+  headset reads a half-clear pixel is not known. As the runtime's documentation has it (the colour is not multiplied
+  beforehand), it looks as drawn here; otherwise such a box is lighter for that moment, and still there.
 * **No green, red or amber.** Nothing drawn is greener than it is blue, so that a green view can only be the fault it
   is a sign of (the wearer stops at once then); red is Stop's and amber the warnings'. The magenta is the window's. A
-  half-clear cyan would look green before wood or cream paint, so the fainter a box, the bluer it is (``bluer``).
+  half-clear cyan would look green before wood or cream paint, so while a box comes or goes it is bluer (``bluer``).
 
 Everything is worked out here in whole numbers: a pixel is looked at in 25 places, and what is counted there mixes its
 colour (``looks``, ``laid``). No library draws a line or a letter, no font is read, and the picture is the same on
@@ -56,7 +56,13 @@ __all__ = ("draw_neon_boxes", "neon_layout", "painted", "prepare")
 Light = namedtuple("Light", "line hot casing")
 CYAN = Light((42, 240, 255), (205, 251, 255), (6, 38, 56))
 MAGENTA = Light((255, 116, 223), (255, 214, 245), (46, 8, 48))  # Where it runs through another box.
-INK, GLASS, RIM = (238, 254, 255), (8, 18, 30), (20, 96, 116)  # A letter, and its plate's glass and rim.
+WHITE = Light((222, 228, 234), (255, 255, 255), (34, 38, 44))
+GLASS = (8, 18, 30)  # A name's plate.
+# How a box is drawn: its line, and on its name's plate the letters, which are the largest part of a box, and the rim.
+# (A sure one's letters are paler than its line, or ``box_check`` would look for boxes in them.)
+Look = namedtuple("Look", "light ink rim")
+SURE, UNSURE = Look(CYAN, (158, 247, 255), (20, 96, 116)), Look(WHITE, (244, 246, 250), (112, 120, 128))
+SHADES = 8  # In so many steps one becomes the other.
 
 UNIT = 10  # Points are in tenths of a pixel,
 LOOKS = (1, 3, 5, 7, 9)  # and a pixel is looked at this far in, across and down.
@@ -75,7 +81,6 @@ CAPITAL = 13  # A letter's height with its stroke.
 WORD = 8  # How much further apart two words stand than two letters.
 PAD_X, PAD_Y = 6, 3  # Glass beside a name, and above and below it.
 PLATE_CUT = 5  # Less than would bring the rim up to a letter.
-FAINT_LINE, FAINT_NAME = 0.3, 0.8  # How opaque the line and the plate of the faintest box are; both are 1 of a solid one.
 WARM = 60  # How much more green than blue a surface can have without a half-clear line looking green on it; oak has 45.
 # On which of its edges a plate stands on its box's line, and how much of the line's light falls on the glass there, of
 # 100, from the first row on.
@@ -194,7 +199,7 @@ def free_corners(box):
 
 
 @lru_cache(maxsize=256)
-def sign(text, cut, stands):
+def sign(text, cut, stands, look=SURE):
     """A name's plate: ``(drawn, colour)``. ``cut`` says of its upper right and of its lower left corner whether it is cut
     off, and ``stands`` names the edges that touch its box's line and are lit by it."""
     import numpy as np
@@ -218,13 +223,13 @@ def sign(text, cut, stands):
             drawn &= away >= PLATE_CUT
             rim |= away - PLATE_CUT < 2
     colour = flat(GLASS, high, wide)
-    colour[rim] = RIM
+    colour[rim] = look.rim
     for name in stands:
         falls = np.array((*FALLS, 0))[np.minimum(edges[name], len(FALLS))]
-        colour = laid(CYAN.line, colour, falls, 100)
+        colour = laid(look.light.line, colour, falls, 100)
     for light, (_reach, much) in zip(glow, GLOW):
-        colour = laid(CYAN.line, colour, light * much, SEEN * 100)
-    return drawn, laid(INK, colour, stroke, SEEN).astype(np.uint8)
+        colour = laid(look.light.line, colour, light * much, SEEN * 100)
+    return drawn, laid(look.ink, colour, stroke, SEEN).astype(np.uint8)
 
 
 # ---- outlines ------------------------------------------------------------------------------------------------------
@@ -350,26 +355,32 @@ def draw_neon_boxes(boxes, config):
     return painted(neon_layout(boxes, config), config)
 
 
-def opaque(faintest, light):
-    """The alpha, 1 to 255, of a box's line or plate: ``faintest`` opaque where the box is as faint as one gets."""
-    solid, there = (min(max(part, 0.0), 1.0) for part in light)
-    return max(1, round(255 * there * (faintest + (1 - faintest) * solid)))
+@lru_cache(maxsize=None)  # As many as there are shades.
+def mixed(shade):
+    """The look ``shade`` steps of ``SHADES`` on the way from an unsure box to a sure one."""
+    def between(unsure, sure):
+        if isinstance(sure, tuple) and isinstance(sure[0], tuple):
+            return Light(*map(between, unsure, sure))
+        return tuple((old * (SHADES - shade) + new * shade + SHADES // 2) // SHADES for old, new in zip(unsure, sure))
+    return Look(*map(between, UNSURE, SURE))
 
 
 def painted(boxes, config, lights=None):
-    """The image of ``draw_neon_boxes`` for boxes already laid out by ``neon_layout``. ``lights`` has for each box how
-    solid it is and how much of it is there, both 0 to 1 (``box_glide.Shown``); without it every box is solid."""
+    """The image of ``draw_neon_boxes`` for boxes already laid out by ``neon_layout``. ``lights`` has for each box its
+    colour, from 0 for an unsure one to 1 for a sure one, and how much of it is there, 0 to 1 (``box_glide.Shown``);
+    without it every box is sure and solid."""
     import numpy as np
 
     image = np.zeros((config.height_px, config.width_px, 4), dtype=np.uint8)
-    lights = [(1.0, 1.0)] * len(boxes) if lights is None else lights
+    lights = [[min(max(part, 0.0), 1.0) for part in light] for light in lights or ((1.0, 1.0),) * len(boxes)]
+    shown = [(mixed(round(SHADES * sure)), max(1, round(255 * there))) for sure, there in lights]
     order = back_to_front(boxes)
     for place, index in enumerate(order):
-        box, alpha = boxes[index], opaque(FAINT_LINE, lights[index])
-        outline(image, box, config, CYAN, alpha)
+        box, (look, alpha) = boxes[index], shown[index]
+        outline(image, box, config, look.light, alpha)
         draw_through(image, box, [boxes[other] for other in order[place + 1:]], config, alpha)
-    for box, light in reversed(list(zip(boxes, lights))):
-        put(image, sign(box.text, free_corners(box), STANDS[box.placement]), *box.plate[:2], opaque(FAINT_NAME, light))
+    for box, (look, alpha) in reversed(list(zip(boxes, shown))):
+        put(image, sign(box.text, free_corners(box), STANDS[box.placement], look), *box.plate[:2], alpha)
     image.flags.writeable = False
     return image
 

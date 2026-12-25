@@ -6,7 +6,6 @@ here displays anything, and a panel drawn in the cloud is not the panel seen in 
 import ast
 from dataclasses import replace
 import inspect
-import itertools
 from pathlib import Path
 import random
 import unittest
@@ -18,7 +17,7 @@ from sightcircuit.hud.box_render import PLACEMENTS, layout, outline_rect, plate_
 from sightcircuit.hud.contract import BOX_PANEL_CONFIG as CONFIG
 from sightcircuit.hud.contract import PanelBox, row_label
 from sightcircuit.labels import canonical
-from tests.test_hud_box_panel import SCENES, contrast, digest, luminance, touch
+from tests.test_hud_box_panel import SCENES, contrast, digest, touch
 
 try:
     import numpy as np
@@ -31,11 +30,11 @@ NAMES = sorted({canonical(name) for detector in ("mobilenet-ssd", "yolox-nano") 
 # Digests of the RGBA bytes: whole numbers all the way, so they are the same on every machine and with every NumPy.
 SCENE_DIGESTS = {
     "empty": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
-    "one": "6c9e7a9cbdeb2bb3915ce75dcb202e33ddaf3a285ce16406af5ac596d2f92cd2",
-    "edges": "31929a3cb4f58eb071a8afbe734328cd4b2a353f3a7dbd6db112573231b8872e",
-    "tiny": "343fdda55456f0f01c84f2f7fca693aabe7402a2a07c42caf69ec609efdb5f3d",
-    "full": "028e2aed8747584a215fb0c841e69ea31ce498e1f30f92851b01db2761f31d24",
-    "alphabet": "c2791cdd6ebeb487b3c7c91748069f327a8cd46db20fd04e20d2d2ef3f277cf8",
+    "one": "dfc6f1249eafbdeb868a15f8177945f3fa636941976a24669883d3a81865fa1b",
+    "edges": "d83c256aa0db1515f66d73186e3566e46aad75b454d0c046af3ffff6a3665a1c",
+    "tiny": "8138a6c718c0597b654f90058a6cadd7e8e5356f700f1ddd9907b1943e7be5a8",
+    "full": "9405b84b4dd4500ae6c4db61f848c5b0abefc5d475266ea376eb122f27202dcc",
+    "alphabet": "db7eda96336bfcf726c1c203c474424913a5b882cacbb76d367927ddf3549e3e",
 }
 
 
@@ -176,12 +175,13 @@ class NeonLayoutTests(unittest.TestCase):
             self.assertGreaterEqual(min(between(name)), 1, name)  # And two letters never touch: T and V would.
 
     def test_every_colour_contrasts_with_the_dark_it_lies_in_and_none_is_green_red_or_amber(self):
-        for light in (box_neon.CYAN, box_neon.MAGENTA):
+        for light in (box_neon.CYAN, box_neon.MAGENTA, box_neon.WHITE):
             for bright in (light.line, light.hot):
                 self.assertGreaterEqual(contrast(bright, light.casing), 7)
                 self.assertGreaterEqual(contrast(bright, (0, 0, 0)), 7)  # In a black room the light is the edge,
             self.assertGreaterEqual(contrast(light.casing, (255, 255, 255)), 7)  # before a white wall the casing.
-        for red, green, blue in (*box_neon.CYAN, *box_neon.MAGENTA, box_neon.INK, box_neon.GLASS, box_neon.RIM):
+        for red, green, blue in (*box_neon.CYAN, *box_neon.MAGENTA, *box_neon.WHITE, box_neon.GLASS,
+                                 *(look[part] for look in (box_neon.SURE, box_neon.UNSURE) for part in (1, 2))):
             self.assertTrue(green <= blue and 5 * red <= 6 * blue, (red, green, blue))
         self.assertTrue(all(red < green for red, green, _ in box_neon.CYAN))  # Each shade of the two is told by this.
         self.assertTrue(all(red > green for red, green, _ in box_neon.MAGENTA))
@@ -249,30 +249,64 @@ class NeonPixelTests(unittest.TestCase):
                 allowed[box.plate[1]:box.plate[3], box.plate[0]:box.plate[2]] = True
             self.assertFalse((drawn & ~allowed).any(), boxes)
 
-    def test_a_box_is_as_solid_as_its_light_says_and_nothing_else_of_it_changes(self):
+    def test_an_unsure_box_is_white_and_its_name_too_and_nothing_else_of_it_changes(self):
         generator = random.Random(39)
         for _ in range(60):
             boxes = random_boxes(generator)
-            placed, solid = neon_layout(boxes, CONFIG), draw_neon_boxes(boxes, CONFIG)
-            self.assertEqual(digest(box_neon.painted(placed, CONFIG, [(1.0, 1.0)] * len(boxes))), digest(solid))
-            lights = [(generator.random(), generator.uniform(0.2, 1)) for _ in boxes]
+            placed, sure = neon_layout(boxes, CONFIG), draw_neon_boxes(boxes, CONFIG)
+            self.assertEqual(digest(box_neon.painted(placed, CONFIG, [(1.0, 1.0)] * len(boxes))), digest(sure))
+            image = box_neon.painted(placed, CONFIG, [(0.0, 1.0)] * len(boxes))
+            self.assertTrue((image[..., 3] == sure[..., 3]).all())  # The same pixels, and all of them solid.
+            red, green, blue = (image[..., part].astype(int) for part in range(3))
+            magenta = (red - green > 30) & (image[..., 3] > 0)  # A line in another box is magenta all the same.
+            self.assertTrue((magenta == ((sure[..., 0].astype(int) - sure[..., 1] > 30) & (sure[..., 3] > 0))).all())
+            self.assertLessEqual((np.maximum(blue, green) - red)[(image[..., 3] > 0) & ~magenta].max(), 24)  # No cyan left.
+        one = neon_layout(SCENES["one"], CONFIG)
+        x0, y0, _x1, y1 = one[0].rect
+        for sure, look in ((1.0, box_neon.SURE), (0.0, box_neon.UNSURE)):
+            image = box_neon.painted(one, CONFIG, [(sure, 1.0)])
+            self.assertEqual(tuple(map(int, image[(y0 + y1) // 2, x0 + 1])), (*look.light.line, 255))
+            plate = image[one[0].plate[1]:one[0].plate[3], one[0].plate[0]:one[0].plate[2]].reshape(-1, 4)
+            self.assertIn((*look.ink, 255), set(map(tuple, plate.tolist())))
+            self.assertIn((*look.rim, 255), set(map(tuple, plate.tolist())))
+
+    def test_while_one_becomes_the_other_a_box_goes_over_in_small_steps_and_nothing_of_it_is_green_or_red(self):
+        placed, lines = neon_layout(SCENES["full"], CONFIG), []
+        x0, y0, _x1, y1 = placed[-1].rect
+        for part in range(33):
+            image = box_neon.painted(placed, CONFIG, [(part / 32, 1.0)] * len(placed))
+            red, green, blue = (image[..., index].astype(int) for index in range(3))
+            self.assertTrue((green <= blue).all() and (5 * red <= 6 * blue + 6).all(), part)
+            lines.append(box_neon.mixed(round(box_neon.SHADES * part / 32)).light.line)
+        self.assertEqual((lines[0], lines[-1], len(set(lines))), (box_neon.WHITE.line, box_neon.CYAN.line, box_neon.SHADES + 1))
+        for channel, most in ((0, 23), (1, 2), (2, 3)):  # From one shade to the next, always the same way.
+            steps = [abs(b[channel] - a[channel]) for a, b in zip(lines, lines[1:])]
+            self.assertLessEqual(max(steps), most)
+            self.assertEqual(sum(steps), abs(box_neon.CYAN.line[channel] - box_neon.WHITE.line[channel]))
+        self.assertEqual([box_neon.mixed(shade) for shade in (0, box_neon.SHADES)], [box_neon.UNSURE, box_neon.SURE])
+
+    def test_of_two_boxes_each_has_its_own_colour(self):
+        boxes = (PanelBox("cup", 0.9, (40, 100, 200, 260)), PanelBox("tv", 0.9, (300, 100, 460, 260)))
+        placed = neon_layout(boxes, CONFIG)
+        image = box_neon.painted(placed, CONFIG, [(1.0, 1.0), (0.0, 1.0)])
+        self.assertTrue((image[:, :256] == box_neon.painted(placed, CONFIG)[:, :256]).all())
+        self.assertTrue((image[:, 256:] == box_neon.painted(placed, CONFIG, [(0.0, 1.0)] * 2)[:, 256:]).all())
+
+    def test_a_box_that_comes_or_goes_is_as_solid_as_its_light_says(self):
+        generator = random.Random(40)
+        for _ in range(60):
+            boxes = random_boxes(generator)
+            placed = neon_layout(boxes, CONFIG)
+            lights = [(generator.choice((0.0, 0.4, 1.0)), generator.uniform(0.2, 1)) for _ in boxes]
+            solid = box_neon.painted(placed, CONFIG, [(sure, 1.0) for sure, _there in lights])
             image = box_neon.painted(placed, CONFIG, lights)
             self.assertTrue(((image[..., 3] > 0) == (solid[..., 3] > 0)).all())  # The same picture in the same colours,
             self.assertTrue((image[..., [0, 2]] == solid[..., [0, 2]]).all() and (image[..., 1] <= solid[..., 1]).all())  # or bluer,
-            alphas = {box_neon.opaque(least, light) for least in (box_neon.FAINT_LINE, box_neon.FAINT_NAME) for light in lights}
-            self.assertLessEqual(set(map(int, np.unique(image[..., 3]))), {0, *alphas})  # and one alpha for each part.
-            # The first name lies over all else: all of its plate that is drawn has that name's alpha.
-            left, upper, right, lower = placed[0].plate
-            plate = box_neon.sign(placed[0].text, box_neon.free_corners(placed[0]), box_neon.STANDS[placed[0].placement])[0]
-            self.assertEqual(set(map(int, np.unique(image[upper:lower, left:right, 3][plate]))),
-                             {box_neon.opaque(box_neon.FAINT_NAME, lights[0])})
+            alphas = {round(255 * there) for _sure, there in lights}
+            self.assertLessEqual(set(map(int, np.unique(image[..., 3]))), {0, *alphas})  # and one alpha for each box.
         one = neon_layout(SCENES["one"], CONFIG)
-        for light, line, name in (((1.0, 1.0), 255, 255), ((0.5, 1.0), 166, 230), ((0.0, 1.0), 76, 204), ((0.0, 0.2), 15, 41),
-                                  ((1.0, 0.4), 102, 102), ((-1.0, 0.0), 1, 1), ((7.0, 7.0), 255, 255)):
-            image = box_neon.painted(one, CONFIG, [light])
-            x0, y0, _x1, y1 = one[0].rect
-            self.assertEqual((int(image[(y0 + y1) // 2, x0 + 1, 3]), int(image[one[0].plate[1] + 4, one[0].plate[0] + 4, 3])),
-                             (line, name), light)
+        for there, alpha in ((1.0, 255), (0.5, 128), (0.4, 102), (0.2, 51), (0.0, 1), (-1.0, 1), (7.0, 255)):
+            self.assertEqual(set(map(int, np.unique(box_neon.painted(one, CONFIG, [(1.0, there)])[..., 3]))), {0, alpha}, there)
 
     def test_a_half_clear_box_is_bluer_so_that_nothing_of_it_looks_green_before_wood_or_cream_paint(self):
         """Green is what the wearer is told to stop at. A pale cyan line over an oak table was green, before this."""
@@ -283,28 +317,16 @@ class NeonPixelTests(unittest.TestCase):
             green = generator.randint(0, red)
             warm.append((red, green, generator.randint(max(0, green - box_neon.WARM), 255)))
         placed = neon_layout(SCENES["full"], CONFIG)
-        self.assertIn(76, np.unique(box_neon.painted(placed, CONFIG, [(0.0, 1.0)] * len(placed))[..., 3]))
-        for light in ((0.0, 1.0), (0.1, 1.0), (0.25, 1.0), (0.5, 1.0), (0.8, 1.0), (1.0, 1.0), (1.0, 0.4), (0.3, 0.2), (0.0, 0.0)):
-            image = box_neon.painted(placed, CONFIG, [light] * len(placed))
-            pixels = np.unique(image[image[..., 3] > 0], axis=0).astype(float)
-            colour, alpha = pixels[:, None, :3], pixels[:, None, 3:] / 255
-            room = (1 - alpha) * np.array(warm, dtype=float)[None]
-            for seen in (alpha * colour + room, np.minimum(colour + room, 255)):  # Whichever way the headset reads them.
-                self.assertTrue((seen[..., 1] <= np.maximum(seen[..., 0], seen[..., 2]) + 1e-6).all(), light)
+        for there in (1.0, 0.8, 0.65, 0.5, 0.4, 0.3, 0.2, 0.0):
+            for sure in (1.0, 0.7, 0.3, 0.0):
+                image = box_neon.painted(placed, CONFIG, [(sure, there)] * len(placed))
+                pixels = np.unique(image[image[..., 3] > 0], axis=0).astype(float)
+                colour, alpha = pixels[:, None, :3], pixels[:, None, 3:] / 255
+                room = (1 - alpha) * np.array(warm, dtype=float)[None]
+                for seen in (alpha * colour + room, np.minimum(colour + room, 255)):  # Whichever way the headset reads them.
+                    self.assertTrue((seen[..., 1] <= np.maximum(seen[..., 0], seen[..., 2]) + 1e-6).all(), (there, sure))
         blue = [box_neon.bluer(box_neon.CYAN.line, alpha).tolist() for alpha in (76, 121, 166, 210, 255)]
         self.assertEqual(blue, [[42, 113, 255], [42, 188, 255], [42, 222, 255], [42, 240, 255], [42, 240, 255]])
-
-    def test_the_name_of_the_faintest_box_can_be_read_before_any_wall(self):
-        """Also where the glass is brightest, beside a letter: whether the headset mixes the numbers or the light."""
-        alpha = box_neon.opaque(box_neon.FAINT_NAME, (0.0, 1.0))
-        glass = max((colour for name in NAMES for colour in self.beside_letters(name, ("lower",))[1]), key=luminance)
-        letter, glass = (box_neon.bluer(colour, alpha).tolist() for colour in (box_neon.INK, glass))
-        part = alpha / 255
-        for wall in itertools.product(range(0, 256, 51), repeat=3):
-            seen = [[round(part * one + (1 - part) * other) for one, other in zip(colour, wall)] for colour in (letter, glass)]
-            self.assertGreaterEqual(contrast(*seen), 4.5, wall)
-            bright, dark = (part * luminance(colour) + (1 - part) * luminance(wall) for colour in (letter, glass))
-            self.assertGreaterEqual((bright + 0.05) / (dark + 0.05), 3, wall)
 
     def test_an_outline_is_one_even_line_in_a_dark_casing_whose_light_gathers_in_two_cut_corners(self):
         x0, y0, x1, y1 = SCENES["one"][0].box_xyxy  # 100 wide and 250 high.
@@ -401,9 +423,9 @@ class NeonPixelTests(unittest.TestCase):
                     self.assertFalse(reached[0].any() or reached[-1].any() or reached[:, 0].any() or reached[:, -1].any())
                     self.assertFalse(image[(y0 + y1) // 2, (x0 + x1) // 2].any())
 
-    def beside_letters(self, name, stands):
+    def beside_letters(self, name, stands, look):
         """A name's plate has whole letters. How many pixels of them, and the colours of the glass right beside them."""
-        drawn, colour = box_neon.sign(name, (True, "left" not in stands), stands)
+        drawn, colour = box_neon.sign(name, (True, "left" not in stands), stands, look)
         stroke = np.zeros((colour.shape[0] + 2 * box_neon.HALO, colour.shape[1] + 2 * box_neon.HALO), dtype=int)
         for character, at in box_neon.placed(name)[1]:
             tile = box_neon.letter(character)[0]
@@ -415,16 +437,17 @@ class NeonPixelTests(unittest.TestCase):
             for across in (-1, 0, 1):
                 beside |= np.roll(ink, (down, across), axis=(0, 1))
         self.assertTrue(drawn[stroke > 0].all(), name)  # No letter reaches a corner that is cut.
-        self.assertEqual({tuple(int(value) for value in pixel) for pixel in colour[ink]}, {box_neon.INK})
+        self.assertEqual({tuple(int(value) for value in pixel) for pixel in colour[ink]}, {look.ink})
         return ink.sum(), [tuple(int(value) for value in glass) for glass in np.unique(colour[beside & (stroke == 0)], axis=0)]
 
     def test_every_name_stands_out_from_the_brightest_glass_beside_its_letters(self):
-        for name in NAMES:
-            for stands in (("lower",), ("upper", "left")):
-                ink, glasses = self.beside_letters(name, stands)
-                self.assertGreater(ink, 12 * len(name.replace(" ", "")), name)
-                for glass in glasses:
-                    self.assertGreaterEqual(contrast(box_neon.INK, glass), 9, name)
+        for look in (box_neon.SURE, box_neon.UNSURE):
+            for name in NAMES:
+                for stands in (("lower",), ("upper", "left")):
+                    ink, glasses = self.beside_letters(name, stands, look)
+                    self.assertGreater(ink, 12 * len(name.replace(" ", "")), name)
+                    for glass in glasses:
+                        self.assertGreaterEqual(contrast(look.ink, glass), 7, name)
 
     def test_a_plate_is_whole_but_for_the_corners_cut_and_its_letters_stand_in_its_middle(self):
         for name in NAMES:
@@ -437,14 +460,14 @@ class NeonPixelTests(unittest.TestCase):
         for stands in box_neon.STANDS.values():  # A rim on every edge but those on the line, where the glass is lit.
             _, colour = box_neon.sign(" ", (False, False), stands)
             for edge, pixels in (("upper", colour[0]), ("lower", colour[-1]), ("left", colour[:, 0]), ("right", colour[:, -1])):
-                self.assertTrue((pixels[4:-4] == (lit if edge in stands else box_neon.RIM)).all(), (stands, edge))
+                self.assertTrue((pixels[4:-4] == (lit if edge in stands else box_neon.SURE.rim)).all(), (stands, edge))
         for character in box_neon.LETTERS:  # No letter lacks a stroke: every point of each is on it.
             stroke = box_neon.letter(character)[0]
             for line in box_neon.LETTERS[character]:
                 for x, y in box_neon.letter_points(line):
                     down, across = (box_neon.HALO + box_neon.TUBE // 2 + part // box_neon.UNIT for part in (y, x))
                     self.assertTrue(stroke[down - 1:down + 1, across - 1:across + 1].any(), (character, line))
-        ink = box_neon.sign("bed", (True, False), ("lower",))[1].astype(int).sum(axis=2) > 700
+        ink = (box_neon.sign("bed", (True, False), ("lower",))[1] == box_neon.SURE.ink).all(axis=2)
         down, across = np.flatnonzero(ink.any(axis=1)), np.flatnonzero(ink.any(axis=0))
         self.assertEqual((ink.shape, down[0], down[-1], across[0], across[-1]), ((19, 44), 3, 15, 6, 37))
         self.assertEqual(ink[6, 5:12].tolist(), [False, True, True, False, False, False, False])  # The B's stem: two pixels.
