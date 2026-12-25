@@ -22,7 +22,9 @@ where. It holds no clock, no thread and no picture: it is told times and boxes i
   that cover nearly the same, and of more things than can be shown, those that are up already stay, unless one of them
   has for a while been found under the threshold only and another has not.
 * **Small corrections are taken a little at a time, large ones nearly whole.** The detector's boxes shake by a few
-  pixels though nothing moves; a thing that has moved is followed.
+  pixels though nothing moves; a thing that has moved is followed. And a box rests while its thing does: what stays
+  within the detector's shaking, evened out over some looks, moves nothing. (The owner in session 4, 2026-12-25, E121:
+  the boxes "do flicker and seem a little bit jittery"; the box of a still thing went to and fro by a pixel or two.)
 * **Everything goes with the picture.** How far the camera's picture moved since the result before (``PictureShift``)
   says how far the head turned: every box is moved by it, those the detector missed too, and goes on moving, slower and
   slower, while the next result is awaited. A picture can be misread, so more than a small movement does not count when
@@ -76,6 +78,9 @@ TWINS, NEW_TWINS = 0.75, 0.55
 # box's size) is moved a little; one that is off by four and a half times as much and more, nearly all the way.
 SHAKE_PX, SHAKE_PART = 1.5, 0.03
 A_LITTLE, NEARLY_ALL = 0.3, 0.85
+# A box rests while its thing does: as long as no side is off, evened out over some looks, by more than this part of what
+# the detector shakes by, nothing is corrected. ``EVENS_IN`` is how much of a look's correction goes into that evening out.
+RESTS, EVENS_IN = 0.75, 0.3
 
 # How a correction is drawn (``sprung``): half of it is done after 1.7 of these times, nine tenths after 3.9. The first is
 # for what the whole picture did and for a thing that has clearly moved (nearly all of its correction is taken), the
@@ -131,7 +136,7 @@ def sure_scores_valid(scores):
 
 class Thing:
     """One thing followed from result to result."""
-    __slots__ = ("boxed", "goes", "left", "light", "name", "names", "rect", "scores", "seen_ns", "settles", "stood",
+    __slots__ = ("boxed", "goes", "left", "light", "name", "names", "off", "rect", "scores", "seen_ns", "settles", "stood",
                  "sure", "sure_ns", "up_ns", "was_light")
 
     def __init__(self, box, seen_ns):
@@ -142,6 +147,7 @@ class Thing:
         self.rect = [float(side) for side in box.box_xyxy]  # Where it was when the last result's picture was taken.
         self.left, self.goes = [0.0] * 4, [0.0] * 4  # How far from there it was still drawn when that came, and its speed.
         self.settles = SETTLES_SHAKE  # In what time it gets there.
+        self.off = [0.0] * 4  # How far each side was found from there of late, evened out.
         self.seen_ns = self.sure_ns = seen_ns  # When it was last found, and when at the threshold or above.
         self.up_ns = None  # Since which result its name is believed enough to be shown; None when it is not.
         self.boxed = False  # Whether it had one of the panel's boxes when the last result came.
@@ -271,7 +277,7 @@ class Glide:
 
     def correct(self, thing, found):
         """Move ``thing``'s sides toward where they were found. What it is moved by, it is still drawn short of."""
-        moved = 0.0  # Whether it has, and it is not the detector that shakes: 0 to 1.
+        moved, rests, corrections = 0.0, True, []  # Whether it has, and it is not the detector that shakes: 0 to 1.
         for low, high, end in ((0, 2, self.config.width_px), (1, 3, self.config.height_px)):
             off = [found[low] - thing.rect[low], found[high] - thing.rect[high]]
             # A side found on the panel's edge says only that the thing goes on beyond it.
@@ -279,12 +285,20 @@ class Glide:
                 off[0] = 0.0
             if found[high] >= end and thing.rect[high] >= end:
                 off[1] = 0.0
-            shakes = max(map(abs, off)) / (SHAKE_PX + SHAKE_PART * (found[high] - found[low]))
+            shake = SHAKE_PX + SHAKE_PART * (found[high] - found[low])
+            shakes = max(map(abs, off)) / shake
             clearly = min(1.0, max(0.0, shakes / 3 - 0.5))
             much, moved = A_LITTLE + (NEARLY_ALL - A_LITTLE) * clearly, max(moved, clearly)
             for side, by in zip((low, high), off):
-                thing.rect[side] += much * by
-                thing.left[side] -= much * by
+                thing.off[side] += EVENS_IN * (by - thing.off[side])
+                rests = rests and not clearly and abs(thing.off[side]) <= RESTS * shake
+                corrections.append((side, much * by))
+        if rests:
+            return  # What is left of its way it still goes.
+        for side, by in corrections:
+            thing.rect[side] += by
+            thing.left[side] -= by
+            thing.off[side] -= by
         thing.settles = SETTLES_SHAKE + (SETTLES - SETTLES_SHAKE) * moved
 
     # -- a moment ------------------------------------------------------------------------------------------------

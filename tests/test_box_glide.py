@@ -436,6 +436,28 @@ class MovingTests(unittest.TestCase):
         for side, true in zip(zip(*drawn[20:]), TV):
             self.assertAlmostEqual(sum(side) / len(side), true, delta=1)  # And it stands where the thing is.
 
+    def test_a_box_whose_thing_stands_still_stands_still(self):
+        # The owner on 2026-12-25 of the boxes in the headset: "they do flicker and seem a little bit jittery."
+        generator, run, drawn = random.Random(42), Run(), []
+        rect = (150, 150, 290, 330)
+        run.see(("tv", 0.9, rect))
+        for _ in range(8 * 60):
+            run.see(("tv", 0.9, tuple(side + generator.gauss(0, 1 + 0.01 * size) for side, size in zip(rect, (140, 180) * 2))))
+            drawn.append(tuple(map(round, run.rects(100 * MS)["tv"])))
+        changes = sum(before != after for before, after in zip(drawn[16:], drawn[17:]))
+        self.assertLess(changes, 0.1 * len(drawn))  # Before it rested so, its sides changed at more than half of the looks.
+        for side, true in zip(zip(*drawn[16:]), rect):
+            self.assertLess(max(abs(one - true) for one in side), 5)
+
+    def test_a_box_goes_along_with_a_thing_that_creeps_and_never_stays_far_behind(self):
+        run, behind = Run(), []
+        run.see(("cup", 0.9, CUP))
+        for look in range(8 * 20):
+            run.see(("cup", 0.9, moved(CUP, look * 0.5)))  # Four pixels a second.
+            behind.append(CUP[0] + look * 0.5 - run.rects(100 * MS)["cup"][0])
+        self.assertLess(max(behind), 6)
+        self.assertGreater(min(behind), -1)
+
     def test_a_box_whose_thing_has_moved_away_by_itself_follows_within_two_results(self):
         run = Run()
         for _ in range(8):
@@ -446,12 +468,16 @@ class MovingTests(unittest.TestCase):
             self.assertAlmostEqual(side, there, delta=6)
 
     def test_nothing_jumps_when_a_result_comes_and_what_it_changed_is_glided_to(self):
-        # What has clearly moved is followed quickly, what the detector may only have shaken in about twice that time.
-        for by, taken, when, half in ((40, 34, range(4, 7), 0.084), (4, 1.2, range(9, 13), 0.185)):
+        # What has clearly moved is followed quickly; a little way, taken once it was seen a few times, in about twice that
+        # time.
+        for by, taken, when, half, looks in ((40, 34, range(4, 7), 0.084, 1), (4, 1.2, range(9, 13), 0.185, 4)):
             run = Run()
             for _ in range(8):
                 run.see(("cup", 0.9, CUP))
             before = run.rects(EIGHTH)["cup"]
+            for _ in range(looks - 1):
+                run.see(("cup", 0.9, moved(CUP, by)))
+                self.assertEqual(run.rects(EIGHTH)["cup"], before)  # It rests until then.
             run.see(("cup", 0.9, moved(CUP, by)))
             path = [run.rects(after * MS)["cup"][0] for after in range(0, GLIDES_NS // MS + 1, 10)]
             self.assertAlmostEqual(path[0], before[0], places=6)
