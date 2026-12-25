@@ -1678,8 +1678,8 @@ watcher of range 1 to 120, is in `tests/test_paired_window.py`, and the
 scope's deadline rule at the check and at the grant in
 `tests/test_scope_record.py`. In review, real-time LIVE runs of 10 and 30
 minutes were made on the stand-ins. None of this is a bridge, a helper or a
-headset over 30 minutes on a Frame: the longest LIVE run there lasted 4 min
-53 s ([E119](../evidence/e119.md)).
+headset over 30 minutes on a Frame: the longest LIVE run there lasted 7 min
+54 s ([E121](../evidence/e121.md)).
 
 The gliding boxes (item L36): the rules themselves on times and boxes made up
 for each (`tests/test_box_glide.py`, all but the picture's movement without

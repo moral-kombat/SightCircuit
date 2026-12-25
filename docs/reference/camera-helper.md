@@ -276,7 +276,8 @@ operator rebuilds the helper on the Frame before its next use with a version
 4 checkout** ([build](#build)), then writes a new checkpoint manifest.
 `camera_recognize` and `camera_guide` keep their bound of 30 seconds and 300
 frames. A version 4 helper was built on the Frame and used on 2026-12-24, in
-runs of at most 4 min 53 s ([E119](../evidence/e119.md)); its longer bounds are
+runs of at most 4 min 53 s ([E119](../evidence/e119.md)), and on 2026-12-25 in
+one of 7 min 54 s ([E121](../evidence/e121.md)); its longer bounds are
 checked in the cloud only.
 
 Standard error carries the helper's own records as JSON lines, and the

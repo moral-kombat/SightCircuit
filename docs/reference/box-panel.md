@@ -841,8 +841,8 @@ launched.
 Shown since on the Frame, by device reports: the panel is upright and see-through
 ([E108](../evidence/e108.md)); a one-megabyte update takes about a millisecond
 there, and one run made 2,458 of them in 100 seconds, none refused and SteamVR's
-memory the same but for 1.4 MB ([E120](../evidence/e120.md)); in a run of 10,050 the wearer saw
-flicker and free memory fell ([E121](../evidence/e121.md); [shared pictures](overlay.md#shared-pictures-work-order-item-l42-2026-12-25) are the answer to be tried). Unproven, all
+memory the same but for 1.4 MB ([E120](../evidence/e120.md)); after one of 2,694 in 100 seconds the
+wearer spoke of flicker, and in one of 10,050 free memory fell ([E121](../evidence/e121.md); [shared pictures](overlay.md#shared-pictures-work-order-item-l42-2026-12-25) are the answer to be tried). Unproven, all
 of it device work that needs its own approval: that names at
 7.5 pixels per degree (capitals 1.9°) are readable in the headset; that 0.75 m is a
 comfortable distance for a box around a hand-held object; that 62° holds the
