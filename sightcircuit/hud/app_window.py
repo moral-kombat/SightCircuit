@@ -521,12 +521,13 @@ def view(Window, PointerButton):
 
         def boxes_on_seconds(self):
             """How long the boxes were on: from the run's first frame to its Stop or its end; a run that ended on its
-            own limit was on for that limit."""
+            own limit was on for that limit, unless it was kept short (``words.kept_short``)."""
             if self.first_presented_ns is None:
                 return None
-            if self.final is not None and self.final.get("status") == "completed":
+            on = max(0, (self.boxes_off_ns or self.clock()) - self.first_presented_ns) / 1e9
+            if self.final is not None and self.final.get("status") == "completed" and not words.kept_short(self.final, on):
                 return self.config.plan_seconds
-            return max(0, (self.boxes_off_ns or self.clock()) - self.first_presented_ns) / 1e9
+            return on
 
         def tick_run(self, now):
             super().tick_run(now)
