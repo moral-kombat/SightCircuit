@@ -23,7 +23,7 @@ This page explains. It sets no rule and gives no permission.
 | G1 to G10 | An acceptance row: a numbered criterion | [Below](#acceptance-rows-g1-to-g10) |
 | L-D1 to L-D5, B4, `LIVE` | A step with the headset | [Below](#steps-on-the-headset) |
 | RP1, RP2, RP4 to RP6 | A stage of the running program | [Below](#stages-of-the-running-program) |
-| L1 to L40 | A work item of the live display | [Below](#work-items-of-the-live-display) |
+| L1 to L41 | A work item of the live display | [Below](#work-items-of-the-live-display) |
 | SV1 to SV9 | The criteria of stable version 1, which is suspended | [Snapshot](history/live-capture-2026-12-24.md#stable-version-1) |
 | WP1 to WP12 | A work package of the first plan | [Scope](poc-scope.md#work-packages) |
 | D1 to D8 | An architecture decision of 7 November 2026 | [Scope](poc-scope.md#architecture-decisions-2026-11-07) |
@@ -129,6 +129,7 @@ session 3 ([E120](evidence/e120.md)). [Open items](live-capture.md#open-items) s
 | L38 | The [box check](guides/box-check.md): how well the app's boxes sit, measured in the SteamVR mirror |
 | L39 | The app's boxes the more solid, the surer the recognizer is. L40 has replaced it |
 | L40 | The app's boxes in cyan when the recognizer is sure of the name, in white when it is not. They also glide more gently, and `yolox-nano` is the app's own recognizer |
+| L41 | In a validation, the stand-in for the presence watcher always leaves on its stop signal |
 
 ### One letter, two meanings
 

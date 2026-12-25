@@ -35,6 +35,7 @@ from sightcircuit.hud.contract import SESSION_TOKENS, token_valid
 from sightcircuit.sources import mirror as mirror_check
 from sightcircuit.sources import session as session_tokens
 from sightcircuit.overlay import DEFAULT_BRIDGE, bridge_closed_cleanly
+from sightcircuit.runtime import supervision
 from tests.test_mirror_session import PID, STATE, FakeProc
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1497,9 +1498,9 @@ def native_synthetic_worker(seconds, tag_mismatch=False):
     mismatch, so the first marker frame (frame 3) is rejected.
     """
     client = observer.MarkerClient(validation_only=True)
-    stop = threading.Event()
-    for number in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(number, lambda *_: stop.set())
+    # Set by the process's stop relay, as a worker's stop is: ``observe`` waits on this event on the main thread,
+    # where a handler that set it itself could wait for the event's own lock (``supervision.StopWakeup``).
+    stop = supervision.stop_on(threading.Event(), (signal.SIGINT, signal.SIGTERM))
     state = {"source_closed": False, "ready_sent": False, "reads": 0}
     class Source:
         kind = "synthetic"

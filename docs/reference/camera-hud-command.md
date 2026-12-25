@@ -148,6 +148,8 @@ name for its failure. When you change it:
 - `camera_panel` counts one box for each result sent. The pictures drawn between two results are counted apart, in
   `frames_between`. There are a few although the box stands still, because a new box comes on little by little.
 - Times of hides and expiries are reported and never judged, because a CI machine can be slow.
+- In the stand-in for the presence watcher, `supervision.stop_on` sets the stop event, as in a worker. Never let a
+  signal handler set it ([why](development-checks.md#the-validation-stand-ins-stop-handler-2026-12-25)).
 - A device run cannot use the validation's own frame limit (`camera_hud_pipeline_frames_validation_only`).
 
 ## Working out the alignment (`--solve-alignment`)

@@ -78,11 +78,16 @@ Before the session:
 1. The coordinator writes one page for the session and rehearses its commands in the cloud. The
    Frame manager works from that page. It also says where the second checkout lies.
 2. On the owner's word, the Frame manager brings the second checkout, the one that sessions 2 and
-   3 used, to the commit that the coordinator's page names. The plan is `8374d02`, the main branch
-   as #212 left it, without the later changes. No program is built again, because only Python
-   files have changed.
+   3 used, to the commit that the coordinator's page names. That is `8374d02`, the main branch as
+   #212 left it, without the later changes. No program is built again, because only Python files
+   have changed.
 3. The Frame manager writes and verifies a new checkpoint manifest there, and
-   [validates](guides/camera-hud.md#validate-in-the-cloud-or-on-the-frame).
+   [validates](guides/camera-hud.md#validate-in-the-cloud-or-on-the-frame). By chance a validation
+   can fail there, for example with `window_targets_failed`. Then the Frame manager stops and
+   tells the coordinator, who looks at which part failed before asking for a second one. The app
+   itself is not affected. The cure ([item
+   L41](reference/development-checks.md#the-validation-stand-ins-stop-handler-2026-12-25)) comes
+   to the headset after this session.
 4. The first checkout, with the build made from commit `779f0e7`, stays untouched. It is the way
    back.
 5. The Frame manager checks that the camera service is running: its

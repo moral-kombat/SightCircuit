@@ -190,13 +190,44 @@ second case the handler ran too late. Now the handler only writes to a pipe, and
 event ([how a worker is stopped](pipeline.md#the-supervision-primitive)). **Never call `Event.set()` in
 a signal handler.**
 
-To hunt a failure like these, repeat the test under load:
+<a id="the-validation-stand-ins-stop-handler-2026-12-25"></a>
+
+**The validation's stand-in for the presence watcher did the same** (item L41). It was written after
+that cure, and without it. At the end of one of the validation's runs it could lock up on its stop
+signal and had to be killed. Then that run's cleanup counts as failed, and `camera_hud --validate` can
+fail. A run with the real camera never uses the stand-in, and the presence watcher itself does not have
+this fault.
+
+- **How often:** very roughly one validation in a thousand, by counts in the cloud. The headset's own
+  rate has not been measured.
+- **It may be why** main's own check run failed on 25 December, in one test of 2,858, with
+  `window_targets_failed`. Its one re-run passed. The log does not prove it, but it fits: no other part
+  failed, and the test took almost eight seconds longer than usual, about what a killed stand-in costs
+  in the part `window_targets`.
+- **In a checkout from before #214** a validation can still fail that way, also on the headset. A second
+  validation then very likely passes. On the headset the Frame manager stops first and tells the
+  coordinator, who looks at which part failed before asking for it. In the parts `window_canary` and
+  `window_targets` of the printed report the sign of it is `camera_status: cleanup_failed`.
+- **The next failure says more.** The test of the whole validation now prints what each failed part
+  reported. For the camera runs that can fail this way, it also prints how the helper and the watcher
+  ended.
+
+`tests/test_supervision.py` searches the checkout for signal handlers that set an event themselves:
+
+- If it shows the file and line of yours, use `supervision.stop_on(event)` instead.
+- If it names a handler that it cannot look into, read that handler. Add it to the test's list
+  `NOT_LOOKED_INTO`, with its file, only if it sets no event.
+- It does not see a handler in a script that is kept as a string, nor what a handler calls. Read those
+  yourself.
+
+To hunt a failure like the first two, repeat the test under load:
 
 ```bash
 python3 tests/stress_supervision.py TEST_ID --runs 50 --probe
 ```
 
-- `TEST_ID` is the test's name with `tests.` in front, such as `tests.test_presence_watch.StandInTests`.
+- `TEST_ID` is the test's name with `tests.` in front, such as
+  `tests.test_supervision.SupervisedOwnedTests.test_the_worker_sees_its_cooperative_grace`.
 - If the test needs packages, start the loop with `.venv-replay/bin/python` instead of `python3`. Without
   them the test is skipped, and a skipped test counts as passed.
 - `--stress` picks the load: `stress-ng` (the default; it must be installed), `python` (eight busy
@@ -204,9 +235,21 @@ python3 tests/stress_supervision.py TEST_ID --runs 50 --probe
 - `--probe` records what a worker was doing just before it is killed.
 - Failed runs are kept in `artifacts/stress-supervision/`.
 
-Both fixes had to pass fifty times in a row under load. How each failure was found, with the traceback
-and the counts, is in [this page as it
-was](https://github.com/moral-kombat/SightCircuit/blob/c8984f728f144847710ddfadbc69f2fd01a7e40f/docs/reference/development-checks.md#held-signal-flake-root-cause-2026-11-08)
+The stand-in has a loop of its own. The loop stops it many times at random moments and counts the ones
+that never leave:
+
+```bash
+python3 tests/stress_standin.py --trials 3000
+```
+
+- In a cloud container 3,000 trials take three to four minutes.
+- The loop shortens the heartbeat from 100 ms to 0.2 ms, so its count is far above the real rate.
+- `--tree` names another checkout to test instead of this one. A busy machine hides the fault. So a
+  count of 0 says something only if a stand-in from before #214 locks up in the same session.
+
+The first two fixes had to pass fifty times in a row under load. How each failure was found, with the
+traceback and the counts, is in [this page as it
+was](https://github.com/moral-kombat/SightCircuit/blob/e81af90b75a6b897a65941604181bf20f0fd1512/docs/reference/development-checks.md#held-signal-flake-root-cause-2026-11-08)
 before it was shortened.
 
 ## Generated evidence summaries

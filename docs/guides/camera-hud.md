@@ -168,7 +168,7 @@ Frame manager runs it, never a cloud session.
 | --- | --- |
 | `seed_images_missing_run_evaluate_detectors_fetch` | Run the second line of the block, which fetches the test pictures |
 | `validate_requires_fake_helper` | Use the fake build of the helper. `--helper PATH` names another fake build, for `--validate` only |
-| Any other name in `reason` | Stage nothing. Tell the coordinator |
+| Any other name in `reason` | Stage nothing. Tell the coordinator the name. In a checkout from before #214 it can be [chance](../reference/development-checks.md#the-validation-stand-ins-stop-handler-2026-12-25), and the coordinator may ask for a second validation |
 
 <a id="step-live-the-running-program"></a>
 
