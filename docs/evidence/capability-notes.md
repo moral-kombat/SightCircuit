@@ -7,7 +7,7 @@ differ, the record counts. All dates are in 2026. What happens next is in
 
 ## Displayed runs so far
 
-Seventeen runs have shown our box panel in the headset. All are device reports; none was checked
+Eighteen runs have shown our box panel in the headset. All are device reports; none was checked
 from the cloud. None is accepted for an acceptance row.
 
 | Date | Shown | How it ended | SteamVR's compositor |
@@ -21,8 +21,9 @@ from the cloud. None is accepted for an acceptance row.
 | 20 December ([E117](e117.md)) | Synthetic boxes, 90 seconds (step L-D3 again) | At its own limit. The tracking service was killed in the watch after it, so the run does not count | Kept running |
 | 22 December ([E118](e118.md)) | Camera boxes, four runs: 84, 84, 16 and 84 seconds | Three at their own limit, the third by the wearer's Stop | Kept running through all four |
 | 24 December ([E119](e119.md)) | Camera boxes in the app, six runs: 33, 100, 293, 58, 100 and 100 seconds | The first by taking the headset off, the third and fourth by the wearer's Stop, the others at their own limit | Kept running through all six |
+| 24 December ([E120](e120.md)) | Camera boxes in the app, now gliding, 100 seconds | At its own limit | Kept running |
 
-The camera was on in eleven of the seventeen. The longest run lasted 4 min 53 s.
+The camera was on in twelve of the eighteen. The longest run lasted 4 min 53 s.
 
 ## Bounded mirror recognition
 
@@ -40,8 +41,8 @@ The camera was on in eleven of the seventeen. The longest run lasted 4 min 53 s.
   The user saw the panel and its labels, with normal passthrough.
 - In [E81](e081.md) all 400 frames of a real-time run were submitted, and the panel kept changing
   to the end. Others report that such panels freeze after about 200 updates. One run on one
-  headset does not settle that. The box panel has since taken 838 updates in one run, and none was
-  refused ([E119](e119.md)). That does not settle it either.
+  headset does not settle that. The box panel has since taken 2,458 updates in one run of 100
+  seconds, and none was refused ([E120](e120.md)). That does not settle it either.
 - The replay's headset output was retired on 29 November. The bridge itself lives on in the box
   panel. Its later way of connecting ([E84](e084.md)) has worked in every displayed run above.
 
@@ -68,7 +69,8 @@ The camera was on in eleven of the seventeen. The longest run lasted 4 min 53 s.
   found the chair, reported no bottle once it was gone, and did not call the rug a sofa.
 - [E93](e093.md): on six stills of a chair, taken from the SteamVR mirror, MobileNet-SSD found it
   in 4 and YOLOX-Nano in 3.
-- These sets are too small to choose a default. The comparison is on hold.
+- These sets are too small to choose a default. The comparison is on hold. For the app the owner
+  chose YOLOX-Nano, after a run of 100 seconds with it on the headset ([E120](e120.md)).
 - On 24 December four recognizers were compared in the cloud on
   [public photographs of rooms](../reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24).
   That says nothing about the headset's camera pictures.

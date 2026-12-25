@@ -12,7 +12,7 @@ the run was refused, and `cleanup.ok`.
 | Block | What to know |
 | --- | --- |
 | Top level | Always false: the four gate claims `production_live_input_enabled`, `production_camera_input_enabled`, `mapping_qualified` and `production_hud_enabled`, and also `images_saved`, `pixels_in_report` and `physical_display_observed` |
-| `config` | The layout, its digest and the run's limits. Null on the panel: `rows`, `directions`, `orientation`. Null on the strip: `max_boxes`, `alignment`, `box_look`, `pictures_per_second`. `box_fade` is null wherever every box is solid |
+| `config` | The layout, its digest and the run's limits. Null on the panel: `rows`, `directions`, `orientation`. Null on the strip: `max_boxes`, `alignment`, `box_look`, `pictures_per_second`. `glide` is null wherever the boxes do not glide, `box_sure` wherever every box has one colour |
 | `view` | Region, rotation, and where the region lay in the first frame. `geometry_constant` false: a later frame gave another place |
 | `boxes` | Panel only. `boxes_selected` were drawn, sent or not; [with gliding boxes](#a-run-with-gliding-boxes) they were only followed. `boxes_sent` and `results_sent` were taken by the client |
 | `results` | Results with and without something to show, too old, and after the end. The names say "rows" on the panel too |
@@ -27,8 +27,9 @@ the run was refused, and `cleanup.ok`.
 
 `identities`, `deadlines` and `pipeline` mean what they say.
 
-**Which build wrote a `camera_hud_stage` report:** one without `config.box_fade` comes from a build from before #209,
-and its boxes are all solid. One without `config.pictures_per_second` comes from a build from before #207, and its
+**Which build wrote a `camera_hud_stage` report:** one with `config.box_fade` comes from #209 to #211, where an unsure
+box was fainter and not white. One with neither that nor `config.box_sure` comes from a build from before #209, and
+all its boxes look equally sure. One without `config.pictures_per_second` comes from a build from before #207, and its
 boxes do not glide. One without `config.box_look` comes from before #204. Such a build draws plain boxes, and before
 #202 also the detector's own names.
 
@@ -82,7 +83,10 @@ pictures, and others count results:
 | Field | With gliding boxes |
 | --- | --- |
 | `config.pictures_per_second` | The most that are drawn a second. 0 means that each result is drawn once |
-| `config.box_fade` | `faint_score` and `solid_score`: the two scores between which a box goes [from faint to solid](box-panel.md#how-solid-a-box-is). Null means that every box is solid |
+| `config.glide` | How many times as long as built the boxes take [to their new places](box-panel.md#how-the-apps-boxes-move): 1 unless `--glide` was given |
+| `config.box_sure` | `unsure_under` and `sure_from`: the two scores that tell [unsure boxes from sure ones](box-panel.md#sure-and-unsure-boxes). Null means that every box has one colour, and then the next two are null too |
+| `boxes.boxes_sent_sure` | How many of the `boxes_sent` were sure |
+| `boxes.colour_changes` | How often a box that was up went from sure to unsure or back |
 | `config.threshold`, `boxes.threshold` | The run's threshold, and the lower one from which detections are looked at |
 | `boxes.detections`, `boxes.boxes_selected` | Counted from the lower threshold, with up to 16 things a result. They do not compare with a report from before #207 |
 | `boxes.boxes_sent`, `boxes.results_sent` | Each result's first picture only |
@@ -122,9 +126,10 @@ nearest-rank.
 | 28 November 2026 ([E109](../evidence/e109.md)) | 159 ms | 179 ms |
 | 22 December, four runs ([E118](../evidence/e118.md)) | 197 to 255 ms | 244 to 282 ms |
 | 24 December, six runs ([E119](../evidence/e119.md)) | 193 to 248 ms | 229 to 307 ms |
+| 24 December, session 3 ([E120](../evidence/e120.md)) | 179 ms | 252 ms |
 
-All of them were made before #207, with a pipeline that [let each frame
-wait](camera-hud.md#each-frame-is-looked-at-when-it-arrives).
+The last one has gliding boxes, so it counts each result's first picture. All the others were made before #207, with a
+pipeline that [let each frame wait](camera-hud.md#each-frame-is-looked-at-when-it-arrives).
 
 ## What was on display
 

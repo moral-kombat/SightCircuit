@@ -231,18 +231,25 @@ work](live-capture.md#the-running-program-2026-12-22) says whose each rule is.
   - The boxes' movement is worked out from the detector's boxes and the camera's picture. The
     direction of the head is not read. Boxes that stay on their things through a head turn are the
     next phase, and need the owner's own word.
-- **How solid a box is** (24 December). The owner asked that a box's opacity show "the strength of
-  the match", without full opacity meaning certain. Shown a picture and a short film of it, they
-  typed "Yes". This sets the direction for work in the cloud and approves nothing on the headset.
-  In step `LIVE` a box is now [the more solid, the higher the recognizer's
-  score](reference/box-panel.md#how-solid-a-box-is). These choices in it are the coordinator's:
-  - A solid box is as sure as its recognizer gets. Each recognizer has two scores of its own for
-    this, read from how often its boxes were right on photographs.
-  - The name stays more solid than the line, so that it can be read.
-  - A faint box is bluer, so that it does not look green in front of wood or cream paint.
-  - The score is evened out, so that nothing flickers.
-  - `--solid-boxes` brings the solid boxes back without another build, because nobody knows yet
-    how the headset shows a half-clear pixel.
+
+  In session 3 the owner clicked "Smooth" for the movement and "Fewer" for the wrong names
+  ([E120](evidence/e120.md)). After the session they typed: "The gliding was better but it could
+  also be a little more pronounced". So a box now sets off and settles gently. For that it trails
+  a turn of the head [a little more](reference/box-panel.md#how-the-apps-boxes-move). That way of
+  doing it is the coordinator's choice. `--glide` sets how softly, for all runs of one command.
+- **Sure boxes cyan, unsure ones white** (24 December, after session 3). In that session an unsure
+  box was meant to look fainter than a sure one, and the owner clicked "I saw no difference"
+  ([E120](evidence/e120.md)). Then they typed "Maybe sure vs unsure can be a color instead of
+  opacity?" Shown violet, yellow and white for the unsure boxes, they clicked "White". This sets
+  the direction for work in the cloud and approves nothing on the headset. In step `LIVE` a box is
+  now [cyan when the recognizer is sure of its name, and white when it is
+  not](reference/box-panel.md#sure-and-unsure-boxes). These choices in it are the coordinator's:
+  - Where sure ends and unsure begins. Each recognizer has two scores of its own for this, read
+    from how often its boxes were right on photographs. Between the two a box stays what it was.
+  - A sure name has light cyan letters instead of nearly white ones, so that the name tells the
+    two apart too.
+  - A box has one colour or the other, and no shade for how sure it is. When it changes, one melts
+    into the other in about a third of a second.
 
 ### Camera and region
 
@@ -254,7 +261,8 @@ work](live-capture.md#the-running-program-2026-12-22) says whose each rule is.
   approves nothing on the headset. The mirror is still no input of the app.
   [`box_check`](guides/box-check.md) reads it beside the app, for at most 60 seconds, and keeps
   numbers only. To run it on the headset takes the owner's click for that check, because the
-  picture shows their room. To keep a picture would take another click.
+  picture shows their room. For session 3 they gave it, "Yes, numbers only", and it did not come
+  to run ([E120](evidence/e120.md)). To keep a picture would take another click.
 - **The SDK agreement** (8 November) is accepted, version 2026-11-08. Its text and two public
   headers are [in the repository](../third_party/arcturus-camera-sdk/README.md). The client library
   is never committed, fetched or linked in CI. Whoever builds against it gets their own copy from
@@ -313,11 +321,15 @@ boxes](live-capture.md#the-steps-on-the-headset) in full.
 
 ### The detector
 
-- **No new default model yet** (D6, 7 November). First come at least twenty stills from the SteamVR
-  mirror on the headset, with boxes drawn, showing the chair at several distances and in several
-  lights. They are marked and scored on the device. Only results and digests leave it. An earlier
-  change is the owner's to make. For session 3 they choose [between the two
-  models](live-capture.md#what-comes-next).
+- **No new default model yet** (D6, 7 November). First come at least twenty stills from the
+  SteamVR mirror on the headset, with boxes drawn, showing the chair at several distances and in
+  several lights. They are marked and scored on the device. Only results and digests leave it. An
+  earlier change is the owner's to make, as they did for the app.
+- **The app uses `yolox-nano`** (24 December, after session 3). Asked whether the better
+  recognizer should become the app's standard, the owner clicked "Yes, make it standard". That is
+  their own exception to D6, for step `LIVE` alone. Every other camera step and the recognition
+  commands keep `mobilenet-ssd` and D6's rule. The [box check](guides/box-check.md), a tool, has
+  used `yolox-nano` from the start.
 - **How the default is then chosen** (D6): by how often the chair is found at the project's
   threshold, with the detection time inside its limit. The coordinator counts a box from an overlap
   (IoU) of 0.5.
@@ -366,9 +378,9 @@ cloud uses stay. Programs mean this decision when they print "docs/poc-scope.md,
 ## Not decided yet
 
 [Current work](live-capture.md#decisions-still-needed-from-the-owner) lists what waits for the
-owner: the runs and the recognizer of session 3, three questions about the app, the next Arcturus
-update and whether updates are held again, the detector's rule for a bottle, whether the run of 12
-December ([E116](evidence/e116.md)) meets row G9, when the stable version is taken up again, and more.
+owner: the runs of session 4, three questions about the app, the next Arcturus update and whether
+updates are held again, the detector's rule for a bottle, whether the run of 12 December
+([E116](evidence/e116.md)) meets row G9, when the stable version is taken up again, and more.
 
 ## Suspended decisions
 
@@ -407,6 +419,7 @@ aside on 22 December on the owner's typed direction. They are not cancelled, and
 | The canary runs first (28 November) | Synthetic boxes first (6 December) |
 | A click before each run (6 and 20 December) | One click per session (22 December) |
 | The acceptance in two sittings (11 December) | One sitting for what was left after the first (12 December) |
+| How solid a box is: the less sure the recognizer, the fainter the box (24 December) | Sure boxes cyan, unsure ones white (24 December, after session 3) |
 
 ### Approvals that are used up
 

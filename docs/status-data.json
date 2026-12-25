@@ -3,7 +3,7 @@
   "review_date": "2026-12-24",
   "status_summary": [
     "**Works on the headset, in short runs:** replaying a recording, recognising objects in the SteamVR mirror, and recognising objects from the Arcturus colour camera on the headset.",
-    "**Camera boxes in the wearer's view** have been shown on three days, in attended runs with a time limit, the longest just under five minutes. These were not acceptance runs. No step that shows something in the headset has been accepted yet. On 2026-11-28 SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). SteamVR stayed up through the four runs of 2026-12-22 ([E118](evidence/e118.md)) and the app's six runs of 2026-12-24 ([E119](evidence/e119.md)).",
+    "**Camera boxes in the wearer's view** have been shown on three days, in attended runs with a time limit, the longest just under five minutes. These were not acceptance runs. No step that shows something in the headset has been accepted yet. On 2026-11-28 SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). SteamVR stayed up through the four runs of 2026-12-22 ([E118](evidence/e118.md)) and the app's seven runs of 2026-12-24 ([E119](evidence/e119.md), [E120](evidence/e120.md)).",
     "**Paused:** the [capture provider](reference/capture-provider.md), an older plan to read the cameras through a layer of our own inside SteamVR."
   ],
   "capabilities": [
@@ -25,7 +25,7 @@
     {
       "capability": "Camera label display (`camera_hud`)",
       "state": "Shown on Frame on three days, in runs of up to 4 min 53 s, none of them an acceptance run; its rows G8, G9 and G10 are open",
-      "evidence": "2026-11-28: the box overlapped the bottle but sat too high, and SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). 2026-12-22: the box on a bottle straight ahead was right, and boxes toward the edges sat too near the centre ([E118](evidence/e118.md)). 2026-12-24: the app ran six times without a crash. The wearer found the boxes jittery, often without a bottom line, and with many false names ([E119](evidence/e119.md)). The changes made since have been tested in the cloud only. [All displayed runs](evidence/capability-notes.md#displayed-runs-so-far)."
+      "evidence": "2026-11-28: the box overlapped the bottle but sat too high, and SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). 2026-12-22: the box on a bottle straight ahead was right, and boxes toward the edges sat too near the centre ([E118](evidence/e118.md)). 2026-12-24: the app ran six times without a crash. The wearer found the boxes jittery, often without a bottom line, and with many false names ([E119](evidence/e119.md)). Later that day the changed app ran for 100 seconds: the wearer clicked \"Smooth\" for the movement and \"Fewer\" for the wrong names ([E120](evidence/e120.md)). What has changed since then has been tested in the cloud only. [All displayed runs](evidence/capability-notes.md#displayed-runs-so-far)."
     },
     {
       "capability": "Linux development setup and smoke check",
@@ -114,13 +114,13 @@
     },
     {
       "capability": "Candidate detector and evaluation harness",
-      "state": "Two detectors run; the choice between them is open",
-      "evidence": "On six chair stills taken from the SteamVR mirror, all with the lamps on, MobileNet-SSD found the chair in 4 and YOLOX-Nano in 3 ([E93](evidence/e093.md)). An earlier miss was reproduced and not explained ([E80](evidence/e080.md)). More stills are on hold. A [comparison in the cloud](reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) on public photographs of rooms gave YOLOX-Nano fewer wrong names. [Details](evidence/capability-notes.md#candidate-detector-and-evaluation-harness)."
+      "state": "Two detectors run; the app uses YOLOX-Nano, by the owner's choice",
+      "evidence": "On six chair stills taken from the SteamVR mirror, all with the lamps on, MobileNet-SSD found the chair in 4 and YOLOX-Nano in 3 ([E93](evidence/e093.md)). An earlier miss was reproduced and not explained ([E80](evidence/e080.md)). More stills are on hold. A [comparison in the cloud](reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) on public photographs of rooms gave YOLOX-Nano fewer wrong names. It named things in the app on the headset for 100 seconds ([E120](evidence/e120.md)). [Details](evidence/capability-notes.md#candidate-detector-and-evaluation-harness)."
     },
     {
       "capability": "Existing-mirror diagnostic",
       "state": "Works on the headset; its picture includes our own panel",
-      "evidence": "It shows the physical room ([E14](evidence/e014.md)) and our own output ([E18](evidence/e018.md)). Which camera the picture comes from, and its timing, are unknown. The [box check](guides/box-check.md) reads the same picture to measure how well the app's boxes sit; it has run in the cloud only."
+      "evidence": "It shows the physical room ([E14](evidence/e014.md)) and our own output ([E18](evidence/e018.md)). Which camera the picture comes from, and its timing, are unknown. The [box check](guides/box-check.md) reads the same picture to measure how well the app's boxes sit; it has done so in the cloud only."
     },
     {
       "capability": "Fixed edge HUD, marker and offline live pipeline",
@@ -209,9 +209,9 @@
     "active_input": "the left camera of the Arcturus Vision Camera, an add-on for the headset, read through its maker's SDK in runs with a time limit. No picture is saved.",
     "display": "a box and a name for each object on the box panel, a transparent panel fixed in the middle of the view.",
     "last_device_outcome": {
-      "evidence": "E119",
+      "evidence": "E120",
       "date": "2026-12-24",
-      "summary": "session 2, a 10-second camera check and the app's first six runs on the headset, the longest 4 min 53 s. Taking the headset off ended the first run, and the wearer's Stop ended two. The other three ran to their limit of 100 seconds. SteamVR's compositor, its server and the headset's tracking service stayed up through the whole session. The wearer preferred the camera looked at 8 times a second to 5 times. In their words boxes \"look cut off at the bottom\", there is \"a lot of false detects\", and the boxes \"seem jittery\". They did not say whether boxes near the edges sat on their things."
+      "summary": "session 3, one run of the app, which ended at its limit of 100 seconds. It was the app's first run with gliding boxes and with `yolox-nano`. SteamVR took 2,458 pictures of the panel and refused none. Its compositor, its server and the headset's tracking service stayed up through the whole session. By their clicks the wearer found the movement \"Smooth\" and the wrong names \"Fewer\". They saw no difference between sure boxes and unsure ones, which were then meant to look fainter, not white. They ended the session there, so the longer runs and the check of where the boxes sit did not take place."
     },
     "open_rows": [
       "G8",
@@ -219,6 +219,6 @@
       "G10"
     ],
     "open_rows_status": "none is accepted yet. They ask that the camera does not see what the headset shows, that old boxes disappear on time, and that one 60-second run with camera boxes goes well",
-    "stopped": "every camera run, and every run that shows something in the headset, since session 2 ended. Only the owner reopens them, with a click at the start of the next session, and for that session alone. The click is given in the dialog of the Frame manager, the agent that runs the commands on the headset. Preparation that opens no camera and shows nothing is not stopped, but every pull and build on the headset needs the owner's word."
+    "stopped": "every camera run, and every run that shows something in the headset, since session 3 ended. Only the owner reopens them, with a click at the start of the next session, and for that session alone. The click is given in the dialog of the Frame manager, the agent that runs the commands on the headset. Preparation that opens no camera and shows nothing is not stopped, but every pull and build on the headset needs the owner's word."
   }
 }

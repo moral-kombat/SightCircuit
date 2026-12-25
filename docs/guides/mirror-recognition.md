@@ -83,9 +83,9 @@ xdg-open "file://$HOME/sightcircuit/artifacts/mirror-check/scene-detections.png"
 Take new names here too. Expect `status: finished` and `images_saved: true`. The new picture shows the
 [replay window](replay.md#open-the-annotated-replay-window) with the boxes.
 
-A result without boxes can be right: the standard detector knows only 20 kinds of things. It does not
-know a rug, and once called one a sofa ([E15](../evidence/e015.md)). The percentages are scores, not
-probabilities. The saved picture is gray, so the detector gets no color either.
+A result without boxes can be right: `mobilenet-ssd`, the default here, knows only 20 kinds of things.
+It does not know a rug, and once called one a sofa ([E15](../evidence/e015.md)). The percentages are
+scores, not probabilities. The saved picture is gray, so the detector gets no color either.
 
 ## Run bounded recognition from the mirror
 
@@ -126,7 +126,8 @@ refusals.
 
 ## Compare detectors on Frame stills
 
-The standard detector is `mobilenet-ssd`. `yolox-nano` is the candidate to replace it. Compare them on
+The recognition commands use `mobilenet-ssd` by default. `yolox-nano`, which the app uses by [the
+owner's choice](../poc-scope.md#the-detector), is the candidate to replace it there too. Compare them on
 labeled pictures from the headset, not on the outdoor photos that the tests use.
 
 **This work is on hold** until the owner takes it up again.

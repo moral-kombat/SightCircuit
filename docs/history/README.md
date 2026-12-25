@@ -22,8 +22,8 @@ quoted answers and the older plans, is kept word for word:
 | [Observing the marker in the mirror](hud-observation-2026-12-24.md) and the [fallback design](hud-fallback-2026-12-24.md) | How each limit was derived, with the measured tables. Both belong to the ended mirror route |
 
 Every other page, as it was just before the rewrite, is in
-[commit 4508b5b](https://github.com/moral-kombat/SightCircuit/tree/4508b5bb58352fd8259280286b522bbcfe27af57),
-or locally with `git show 4508b5b:<path>`.
+[commit 8374d02](https://github.com/moral-kombat/SightCircuit/tree/8374d02be4209cfc065fe874bd818646498ca542),
+or locally with `git show 8374d02:<path>`.
 
 ## Reviews and investigations
 

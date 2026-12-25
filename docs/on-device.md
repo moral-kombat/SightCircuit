@@ -79,8 +79,9 @@ one. Update a clean `main` with `git pull --ff-only`. Never reset local work.
 
 **On the project's headset every pull and every build needs the owner's word** ([current
 work](live-capture.md#current-work-order)). Do not update a checkout that was prepared for a session, unless
-the [plan](live-capture.md#what-comes-next) says so, as it does for session 3. A displayed run is refused at
-any commit but the one that its record and its manifest name. So a new manifest and new records follow.
+the [plan](live-capture.md#what-comes-next) says so, as it does for the next session. A displayed run is
+refused at any commit but the one that its record and its manifest name. So a new manifest and new records
+follow.
 
 ## Run the device inventory first
 

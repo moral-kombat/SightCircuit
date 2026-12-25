@@ -25,7 +25,7 @@ terms: code we reuse, packages we install and files we download.
 | --- | --- | --- |
 | `MobileNetSSD_deploy.prototxt`, `MobileNetSSD_deploy.caffemodel` | [chuanqi305/MobileNet-SSD](https://github.com/chuanqi305/MobileNet-SSD/tree/bb17b6c3eef36d80be441ae8e5339be66e8e3b7a), [upstream license](https://github.com/chuanqi305/MobileNet-SSD/blob/bb17b6c3eef36d80be441ae8e5339be66e8e3b7a/LICENSE) | OpenCV CPU detector fixture |
 | `dog.jpg` | [pjreddie/darknet sample data](https://github.com/pjreddie/darknet/blob/f6afaabcdf85f77e7aff2ec55c020c0e297c77f9/data/dog.jpg), [upstream license](https://github.com/pjreddie/darknet/blob/f6afaabcdf85f77e7aff2ec55c020c0e297c77f9/LICENSE) | Repeated sample-image frames for the smoke check |
-| `yolox_nano.onnx` | [Megvii-BaseDetection/YOLOX release 0.1.1rc0](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0), [Apache-2.0 license](https://github.com/Megvii-BaseDetection/YOLOX/blob/0.1.1rc0/LICENSE) | Candidate 80-class COCO detector; trained on COCO, whose annotations are CC BY 4.0 |
+| `yolox_nano.onnx` | [Megvii-BaseDetection/YOLOX release 0.1.1rc0](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0), [Apache-2.0 license](https://github.com/Megvii-BaseDetection/YOLOX/blob/0.1.1rc0/LICENSE) | 80-class COCO detector, the app's recognizer; trained on COCO, whose annotations are CC BY 4.0 |
 
 The [seed evaluation manifest](evaluation/seed.json) names six
 [darknet sample pictures](https://github.com/pjreddie/darknet/tree/f6afaabcdf85f77e7aff2ec55c020c0e297c77f9/data) by fixed

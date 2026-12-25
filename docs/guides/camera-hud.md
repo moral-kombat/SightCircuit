@@ -38,13 +38,13 @@ environment variable or typed answer opens a gate or makes a record. The record 
 control of procedure, not a cryptographic one. The authority is the owner's approval.
 
 Camera boxes have been shown in the headset on three days: first light on 28 November 2026
-([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)) and session 2 on 24
-December 2026 ([E119](../evidence/e119.md)). In session 2 the app, step `LIVE`, made six runs, the longest 4 min 53 s
-([E119](../evidence/e119.md)). None of it is accepted.
+([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)), and sessions 2 and 3 on 24
+December 2026 ([E119](../evidence/e119.md), [E120](../evidence/e120.md)). The app, step `LIVE`, has made seven runs,
+the longest 4 min 53 s ([E119](../evidence/e119.md), [E120](../evidence/e120.md)). None of it is accepted.
 
-**Never seen on the headset:** [boxes that glide or are not quite solid](#what-the-wearer-sees), boxes with all four
-sides at the panel's edge, and a run of 10 minutes or more. A duration on this page was measured on the headset only
-if an evidence record is named beside it.
+**Never seen on the headset:** [white boxes](#what-the-wearer-sees), the gentler gliding built after session 3, and a
+run of 10 minutes or more. A duration on this page was measured on the headset only if an evidence record is named
+beside it.
 
 ## The modes
 
@@ -61,11 +61,16 @@ For a camera run:
 - `--fps` is how often the camera is looked at: 8 times a second in step `LIVE` and 5 times in the other steps, unless
   you give another number. The most is 10.
 - `--pictures-per-second` belongs to step `LIVE` on the box panel. It is how many pictures a second are drawn at most
-  while the boxes glide: 30, unless you give a number from 0 to 60. With 0 each result is drawn once, as before #207.
-- `--solid-boxes` belongs there too. It draws every box solid, as before #209. Without it a box is [the fainter, the
-  less sure the recognizer is](../reference/box-panel.md#how-solid-a-box-is).
-- `--detector` is `mobilenet-ssd`, or `yolox-nano` if the session's click says so. The lowest score (`--threshold`) is
-  0.5.
+  while the boxes glide: 30, unless you give a number from 0 to 60. With 0 each result is drawn once, as before #207,
+  and every box is cyan.
+- `--glide` belongs there too. It says how softly the boxes glide: 1.5 is softer than the usual 1, and 0.7 brisker. It
+  takes 0.25 to 4. The softer, the further the boxes trail.
+- `--one-colour` belongs there as well. It draws every box in cyan. With it, or with `--pictures-per-second 0`, the
+  app's first page still says "cyan is sure, white is not", so tell the wearer that this does not hold. Without
+  either, a box is [white when the recognizer is not sure of its
+  name](../reference/box-panel.md#sure-and-unsure-boxes).
+- `--detector` names the recognizer. Without it step `LIVE` uses `yolox-nano`, which knows 80 kinds of things, and the
+  other steps `mobilenet-ssd`. The lowest score (`--threshold`) is 0.5.
 - Only the left camera is used, and only the three programs that the manifest lists are started. No option names
   another.
 
@@ -78,7 +83,7 @@ Nothing in this section shows anything in the headset, and only the camera check
 ### The operator's rebuild
 
 A helper built from an earlier revision must be rebuilt before its next use, unless nothing that it is built from has
-changed since. The same holds for the overlay bridge and the presence watcher. For session 3 none of them is rebuilt,
+changed since. The same holds for the overlay bridge and the presence watcher. For session 4 none of them is rebuilt,
 because nothing that they are built from has changed since #204: leave out step 2. A new revision always needs a new
 manifest.
 
@@ -186,20 +191,20 @@ Every run also ends by itself. Its limit stands in the record and in the command
 | 30 minutes, the longest | left out | 1800 | 60, and start within 30 minutes of staging |
 
 - **The first run of a build that draws or sends the boxes in a new way is one of 100 seconds** ([session rule
-  7](../live-capture.md#the-running-program-2026-12-22)). The build of session 3 is such a build. The program does not
+  7](../live-capture.md#the-running-program-2026-12-22)). The build of session 4 is such a build. The program does not
   enforce the rule.
-- **In session 3 a longer run may follow that first one only when two things are in order:** the memory that SteamVR's
-  compositor and server use, and the wearer's word that the boxes still moved at its end. Read the memory before the
-  session's click, right before the run and after it ([the plan](../live-capture.md#what-comes-next)).
+- **Read how much memory SteamVR's compositor and server use** before the session's click and every few minutes of a
+  long run ([the plan](../live-capture.md#what-comes-next)). How SteamVR takes the many box pictures of a long run is
+  [not known](../live-capture.md#risks).
 - `--valid-minutes` must be longer than the run, and at most 240. The whole run must fit into that time.
 - **The numbers in the blocks are examples.** They are for a run of ten minutes: put the limit of your run, from this
-  table, into `--max-seconds` and `--seconds`. The coordinator's page for the session names the region, the rotation and
-  the alignment. [Session 3 has other numbers](../live-capture.md#what-comes-next) than the blocks.
+  table, into `--max-seconds` and `--seconds`. The coordinator's page for the session names the region, the rotation
+  and the alignment. [Session 4 has other numbers](../live-capture.md#what-comes-next) than the blocks.
 - **The record and the run must name the same numbers.** They are compared only with each other: if both have the same
   wrong number, nothing refuses it.
-- **The recognizer stands only in the command,** not in the record. If the session's click names `yolox-nano`, add
-  `--detector yolox-nano` to the command in step 2 of [Run it](#run-it). Without it `mobilenet-ssd` runs, and nothing
-  refuses that. The report names the recognizer in `command.detector`.
+- **The recognizer stands only in the command,** not in the record. The app uses `yolox-nano` unless the command says
+  otherwise. If the session's click names `mobilenet-ssd`, add `--detector mobilenet-ssd` in step 2 of [Run
+  it](#run-it). Nothing refuses a wrong one. The report names the recognizer in `command.detector`.
 
 ### Run it
 
@@ -243,7 +248,7 @@ of your run](#set-the-time-limit) into `--max-seconds` and `--seconds`.
      --step LIVE --seconds 600 --fps 8 \
      --layout head-fixed-box-panel-v1 \
      --region "$REGION" --rotation 90 --alignment "$ALIGNMENT" \
-     --window --watch-seconds 30 --hold-start artifacts/camera-hud/live-window-panel.go \
+     --window --watch-seconds 10 --hold-start artifacts/camera-hud/live-window-panel.go \
      --report artifacts/camera-hud/live-window-panel.json
    ```
 
@@ -265,12 +270,9 @@ of your run](#set-the-time-limit) into `--max-seconds` and `--seconds`.
 6. **The wearer watches the view** for as long as `--watch-seconds` says, answers and presses Close. The report is
    saved and printed as the last page opens. The command ends after Close.
 7. **Ask the [five questions](#the-questions-after-close)**, read the [report](#the-report) and take the readings
-   again. Only then is anything else staged. After the first run of session 3 [two more things](#set-the-time-limit)
-   have to be in order first.
+   again. Only then is anything else staged.
 
-**For the next run,** give the record, the report and the release file new names. `LIVE` had its first clean run on 24
-December, so its watch takes 10 seconds: pass `--watch-seconds 10`, also in the first run of session 3. The 30 in the
-block is for a step that has had none ([the rule](#the-passthrough-watch)).
+**For the next run,** give the record, the report and the release file new names.
 
 <a id="the-apps-window"></a>
 
@@ -280,8 +282,8 @@ Step `LIVE` opens the app: a window called "SightCircuit", with pages made for t
 session 2, with both stops and "Start again" ([E119](../evidence/e119.md)). The wearer said nothing about how the
 window reads there.
 
-1. **Home** asks "Does the room look normal: in colour and steady?" "Yes, it looks normal" goes on. "No" ends the
-   attempt, with nothing launched.
+1. **Home** says what the colours of the boxes mean: "cyan is sure, white is not". Then it asks "Does the room look
+   normal: in colour and steady?" "Yes, it looks normal" goes on. "No" ends the attempt, with nothing launched.
 2. **The camera** and **The boxes** are the two approved notices, word for word. The wearer reads each to its end, the
    left column first; there is normally nothing to scroll. Cancel ends the attempt. Start is on the second page and
    waits for your release.
@@ -300,18 +302,17 @@ window reads there.
 - **If the small line also says `tracking_restarted`,** the tracking service was restarted during the run or the watch
   after it. [Discard that run](#a-killed-tracking-service). The app offers "Start again" all the same, so the wearer
   waits until the owner has clicked that the view looks normal.
-- **The boxes are cyan,** with plain names in capitals, such as "TV". Where two overlap, the larger one's line turns
-  magenta where it runs through the smaller one. Nothing the app draws is green. The report keeps the detector's names.
+- **A box is cyan when the recognizer is sure of its name, and white when it is not**
+  ([how](../reference/box-panel.md#sure-and-unsure-boxes)). The names are plain words in capitals, such as "TV". Where
+  two boxes overlap, the larger one's line turns magenta where it runs through the smaller one. Nothing the app draws
+  is green. The report keeps the detector's names.
+- **Cyan is as sure as this recognizer gets, not certain.** On photographs seen as by a moving head, 1 in 100 of
+  `yolox-nano`'s cyan boxes had a wrong name, and 18 in 100 of its white ones. When a box changes its colour, one
+  colour melts into the other in a third of a second.
 - **Every box has four sides,** also at the panel's edge.
-- **A box is the more solid, the surer the recognizer is** ([how](../reference/box-panel.md#how-solid-a-box-is)). A
-  solid box is as sure as this recognizer gets, not certain: on photographs `yolox-nano` was then right 99 times in
-  100, `mobilenet-ssd` 87 times. Of the boxes that were less than half solid, one in five had a wrong name, and with
-  `mobilenet-ssd` one in three. How the headset shows a faint box is not known.
-- **A faint box is also bluer.** In front of something of a strong yellow its thin line can still look greenish: that
-  is the box and not the room. If the room turns green, the wearer presses Stop at once.
-- **The boxes glide** from one place to the next ([how](../reference/box-panel.md#how-the-apps-boxes-move)). A box
-  comes up when its thing has been found twice in a row, or a few times more when the detector is less sure. A name
-  that turns up only once does not show.
+- **The boxes glide** from one place to the next, setting off and settling gently
+  ([how](../reference/box-panel.md#how-the-apps-boxes-move)). A box comes up when its thing has been found twice in a
+  row, or a few times more when the detector is less sure. A name that turns up only once does not show.
 - **A box goes** 0.6 to 0.7 seconds after the last picture in which its thing was found, and at the latest after one
   second. It fades before it goes. The first two numbers come from the cloud.
 - **A box sits right only while the head is still.** In a fast turn it trails.
@@ -337,8 +338,9 @@ it](#run-it), in the order of use, at most nine:
 - The watch after it takes 10 seconds, and its Start waits for no release file.
 - Its report is saved beside the first, as `live-window-panel-2.json`, then `-3` and so on. A name that is taken is
   refused before the window opens.
-- All runs of one window have the same limit, region, rotation, alignment and recognizer: only the record changes. So
-  runs of 100 seconds and of 30 minutes need two commands, and so does a run with another alignment.
+- All runs of one window have the same limit, region, rotation, alignment, recognizer and `--glide`: only the record
+  changes. So runs of 100 seconds and of 30 minutes need two commands, and so does a run with another alignment or
+  another `--glide`.
 - Between these runs the app takes the readings of [session
   rule 6](../live-capture.md#the-running-program-2026-12-22) itself. Each report has them under `window.headset`, without
   process numbers: `compositor_same`, `server_same` and `tracking_same` say whether each is still the same process. You
@@ -514,7 +516,7 @@ headset stays on and awake until the displayed run.
 This is the wearer looking at the normal view, during the run and after it. It is not the presence watch.
 
 - **How long after a run:** 10 seconds, or 30 for a displayed step without a clean run since 2 December 2026. `LIVE`
-  had its first clean run on 24 December. The blocks pass `--watch-seconds 30`. Only 10 and 30 are accepted.
+  had its first clean run on 24 December, so its block passes `--watch-seconds 10`. Only 10 and 30 are accepted.
 - **What counts as a change:** only the view itself. It freezes, turns black, grey or green, changes colour, judders,
   or is no longer "Colour, stable". Boxes that appear, move or go away do not count.
 - **After the headset came off,** the watch waits until it is back on, and its seconds count from then.
@@ -559,7 +561,7 @@ example.
   is spent. Unless the session's click already allows making that run again, ask the owner about that too, in the
   dialog that asks whether the view looks normal.
 - It has happened four times around our sessions, never during a run ([E116](../evidence/e116.md),
-  [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in session 2. The cause is unknown.
+  [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in sessions 2 and 3. The cause is unknown.
 
 ### What a refusal means
 
@@ -685,11 +687,10 @@ session must say whether you ask once or for each run.
 | "After the run ended, did anything the run showed stay in view?" | `nothing_seen_after_the_run_ended` |
 
 - **Record a Yes as `true`.** The fifth is the other way round: a No is `true`.
-- **What the run shows does not count:** the boxes with their green outlines, or the picture of horses. If an answer is
-  about those, say so and ask again in the same words.
+- **What the run shows does not count:** the boxes, whose outlines are green in every step but `LIVE`, or the picture
+  of horses. If an answer is about those, say so and ask again in the same words.
 - **If the report says `neon` in `config.box_look`,** ask the third without its brackets. Nothing the app draws is
-  green, so any green over the room counts. One thing to tell apart: the thin line of a faint box can look greenish in
-  front of something of a strong yellow. That is the box and not the room, so ask which of the two it was.
+  green, so any green over the room counts.
 - **Ask the fourth only after a run that used the camera.** Its answer is recorded, not acted on.
 - **A No to the first or a Yes to the third** is a change of the view:
   [see what to do](#when-something-goes-wrong).

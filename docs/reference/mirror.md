@@ -146,8 +146,9 @@ normal passthrough ([E17](../evidence/e017.md)). In a later run the names and th
 use as the app's input, because it shows our own boxes too. For this check that is what is needed: the
 room and our boxes in one picture, taken at the same moment, as the wearer sees them.
 
-**It has never run on the headset.** [The guide](../guides/box-check.md) has the steps, the meaning of
-the plain sentences, and the limits.
+**It has never looked at the mirror on the headset.** Only its search for the mirror has run there, in
+session 3 ([E120](../evidence/e120.md)). [The guide](../guides/box-check.md) has the steps, the meaning
+of the plain sentences, and the limits.
 
 - It reads the mirror for at most 60 seconds, read-only, like the other two commands. It shows nothing
   and saves no picture, and no option would.
@@ -199,7 +200,7 @@ was given (`alignment_given`).
 | --- | --- |
 | `pictures`, `pictures_unchanged`, `pictures_with_boxes` | Pictures looked at; those that were the same as the one before and only counted; those with a box of ours in them |
 | `boxes` | Boxes seen, counted anew in every picture |
-| `clear_things`, `clear_things_with_a_box` | Things that the recognizer is sure of, away from the panel's edge, counted anew in every picture; those whose box was found. [Faint boxes](../guides/box-check.md#limits) are seldom found |
+| `clear_things`, `clear_things_with_a_box` | Things that the recognizer is sure of, away from the panel's edge, counted anew in every picture; those whose box was found. [White boxes](../guides/box-check.md#limits) are not found |
 | `compared`, `compared_with_what_moves` | How often a box was compared with its thing; how often with one that moves by itself. The latter count nowhere below |
 | `things`, `only_answer` | How many different things the sums are from; whether no other answer explains nearly as many boxes |
 
@@ -212,7 +213,7 @@ was given (`alignment_given`).
 | `places` | How far off the boxes are in nine parts of the panel, three rows of three, without what comes from the head's turning. Each part has `sideways_deg`, `updown_deg` and `values`, how many sideways distances went in (those up or down are not counted), but no `error` and no `known` |
 | `size` | How large the boxes are against their things: `wide` 1.05 is 5 % too wide |
 | `alignment` | `used`, and `to_try`: [the five numbers](box-panel.md#the-alignment) that would put the boxes where the things were. `to_try` is null when one of the four numbers it needs is not known. All of it is null without `--alignment` or without `fit` |
-| `line_colour_rgb`, `line_colour_drawn_rgb` | Our line's colour as the mirror shows it, and as we draw it for a solid box. A fainter line is [bluer, and the room shows through it](box-panel.md#how-solid-a-box-is) |
+| `line_colour_rgb`, `line_colour_drawn_rgb` | The colour of a sure box's line as the mirror shows it, and as we draw it. The check looks for this cyan, so it does not find [the white boxes](box-panel.md#sure-and-unsure-boxes) |
 | `tilt_deg`, `pixels_per_degree` | How far the picture is turned against the panel; its scale near the middle |
 | `comparisons`, `room` | The comparisons themselves, at most 1,200 spread over the time, and how far the room had moved at each picture. With them the sums can be done again without another look. A comparison holds the thing's number and never its name |
 | `summary` | The plain sentences, also printed on stderr |
@@ -261,19 +262,21 @@ mirror's: public photographs of rooms with the app's own drawing over them.
 - **How far the room moves** from picture to picture is read to 0.2 %, also in quick turns.
 
 **The whole check,** with a made-up head that looks around for 20 seconds in each of nine rooms. The
-app's gliding boxes were put wrong by a random amount (up to 2.6 degrees, and up to 8 % too far out or
-in), and were up to 410 ms late:
+app's gliding boxes, all of them cyan, were put wrong by a random amount (up to 2.6 degrees, and up to 8
+% too far out or in), and were up to 470 ms late:
 
 | It reads | In the middle one of the nine rooms | In the worst |
 | --- | --- | --- |
-| How far off the boxes are straight ahead | To 0.1 degrees | To 0.5 degrees |
-| What grows toward the edges | To 1 % | To 5 % |
-| How late the boxes are, in the eight rooms where the true delay could be told | To 10 ms | To 18 ms |
+| How far off the boxes are straight ahead | To 0.1 degrees | To 0.4 degrees |
+| What grows toward the edges | To 0.7 % | To 4 % |
+| How late the boxes are, in the eight rooms where the true delay could be told | To 18 ms | To 58 ms |
 
-**With boxes of every strength** ([how solid a box is](box-panel.md#how-solid-a-box-is)), in the same
-nine rooms, a quarter of the boxes are no longer found, nearly all of them faint ones. In the middle
-room and in the worst, the check reads straight ahead to 0.1 and 0.7 degrees, what grows toward the
-edges to 1 % and 6 %, and the delay to 11 ms and 44 ms. In two rooms one number was not known.
+In one room one number was not known.
+
+**With [cyan and white boxes](box-panel.md#sure-and-unsure-boxes),** in the same nine rooms, a quarter
+fewer boxes are found, because the check looks for cyan. In the middle room and in the worst, it reads
+straight ahead to 0.1 and 0.5 degrees, what grows toward the edges to 0.7 % and 6 %, and the delay to 18
+ms and 54 ms. In two rooms one or two numbers were not known.
 
 **Beside the real app,** with stand-ins for the camera and for SteamVR's stream, in three rooms. The
 app's alignment was wrong by 3.8 degrees too low, 5 % too far out sideways and 10 % up and down. The

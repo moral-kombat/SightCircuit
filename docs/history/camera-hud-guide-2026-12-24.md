@@ -39,8 +39,9 @@ ended by Stop, from the headset window, on 2026-12-12 and 2026-12-20
 ([E116](../evidence/e116.md), [E117](../evidence/e117.md)); four runs of
 camera boxes of at most 84 s from the headset window under L-D5 records on
 2026-12-22 ([E118](../evidence/e118.md)); and step `LIVE` from the app's window
-in six runs on 2026-12-24, the longest 4 min 53 s
-([E119](../evidence/e119.md)). None of it is accepted. Everything
+in seven runs on 2026-12-24, the longest 4 min 53 s
+([E119](../evidence/e119.md), [E120](../evidence/e120.md)). None of it is
+accepted. Everything
 else here (the canary, the alignment targets, L-D5's own timeline and
 the strip) has been checked in the cloud only, against the camera
 stand-in, the helper's fake backend, the validation bridge and a fake
@@ -1446,25 +1447,30 @@ passthrough watch afterwards. What differs:
   four sides on every box, also at the panel's edge.
   L-D4 and L-D5 draw them green, with small letters, as `LIVE` did in builds
   before item L35 (#204).
-- **How solid a box is.** On the box panel a box is the more solid, the surer
-  the detector is ([reference](../reference/box-panel.md#how-solid-a-box-is)).
-  Solid means as sure as this detector gets, not certain: in photographs
-  `yolox-nano` was then right 99 times in 100, `mobilenet-ssd` 87 times. Of
-  the boxes under half their strength one in five had a wrong name, with
-  `mobilenet-ssd` one in three. A faint box is also bluer, so that it does not
-  look green before wood or cream paint. `--solid-boxes` draws all of them
-  solid, as before item L39.
+- **Sure and unsure boxes.** On the box panel a box is cyan when the
+  recognizer is sure of its name, and white when it is not
+  ([reference](../reference/box-panel.md#sure-and-unsure-boxes)). Cyan means as
+  sure as this recognizer gets, not certain: on photographs seen as by a moving
+  head 1 cyan box in 100 had a wrong name, and 18 white ones in 100. When a
+  box changes its colour, one melts into the other in a third of a second.
+  `--one-colour` draws all of them in cyan.
+- **Which recognizer.** `yolox-nano`, which knows 80 kinds of things, unless
+  `--detector` says otherwise: the owner's choice after session 3. The other
+  camera steps keep `mobilenet-ssd`.
 - **How the boxes move.** On the box panel they glide from one place to the
-  next, in up to 30 pictures a second (`--pictures-per-second`; 0 draws each
-  result once, as the other steps do and as `LIVE` did before item L36). A
-  box appears once the detector has found its object twice in a row, an
-  eighth of a second apart, or a few times more when it is less sure of it;
-  a name that turns up once does not show. The box stays while the detector
-  misses the object for about half a second
-  ([reference](../reference/box-panel.md#how-the-apps-boxes-move)). When the
-  head turns fast, a box still lags: it is drawn where its object was when
-  the picture was taken. `--fps` is how often the camera is looked
-  at: 8 times a second here unless it is given, 5 in the other steps.
+  next, setting off and settling gently, in up to 30 pictures a second
+  (`--pictures-per-second`; 0 draws each result once, as the other steps do
+  and as `LIVE` did before item L36). A box appears once the detector has
+  found its object twice in a row, an eighth of a second apart, or a few times
+  more when it is less sure of it; a name that turns up once does not show.
+  The box stays while the detector misses the object for about half a second
+  ([reference](../reference/box-panel.md#how-the-apps-boxes-move)). `--glide
+  1.5` lets the boxes glide more softly, `--glide 0.7` more briskly (0.25 to
+  4); the softer, the further they trail behind. It holds for the window's
+  every run, those after Start again too. When the head turns fast, a box
+  still lags: it is drawn where its object was when the picture was taken.
+  `--fps` is how often the camera is looked at: 8 times a second here unless
+  it is given, 5 in the other steps.
 
 The helper and the presence watcher must have been rebuilt on the Frame from
 this checkout first ([the operator's rebuild](#the-operators-rebuild); camera
@@ -1564,7 +1570,7 @@ once a second. What the wearer sees:
    the first moment and can be pressed after about a second. Above it stands
    first "Getting the camera and the display ready"; then, with the boxes, the
    time they have been on and "Press Stop at once if the room turns green,
-   grey or black, or freezes." The boxes are cyan, the faint ones bluer, in
+   grey or black, or freezes." The boxes are cyan, the unsure ones white, in
    the window's look, and glide along with their things; where two overlap,
    the larger one's line is magenta inside the smaller. Nothing the app draws
    is green. After Stop, "Taking the boxes down. Please wait".
@@ -1670,7 +1676,9 @@ frames and a uniform sample of the run beyond
 at the revision merged with #204 and used in six runs, the longest 4 min 53 s
 ([E119](../evidence/e119.md), a device report): both of the wearer's stops
 ended a run, Start again worked, and its readings of the charger and the heat
-were found on that SteamOS (0.5.12). In the cloud: the record's bounds, the
+were found on that SteamOS (0.5.12). Later that day the version merged with
+#209, its boxes gliding, ran there for 100 seconds
+([E120](../evidence/e120.md)). In the cloud: the record's bounds, the
 window's flow with a scripted worker, the step on
 the camera stand-in and the fake OpenVR runtime, 30 minutes of simulated
 frames through the stage's bookkeeping (each result drawn once, not with
@@ -2353,11 +2361,9 @@ picture, which covers the middle of the view. If an answer is about those
 only, the Frame manager says so, asks the question again in the same words
 and records the answer to that. After a run of step `LIVE` whose report says
 `neon` in `config.box_look` the third question is asked without its brackets:
-nothing the app draws is green, so any green over the room counts. (The thin
-line of a faint box can look greenish before something of a strong yellow.
-That is the box and not the room: the Frame manager asks which of the two it
-was. And a build from before item L35 has no such field and draws the boxes of
-`LIVE` green too: there the brackets stay.) The fourth is asked only after
+nothing the app draws is green, so any green over the room counts. (A build
+from before item L35 has no such field and draws the boxes of `LIVE` green
+too: there the brackets stay.) The fourth is asked only after
 L-D2, B4, L-D4 and L-D5 (the steps with a camera run); after L-D3 its field
 stays null. Its answer is recorded, not acted on (the light is expected lit
 only while the camera reader is active, and a wearer may not be able to see

@@ -246,8 +246,8 @@ The final report's `fixed_hud` block says what the run was fixed to:
 - three refusals, always false: `settings_accepted`, `frames_without_deadline_accepted`,
   `frames_without_observation_accepted`
 
-**On the headset** the box panel has run in this mode (E108, E109, E110, E112, E116, E117, E118, E119). The longest
-displayed run lasted 4 min 53 s (E119). None of it is accepted. No record shows a run with the edge strip.
+**On the headset** the box panel has run in this mode (E108, E109, E110, E112, E116 to E120). The longest displayed run
+lasted 4 min 53 s (E119). None of it is accepted. No record shows a run with the edge strip.
 
 <a id="fixed-layouts-work-order-item-b3-2026-11-24"></a>
 
@@ -331,8 +331,8 @@ The validation bridge judges and answers in the same way. Frames of opcodes 1 an
 20 ms, also in the middle of a half-arrived packet. It then calls `HideOverlay` and asks `IsOverlayVisible` for the
 result. Nothing is shown again without a fresh upload.
 
-On the headset the hide was called about 10 to 15 ms after the deadline (E108, E110, E112, E116, E117), and in session
-2 at most 21 ms after it ([E119](../evidence/e119.md)). There is one [known limit](#no-show-over-an-unanswered-hide).
+On the headset the hide was called about 10 to 15 ms after the deadline (E108, E110, E112, E116, E117), and in session 2
+at most 21 ms after it ([E119](../evidence/e119.md)). There is one [known limit](#no-show-over-an-unanswered-hide).
 
 The bridge does not clear the overlay's texture during a run. Only the [end of a run](#how-a-run-ends) does.
 
@@ -460,9 +460,9 @@ Every end except a watchdog stop runs the same retirement. It takes about a seco
 5. Wait 250 ms, then call `VR_Shutdown`.
 
 The pace is on purpose. SteamVR's compositor crashed about 100 ms after an end that did all of this within 43
-microseconds (E109). It has stayed up at every paced end recorded since (E110, E112, E116, E117, E118, E119). OpenVR's
-header does not say how long the runtime may use a picture's buffer. So the length of the waits is our own choice, not
-a measured need.
+microseconds (E109). It has stayed up at every paced end recorded since (E110, E112, E116 to E120). OpenVR's header does
+not say how long the runtime may use a picture's buffer. So the length of the waits is our own choice, not a measured
+need.
 
 A second signal does not shorten the waits. Nothing is uploaded or shown once the retirement has begun
 (`upload_after_retirement`, `show_or_hide_after_retirement`).

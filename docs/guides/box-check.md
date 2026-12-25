@@ -10,7 +10,9 @@ and shows nothing in the headset. It saves no picture and has no option to.
 - **This guide is a procedure, not an approval.** The mirror shows the owner's room. So every check on the
   headset needs the owner's click for it, in the Frame manager's session. A click for the app's run alone is
   not enough. Keeping a picture would need yet another one.
-- **It has never run on the headset.** Everything here comes from the cloud.
+- **It has never looked at the mirror on the headset.** Only its search for the mirror, the first command
+  below, has run there, in session 3 ([E120](../evidence/e120.md)). Everything else here comes from the
+  cloud.
 
 [How it measures, and the report](../reference/mirror.md#checking-the-apps-boxes) · [The app, step
 `LIVE`](camera-hud.md#step-live-the-running-program) · [Current work](../live-capture.md#what-comes-next)
@@ -34,9 +36,9 @@ It does not say whether the names are right.
 2. **The checkout has the command.** It came with #208.
 3. **The app is running in step `LIVE`, and its boxes are up.** The check looks for that step's cyan lines;
    the other steps draw green ones. It starts neither the app nor SteamVR.
-4. **There are things to look at:** at least three different ones that stay where they are and get a solid
-   box, because [a faint one](#limits) is seldom found. Some should be straight ahead and some toward the
-   edges, high and low. A row of alike things, or a person walking about, is no help.
+4. **There are things to look at:** at least three different ones that stay where they are and get a cyan
+   box, because the check [does not find white ones](#limits). Some should be straight ahead and some toward
+   the edges, high and low. A row of alike things, or a person walking about, is no help.
 
 ## Run it
 
@@ -58,7 +60,7 @@ Expect `status: discovery_only` and one candidate, so far `/dev/video99`. Then, 
 | Option | Meaning |
 | --- | --- |
 | `--seconds` | 1 to 60; 30 if left out |
-| `--alignment` | The five numbers that the app's run was started with. Those above are session 2's. Without them it names no better ones; the rest is the same |
+| `--alignment` | The five numbers that the app's run was started with. Those above are the ones of sessions 2 and 3. Without them it names no better ones; the rest is the same |
 | `--detector` | The recognizer that looks for the things: `yolox-nano` if left out. It need not be the app's |
 
 While it looks, the wearer keeps the head still for a few seconds. Then they look around at an easy pace,
@@ -116,10 +118,10 @@ whether it can be relied on. Act only on a number that is known and at least twi
   one is not counted; its thing then shows as a thing without a box (`clear_things` against
   `clear_things_with_a_box`). And the panel's lower edge, where the wearer missed the bottom line in session
   2, is outside the picture. The check cannot say whether that line is there now.
-- **It finds the solid boxes, and few of the faint ones.** The app draws a box [the fainter, the less sure
-  it is](../reference/box-panel.md#how-solid-a-box-is). One whose line is less than about three quarters
-  opaque is seldom found, and counts as no box. The others are enough: in made-up rooms the numbers were
-  nearly as good. For the most exact ones, run the app with `--solid-boxes`.
+- **It finds the cyan boxes, and not the white ones.** A box is white when the app is [not sure of its
+  name](../reference/box-panel.md#sure-and-unsure-boxes). To the check such a box is none. The cyan ones are
+  enough: in made-up rooms the numbers were nearly as good. For the most exact ones, run the app with
+  `--one-colour`.
 - **Whether the mirror is smoothed is not known.** If it is, the numbers for a turning head are the
   mirror's, not the wearer's.
 - **One comparison is uncertain by half a degree or more,** because the recognizer's own boxes shake. One

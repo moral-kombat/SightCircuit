@@ -25,9 +25,10 @@ marked = annotate(picture, result)
 `box_xyxy` is left, top, right and bottom, in pixels of the picture you passed in. `annotate` returns a
 copy of the picture with the boxes and names drawn on it.
 
-There are two detectors. Commands choose one with `--detector`:
+There are two detectors. Commands choose one with `--detector`. The default is `mobilenet-ssd`, except
+in the app (step `LIVE` of `camera_hud`) and in `box_check`: there it is `yolox-nano`.
 
-| | `mobilenet-ssd` (default) | `yolox-nano` |
+| | `mobilenet-ssd` | `yolox-nano` |
 | --- | --- | --- |
 | Names | 20, from Pascal VOC | 80, from COCO |
 | Runs on | OpenCV DNN | ONNX Runtime, or OpenCV DNN if that is not installed |
@@ -38,8 +39,7 @@ There are two detectors. Commands choose one with `--detector`:
 
 Both run on the CPU with two threads. Their files are checked against a pinned SHA-256 before they load.
 YOLOX-Nano is the 0.1.1rc0 ONNX export of [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX), whose
-source is Apache-2.0. In ONNX Runtime the two threads sleep between two calls. By its own default they
-would wait busily, which at 8 pictures a second costs as much processor time as the calls themselves.
+source is Apache-2.0. In ONNX Runtime the two threads [sleep between two calls](#how-long-a-call-takes).
 
 - **Neither model knows a rug.** A rug that is called a sofa is a false alarm. It has happened
   ([E15](../evidence/e015.md)).
@@ -96,7 +96,8 @@ repeats them:
 **The rule for choosing the default detector** (D6) uses both numbers. It asks for chair recall, box by
 box at IoU 0.5, on at least twenty stills from the headset with boxes drawn, with the model's time
 inside the budget. The default, `DEFAULT_DETECTOR` in the same file, does not change before that unless
-the owner says so.
+the owner says so. For the app they have said so: there it is `yolox-nano`
+([scope](../poc-scope.md#the-detector)).
 
 The comparison is on hold. Its rule still speaks of a chair, although the camera tests use a bottle. See
 the [decision](../poc-scope.md#the-detector) and
@@ -120,14 +121,16 @@ In session 2 the owner found "a lot of false detects" ([E119](../evidence/e119.m
 that comes from the recognizer, four of them were compared. This was done in a cloud container on public
 photographs, not on pictures from the headset.
 
-**The default has not changed.** By [the rule for choosing it](#poc-threshold-and-live-budget) (D6), a
-change waits for stills from the headset with boxes drawn on them, unless the owner decides sooner. The
-app takes the other recognizer with `--detector yolox-nano` ([current
-work](../live-capture.md#what-comes-next)).
+**The app uses `yolox-nano` since #212.** The owner chose it for session 3 and clicked "Fewer" for the
+wrong names there. The boxes glided for the first time in that session too, and the two sessions' views
+were not the same. So it is not known what made the difference ([E120](../evidence/e120.md)). The owner
+then made it the app's standard. `--detector mobilenet-ssd` is the way back. For every other command the
+default has not changed: by [the rule for choosing it](#poc-threshold-and-live-budget) (D6) that waits
+for stills from the headset with boxes drawn on them.
 
 **One look at each photograph:**
 
-| | `mobilenet-ssd`, the default | `yolox-nano` | YOLOX-Tiny | YOLOX-S |
+| | `mobilenet-ssd` | `yolox-nano` | YOLOX-Tiny | YOLOX-S |
 | --- | --- | --- | --- | --- |
 | Boxes | 1,103 | 1,733 | 2,102 | 2,367 |
 | Boxes with a wrong name | 205 (19 %) | 134 (8 %) | 148 (7 %) | 193 (8 %) |
@@ -164,7 +167,8 @@ What this says:
 - **`yolox-nano` takes less processor time.** With gliding boxes at 8 results a second the app's process
   took 42 % of one core in the container, and 63 % with `mobilenet-ssd`. Drawn as in session 2,
   `mobilenet-ssd` took 58 %, and 38 % at 5 results a second. On the headset one call took 26 ms with
-  `yolox-nano` and 34 ms with `mobilenet-ssd` (medians, [E103](../evidence/e103.md)).
+  `yolox-nano` and 34 ms with `mobilenet-ssd` in a check without boxes (medians,
+  [E103](../evidence/e103.md)). In the app `yolox-nano` [took longer](#how-long-a-call-takes).
 
 How it was done:
 
@@ -201,25 +205,45 @@ right when something of its name is labelled where it is (IoU 0.3 or more).
 | 0.95 and over | all of 10 | 87 % of 588 |
 
 So 0.9 from `yolox-nano` is worth more than 0.95 from `mobilenet-ssd`. Two scores for each were taken
-from this table (`sure_scores` in `sightcircuit/detection.py`). Between them the app's box goes [from
-faint to solid](box-panel.md#how-solid-a-box-is):
+from this table (`sure_scores` in `sightcircuit/detection.py`). From the higher one on the app's box is
+sure and cyan, under the lower one it is unsure and white ([the
+rules](box-panel.md#sure-and-unsure-boxes)):
 
-| Recognizer | Faint at | Solid from | Right from there on |
-| --- | --- | --- | --- |
-| `mobilenet-ssd` | 0.5 | 0.95 | 87 % of 588 |
-| `yolox-nano` | 0.45 | 0.85 | 99 % of 507 |
+| Recognizer | Unsure under | Right from 0.5 to there | Sure from | Right from there on |
+| --- | --- | --- | --- | --- |
+| `mobilenet-ssd` | 0.8 | 59 % of 298 | 0.95 | 87 % of 588 |
+| `yolox-nano` | 0.6 | 65 % of 341 | 0.75 | 95 % of 960 |
 
 **Through the app's gliding boxes,** with the moving view of the comparison above (121 pictures, six
-seconds each). The share is how much of a box's line is opaque:
+seconds each). There a name must be found more than once, and its score is evened out:
 
 | | `yolox-nano` | `mobilenet-ssd` |
 | --- | --- | --- |
-| Boxes with a right name (median) | 84 % | 95 % |
-| Boxes with a wrong name (median) | 53 % | 69 % |
-| Wrong names among boxes of 95 % and more | 1 in 100 | 11 in 100 |
-| Wrong names among boxes under 50 % | 20 in 100 | 31 in 100 |
+| Boxes that are cyan | 59 in 100 | 45 in 100 |
+| Wrong names among the cyan ones | 1 in 100 | 11 in 100 |
+| Wrong names among the white ones | 18 in 100 | 30 in 100 |
+| Of all wrong names, those in white | 91 in 100 | 76 in 100 |
+| Of all right names, those in white | 37 in 100 | 49 in 100 |
 
 These too are photographs, not the headset's pictures.
+
+## How long a call takes
+
+The call is the model's own work on one picture. For `yolox-nano` in ONNX Runtime it depends on what the
+two threads do while they have nothing to do:
+
+- **Between two calls they sleep** (`session.force_spinning_stop`). By ONNX Runtime's default they would
+  wait busily, which at 8 pictures a second costs as much processor time as the calls themselves.
+- **Within a call they wait busily,** as ONNX Runtime does by default. From #207 to #211 they slept
+  there too, and each call took longer for it: 17.6 ms instead of 13.8 in a cloud container (median, 8
+  calls a second), at no less processor time.
+
+**On the headset** a call took 80 ms in session 3, when the threads still slept within it, and 26 ms in
+an earlier check (medians, [E120](../evidence/e120.md), [E103](../evidence/e103.md)). The sleeping is
+probably not the whole reason. It does not concern `mobilenet-ssd`, and yet a whole look at a picture
+with that one took 70 to 78 ms in session 2 ([E119](../evidence/e119.md)), as long as with both
+recognizers together in the earlier check. How long a call takes now has not been measured on the
+headset.
 
 ## Candidate models
 

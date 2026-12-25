@@ -10,10 +10,12 @@ boxes are chosen, drawn and lined up with the view is on the [box panel page](bo
 **Nothing on this page is an approval.** Every camera run and every displayed step needs the owner's click, and all of
 them are [stopped now](../live-capture.md#current-work-order).
 
-- **Reported from the headset:** [seventeen displayed runs](../evidence/capability-notes.md#displayed-runs-so-far) of
-  the box panel, with made-up boxes or camera boxes, the last six in the app. The longest lasted 4 min 53 s.
+- **Reported from the headset:** [eighteen displayed runs](../evidence/capability-notes.md#displayed-runs-so-far) of
+  the box panel, with made-up boxes or camera boxes, the last seven in the app. In the last one the boxes
+  [glided](#gliding-boxes-step-live). The longest run lasted 4 min 53 s.
 - **Checked in the cloud only:** the edge strip through this code, the pictures of steps L-D2 and B4, the alignment
-  solver, and the [gliding boxes](#gliding-boxes-step-live).
+  solver, and from #212 the app's [two colours](box-panel.md#sure-and-unsure-boxes) and [gentler
+  gliding](box-panel.md#how-the-apps-boxes-move).
 
 | Part | File under `sightcircuit/` | What it does |
 | --- | --- | --- |
@@ -167,7 +169,8 @@ rules. To the client, the bridge and the report, each such picture is a frame li
 | `frame_id` | The camera frame's sequence number × 64, plus the picture's number: 0 for the result's own, then 1, 2 and so on for those drawn before the next result. `identities.frame_identity` says `camera_frame_sequence_x64_plus_picture` |
 | Deadline | The camera frame's, for every picture made from it, or earlier: no box is up for longer than a second after its own thing was last seen. A picture whose deadline has passed is not sent |
 | Which detections are looked at | Those from 0.2 under the threshold, but not under 0.05 unless the threshold is lower. Up to 16 things a result are followed, and five are drawn |
-| How solid a box is | `box_fade` holds two scores: a box is faint at the first and solid from the second ([rules](box-panel.md#how-solid-a-box-is)). Null means that every box is solid, as with `--solid-boxes`. Without gliding boxes it has to be null (`camera_hud_box_fade_invalid`) |
+| Which boxes are sure | `box_sure` holds two scores: a box is unsure and white under the first, sure and cyan from the second ([rules](box-panel.md#sure-and-unsure-boxes)). Null means that every box has one colour, as with `--one-colour`. Without gliding boxes it has to be null (`camera_hud_box_sure_invalid`) |
+| How softly they glide | `glide` is how many times as long as built a box takes [to its new place](box-panel.md#how-the-apps-boxes-move): 0.25 to 4, and 1 unless given. Without gliding boxes it has to be 1 (`camera_hud_glide_invalid`) |
 | A result with nothing to show | Does not take the panel down by itself. What is up stays as long as its rules keep it. When nothing is left, the panel is taken down once |
 | Order | One thread sends everything. A picture made for one result is dropped if the next result, a clearing or the end came before it was sent. A clearing (standby, a stall, the end) forgets every thing and takes the panel down |
 | A failure while drawing | Ends the run by its name, as one on the pipeline's thread does |
@@ -187,12 +190,18 @@ and 154 of 230 ms at 5 (medians, [E119](../evidence/e119.md)). Some 20 ms of tha
 judging by earlier camera checks on the headset.
 
 With stand-ins in the cloud, at 8 frames a second and with a detector that takes 60 ms, the change cut the time from
-frame to box from 125 to 65 ms. On the headset it has not been measured yet. There looking and finding alone took 70
-to 78 ms in session 2 (medians). With gliding boxes the 65 ms are the time to the result's own picture:
+frame to box from 125 to 65 ms. With gliding boxes that is the time to the result's own picture:
 
-- A box that was up already still stands where it was, and reaches its new place within the next fifth of a second.
+- A box that was up already still stands where it was. In the next fifth of a second it does half of the way to its
+  new place, and nine tenths if its thing has clearly moved.
 - A new thing gets its box with the second result that finds it, an eighth of a second later, if it is recognized
   well.
+
+**On the headset** session 3 was the first run with the change. Half of the frames were looked at within 59 ms,
+against 107 ms in session 2's run at the same rate. But looking and finding took longer, 104 instead of 78 ms, now
+with the other recognizer. So the time from frame to box fell only from 193 to 179 ms (medians,
+[E120](../evidence/e120.md)). Since #212 the recognizer's [calls are shorter](detection.md#how-long-a-call-takes) in
+the cloud. On the headset that has not been measured.
 
 ### The order of a run
 
@@ -256,9 +265,9 @@ helper's presence end, a signal, an error of the source, a limit, the presence w
   `camera_hud_requires_camera_helper_source`, `camera_hud_requires_observed_frame_client`,
   `camera_hud_config_not_fixed`, `camera_hud_layout_mismatch`, `camera_hud_region_invalid`,
   `camera_hud_alignment_invalid`, `camera_hud_presence_watch_invalid`, `camera_hud_box_look_invalid`,
-  `camera_hud_pictures_per_second_invalid`, `camera_hud_box_fade_invalid`, `camera_hud_target_label_invalid`,
-  `camera_hud_limits_invalid`, `hud_threshold_invalid`, `hud_camera_directions_invalid`,
-  `hud_camera_orientation_invalid`.
+  `camera_hud_pictures_per_second_invalid`, `camera_hud_box_sure_invalid`, `camera_hud_glide_invalid`,
+  `camera_hud_target_label_invalid`, `camera_hud_limits_invalid`, `hud_threshold_invalid`,
+  `hud_camera_directions_invalid`, `hud_camera_orientation_invalid`.
 
 <a id="two-layouts-and-a-region-of-view-items-b5-and-l17"></a>
 
@@ -344,7 +353,7 @@ ended the run. `PRESENCE_KEYS` in `hud/camera_stage.py` has all keys.
 | The command, its refusals and exit codes | `tests/test_camera_hud_command.py` |
 | The client | `tests/test_observed_frame_client.py` |
 | The stage, on the strip and on the panel | `tests/test_camera_hud_stage.py`, `tests/test_camera_hud_stage_panel.py` |
-| How the app's boxes move, how solid they are, and the thread that draws them | `tests/test_box_glide.py`, `tests/test_box_presenter.py` |
+| How the app's boxes move, which of them are sure, and the thread that draws them | `tests/test_box_glide.py`, `tests/test_box_presenter.py` |
 | Thirty simulated minutes, without gliding boxes | `tests/test_camera_hud_long_run.py` |
 | The record and its writer | `tests/test_scope_record.py` |
 | The presence watch and its program | `tests/test_presence_watch.py`, `tests/test_presence_watcher_native.py` |

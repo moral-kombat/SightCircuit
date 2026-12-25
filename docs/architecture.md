@@ -41,9 +41,9 @@ flowchart LR
    transparent, 0.9 m wide, 0.75 m in front of the eyes, and moves with the head.
 6. In the app, step `LIVE`, the boxes [glide from one result to the
    next](reference/box-panel.md#how-the-apps-boxes-move). A box comes up when its thing has been
-   found more than once, and stays through a few misses. The surer the recognizer is, [the more
-   solid the box](reference/box-panel.md#how-solid-a-box-is). In every other run each newer result
-   replaces the boxes at once.
+   found more than once, and stays through a few misses. It is cyan when the recognizer is sure of
+   the name, and [white when it is not](reference/box-panel.md#sure-and-unsure-boxes). In every
+   other run each newer result replaces the boxes at once.
 7. No box stays longer than one second after the last camera frame in which its thing was found,
    even when detection hangs. The time starts when the frame arrives, not when the camera takes
    the picture.
@@ -97,11 +97,12 @@ is accepted.
 <a id="replacement-procedure"></a>
 <a id="detector-evaluation"></a>
 
-MobileNet-SSD is the default detector and runs on the CPU. YOLOX-Nano is a second one that works.
-Which of them the headset should use is open; [a comparison on public
-photographs](reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) speaks for the
-second. One correct detection says little about accuracy: both have missed objects and given wrong
-names. MobileNet-SSD once called a rug a sofa ([E15](evidence/e015.md)).
+Two detectors work, both on the CPU. YOLOX-Nano names things in the app, by the owner's choice; it
+also came out ahead in [a comparison on public
+photographs](reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24). The [box
+check](guides/box-check.md) uses it too. MobileNet-SSD is the default everywhere else. One correct
+detection says little about accuracy: both have missed objects and given wrong names.
+MobileNet-SSD once called a rug a sofa ([E15](evidence/e015.md)).
 
 The [detection reference](reference/detection.md) explains how to
 [replace a detector](reference/detection.md#replacement-procedure) and lists
@@ -151,9 +152,9 @@ Generated from `docs/status-data.json`. The [status page](status.md) has every r
 | --- | --- | --- |
 | Arcturus SDK camera input, bounded recognition without display | Works on the headset in short runs; accuracy not measured | Camera frames reach the detector through the GPU with passthrough undisturbed, and detection took 39 ms at the 95th percentile ([E99](evidence/e099.md)). The detector has to look at a part of the picture, turned 90 degrees ([E103](evidence/e103.md), [E105](evidence/e105.md)). A bottle at about arm's length was found in 11 of the 13 seconds in which it was in view ([E106](evidence/e106.md)) and later in 50 of 50 frames ([E118](evidence/e118.md)). On 2026-12-24 a bottle was found in 33 of 50 frames; how far away it was is not recorded ([E119](evidence/e119.md)). Detection at a true 1 m is still to be shown. |
 | Presence stop from SteamVR's signal | Has ended a camera run that shows nothing (row G7, met on 2026-11-28) and, on 2026-12-24, one that shows boxes | SteamVR's signal came 7.8 seconds after the wearer clicked "I am taking it off now", and no frame followed it ([E106](evidence/e106.md)). In the run with boxes the hide was written 0.61 ms after the signal, and the wearer clicked that the headset was off when the boxes went ([E119](evidence/e119.md)). Whether a headset that is worn but still also sends the signal is not known. |
-| Camera label display (`camera_hud`) | Shown on Frame on three days, in runs of up to 4 min 53 s, none of them an acceptance run; its rows G8, G9 and G10 are open | 2026-11-28: the box overlapped the bottle but sat too high, and SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). 2026-12-22: the box on a bottle straight ahead was right, and boxes toward the edges sat too near the centre ([E118](evidence/e118.md)). 2026-12-24: the app ran six times without a crash. The wearer found the boxes jittery, often without a bottom line, and with many false names ([E119](evidence/e119.md)). The changes made since have been tested in the cloud only. [All displayed runs](evidence/capability-notes.md#displayed-runs-so-far). |
+| Camera label display (`camera_hud`) | Shown on Frame on three days, in runs of up to 4 min 53 s, none of them an acceptance run; its rows G8, G9 and G10 are open | 2026-11-28: the box overlapped the bottle but sat too high, and SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). 2026-12-22: the box on a bottle straight ahead was right, and boxes toward the edges sat too near the centre ([E118](evidence/e118.md)). 2026-12-24: the app ran six times without a crash. The wearer found the boxes jittery, often without a bottom line, and with many false names ([E119](evidence/e119.md)). Later that day the changed app ran for 100 seconds: the wearer clicked "Smooth" for the movement and "Fewer" for the wrong names ([E120](evidence/e120.md)). What has changed since then has been tested in the cloud only. [All displayed runs](evidence/capability-notes.md#displayed-runs-so-far). |
 | Annotated Qt replay window | Works on the headset | A replay showed 576 frames, reported four labels and closed cleanly. Whether the labels were right was not checked ([E47](evidence/e047.md)). |
-| Candidate detector and evaluation harness | Two detectors run; the choice between them is open | On six chair stills taken from the SteamVR mirror, all with the lamps on, MobileNet-SSD found the chair in 4 and YOLOX-Nano in 3 ([E93](evidence/e093.md)). An earlier miss was reproduced and not explained ([E80](evidence/e080.md)). More stills are on hold. A [comparison in the cloud](reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) on public photographs of rooms gave YOLOX-Nano fewer wrong names. [Details](evidence/capability-notes.md#candidate-detector-and-evaluation-harness). |
+| Candidate detector and evaluation harness | Two detectors run; the app uses YOLOX-Nano, by the owner's choice | On six chair stills taken from the SteamVR mirror, all with the lamps on, MobileNet-SSD found the chair in 4 and YOLOX-Nano in 3 ([E93](evidence/e093.md)). An earlier miss was reproduced and not explained ([E80](evidence/e080.md)). More stills are on hold. A [comparison in the cloud](reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) on public photographs of rooms gave YOLOX-Nano fewer wrong names. It named things in the app on the headset for 100 seconds ([E120](evidence/e120.md)). [Details](evidence/capability-notes.md#candidate-detector-and-evaluation-harness). |
 
 Open acceptance rows: G8, G9 and G10. [What each one asks](live-capture.md#edge-hud-acceptance-gates).
 <!-- END progress-summary -->
@@ -171,9 +172,9 @@ report in the [evidence catalog](evidence/README.md#catalog) says so. Cloud test
 
 - **Active input:** the left camera of the Arcturus Vision Camera, an add-on for the headset, read through its maker's SDK in runs with a time limit. No picture is saved.
 - **Display:** a box and a name for each object on the box panel, a transparent panel fixed in the middle of the view.
-- **Last device outcome:** 2026-12-24, [E119](evidence/e119.md), a device report: session 2, a 10-second camera check and the app's first six runs on the headset, the longest 4 min 53 s. Taking the headset off ended the first run, and the wearer's Stop ended two. The other three ran to their limit of 100 seconds. SteamVR's compositor, its server and the headset's tracking service stayed up through the whole session. The wearer preferred the camera looked at 8 times a second to 5 times. In their words boxes "look cut off at the bottom", there is "a lot of false detects", and the boxes "seem jittery". They did not say whether boxes near the edges sat on their things.
+- **Last device outcome:** 2026-12-24, [E120](evidence/e120.md), a device report: session 3, one run of the app, which ended at its limit of 100 seconds. It was the app's first run with gliding boxes and with `yolox-nano`. SteamVR took 2,458 pictures of the panel and refused none. Its compositor, its server and the headset's tracking service stayed up through the whole session. By their clicks the wearer found the movement "Smooth" and the wrong names "Fewer". They saw no difference between sure boxes and unsure ones, which were then meant to look fainter, not white. They ended the session there, so the longer runs and the check of where the boxes sit did not take place.
 - **Open acceptance rows on the camera route:** G8, G9 and G10: none is accepted yet. They ask that the camera does not see what the headset shows, that old boxes disappear on time, and that one 60-second run with camera boxes goes well ([what each row asks](live-capture.md#edge-hud-acceptance-gates)). Every software gate is closed.
-- **Stopped:** every camera run, and every run that shows something in the headset, since session 2 ended. Only the owner reopens them, with a click at the start of the next session, and for that session alone. The click is given in the dialog of the Frame manager, the agent that runs the commands on the headset. Preparation that opens no camera and shows nothing is not stopped, but every pull and build on the headset needs the owner's word.
+- **Stopped:** every camera run, and every run that shows something in the headset, since session 3 ended. Only the owner reopens them, with a click at the start of the next session, and for that session alone. The click is given in the dialog of the Frame manager, the agent that runs the commands on the headset. Preparation that opens no camera and shows nothing is not stopped, but every pull and build on the headset needs the owner's word.
 - **Current approvals and next steps:** the [work order](live-capture.md#current-work-order).
 <!-- END current-account -->
 

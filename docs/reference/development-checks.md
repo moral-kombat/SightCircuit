@@ -203,7 +203,7 @@ python3 tests/stress_supervision.py TEST_ID --runs 50 --probe
 - Failed runs are kept in `artifacts/stress-supervision/`.
 
 Both fixes had to pass fifty times in a row under load. How each failure was found, with the traceback and
-the counts, is in [this page as it was](https://github.com/moral-kombat/SightCircuit/blob/4508b5bb58352fd8259280286b522bbcfe27af57/docs/reference/development-checks.md#held-signal-flake-root-cause-2026-11-08)
+the counts, is in [this page as it was](https://github.com/moral-kombat/SightCircuit/blob/8374d02be4209cfc065fe874bd818646498ca542/docs/reference/development-checks.md#held-signal-flake-root-cause-2026-11-08)
 on 24 December 2026.
 
 ## Generated evidence summaries

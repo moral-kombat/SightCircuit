@@ -385,7 +385,8 @@ A bad value is refused before the confirmation. `camera_guide` and `camera_hud` 
 
 - Turned by 90 the picture is upright, and it is not mirrored ([E105](../evidence/e105.md)).
 - `0.19,0.33,0.83,0.97` is the middle of the wearer's view. The camera check uses it, and so did every run with
-  camera boxes so far ([E109](../evidence/e109.md), [E118](../evidence/e118.md), [E119](../evidence/e119.md)).
+  camera boxes so far ([E109](../evidence/e109.md), [E118](../evidence/e118.md), [E119](../evidence/e119.md),
+  [E120](../evidence/e120.md)).
 - `0.07,0.33,0.93,0.97` is wider. Only guided runs that showed nothing have used it
   ([E114](../evidence/e114.md), [E115](../evidence/e115.md)).
 

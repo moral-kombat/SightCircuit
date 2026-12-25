@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -103,13 +104,14 @@ class DetectorOwnershipTests(unittest.TestCase):
             detection.MobileNetSSD("yolox-nano")
 
 
-    def test_every_detector_says_from_which_score_its_boxes_are_worth_most(self):
-        # Read from how often its boxes were right on photographs (item L39): solid before a score of 1, which none reaches.
+    def test_every_detector_says_from_which_score_on_its_boxes_are_sure(self):
+        # Read from how often its boxes were right on photographs (items L39 and L40): unsure ones do come up, and a box
+        # is sure before a score of 1, which none reaches.
         for name in detection.DETECTORS:
-            faint, solid = detection.sure_scores(name)
-            self.assertTrue(0 < faint <= detection.POC_THRESHOLD < solid < 1, name)
-        self.assertEqual(detection.sure_scores("mobilenet-ssd"), (0.5, 0.95))
-        self.assertEqual(detection.sure_scores("yolox-nano"), (0.45, 0.85))
+            unsure, sure = detection.sure_scores(name)
+            self.assertTrue(detection.POC_THRESHOLD < unsure < sure < 1, name)
+        self.assertEqual(detection.sure_scores("mobilenet-ssd"), (0.8, 0.95))
+        self.assertEqual(detection.sure_scores("yolox-nano"), (0.6, 0.75))
         with self.assertRaisesRegex(ValueError, "Unknown detector"):
             detection.sure_scores("yolox-huge")
 
@@ -244,10 +246,24 @@ class YoloxDecodeTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("onnxruntime"), "Run scripts/setup_window.sh for ONNX Runtime")
     @requires_assets("yolox_nano.onnx")
-    def test_its_threads_sleep_between_two_pictures(self):  # Not a busy wait, which is the runtime's own default.
-        options = detection.create_detector("yolox-nano", runtime="onnxruntime").session.get_session_options()
-        self.assertEqual((options.get_session_config_entry("session.intra_op.allow_spinning"),
-                          options.intra_op_num_threads, options.inter_op_num_threads), ("0", 2, 1))
+    def test_its_threads_sleep_between_two_pictures_and_not_in_the_middle_of_one(self):
+        import numpy as np
+
+        detector = detection.create_detector("yolox-nano", runtime="onnxruntime")
+        options = detector.session.get_session_options()
+        self.assertEqual((options.get_session_config_entry("session.force_spinning_stop"),
+                          options.intra_op_num_threads, options.inter_op_num_threads), ("1", 2, 1))
+        with self.assertRaises(Exception):  # Not set: within a call they wait busily, the runtime's own default.
+            options.get_session_config_entry("session.intra_op.allow_spinning")
+        # What they do after a call, as the runtime ships them, is to work on for some 30 of the next 60 ms.
+        blob, _transform = detector.prepare_input(np.zeros((416, 416, 3), dtype=np.uint8))
+        after = []
+        for _ in range(9):
+            detector._forward(blob)
+            began = time.process_time()
+            time.sleep(0.06)
+            after.append(time.process_time() - began)
+        self.assertLess(sorted(after)[len(after) // 2], 0.01, after)
 
 
 @unittest.skipUnless(AVAILABLE, "Run scripts/setup_window.sh for OpenCV checks")

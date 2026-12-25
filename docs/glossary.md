@@ -22,8 +22,8 @@ This page explains. It sets no rule and gives no permission.
 | E119 and other E numbers | An evidence record: one result, written down once. Numbers follow the order of recording, not of the tests | [Catalog](evidence/README.md) |
 | G1 to G10 | An acceptance row: a numbered criterion | [Below](#acceptance-rows-g1-to-g10) |
 | L-D1 to L-D5, B4, `LIVE` | A step with the headset | [Below](#steps-on-the-headset) |
-| RP1, RP2, RP4, RP5 | A stage of the running program | [Below](#stages-of-the-running-program) |
-| L1 to L39 | A work item of the live display | [Below](#work-items-of-the-live-display) |
+| RP1, RP2, RP4 to RP6 | A stage of the running program | [Below](#stages-of-the-running-program) |
+| L1 to L40 | A work item of the live display | [Below](#work-items-of-the-live-display) |
 | SV1 to SV9 | The criteria of stable version 1, which is suspended | [Snapshot](history/live-capture-2026-12-24.md#stable-version-1) |
 | WP1 to WP12 | A work package of the first plan | [Scope](poc-scope.md#work-packages) |
 | D1 to D8 | An architecture decision of 7 November 2026 | [Scope](poc-scope.md#architecture-decisions-2026-11-07) |
@@ -60,7 +60,7 @@ open rows. Many older pages and records call an acceptance row a "gate". In toda
 | B4 | Target boxes on the panel that measure the alignment | Never run on the headset |
 | L-D4 | The first camera boxes, 40 seconds at most | Not run for acceptance. The first camera boxes ever ([E109](evidence/e109.md)) used a one-run record of this step |
 | L-D5 | The 60-second acceptance run with camera boxes | Not run for acceptance. The four runs of session 1 used one-run records of this step ([E118](evidence/e118.md)) |
-| `LIVE` | Camera boxes until the wearer stops them, 30 minutes at most | Run six times, the longest 4 min 53 s ([E119](evidence/e119.md)) |
+| `LIVE` | Camera boxes until the wearer stops them, 30 minutes at most | Run seven times, the longest 4 min 53 s ([E119](evidence/e119.md), [E120](evidence/e120.md)) |
 
 L-D1 had two preparations: L-D1a, the presence watcher alone ([E101](evidence/e101.md)), and L-D1b, a scan
 for the part of the picture where the bottle is found ([E103](evidence/e103.md)).
@@ -76,15 +76,16 @@ runs that last until the wearer stops them.
 | RP1 | The headset made ready | Done on 22 December 2026 |
 | RP2 | Session 1: live camera boxes in short runs | Done on 22 December 2026 ([E118](evidence/e118.md)) |
 | RP4 | Session 2: step `LIVE` in the app's window | Done on 24 December 2026 ([E119](evidence/e119.md)). A run of 10 minutes or more moved to RP5 |
-| RP5 | Session 3: the app with boxes that glide, in runs of up to 30 minutes | [Next](live-capture.md#what-comes-next) |
+| RP5 | Session 3: the app with boxes that glide | Done on 24 December 2026 ([E120](evidence/e120.md)), in one run of 100 seconds. A run of 10 minutes or more moved to RP6 |
+| RP6 | Session 4: the app in free use, in runs of up to 30 minutes | [Next](live-capture.md#what-comes-next) |
 
 There is no RP3.
 
 ### Work items of the live display
 
-Open are L13, L19, L31, L37, L38, L39 and small leftovers of L12 and L28. L36, L38 and L39 are built and
-have not run on the headset. The others are finished. [Open items](live-capture.md#open-items) says what
-waits for what.
+Open are L13, L19, L31, L38, L40 and small leftovers of L12 and L28. The others are finished. L38 and
+L40 are built, but only L38's search for the mirror and L40's recognizer have run on the headset, in
+session 3 ([E120](evidence/e120.md)). [Open items](live-capture.md#open-items) says what waits for what.
 
 | Item | What it is |
 | --- | --- |
@@ -124,9 +125,10 @@ waits for what.
 | L34 | The look of the app's window and its minimal running page |
 | L35 | The boxes of step `LIVE` in the app window's look |
 | L36 | The app's boxes glide, all four sides are drawn, and a name that turns up once is not shown |
-| L37 | A better recognizer for the app |
+| L37 | A better recognizer for the app: `yolox-nano` |
 | L38 | The [box check](guides/box-check.md): how well the app's boxes sit, measured in the SteamVR mirror |
-| L39 | The app's boxes are the more solid, the surer the recognizer is |
+| L39 | The app's boxes the more solid, the surer the recognizer is. L40 has replaced it |
+| L40 | The app's boxes in cyan when the recognizer is sure of the name, in white when it is not. They also glide more gently, and `yolox-nano` is the app's own recognizer |
 
 ### One letter, two meanings
 
@@ -202,7 +204,7 @@ waits for what.
 | Calibration | The camera vendor's lens and position data. Our programs do not use it. On the mirror route: a measured mapping |
 | Expiry | A shown result is taken away one second after its camera frame, even if nothing newer arrives |
 | Gliding boxes | How the boxes of step `LIVE` move between two results, since #207 ([rules](reference/box-panel.md#how-the-apps-boxes-move)) |
-| Solid, faint box | How much of the room shows through a box of step `LIVE`: the more, the less sure the recognizer is ([rules](reference/box-panel.md#how-solid-a-box-is)) |
+| Sure, unsure box | A box of step `LIVE` is cyan when the recognizer is sure of its name, and white when it is not ([rules](reference/box-panel.md#sure-and-unsure-boxes)) |
 | Cue, mark | An instruction to the wearer at a set time; a note of when something happened |
 | Canary | The test of whether the camera sees what the headset shows (step L-D2) |
 | Feedback exclusion | Keeping what we show out of the detector's input |
@@ -224,7 +226,7 @@ waits for what.
 | The app | SightCircuit as the wearer uses it: step `LIVE` of `camera_hud`, in a window of its own. Not the Arcturus application |
 | App window | The headset window's own pages for step `LIVE`, in builds since #202 |
 | Box check | The program `box_check`. It compares the app's boxes with the things in the wearer's view ([guide](guides/box-check.md)) |
-| Checkout | A folder with the project's code at one commit. The headset has two. Session 2 used the second; the first is the way back |
+| Checkout | A folder with the project's code at one commit. The headset has two. The app is in the second; the first is the way back |
 | Camera guide window | The window for camera runs that show nothing (`camera_guide`) |
 | One-run record | The file that lets one displayed run through, once. Writing it on the headset is called staging it, and a used one is "spent". The code calls it a [scope record](reference/one-run-record.md) |
 | Ledger | The folder that notes which one-run records are used up |
@@ -280,7 +282,7 @@ waits for what.
 | Core file | A crash dump. Programs that hold camera images write none |
 | NV12, UBWC, DMA-BUF | The colour format of the camera's images; how they are compressed; how programs share them without copying |
 | Vulkan, Turnip, lavapipe | The graphics interface; the headset's driver for it; the software driver used in the cloud |
-| MobileNet-SSD, YOLOX-Nano | The two [detectors](reference/detection.md), also called recognizers. MobileNet-SSD is the default |
+| MobileNet-SSD, YOLOX-Nano | The two [detectors](reference/detection.md), also called recognizers. YOLOX-Nano is the default in the app and in the box check, MobileNet-SSD everywhere else |
 
 <a id="every-work-item"></a>
 

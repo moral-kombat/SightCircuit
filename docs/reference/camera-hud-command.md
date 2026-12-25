@@ -68,8 +68,13 @@ A synthetic mode checks only the bridge, and for the picture also the picture.
 - `--pictures-per-second` is 0 to 60, by default 30: the most pictures drawn a second while [the boxes
   glide](box-panel.md#how-the-apps-boxes-move). Elsewhere it is refused (`--pictures-per-second belongs to --step LIVE
   on the box panel`).
-- `--solid-boxes` draws every box solid. Without it a gliding box is [the fainter, the less sure the recognizer
-  is](box-panel.md#how-solid-a-box-is). It is refused in the same places.
+- `--glide` is 0.25 to 4, by default 1: how many times as long as built a box takes to its new place. The more, the
+  softer it glides and the further it trails. With `--pictures-per-second 0` only 1 is allowed.
+- `--one-colour` draws every box in cyan, and so does `--pictures-per-second 0`. Otherwise a box is white when the
+  recognizer is [not sure of its name](box-panel.md#sure-and-unsure-boxes). `--one-colour` and `--glide` are refused
+  in the same places as `--pictures-per-second`.
+- `--detector` is `yolox-nano` by default in step `LIVE`, by [the owner's choice](../poc-scope.md#the-detector), and
+  `mobilenet-ssd` in every other step.
 - **The run asks its record for** the step, layout, region, rotation, alignment and presence watch. No option names a
   presence watcher or turns it off.
 - The client ends its own output after `--seconds`; in the synthetic modes, after `--seconds` plus 10 s.
@@ -298,8 +303,8 @@ The picture (L-D2) and the targets (B4) run by window together with a camera run
 
 `--window --camera --step LIVE` opens the app's window. It ran on the headset for the first time in session 2
 ([E119](../evidence/e119.md)): its pages, Stop and "Start again" worked, and its readings of the charger and the heat
-had values on that SteamOS (0.5.12). The wearer said nothing about how it looks. In a build from before #202 `LIVE`
-has the plain headset window and plain boxes. The guide says [what the wearer
+had values on that SteamOS (0.5.12). The wearer has said nothing yet about how it looks. In a build from before #202
+`LIVE` has the plain headset window and plain boxes. The guide says [what the wearer
 sees](../guides/camera-hud.md#the-apps-window) and when "Start again" is offered.
 
 The app is a view of the same window (`create_window(view=...)`). Start, Stop, the end and the report have one copy, in
@@ -311,7 +316,7 @@ The app is a view of the same window (`create_window(view=...)`). Start, Stop, t
   refusal name needs a line there, or a prefix that covers it.
 - **Its look is in `hud/app_look.py`.** Red is for Stop alone. `tests/test_app_look.py` checks the contrasts. The
   boxes of `LIVE` are drawn [in the same look](box-panel.md#the-apps-look) and
-  [glide](box-panel.md#how-the-apps-boxes-move), at a terminal too. `look_of`, `pictures_of` and `fade_of` in the
+  [glide](box-panel.md#how-the-apps-boxes-move), at a terminal too. `look_of`, `pictures_of` and `sure_of` in the
   command decide this.
 - **Further runs** take their records from `--next-record PATH`, up to nine times. Each is spent at its own Start. The
   second run's report has `-2` in its name, the third `-3`. The exit code is the highest of all runs.
@@ -326,9 +331,9 @@ so one that hangs never keeps Stop waiting.
 
 `window.headset` has `before`, `after`, and `compositor_same`, `server_same` and `tracking_same`. Null means not read.
 The tracking service is `XRService`, whose main thread is named `XRServiceLoopTh` on the headset. The app looks for
-both names since #207; before that `tracking_same` was always null there ([E119](../evidence/e119.md)). The block
-holds no process number. A tracking service that restarted is named on the last page (`tracking_restarted`). Whether
-the view is normal is for the wearer to say.
+both names since #207, and in session 3 `tracking_same` was true for the first time ([E120](../evidence/e120.md)).
+Before, it was always null there. The block holds no process number. A tracking service that restarted is named on the
+last page (`tracking_restarted`). Whether the view is normal is for the wearer to say.
 
 **Two safety rules for whoever changes the pages:**
 

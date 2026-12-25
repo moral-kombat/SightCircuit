@@ -17,7 +17,8 @@ shows, its commands, what the wearer does, and how to read the result.
 On the box panel, the synthetic boxes (L-D3) and camera boxes have run on the Frame; the canary's picture (L-D2) and
 the alignment targets (B4) have not, and no step on the panel has been accepted. The acceptance run, L-D5, has not
 been made: the runs of 22 December only used that step's record and its limit of 100 seconds
-([E118](../evidence/e118.md)). Those of 24 December were step `LIVE` ([E119](../evidence/e119.md)).
+([E118](../evidence/e118.md)). Those of 24 December were step `LIVE` ([E119](../evidence/e119.md),
+[E120](../evidence/e120.md)).
 
 ## What each step does
 
