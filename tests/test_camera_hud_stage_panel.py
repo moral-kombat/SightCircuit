@@ -481,7 +481,8 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
             return real(*arguments)
         stage = self.stage(Moving(delays={4: 2.0}), limits={"fps": 5, "max_seconds": 20, "max_frames": 100})
         with mock.patch.object(box_neon, "painted", side_effect=fails_later), \
-                mock.patch.object(box_glide, "SETTLES_ONE", 1e9), mock.patch.object(box_presenter, "GLIDES_NS", 5 * 10**9):
+                mock.patch.multiple(box_glide, SETTLES=1e9, SETTLES_SHAKE=1e9), \
+                mock.patch.object(box_presenter, "GLIDES_NS", 5 * 10**9):
             report = stage.run()
         self.assertEqual((report["status"], report["reason"], report["error_type"], len(failed)),
                          ("error", "camera_hud_run_failed", "RuntimeError", 1))

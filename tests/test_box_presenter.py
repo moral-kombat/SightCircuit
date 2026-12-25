@@ -73,7 +73,7 @@ class PresenterTests(unittest.TestCase):
         told = time.monotonic_ns()
         self.see(presenter, "moved", moved(CUP, 40))
         self.until(lambda: self.done[-1][2] == "moved", "the picture of the move")
-        time.sleep(1.0)
+        time.sleep(0.6)
         pictures = [entry for entry in self.done if entry[2] == "moved"]
         self.assertEqual([entry[3] for entry in pictures], [True] + [False] * (len(pictures) - 1))
         lefts = [entry[4].boxes[0].box_xyxy[0] for entry in pictures]
@@ -83,19 +83,19 @@ class PresenterTests(unittest.TestCase):
         # never of moments nearer to each other than allowed (when each is sent is also the machine's doing),
         self.assertGreaterEqual(len(moments), len(pictures))
         self.assertTrue(all(b - a >= 20_000_000 for a, b in zip(moments, moments[1:])), moments)
-        self.assertLess(pictures[-1][0] - told, 800_000_000)  # and nothing once it has come to rest.
+        self.assertLess(pictures[-1][0] - told, 500_000_000)  # and nothing once it has come to rest.
         self.assertEqual((len(self.milliseconds), self.failures), (len(self.sent()), []))
         self.assertTrue(presenter.stop() and presenter.stop())
 
     def test_boxes_that_glide_more_softly_are_drawn_for_longer(self):
-        presenter = self.presenter(pictures_per_second=50, soft=2.0)
+        presenter = self.presenter(pictures_per_second=50, soft=4.0)
         for _ in range(4):
             self.see(presenter, "still", CUP)
         told = time.monotonic_ns()
         self.see(presenter, "moved", moved(CUP, 40))
         time.sleep(1.7)
         after = [(at - told) / 1e9 for at, what, token, *_rest in self.done if (what, token) == ("sent", "moved")]
-        self.assertTrue(0.9 < after[-1] < 1.6, after)  # At their usual pace nothing is drawn after 0.8 s.
+        self.assertTrue(0.7 < after[-1] < 1.6, after)  # At their usual pace nothing is drawn after half a second.
 
     def test_the_picture_is_the_apps_look_of_the_boxes_that_are_said_to_be_in_it(self):
         from sightcircuit.hud.box_neon import draw_neon_boxes

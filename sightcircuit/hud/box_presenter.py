@@ -18,7 +18,7 @@ from .box_glide import Glide, PictureShift
 
 __all__ = ("GLIDES_NS", "BoxPresenter")
 
-GLIDES_NS = 700_000_000  # How long after a result its boxes may still be moving: until then pictures are drawn.
+GLIDES_NS = 500_000_000  # How long after a result its boxes may still be moving: until then pictures are drawn.
 JOIN_SECONDS = 2.0
 
 

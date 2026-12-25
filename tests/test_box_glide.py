@@ -446,21 +446,25 @@ class MovingTests(unittest.TestCase):
             self.assertAlmostEqual(side, there, delta=6)
 
     def test_nothing_jumps_when_a_result_comes_and_what_it_changed_is_glided_to(self):
-        run = Run()
-        for _ in range(8):
-            run.see(("cup", 0.9, CUP))
-        before = run.rects(EIGHTH)["cup"]
-        run.see(("cup", 0.9, moved(CUP, 40)))
-        path = [run.rects(after * MS)["cup"][0] for after in range(0, GLIDES_NS // MS + 1, 10)]
-        self.assertAlmostEqual(path[0], before[0], places=6)
-        steps = [b - a for a, b in zip(path, path[1:])]
-        fastest = steps.index(max(steps))
-        # It sets off gently, is fastest after a tenth of a second and settles as gently: never back, and never far at once.
-        self.assertTrue(0 < steps[0] < 0.2 * steps[fastest] and 8 <= fastest <= 13, steps)
-        self.assertEqual(steps, sorted(steps[:fastest]) + sorted(steps[fastest:], reverse=True))
-        self.assertLess(steps[fastest], 1.5)
-        self.assertGreater(path[-1] - path[0], 30)  # Not all of the way: a part of it may be the detector's shaking.
-        self.assertLess(run.rects(10**12)["cup"][0] - path[-1], 1)  # It rests when the presenter stops looking.
+        # What has clearly moved is followed quickly, what the detector may only have shaken in about twice that time.
+        for by, taken, when, half in ((40, 34, range(4, 7), 0.084), (4, 1.2, range(9, 13), 0.185)):
+            run = Run()
+            for _ in range(8):
+                run.see(("cup", 0.9, CUP))
+            before = run.rects(EIGHTH)["cup"]
+            run.see(("cup", 0.9, moved(CUP, by)))
+            path = [run.rects(after * MS)["cup"][0] for after in range(0, GLIDES_NS // MS + 1, 10)]
+            self.assertAlmostEqual(path[0], before[0], places=6)
+            steps = [b - a for a, b in zip(path, path[1:])]
+            fastest = steps.index(max(steps))
+            # It sets off gently and settles gently: never back, and never far at once.
+            self.assertTrue(0 < steps[0] < 0.3 * steps[fastest] and fastest in when, (by, steps))
+            self.assertEqual(steps, sorted(steps[:fastest]) + sorted(steps[fastest:], reverse=True))
+            self.assertLess(steps[fastest], 0.08 * taken)
+            there = run.rects(10**12)["cup"][0]
+            self.assertAlmostEqual(there - path[0], taken, delta=0.01)
+            self.assertAlmostEqual(run.rects(half * 1000 * MS)["cup"][0], path[0] + taken / 2, delta=0.01 * taken)
+            self.assertLess(there - path[-1], 0.1)  # It rests when the presenter stops looking.
 
     def test_a_result_changes_neither_the_place_nor_the_speed_of_a_box_at_once(self):
         # In turns of the head that begin, end and go back, with a cup that is also moved by hand: just before a result and

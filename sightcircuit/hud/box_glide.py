@@ -29,7 +29,8 @@ where. It holds no clock, no thread and no picture: it is told times and boxes i
   the boxes found contradict it.
 * **Nothing jumps and nothing darts.** What a result changes is not drawn at once: a box glides to its new place, as a
   spring would draw it. It sets off gently, settles gently and takes its speed along from one result to the next;
-  quickly where the head turned and in more time where only its own sides are corrected. (The owner, after a first
+  quickly where the head turned or the thing itself has clearly moved, and in more time where the detector only shakes.
+  (The owner, after a first
   version that set off at full speed and was there at once: "The gliding was better but it could also be a little more
   pronounced". In a steady turn of the head its boxes all but stood still and then went at 2.6 times the turn's speed,
   eight times a second; now it is 0.7 to 1.2 times. They trail the turn by 30 ms more for it.)
@@ -76,10 +77,11 @@ TWINS, NEW_TWINS = 0.75, 0.55
 SHAKE_PX, SHAKE_PART = 1.5, 0.03
 A_LITTLE, NEARLY_ALL = 0.3, 0.85
 
-# How a correction is drawn (``sprung``), for what the whole picture did and for what one box did: half of it is done after
-# 1.7 of these times, nine tenths after 3.9. With longer ones the boxes glide more and trail more: a run can ask for so
-# many times theirs, from the first number of ``SOFT`` to the second.
-SETTLES_ALL, SETTLES_ONE, SOFT = 0.05 * SECOND, 0.11 * SECOND, (0.25, 4.0)
+# How a correction is drawn (``sprung``): half of it is done after 1.7 of these times, nine tenths after 3.9. The first is
+# for what the whole picture did and for a thing that has clearly moved (nearly all of its correction is taken), the
+# second for a little shake; what lies between takes a time between. With longer ones the boxes glide more and trail
+# more: a run can ask for so many times theirs, from the first number of ``SOFT`` to the second.
+SETTLES, SETTLES_SHAKE, SOFT = 0.05 * SECOND, 0.11 * SECOND, (0.25, 4.0)
 # While the next result is awaited the boxes go on with the picture as fast as it last went, and slower and slower: a
 # third of that speed is left after ``COASTS``. A slow sway of the head is not followed so, or the boxes would sway with
 # every error in it.
@@ -129,8 +131,8 @@ def sure_scores_valid(scores):
 
 class Thing:
     """One thing followed from result to result."""
-    __slots__ = ("boxed", "goes", "left", "light", "name", "names", "rect", "scores", "seen_ns", "stood", "sure",
-                 "sure_ns", "up_ns", "was_light")
+    __slots__ = ("boxed", "goes", "left", "light", "name", "names", "rect", "scores", "seen_ns", "settles", "stood",
+                 "sure", "sure_ns", "up_ns", "was_light")
 
     def __init__(self, box, seen_ns):
         self.name, self.names = box.label, {}  # The name shown, and the belief in each name it was found under.
@@ -139,6 +141,7 @@ class Thing:
         self.light = self.was_light = (0.0, 0.0)  # Its box's light by the last result, and as drawn when that came.
         self.rect = [float(side) for side in box.box_xyxy]  # Where it was when the last result's picture was taken.
         self.left, self.goes = [0.0] * 4, [0.0] * 4  # How far from there it was still drawn when that came, and its speed.
+        self.settles = SETTLES_SHAKE  # In what time it gets there.
         self.seen_ns = self.sure_ns = seen_ns  # When it was last found, and when at the threshold or above.
         self.up_ns = None  # Since which result its name is believed enough to be shown; None when it is not.
         self.boxed = False  # Whether it had one of the panel's boxes when the last result came.
@@ -197,7 +200,7 @@ class Glide:
         faded = math.exp(-min(since or 0, APART) / FADES)
         for thing in self.things:
             thing.rect = [side + moved[index % 2] for index, side in enumerate(thing.rect)]
-            thing.left, thing.goes = map(list, zip(*(sprung(left, goes, after, SETTLES_ONE * self.soft)
+            thing.left, thing.goes = map(list, zip(*(sprung(left, goes, after, thing.settles * self.soft)
                                                      for left, goes in zip(thing.left, thing.goes))))
             thing.names = {name: belief * faded for name, belief in thing.names.items()}
         for box, thing in self.matched(boxes):
@@ -268,6 +271,7 @@ class Glide:
 
     def correct(self, thing, found):
         """Move ``thing``'s sides toward where they were found. What it is moved by, it is still drawn short of."""
+        moved = 0.0  # Whether it has, and it is not the detector that shakes: 0 to 1.
         for low, high, end in ((0, 2, self.config.width_px), (1, 3, self.config.height_px)):
             off = [found[low] - thing.rect[low], found[high] - thing.rect[high]]
             # A side found on the panel's edge says only that the thing goes on beyond it.
@@ -276,10 +280,12 @@ class Glide:
             if found[high] >= end and thing.rect[high] >= end:
                 off[1] = 0.0
             shakes = max(map(abs, off)) / (SHAKE_PX + SHAKE_PART * (found[high] - found[low]))
-            much = A_LITTLE + (NEARLY_ALL - A_LITTLE) * min(1.0, max(0.0, shakes / 3 - 0.5))
+            clearly = min(1.0, max(0.0, shakes / 3 - 0.5))
+            much, moved = A_LITTLE + (NEARLY_ALL - A_LITTLE) * clearly, max(moved, clearly)
             for side, by in zip((low, high), off):
                 thing.rect[side] += much * by
                 thing.left[side] -= much * by
+        thing.settles = SETTLES_SHAKE + (SETTLES - SETTLES_SHAKE) * moved
 
     # -- a moment ------------------------------------------------------------------------------------------------
 
@@ -293,7 +299,7 @@ class Glide:
         if self.taken_ns is None:
             return (0.0, 0.0), (0.0, 0.0)
         slower = math.exp(-max(0, now_ns - self.taken_ns) / COASTS)
-        after, settles = self.after(now_ns), SETTLES_ALL * self.soft
+        after, settles = self.after(now_ns), SETTLES * self.soft
         parts = [sprung(left, goes, after, settles) for left, goes in zip(self.left, self.goes)]
         return (tuple(speed * COASTS * (1 - slower) + left for speed, (left, _goes) in zip(self.speed, parts)),
                 tuple(speed * slower + goes for speed, (_left, goes) in zip(self.speed, parts)))
@@ -301,7 +307,7 @@ class Glide:
     def sides(self, thing, now_ns):
         """Where ``thing``'s box is drawn at ``now_ns``, exactly, on the panel or beside it."""
         (by, _goes), after = self.carried(now_ns), self.after(now_ns)
-        return [side + by[index % 2] + sprung(left, goes, after, SETTLES_ONE * self.soft)[0]
+        return [side + by[index % 2] + sprung(left, goes, after, thing.settles * self.soft)[0]
                 for index, (side, left, goes) in enumerate(zip(thing.rect, thing.left, thing.goes))]
 
     def judge(self, thing, stood):
