@@ -59,7 +59,8 @@ MAGENTA = Light((255, 116, 223), (255, 214, 245), (46, 8, 48))  # Where it runs 
 WHITE = Light((222, 228, 234), (255, 255, 255), (34, 38, 44))
 GLASS = (8, 18, 30)  # A name's plate.
 # How a box is drawn: its line, and on its name's plate the letters and the rim. (A sure one's letters are so much paler
-# than its line that ``box_check`` never looks for boxes in them.)
+# than its line that ``box_check`` does not look for boxes in them: not while the pictures it gets show a line at more
+# than three quarters of its drawn strength, over 150 of 198.)
 Look = namedtuple("Look", "light ink rim")
 SURE, UNSURE = Look(CYAN, (176, 248, 255), (20, 96, 116)), Look(WHITE, (244, 246, 250), (112, 120, 128))
 SHADES = 8  # In so many steps one becomes the other.

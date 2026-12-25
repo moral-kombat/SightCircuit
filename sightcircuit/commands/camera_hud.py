@@ -541,6 +541,7 @@ class Prepared:
     layout_id: object
     # The run's scope as ``execute`` builds it (a new, unconsulted ``RunScope`` per call); None for the validation.
     make_scope: object = None
+    one_colour: bool = False  # A camera run whose boxes do not tell sure from unsure (``sure_of``).
 
 
 def window_ended(report, window_stop, confirmed_by):
@@ -1867,7 +1868,7 @@ class AppRuns:
             hold=self.hold if first else None,
             watch_seconds=display_guide.DEFAULT_WATCH_SECONDS if seconds is None else seconds,
             read_headset=self.read, after=self.after, again=self.again, ready=self.ready,
-            run_number=(self.index + 1, len(self.records)))
+            run_number=(self.index + 1, len(self.records)), one_colour=self.prepared.one_colour)
 
     def after(self, report):
         """Save and print the ended run's report; whether it was saved. The command's exit code is its runs' highest."""
@@ -2124,7 +2125,7 @@ def prepare(parser, args):
     camera_only, rows_only, _ = argument_groups(args)
     cues = mark_labels = ()
     image_id = stops = stop_seconds = dwell_seconds = layout = region = alignment = None
-    detector = threshold = limits = pictures = None
+    detector = threshold = limits = pictures = sure = None
     if args.helper is not None:
         parser.error("--helper is for --validate; a device run launches the helper the manifest pins")
     if not args.allow_hud_output:
@@ -2332,7 +2333,7 @@ def prepare(parser, args):
     return Prepared(mode=mode, blocks=blocks, kind=kind, notices=notices, bounds=bounds, ask=ask_on_terminal,
                     execute=execute, synthetic=synthetic, seconds=args.seconds, cues=tuple(cues if not synthetic else ()),
                     step=None if synthetic else args.step, layout_id=None if synthetic else layout.layout_id,
-                    make_scope=make_scope)
+                    make_scope=make_scope, one_colour=not synthetic and sure is None)
 
 
 def paired_camera(parser, args):

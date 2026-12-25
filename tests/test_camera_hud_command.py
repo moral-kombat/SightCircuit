@@ -470,7 +470,9 @@ class ArgumentTests(unittest.TestCase):
                                       "--scope-record", "r", "--seconds", "20", "--step", step, *display])
             with self.subTest(step=step, display=display), \
                     mock.patch.object(camera_hud, "run_camera", return_value={}) as run:
-                camera_hud.prepare(parser, args).execute([])
+                prepared = camera_hud.prepare(parser, args)
+                self.assertEqual(prepared.one_colour, one_colour)  # What the app's first page goes by.
+                prepared.execute([])
                 asked = run.call_args.kwargs
                 self.assertEqual((asked["box_look"], asked["pictures_per_second"], asked["detector"], asked["box_sure"],
                                   asked["glide"]), (look, pictures, detector, None if one_colour else sure_scores(detector), glide))
