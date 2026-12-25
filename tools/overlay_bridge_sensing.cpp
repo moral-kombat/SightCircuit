@@ -176,7 +176,11 @@ void Overlay::events() {
             visibility_pending = false;
         }
         if (e.eventType == vr::VREvent_Quit || e.eventType == vr::VREvent_OverlayClosed) throw Stopped{};
-        if (e.eventType == vr::VREvent_ImageFailed) throw std::runtime_error("overlay_image_failed");
+        if (e.eventType == vr::VREvent_ImageFailed) {
+            // Of a shared picture: the next ones go as copies. Of a copy there is no other way left.
+            if (!pictures.ready()) throw std::runtime_error("overlay_image_failed");
+            copies_from_now("image_failed");
+        }
     }
 }
 void Overlay::await_visibility(std::uint32_t cycle, bool hide, std::uint64_t request_ns) {

@@ -161,7 +161,10 @@ int main(int argc, char* argv[]) {
         report["error"]=error.what(); exit_code=1;
     }
     record_run_end(report,overlay,marker,marker_deadline);
-    if (fixed_hud) describe_pictures(report,overlay);
+    if (fixed_hud) {
+        if (overlay.pictures.ready()) overlay.picture_counts.size_at_end=overlay.runtime_size();
+        describe_pictures(report,overlay);
+    }
     bool watchdog_armed=true;
     try { watchdog(mode,"cleanup",kWatchdogCleanupSeconds); }
     catch (const std::exception&) { watchdog_armed=false; }

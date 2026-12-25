@@ -12,6 +12,7 @@
 #include <iterator>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 #include <unistd.h>
 
 namespace sightcircuit_bridge {
@@ -104,28 +105,58 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
         return;
     }
     const auto began = monotonic_ns();
+    bool given = false;
     if (pictures.ready()) {
         const auto texture = pictures.write(rgba);
         const auto error = api->SetOverlayTexture(handle,&texture);
-        if (error != vr::VROverlayError_None && !picture_counts.shared) {
-            // The runtime takes no picture this way: the run goes on with copies, and the report says why. Once one
-            // was taken, a refusal ends the run like any other call's.
-            const std::string why = std::string("SetOverlayTexture:")+api->GetOverlayErrorNameFromEnum(error);
-            pictures.close();
-            pictures.reason = why;
-        } else {
-            check(error, "SetOverlayTexture");
+        if (error == vr::VROverlayError_None) {
+            given = true;
             ++picture_counts.shared;
             last_picture.assign(bytes,bytes+size);
-        }
+        } else copies_from_now(std::string("SetOverlayTexture:")+api->GetOverlayErrorNameFromEnum(error));
     }
-    if (!pictures.ready()) {
+    if (!given) {
         check(api->SetOverlayRaw(handle,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
         ++picture_counts.copied;
     }
     const auto took = monotonic_ns()-began;
     picture_counts.call_ns += took;
     picture_counts.call_max_ns = std::max(picture_counts.call_max_ns,took);
+}
+void Overlay::copies_from_now(const std::string& why) {
+    pictures.stop(why);
+    emit_pictures_copied(why);
+}
+std::string Overlay::runtime_size() noexcept {
+    if (!api || handle == vr::k_ulOverlayHandleInvalid) return {};
+    std::uint32_t w = 0, h = 0;
+    const auto error = api->GetOverlayTextureSize(handle,&w,&h);
+    return error == vr::VROverlayError_None ? std::to_string(w)+"x"+std::to_string(h) : api->GetOverlayErrorNameFromEnum(error);
+}
+void Overlay::try_pictures() {
+    if (!pictures.ready()) return;
+    const std::vector<std::uint8_t> clear(std::size_t(picture_width)*picture_height*contract::kRgbaBytes, 0);
+    for (unsigned at = 0; at < 2*SharedPictures::kCount; ++at) {
+        const auto texture = pictures.write(clear.data());
+        const auto error = api->SetOverlayTexture(handle,&texture);
+        if (error != vr::VROverlayError_None) {
+            pictures.stop(std::string("SetOverlayTexture:")+api->GetOverlayErrorNameFromEnum(error));
+            return;
+        }
+    }
+    // A runtime may find only later that it cannot read an image, and says so by an event.
+    for (const auto until = monotonic_ns()+kPictureTrialMs*1000000ULL; monotonic_ns() < until && !stopping;) {
+        poll_overlay_events_quietly();
+        const auto failed = std::find_if(deferred_events.begin(), deferred_events.end(),
+                                         [](const vr::VREvent_t& e) { return e.eventType == vr::VREvent_ImageFailed; });
+        if (failed != deferred_events.end()) {
+            deferred_events.erase(failed);
+            pictures.stop("image_failed");
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(kWithdrawalPollMs));
+    }
+    picture_counts.size_after_trial = runtime_size();
 }
 void Overlay::present() {
     has_image = true;

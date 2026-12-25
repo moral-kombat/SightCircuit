@@ -953,9 +953,10 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
     return (Window if view is None else view(Window, PointerButton))()
 
 
-# How Qt says that the display server its windows are on has gone. It says no more than this, and then nothing in the
-# window can be pressed or closed: without an end of its own the run's report would wait for a Close for ever.
-DESKTOP_GONE = ("The X11 connection broke", "The Wayland connection broke")
+# How Qt says that the X11 server its windows are on has gone, as the Frame's desktop is. It says no more than this, and
+# then nothing in the window can be pressed or closed: without an end of its own the run's report would wait for a Close
+# for ever. (When a Wayland server goes, Qt ends the whole process itself, and nothing here can follow.)
+DESKTOP_GONE = "The X11 connection broke"
 
 
 @contextlib.contextmanager
@@ -965,10 +966,13 @@ def desktop_watched(gone):
     said = []
 
     def message(_kind, _context, text):
-        print(text, file=sys.stderr, flush=True)  # As Qt itself would have written it.
         if text.startswith(DESKTOP_GONE) and not said:
             said.append(text)
             gone()
+        try:
+            print(text, file=sys.stderr, flush=True)  # As Qt itself would have written it.
+        except (OSError, ValueError, AttributeError):
+            pass  # The terminal may have gone with the desktop.
     before = QtCore.qInstallMessageHandler(message)
     try:
         yield

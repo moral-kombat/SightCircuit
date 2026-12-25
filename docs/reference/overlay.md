@@ -767,8 +767,8 @@ them with both ways side by side in one headset: through `SetOverlayRaw` a
 small panel flickered at 10 updates a second, through `SetOverlayTexture` it
 did not ([d47 #1132](https://github.com/dseelinger/d47/issues/1132); another
 headset, Windows). In session 4 the wearer saw the app's boxes flicker, and
-the memory free on the headset fell through a long run
-([E121](../evidence/e121.md)).
+in another run the memory free on the headset fell; neither is shown to be the
+copies' doing ([E121](../evidence/e121.md)).
 
 So in real output the bridge makes three buffers of the panel's size once,
 before anything is shown, and hands them to the runtime once:
@@ -777,12 +777,19 @@ before anything is shown, and hands them to the runtime once:
    linked, and makes three linear buffers (`AB24`: R, G, B, A in memory) on the
    first render node in `/dev/dri` that opens.
 2. Each is mapped, and given to the runtime as a dma-buf
-   (`IVRIPCResourceManagerClient::ImportDmabuf`), with the layout "linear" if
-   `GetDmabufModifiers` names it, and with none if the runtime names none.
+   (`IVRIPCResourceManagerClient::ImportDmabuf`) with the layout "linear", and
+   the runtime is asked to keep it (`RefResource`). A runtime that names the
+   layouts it takes (`GetDmabufModifiers`) and not this one gets copies.
 3. A picture is written into the buffer written longest ago, between the
    buffer's own begin and end calls (`DMA_BUF_IOCTL_SYNC`), and
    `SetOverlayTexture` names that buffer (`TextureType_SharedTextureHandle`).
-4. At the end the runtime's handles and the buffers are let go after the
+   The begin call would wait for whoever still reads the buffer, without a
+   bound, so the bridge looks first, for 4 ms at most, and then writes all the
+   same without that call (`busy` counts these).
+4. Before the `ready` line each buffer is named twice with a picture that is
+   clear all over, while the overlay is hidden, and 100 ms are left for the
+   runtime to say that it cannot read one.
+5. At the end the runtime's handles and the buffers are let go after the
    overlay is destroyed and that has settled, before the disconnect.
 
 With shared buffers a picture equal to the one that is up is not handed over
@@ -791,19 +798,27 @@ picture over one that is up, by the runtime's own answer just then, is not
 followed by a `ShowOverlay`. Copies go exactly as they did before. The deadlines, the hide, the
 acknowledgements and the retirement are the same for both ways.
 
-If any step fails, everything made is let go and the run goes on with copies.
-So it does when the runtime refuses the very first shared picture; a later
-refusal ends the run by name, like any other call's. The `ready` line says
-`pictures`, `shared` or `copied`, as it stood then. The final report's `pictures` block says which way
+If any of this fails, the run goes on with copies, and the `ready` line says so:
+`pictures` is `shared` or `copied`. If the runtime refuses a shared picture
+later, or says that it could not read one (`VREvent_ImageFailed`), copies take
+over from that picture or the next, and a `pictures_copied` line gives the
+reason; a copy that is refused ends the run by name, as before. No answer of
+the runtime's says that a picture is empty, upside down or in wrong colours, or
+comes at all when the driver hangs: for that `SIGHTCIRCUIT_PICTURES=copies` in
+the environment of the command asks for copies from the start (reason
+`asked_for_copies`). The final report's `pictures` block says which way
 was in use at the end (`way`), why not the shared one (`not_shared_reason`), how many went
 each way (`shared`, `copied`), how many needed no handing over
 (`unchanged_not_sent`), how many writes the begin or end call did not take
-(`sync_failures`) and what handing one over took (`call_mean_ms`,
-`call_max_ms`). **With copies the Python client ends real output after 100
-seconds at the latest** (`COPIED_PICTURES_SECONDS`), as at the run's own bound.
+(`sync_failures`), what handing one over took (`call_mean_ms`,
+`call_max_ms`), what making the buffers took (`making_ms`), and what size the
+runtime says the overlay's picture has (`runtime_size_after_trial`,
+`runtime_size_at_end`: readings, judged by nothing). **The Python client ends
+real output 100 seconds after the pictures began to go as copies at the latest**
+(`COPIED_PICTURES_SECONDS`), as at the run's own bound.
 
 Nothing of this has run on a Frame: whether its driver and its runtime take
-such buffers, which way up they show them, and whether the flicker and the
+such buffers, which way up and in what colours they show them, and whether the flicker and the
 loss of memory end with them are open. The tests drive the real binary against
 a pretend driver and a pretend runtime (`tests/test_shared_pictures.py`).
 

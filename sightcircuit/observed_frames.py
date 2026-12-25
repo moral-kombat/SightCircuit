@@ -59,8 +59,8 @@ LAYOUT_REFUSAL = "fixed_hud_layout_not_approved"
 KEEPALIVE_SECONDS = 2.0
 # How a bridge in real output says it hands its pictures over: buffers the runtime was given once, or a copy of each
 # (``SetOverlayRaw``). Sessions 3 and 4 ran 100 seconds with copies; the longer run of session 4 ended after some eight
-# minutes with the compositor's crash, for which the copies are a suspected cause, not a proven one. So a run with copies
-# ends after 100 seconds at the latest, as at any bound of its own.
+# minutes with the compositor's crash, for which the copies are a suspected cause, not a proven one. So a run ends 100
+# seconds after its pictures began to go as copies at the latest, as at any bound of its own.
 SHARED, COPIED = "shared", "copied"
 COPIED_PICTURES_SECONDS = 100.0
 KEEPALIVE_MAX_SECONDS = 5.0  # Half the bridge's ten-second input timeout: a longer interval is refused.
@@ -335,7 +335,7 @@ class ObservedFrameClient(OverlayClient):
         self.max_output_seconds = max_output_seconds
         self.output_bound_reached = False
         self._output_deadline = None  # ``time.monotonic()`` after which real output ends; set by ``start``.
-        # How the bridge hands its pictures to the runtime ("shared" or "copied", its ready line); None before, and in
+        # How the bridge hands its pictures to the runtime ("shared" or "copied", its ready line, or its line when that changed); None before, and in
         # validation. With copies real output ends after COPIED_PICTURES_SECONDS at the latest (item L42).
         self.pictures = None
         self.prerequisites = ()  # Callables the output site asks, each for a literal True, before it consumes.
@@ -462,6 +462,14 @@ class ObservedFrameClient(OverlayClient):
 
     # -- what the bridge writes ----------------------------------------------------------------------------------
 
+    def _copies_from_now(self):
+        """Real output has at most ``COPIED_PICTURES_SECONDS`` left; the writer, which may sleep until its bound, is told."""
+        with self.condition:
+            self.pictures = COPIED
+            if self._output_deadline is not None:
+                self._output_deadline = min(self._output_deadline, time.monotonic() + COPIED_PICTURES_SECONDS)
+            self.condition.notify_all()
+
     def _line(self, message):
         event = message.get("event")
         if isinstance(event, str) and len(event) <= 64:
@@ -475,9 +483,12 @@ class ObservedFrameClient(OverlayClient):
             if message.get("layout_id") != (None if self._layout is None else self._layout.layout_id):
                 raise RuntimeError("overlay_bridge_layout_mismatch")
             if not self.validation_only:
-                self.pictures = SHARED if message.get("pictures") == SHARED else COPIED  # Unsaid: as copies.
-                if self.pictures == COPIED and self._output_deadline is not None:
-                    self._output_deadline = min(self._output_deadline, time.monotonic() + COPIED_PICTURES_SECONDS)
+                if message.get("pictures") == SHARED:
+                    self.pictures = SHARED
+                else:  # Copies, or not said.
+                    self._copies_from_now()
+        elif event == "pictures_copied":  # In the middle of a run.
+            self._copies_from_now()
         elif event in FIRST_FRAME_LINES and self.first_frame is None:
             self.frames_sent_before_first_frame_line = self.frames_sent
             self.first_frame = {"event": event, "width": message.get("width"), "height": message.get("height"),

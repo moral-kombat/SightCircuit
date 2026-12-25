@@ -2,7 +2,7 @@
 // units share. overlay_bridge.cpp holds main() (argument parsing and the
 // connect, run, cleanup, report sequence); the five units are
 //   overlay_bridge_lifecycle.cpp  the stop flag, the watchdog phases, connect and close
-//   overlay_bridge_pictures.cpp   the shared pictures: textures made once, written in turn, never copied by the runtime
+//   overlay_bridge_pictures.cpp   the shared pictures: buffers made once, given to the runtime once and written in turn
 //   overlay_bridge_rendering.cpp  settings decoding, the marker image, upload, show and hide
 //   overlay_bridge_reporting.cpp  every protocol line: events, the watchdog message, the final report
 //   overlay_bridge_sensing.cpp    the clock, the stdin protocol, runtime events and visibility queries
@@ -47,6 +47,8 @@ constexpr unsigned kWatchdogCleanupSeconds = 5;
 // The input poll while a withdrawal awaits its settling (the usual one is 20 ms), and the retirement's own poll: each
 // look is a call over the pipe to vrcompositor, and 10 ms resolves a 250 ms bound finely enough.
 constexpr int kWithdrawalPollMs = 10;
+// How long the trial of the shared pictures, before anything is shown, waits for the runtime to say that it cannot read one.
+constexpr std::uint64_t kPictureTrialMs = 100;
 // The cleanup alarm is re-armed for each step of the paced retirement (its settle and its call), so a slow call
 // costs its own step only; the retirement's worst case before the alarm ends the bridge is 4 steps of this.
 constexpr unsigned kRetireStepAlarmSeconds = 3;
@@ -118,7 +120,8 @@ struct ExpiryRecord {
 // reports, a new texture each time: overlays updated so flicker, and on the Frame free memory fell through a run of
 // 10,050 pictures and came back when the compositor was replaced. So a few buffers of the panel's size are made once
 // (linear, through libgbm, which is loaded and not linked), imported once (ImportDmabuf) and written in turn, and
-// SetOverlayTexture names the one just written. The one the runtime may still be reading is never the next written.
+// SetOverlayTexture names the one just written. The next one written is the one named longest ago: nothing says that the
+// runtime has done with it, but it has been named two others since.
 class SharedPictures {
 public:
     static constexpr unsigned kCount = 3;
@@ -126,21 +129,26 @@ public:
     // Makes and imports every buffer, or none: false with the step that failed in reason (never throws).
     bool open(std::uint32_t width, std::uint32_t height) noexcept;
     bool ready() const noexcept { return is_ready; }
-    // Writes the picture into the buffer written longest ago and returns what SetOverlayTexture is to be given.
+    // Writes the picture into the buffer written longest ago and returns what SetOverlayTexture is to be given. Waits a
+    // few milliseconds at most for whoever still reads that buffer, and writes it then all the same.
     vr::Texture_t write(const void* rgba) noexcept;
+    // No picture goes this way any more, and why. The buffers stay until close(): the runtime may still show one.
+    void stop(const std::string& why) { is_ready = false; reason = why; }
+    bool held() const noexcept { return device != nullptr; }
     // Lets go of the runtime's handles, then of the buffers. Before VR_Shutdown, after the overlay is destroyed.
     void close() noexcept;
     std::string reason;             // Why the buffers are not there; empty when they are.
     std::uint32_t stride = 0;       // A row's bytes in the buffers.
     unsigned sync_failures = 0;     // Writes the buffer's own begin or end call did not take.
+    unsigned busy = 0;              // Writes into a buffer that was still in use after the wait.
 private:
     struct Buffer {
         void* object = nullptr; int fd = -1; void* mapped = nullptr; std::size_t size = 0;
         vr::SharedTextureHandle_t shared = INVALID_SHARED_TEXTURE_HANDLE;
     };
-    bool make(Buffer& buffer, std::uint64_t modifier);
+    bool make(Buffer& buffer);
     Buffer buffers[kCount];
-    void* library = nullptr; void* device = nullptr; int node = -1;
+    void* device = nullptr; int node = -1;
     std::uint32_t width = 0, height = 0;
     unsigned next = 0;
     bool is_ready = false;
@@ -149,6 +157,10 @@ private:
 struct PictureCounts {
     std::uint64_t shared = 0, copied = 0, unchanged = 0;  // SetOverlayTexture, SetOverlayRaw, and neither.
     std::uint64_t call_ns = 0, call_max_ns = 0;           // Writing the picture and the runtime's call together.
+    std::uint64_t made_ns = 0;                            // Making the buffers, or finding that it cannot be done.
+    // What the runtime says the overlay's picture is, "WIDTHxHEIGHT" or an error's name, after the trial and at the end:
+    // a reading for the report, judged by nothing. (That a call succeeded does not say that the picture is there.)
+    std::string size_after_trial, size_at_end;
 };
 
 // The one overlay and its connection. The state is shared; the member
@@ -234,6 +246,12 @@ public:
     // picture, and nothing more: a shared texture, or a copy (SetOverlayRaw) where those could not be made.
     void upload(std::uint32_t w, std::uint32_t h, const void* rgba);
     void present();
+    // Before anything is shown: every buffer named twice with a picture that is clear all over, so that a runtime that
+    // does not take them says so while copies can still be chosen, and the ready line can say which way it is.
+    void try_pictures();
+    std::string runtime_size() noexcept;
+    // The runtime took a shared picture no more: from now on copies, and the pictures_copied line says why.
+    void copies_from_now(const std::string& why);
     // Take the tile down at its deadline: HideOverlay, then IsOverlayVisible at once (recorded, not judged), then
     // ClearOverlayTexture so the expired pixels are gone from the overlay. Never throws; the caller settles the
     // withdrawal (settle_withdrawal) and ends the run when the hide failed or the overlay is still visible after
@@ -306,6 +324,8 @@ void describe_pictures(Json::Value& report, const Overlay& overlay);
 void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64_t marker_deadline_ns,
                 const sightcircuit_overlay::FixedLayout* layout = nullptr, const char* pictures = nullptr);
 void emit_frame_expired(const ExpiryRecord& record);
+// The pictures go as copies from now on, though the ready line said "shared"; the client shortens the run for it.
+void emit_pictures_copied(const std::string& reason);
 void emit_first_frame(bool validate, std::uint32_t width, std::uint32_t height);
 // One line per observed frame (work-order item L8): frame_presented once its pixels are presented (in real
 // output after the upload and the show-or-hide call returned; presented_ns is that return, never a display

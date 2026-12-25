@@ -3,7 +3,9 @@
 // graphics driver's. No device is opened. Besides the six gbm functions it answers, for this purpose alone:
 //   opendir and open  of /dev/dri: a directory of the test's own ($FAKE_GBM_NODES), so no real node is ever touched
 //   dlopen            of libgbm.so.1: this library itself, or nothing with FAKE_GBM_ABSENT
-//   ioctl             of DMA_BUF_IOCTL_SYNC: logged to $FAKE_VR_LOG, and refused with FAKE_GBM_SYNC_FAILS
+//   ioctl             of DMA_BUF_IOCTL_SYNC: logged to $FAKE_VR_LOG with the buffer's first and last byte at that moment,
+//                     and refused with FAKE_GBM_SYNC_FAILS
+//   poll              of a buffer: ready at once, or with FAKE_GBM_BUSY never
 // FAKE_GBM_STRIDE is a row's bytes (default: the width's); FAKE_GBM_FAIL names one function that then fails.
 #include <cerrno>
 #include <cstdarg>
@@ -14,9 +16,11 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <linux/dma-buf.h>
 #include <string>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -25,15 +29,20 @@ namespace {
 struct Buffer { int fd; std::uint32_t stride; };
 bool fails(const char* name) { const char* one = std::getenv("FAKE_GBM_FAIL"); return one && !std::strcmp(one, name); }
 template <class F> F next(const char* name) { return reinterpret_cast<F>(::dlsym(RTLD_NEXT, name)); }
-void logged(const char* call, unsigned long long value) {
+void logged(const char* call, unsigned long long value, const std::string& extra = "") {
     const char* path = std::getenv("FAKE_VR_LOG");
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
     if (FILE* log = path ? std::fopen(path, "a") : nullptr) {
-        std::fprintf(log, "{\"call\":\"%s\",\"start_ns\":%llu,\"value\":%llu}\n", call,
-                     static_cast<unsigned long long>(now.tv_sec) * 1000000000ULL + static_cast<unsigned long long>(now.tv_nsec), value);
+        std::fprintf(log, "{\"call\":\"%s\",\"start_ns\":%llu,\"value\":%llu%s}\n", call,
+                     static_cast<unsigned long long>(now.tv_sec) * 1000000000ULL + static_cast<unsigned long long>(now.tv_nsec), value, extra.c_str());
         std::fclose(log);
     }
+}
+bool is_buffer(int fd) {
+    char name[64] = {};
+    const std::string link = "/proc/self/fd/" + std::to_string(fd);
+    return ::readlink(link.c_str(), name, sizeof name - 1) > 0 && std::strstr(name, "memfd:fake-gbm");
 }
 std::string moved(const char* path) {
     const char* nodes = std::getenv("FAKE_GBM_NODES");
@@ -44,13 +53,14 @@ int device;
 
 PUBLIC void* gbm_create_device(int fd) { return fd < 0 || fails("gbm_create_device") ? nullptr : &device; }
 PUBLIC void gbm_device_destroy(void*) { logged("gbm_device_destroy", 0); }
-PUBLIC void* gbm_bo_create(void*, std::uint32_t width, std::uint32_t height, std::uint32_t, std::uint32_t) {
+PUBLIC void* gbm_bo_create(void*, std::uint32_t width, std::uint32_t height, std::uint32_t format,
+                           std::uint32_t flags) {
     if (fails("gbm_bo_create")) return nullptr;
     const char* wanted = std::getenv("FAKE_GBM_STRIDE");
     const std::uint32_t stride = wanted ? std::uint32_t(std::strtoul(wanted, nullptr, 10)) : width * 4;
     const int fd = ::memfd_create("fake-gbm", MFD_CLOEXEC);
     if (fd < 0 || ::ftruncate(fd, off_t(stride) * height)) return nullptr;
-    logged("gbm_bo_create", stride);
+    logged("gbm_bo_create", stride, ",\"format\":" + std::to_string(format) + ",\"flags\":" + std::to_string(flags));
     return new Buffer{fd, stride};
 }
 PUBLIC void gbm_bo_destroy(void* bo) { auto* one = static_cast<Buffer*>(bo); ::close(one->fd); delete one; logged("gbm_bo_destroy", 0); }
@@ -80,9 +90,25 @@ PUBLIC int ioctl(int fd, unsigned long request, ...) {
     void* argument = va_arg(rest, void*);
     va_end(rest);
     if (request == DMA_BUF_IOCTL_SYNC) {
-        logged("sync", static_cast<dma_buf_sync*>(argument)->flags);
+        struct stat file{};
+        unsigned char ends[2] = {};
+        if (::fstat(fd, &file) || ::pread(fd, ends, 1, 0) != 1 || ::pread(fd, ends + 1, 1, file.st_size - 1) != 1) return -1;
+        logged("sync", static_cast<dma_buf_sync*>(argument)->flags,
+               ",\"first\":" + std::to_string(ends[0]) + ",\"last\":" + std::to_string(ends[1]));
         if (std::getenv("FAKE_GBM_SYNC_FAILS")) { errno = ENOTTY; return -1; }
         return 0;
     }
     return next<int (*)(int, unsigned long, ...)>("ioctl")(fd, request, argument);
+}
+// The C library declares that poll only writes to its list, so the compiler takes this reading of it for a mistake.
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+PUBLIC int poll(pollfd* fds, nfds_t count, int timeout) {
+    if (count == 1 && is_buffer(fds->fd)) {
+        const bool busy = std::getenv("FAKE_GBM_BUSY") != nullptr;
+        logged("busy", busy);
+        fds->revents = busy ? 0 : POLLOUT;
+        if (busy) ::usleep(useconds_t(timeout) * 1000);
+        return !busy;
+    }
+    return next<int (*)(pollfd*, nfds_t, int)>("poll")(fds, count, timeout);
 }
