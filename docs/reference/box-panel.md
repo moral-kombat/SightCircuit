@@ -8,7 +8,7 @@ A box and a name are drawn around each recognised object on a transparent
 panel fixed in front of the head.
 
 **Status: checked in the cloud; shown on the Frame since 2026-11-28, in
-attended sessions ([E108](../evidence/e108.md) to [E119](../evidence/e119.md)),
+attended sessions ([E108](../evidence/e108.md) to [E120](../evidence/e120.md)),
 not accepted.** These are a contract, a pure renderer, a pure mapping and,
 since item B3, a second fixed layout of the bridge's `--fixed-hud` mode, tested
 on generated boxes against a fake runtime. Since the first part of item B5 a
@@ -275,8 +275,10 @@ on every machine and no library draws anything. `CameraHudStage.prime` draws
 every letter before the run, so that no name's first box waits for its own.
 Six reference scenes are pinned by their digests here too.
 
-The look was seen in the headset on 2026-12-24 ([E119](../evidence/e119.md)),
-with sides still open; how its names read there was asked and not answered.
+The look was seen in the headset on 2026-12-24, first with sides still open
+([E119](../evidence/e119.md)) and then with all four and gliding
+([E120](../evidence/e120.md)); how its names read there was asked and not
+answered.
 
 ### How solid a box is
 
@@ -302,8 +304,11 @@ panel had none. The picture's colours are not multiplied by their alpha
 beforehand, which is what OpenVR's documentation says an overlay without the
 flag for it is read as. If the Frame's compositor reads it the other way, a
 faint box is lighter than it should be; it is still there, and no more green
-(a test holds both ways against warm walls). The first run that shows it says
-so, and `--solid-boxes` is the way back.
+(a test holds both ways against warm walls). In the first run with it, 100
+seconds in session 3, the wearer saw no difference between sure and unsure
+boxes ([E120](../evidence/e120.md)): that may be this, or a difference too small
+to notice, or few unsure boxes; the report does not say how solid they were.
+`--solid-boxes` is the way back.
 
 ### How the app's boxes move
 
@@ -817,13 +822,14 @@ launched.
 
 Shown since on the Frame, by device reports: the panel is upright and see-through
 ([E108](../evidence/e108.md)); a one-megabyte update takes about a millisecond
-there, and one run made 838 of them ([E119](../evidence/e119.md)). Unproven, all
+there, and one run made 2,458 of them in 100 seconds, none refused and SteamVR's
+memory the same but for 1.4 MB ([E120](../evidence/e120.md)). Unproven, all
 of it device work that needs its own approval: that names at
 7.5 pixels per degree (capitals 1.9°) are readable in the headset; that 0.75 m is a
 comfortable distance for a box around a hand-held object; that 62° holds the
 region L-D1b chooses; whether the third-party reports of a freeze after many raw updates
-([risks](../live-capture.md#risks)) apply at this size and at the up to 30 a
-second of gliding boxes; whether a
+([risks](../live-capture.md#risks)) apply at this size over a long run with the
+up to 30 a second of gliding boxes; whether a
 compositor that filters the texture darkens the border of a mark by blending
 it with transparent black (the outermost drawn pixel of every mark is
 already dark); and row G8. Whether the
