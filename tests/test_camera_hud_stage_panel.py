@@ -90,7 +90,7 @@ class BoxPanelStageTests(PanelCase, strip.CameraHudStageTests):
             "alignment": {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0},
             "max_fps": 10.0, "max_frames": 0, "seconds": None, "max_display_age_ms": report["config"]["max_display_age_ms"],
             "keepalive_seconds": report["config"]["keepalive_seconds"], "update_bytes": 1_048_576,
-            "pictures_per_second": 0, "box_sure": None})
+            "pictures_per_second": 0, "glide": None, "box_sure": None})
         self.assertEqual(report["view"], {
             "region": {"x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0}, "rotation": 0, "whole_frame": True, "prepared": True,
             "box_coordinate_space": FRAME_PIXELS, "source_space_px": [64, 48], "crop_native_xyxy": [0, 0, 64, 48],
@@ -303,8 +303,8 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         steps = {name: report["steps_ms"][name]["count"] for name in ("select", "draw", "pack")}
         self.assertEqual((steps["select"], steps["pack"], len(handed)), (8, 7 + between, 7 + between))
         self.assertTrue(0 <= steps["draw"] - len(handed) <= 8, steps)
-        self.assertEqual((report["config"]["pictures_per_second"], report["config"]["threshold"], report["boxes"]["threshold"]),
-                         (30, 0.5, 0.3))
+        self.assertEqual((report["config"]["pictures_per_second"], report["config"]["glide"], report["config"]["threshold"],
+                          report["boxes"]["threshold"]), (30, 1.0, 0.5, 0.3))
         self.assertEqual((report["identities"]["frame_identity"], report["identities"]["first_frame_id"]),
                          ("camera_frame_sequence_x64_plus_picture", 2 * 64))
         self.assertEqual([(row["label"], row["spells"]) for row in report["labels"]["rows"]], [("bottle", 1)])
@@ -510,6 +510,16 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         with self.assertRaisesRegex(ValueError, "camera_hud_pictures_per_second_invalid"):
             self.stage(box_look="plain")
         self.assertEqual([self.stage(pictures_per_second=number).pictures_per_second for number in (0, 1, 60)], [0, 1, 60])
+
+    def test_how_softly_boxes_glide_is_a_number_near_one_and_only_for_boxes_that_do(self):
+        for times, options in ((0.2, {}), (4.5, {}), (0, {}), (True, {}), ("2", {}), (float("nan"), {}), (None, {}),
+                               (2.0, {"pictures_per_second": 0})):
+            with self.subTest(times=times), self.assertRaisesRegex(ValueError, "camera_hud_glide_invalid"):
+                self.stage(glide=times, **options)
+        for times in (0.25, 1, 1.5, 4):
+            stage = self.stage(glide=times)
+            self.assertEqual((stage.glide, stage._presenter.glide.soft), (times, times))
+        self.assertIsNone(self.stage(pictures_per_second=0)._presenter)
 
     def test_only_a_gliding_box_is_sure_or_unsure_and_by_two_scores(self):
         for scores, options in (((0.9, 0.5), {}), ((0.5,), {}), (True, {}), ((0.6, 0.75), {"pictures_per_second": 0}),

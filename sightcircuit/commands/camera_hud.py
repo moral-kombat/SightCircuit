@@ -161,6 +161,7 @@ from sightcircuit.errors import SightCircuitError
 from sightcircuit.frame import Detection, DetectionResult
 from sightcircuit.hud import (alignment_solver, camera_stage, display_guide, still_panel, synthetic_boxes,
                               synthetic_picture, synthetic_rows, synthetic_targets)
+from sightcircuit.hud.box_glide import SOFT
 from sightcircuit.hud.boxes import Alignment, parse_alignment
 from sightcircuit.hud.camera import ORIENTATIONS
 from sightcircuit.hud.camera_stage import CAMERA_INPUT_REFUSAL, CameraHudStage
@@ -622,7 +623,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                mark_labels=(), key_fd=None, terminal=None, confirmed=False, validation_only=False, client_env=None,
                extra_args=(), stop=None, signals=None, mode="camera", layout=HUD_CONFIG, region=None, alignment=None,
                presence_watcher=None, on_first_frame=None, pipeline_frames=None, box_look=camera_stage.PLAIN,
-               pictures_per_second=0, box_sure=None):
+               pictures_per_second=0, box_sure=None, glide=1.0):
     """One bounded camera HUD run; returns the report (the stage's plus this command's blocks). Main thread only.
 
     ``layout`` is the fixed layout the run draws for (the strip unless the
@@ -632,9 +633,9 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
     for the same, or the sites refuse. ``box_look`` is how the panel's boxes
     are drawn (``camera_stage.BOX_LOOKS``) and ``pictures_per_second`` how
     often at most while they glide from one result to the next (0: each
-    result is drawn once); ``box_sure`` the two scores that part sure boxes,
-    cyan, from unsure ones, white (None: every box is cyan). The report says
-    all three.
+    result is drawn once), ``glide`` how softly (1: as built); ``box_sure``
+    the two scores that part sure boxes, cyan, from unsure ones, white (None:
+    every box is cyan). The report says all four.
 
     ``pipeline_frames`` ends the run once the stage has processed that many frames (``completed``,
     ``max_frames``), the helper's own limits then being only its backstop: the validation's passes, which must not
@@ -725,7 +726,8 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                            max_frames=0 if pipeline_frames is None else pipeline_frames,
                            alignment=alignment, on_frame=lambda frame: first_frame(frame),
                            target_label=target_label if refusal is None else None, signalled=lambda: bool(signals),
-                           watch=watch, box_look=box_look, pictures_per_second=pictures_per_second, box_sure=box_sure)
+                           watch=watch, box_look=box_look, pictures_per_second=pictures_per_second, box_sure=box_sure,
+                           glide=glide)
     status = invalid = None
     if refusal is not None:
         status = ("error", refusal)
@@ -2023,6 +2025,10 @@ def build_parser():
                         help=f"--step {LIVE_STEP} on the box panel: how many pictures a second are drawn at most while "
                              f"the boxes glide from one result to the next (default {LIVE_PICTURES}; 0 draws each "
                              "result once)")
+    parser.add_argument("--glide", type=float, metavar="TIMES",
+                        help=f"--step {LIVE_STEP} on the box panel: how softly the boxes glide: they take so many times "
+                             f"as long to settle as built (default 1; {SOFT[0]:g} to {SOFT[1]:g}). The softer, the "
+                             "further they trail behind")
     parser.add_argument("--one-colour", action="store_true",
                         help=f"--step {LIVE_STEP} on the box panel: draw every box in cyan; without it a box the model "
                              "is not sure of is white")
@@ -2102,7 +2108,7 @@ def argument_groups(args):
                    or args.cue or args.key_marks or args.mark_labels or args.step or args.fps is not None
                    or args.detector is not None or args.threshold is not None or args.layout is not None
                    or args.region is not None or args.rotation is not None or args.alignment is not None
-                   or args.pictures_per_second is not None or args.one_colour)
+                   or args.pictures_per_second is not None or args.glide is not None or args.one_colour)
     rows_only = args.stops is not None or args.stop_seconds is not None or args.dwell_seconds is not None
     device_only = args.allow_hud_output or args.scope_record or args.manifest or args.seconds
     return camera_only, rows_only, device_only
@@ -2214,7 +2220,14 @@ def prepare(parser, args):
             parser.error(f"--pictures-per-second belongs to --step {LIVE_STEP} on the box panel")
         if args.one_colour and look_of(args.step, layout) != camera_stage.NEON:
             parser.error(f"--one-colour belongs to --step {LIVE_STEP} on the box panel")
+        if args.glide is not None and look_of(args.step, layout) != camera_stage.NEON:
+            parser.error(f"--glide belongs to --step {LIVE_STEP} on the box panel")
         pictures = pictures_of(args.step, layout, args.pictures_per_second)
+        glide = 1.0 if args.glide is None else args.glide
+        if not SOFT[0] <= glide <= SOFT[1]:
+            parser.error(f"--glide takes {SOFT[0]:g} to {SOFT[1]:g}")
+        if glide != 1 and not pictures:
+            parser.error("--glide needs boxes that glide, and with --pictures-per-second 0 they do not")
         detector = detector_of(args.step, args.detector)
         sure = sure_of(args.step, layout, detector, pictures, args.one_colour)
         threshold = POC_THRESHOLD if args.threshold is None else args.threshold
@@ -2306,6 +2319,7 @@ def prepare(parser, args):
                 report = run_camera(limits, run_scope=run_scope, detector=detector, threshold=threshold,
                                     layout=layout, region=region, alignment=alignment,
                                     box_look=look_of(args.step, layout), pictures_per_second=pictures, box_sure=sure,
+                                    glide=glide,
                                     directions=True if args.directions is None else args.directions,
                                     orientation="identity" if args.orientation is None else args.orientation,
                                     target_label=args.target_label, cues=cues, mark_labels=mark_labels,
@@ -2554,7 +2568,7 @@ def main(argv=None):
         not_view = (args.allow_camera_input, args.directions is not None, args.orientation, args.target_label, args.cue,
                     args.key_marks, args.mark_labels, args.step, args.fps is not None, args.detector is not None,
                     args.threshold is not None, args.layout is not None, args.alignment is not None, args.helper,
-                    args.pictures_per_second is not None, args.one_colour)
+                    args.pictures_per_second is not None, args.glide is not None, args.one_colour)
         if any(not_view) or rows_only or device_only:
             parser.error("--solve-alignment reads two reports and takes only --region, --rotation, "
                          "--accept-validation-reports and --report")

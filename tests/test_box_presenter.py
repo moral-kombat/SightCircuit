@@ -87,6 +87,16 @@ class PresenterTests(unittest.TestCase):
         self.assertEqual((len(self.milliseconds), self.failures), (len(self.sent()), []))
         self.assertTrue(presenter.stop() and presenter.stop())
 
+    def test_boxes_that_glide_more_softly_are_drawn_for_longer(self):
+        presenter = self.presenter(pictures_per_second=50, soft=2.0)
+        for _ in range(4):
+            self.see(presenter, "still", CUP)
+        told = time.monotonic_ns()
+        self.see(presenter, "moved", moved(CUP, 40))
+        time.sleep(1.7)
+        after = [(at - told) / 1e9 for at, what, token, *_rest in self.done if (what, token) == ("sent", "moved")]
+        self.assertTrue(0.9 < after[-1] < 1.6, after)  # At their usual pace nothing is drawn after 0.8 s.
+
     def test_the_picture_is_the_apps_look_of_the_boxes_that_are_said_to_be_in_it(self):
         from sightcircuit.hud.box_neon import draw_neon_boxes
         self.know(self.presenter(), "one", CUP)

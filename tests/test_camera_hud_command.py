@@ -337,6 +337,8 @@ class ArgumentTests(unittest.TestCase):
     """The parser refuses a device mode that lacks its opt-ins, its record or its explicit choices."""
     DEVICE = ("--allow-hud-output", "--scope-record", "record.json", "--manifest", "manifest.json", "--seconds", "20")
     CAMERA = ("--camera", "--allow-camera-input", *DEVICE, "--names-only", "--orientation", "identity", "--step", "L-D4")
+    LIVE_PANEL = ("--camera", "--allow-camera-input", *DEVICE, "--step", "LIVE", "--layout", "head-fixed-box-panel-v1",
+                  "--alignment", "1,1,0,0,0")
 
     def test_argument_refusals(self):
         cases = (
@@ -370,6 +372,7 @@ class ArgumentTests(unittest.TestCase):
             (("--synthetic-rows", *self.DEVICE[:-1], "111"), "--seconds must be 1..110 for --synthetic-rows"),
             (("--synthetic-rows", *self.DEVICE, "--fps", "5"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--pictures-per-second", "30"), "never opens the camera"),
+            (("--synthetic-rows", *self.DEVICE, "--glide", "1"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--one-colour"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--detector", "mobilenet-ssd"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--threshold", "0.5"), "never opens the camera"),
@@ -418,7 +421,14 @@ class ArgumentTests(unittest.TestCase):
             ((*self.CAMERA, "--pictures-per-second", "61"), "invalid choice"),
             (("--validate", "--pictures-per-second", "30"), "--validate takes no run arguments"),
             (("--solve-alignment", "a.json", "b.json", "--pictures-per-second", "30"), "--solve-alignment reads two reports"),
-            # And only there can they be anything but solid (item L39).
+            ((*self.CAMERA, "--glide", "1.5"), "--glide belongs to --step LIVE on the box panel"),
+            ((*self.CAMERA[:-1], "LIVE", "--glide", "1"), "--glide belongs to --step LIVE on the box panel"),
+            *(((*self.LIVE_PANEL, "--glide", times), "--glide takes 0.25 to 4") for times in ("0", "0.2", "4.1", "-1", "nan", "inf")),
+            ((*self.LIVE_PANEL, "--glide", "soft"), "invalid float value"),
+            ((*self.LIVE_PANEL, "--glide", "2", "--pictures-per-second", "0"), "--glide needs boxes that glide"),
+            (("--validate", "--glide", "1"), "--validate takes no run arguments"),
+            (("--solve-alignment", "a.json", "b.json", "--glide", "1"), "--solve-alignment reads two reports"),
+            # And only there can they be anything but cyan (item L40).
             ((*self.CAMERA, "--one-colour"), "--one-colour belongs to --step LIVE on the box panel"),
             ((*self.CAMERA[:-1], "LIVE", "--one-colour"), "--one-colour belongs to --step LIVE on the box panel"),
             (("--validate", "--one-colour"), "--validate takes no run arguments"),
@@ -443,15 +453,16 @@ class ArgumentTests(unittest.TestCase):
         # otherwise (item L40).
         ssd, yolox = "mobilenet-ssd", "yolox-nano"
         self.assertNotEqual(sure_scores(ssd), sure_scores(yolox))
-        for step, display, look, pictures, fps, detector, one_colour in (
-                ("LIVE", panel, "neon", 30, 8, yolox, False), ("L-D4", panel, "plain", 0, 5, ssd, True),
-                ("L-D5", panel, "plain", 0, 5, ssd, True),
-                ("LIVE", strip, "plain", 0, 8, yolox, True), ("L-D5", strip, "plain", 0, 5, ssd, True),
-                ("L-D5", [*panel, "--detector", yolox], "plain", 0, 5, yolox, True),
-                ("LIVE", [*panel, "--pictures-per-second", "0"], "neon", 0, 8, yolox, True),
-                ("LIVE", [*panel, "--detector", ssd], "neon", 30, 8, ssd, False),
-                ("LIVE", [*panel, "--detector", ssd, "--one-colour"], "neon", 30, 8, ssd, True),
-                ("LIVE", [*panel, "--pictures-per-second", "15", "--fps", "5"], "neon", 15, 5, yolox, False)):
+        for step, display, look, pictures, fps, detector, one_colour, glide in (
+                ("LIVE", panel, "neon", 30, 8, yolox, False, 1), ("L-D4", panel, "plain", 0, 5, ssd, True, 1),
+                ("L-D5", panel, "plain", 0, 5, ssd, True, 1),
+                ("LIVE", strip, "plain", 0, 8, yolox, True, 1), ("L-D5", strip, "plain", 0, 5, ssd, True, 1),
+                ("L-D5", [*panel, "--detector", yolox], "plain", 0, 5, yolox, True, 1),
+                ("LIVE", [*panel, "--pictures-per-second", "0"], "neon", 0, 8, yolox, True, 1),
+                ("LIVE", [*panel, "--detector", ssd], "neon", 30, 8, ssd, False, 1),
+                ("LIVE", [*panel, "--detector", ssd, "--one-colour"], "neon", 30, 8, ssd, True, 1),
+                ("LIVE", [*panel, "--glide", "1.5"], "neon", 30, 8, yolox, False, 1.5),
+                ("LIVE", [*panel, "--pictures-per-second", "15", "--fps", "5"], "neon", 15, 5, yolox, False, 1)):
             parser = camera_hud.build_parser()
             args = parser.parse_args(["--camera", "--allow-camera-input", "--allow-hud-output", "--manifest", "m",
                                       "--scope-record", "r", "--seconds", "20", "--step", step, *display])
@@ -459,8 +470,8 @@ class ArgumentTests(unittest.TestCase):
                     mock.patch.object(camera_hud, "run_camera", return_value={}) as run:
                 camera_hud.prepare(parser, args).execute([])
                 asked = run.call_args.kwargs
-                self.assertEqual((asked["box_look"], asked["pictures_per_second"], asked["detector"], asked["box_sure"]),
-                                 (look, pictures, detector, None if one_colour else sure_scores(detector)))
+                self.assertEqual((asked["box_look"], asked["pictures_per_second"], asked["detector"], asked["box_sure"],
+                                  asked["glide"]), (look, pictures, detector, None if one_colour else sure_scores(detector), glide))
                 self.assertEqual(run.call_args.args[0], {"fps": fps, "max_seconds": 20, "max_frames": fps * 20})
 
     def test_the_command_has_no_option_that_names_another_binary_camera_or_source_for_a_device_mode(self):

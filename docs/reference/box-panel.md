@@ -338,7 +338,7 @@ each result once, as every other step does).
 | One thing, one box, one name | a box found where a thing is, is that thing, whatever its name in that result; the name changes when another was found twice within about half a second (1.2 of belief) and has 2.5 times the belief of the one shown. Of two things that cover nearly the same, and of more than the five that are drawn, those that have a box keep it, unless they have been found only under the threshold for a second and another has not. Nearly the same is an overlap of 75 % for two that both have a box, and of 55 % for one that has none yet, so that a shake of the detector's between the two changes nothing |
 | Small corrections are taken a little at a time | a side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) is moved by three tenths of it; one four and a half times as far off, or more, by 85 % |
 | Everything goes with the picture | how far the camera's picture moved since the result before (`PictureShift`: phase correlation of two grey copies of 128 × 128 pixels) says how far the head turned. Every box is moved by it, those the detector missed too, and goes on, at the picture's speed at first and slower and slower until the next result: a third of the speed is left 0.17 s after the picture was taken. A picture that moved slower than 25 pixels a second is not followed so. A movement of 10 pixels or more does not count when the boxes found contradict it. With a quarter turn in the alignment the movement is not read |
-| Nothing jumps and nothing darts | what a result changes is a way the box still has to go, and it goes as if a spring drew it. It sets off gently, is fastest after 0.05 s where the whole picture moved and after 0.11 s where only this box is corrected, and settles gently: half of the way is done after 0.08 and 0.19 s, nine tenths after 0.2 and 0.43 s. A result that comes before that changes neither its place nor its speed at once |
+| Nothing jumps and nothing darts | what a result changes is a way the box still has to go, and it goes as if a spring drew it. It sets off gently, is fastest after 0.05 s where the whole picture moved and after 0.11 s where only this box is corrected, and settles gently: half of the way is done after 0.08 and 0.19 s, nine tenths after 0.2 and 0.43 s. A result that comes before that changes neither its place nor its speed at once. `--glide` makes all of these times so many times longer (0.25 to 4) |
 
 Until item L40 a box set off at its highest speed and had two thirds of the way
 behind it after 0.03 and 0.08 s. So in a steady turn of the head it all but
@@ -346,8 +346,10 @@ stood still before each result and went at 2.6 times the turn's speed after it,
 eight times a second. Now it goes at 0.7 to 1.2 times that speed all the time,
 and trails the turn by 128 ms where it was 99. When a quick turn ends, it goes
 past its thing by as much as before, some 30 pixels (3.5 degrees), and has
-settled 0.35 s after the turn instead of 0.24. (Worked out for results that
-come 103 ms after their pictures, 8 a second.)
+settled 0.35 s after the turn instead of 0.24. With `--glide 2` it keeps to 0.9
+to 1.06 times the turn's speed, trails it by 207 ms and settles after half a
+second. (Worked out for results that come 103 ms after their pictures, 8 a
+second.)
 
 What stays as it was: a picture's deadline is one second after its camera
 frame, and no box is up longer than that after its own thing was last seen;

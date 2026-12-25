@@ -101,7 +101,7 @@ from ..sources import camera_helper
 from ..sources.camera_helper import LEFT_CAMERA, CameraHelperSource
 from . import box_neon
 from .box_render import draw_boxes
-from .box_glide import DOUBT, THINGS, PictureShift, sure_scores_valid
+from .box_glide import DOUBT, SOFT, THINGS, PictureShift, sure_scores_valid
 from .box_presenter import BoxPresenter
 from .boxes import BOX_REPORT_KEYS, Alignment, boxes_report, camera_boxes
 from .camera import MAX_DETECTIONS, ORIENTATIONS, camera_rows
@@ -176,7 +176,7 @@ REPORT_BLOCKS = {
     "physical_display_observed": None, "fields_withheld": None,
     "config": ("hud_config_id", "hud_config_sha256", "tile_px", "rows", "max_boxes", "box_look", "threshold",
                "directions", "orientation", "alignment", "max_fps", "max_frames", "seconds", "max_display_age_ms",
-               "keepalive_seconds", "update_bytes", "pictures_per_second", "box_sure"),
+               "keepalive_seconds", "update_bytes", "pictures_per_second", "glide", "box_sure"),
     # The region of view the detector was given (item L17): fractions of the native frame, the quarter turn, and
     # where that lay in the first frame. ``prepared`` says whether the frame went through ``region.prepare``.
     "view": ("region", "rotation", "whole_frame", "prepared", "box_coordinate_space", "source_space_px",
@@ -908,7 +908,7 @@ class CameraHudStage:
     def __init__(self, source, detector, client, *, threshold=POC_THRESHOLD, directions=True, orientation="identity",
                  max_fps=5, max_frames=0, seconds=None, config=HUD_CONFIG, convert=to_bgr, target_label=None,
                  signalled=None, region=None, alignment=None, on_frame=None, watch=None, box_look=PLAIN,
-                 pictures_per_second=0, box_sure=None):
+                 pictures_per_second=0, box_sure=None, glide=1.0):
         if not isinstance(source, CameraHelperSource):
             raise ValueError("camera_hud_requires_camera_helper_source")
         if watch is not None and not watch_unused(watch):  # That exact type, unused, with the default waits.
@@ -933,6 +933,9 @@ class CameraHudStage:
         if box_sure is not None and not (pictures_per_second and sure_scores_valid(box_sure)):  # By a followed thing's score.
             raise ValueError("camera_hud_box_sure_invalid")
         self.box_sure = None if box_sure is None else tuple(box_sure)
+        self.glide = _real(glide, "camera_hud_glide_invalid", low=SOFT[0], high=SOFT[1])
+        if glide != 1 and not pictures_per_second:
+            raise ValueError("camera_hud_glide_invalid")
         # What the permission sites compare with the scope record: set here, read through properties without setters.
         self._config, self._region, self._alignment = config, regions.Region() if region is None else region, alignment
         self._presence = watch  # The presence watch the stage holds, or None: what ``presence_watch`` answers from.
@@ -963,7 +966,7 @@ class CameraHudStage:
         if pictures_per_second:
             self.looks_from = max(min(self.threshold, LOOKS_FROM), self.threshold - DOUBT)
             self._presenter = BoxPresenter(
-                config, self.threshold, sure_scores=self.box_sure, pictures_per_second=pictures_per_second,
+                config, self.threshold, sure_scores=self.box_sure, soft=self.glide, pictures_per_second=pictures_per_second,
                 scale=(alignment.scale_x, alignment.scale_y), names=plain_names, send=self._send_glided,
                 take_down=client.take_down, failed=self._presenter_failed, drawn=self.steps["draw"].add)
         self.pictures_per_second = pictures_per_second
@@ -1827,6 +1830,7 @@ class CameraHudStage:
                        "max_display_age_ms": MAX_DISPLAY_AGE_MS, "keepalive_seconds": client.keepalive_seconds,
                        "update_bytes": self.config.width_px * self.config.height_px * RGBA_BYTES,
                        "pictures_per_second": self.pictures_per_second if self.boxed else None,
+                       "glide": None if self._presenter is None else self.glide,
                        "box_sure": None if self.box_sure is None else dict(zip(("unsure_under", "sure_from"), self.box_sure))},
             "view": view,
             "boxes": boxes,

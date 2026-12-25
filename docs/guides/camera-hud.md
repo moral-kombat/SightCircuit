@@ -1461,7 +1461,9 @@ passthrough watch afterwards. What differs:
   eighth of a second apart, or a few times more when it is less sure of it;
   a name that turns up once does not show. The box stays while the detector
   misses the object for about half a second
-  ([reference](../reference/box-panel.md#how-the-apps-boxes-move)). When the
+  ([reference](../reference/box-panel.md#how-the-apps-boxes-move)).
+  `--glide 1.5` lets the boxes glide more softly, `--glide 0.7` more briskly
+  (0.25 to 4); the softer, the further they trail behind. When the
   head turns fast, a box still lags: it is drawn where its object was when
   the picture was taken. `--fps` is how often the camera is looked
   at: 8 times a second here unless it is given, 5 in the other steps.

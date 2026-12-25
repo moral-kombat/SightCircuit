@@ -29,8 +29,8 @@ def moved(rect, right, down=0):
 class Run:
     """A ``Glide`` told one result after another, an eighth of a second apart unless said otherwise."""
 
-    def __init__(self, threshold=0.5, sure_scores=None):
-        self.glide, self.taken = Glide(CONFIG, threshold, sure_scores), START - EIGHTH
+    def __init__(self, threshold=0.5, sure_scores=None, soft=1.0):
+        self.glide, self.taken = Glide(CONFIG, threshold, sure_scores, soft), START - EIGHTH
 
     def see(self, *boxes, shift=None, after=EIGHTH):
         """One result: ``(name, score, rectangle)`` each; returns the names shown once it has been told."""
@@ -491,6 +491,22 @@ class MovingTests(unittest.TestCase):
                 self.assertAlmostEqual(a, b, places=9)
             (a, speed), (b, _speed) = sprung(left, goes, 1.2, 0.7), sprung(left, goes, 1.2 + 1e-6, 0.7)
             self.assertAlmostEqual((b - a) / 1e-6, speed, places=4)  # And the speed it says is the speed it has.
+
+    def test_a_run_can_ask_for_boxes_that_glide_more_softly_or_less(self):
+        ways = []
+        for soft in (0.5, 1.0, 2.0):
+            run = Run(soft=soft)
+            for _ in range(20):
+                run.see(("cup", 0.9, CUP), ("tv", 0.9, TV))
+            run.see(("cup", 0.9, moved(CUP, 40)), ("tv", 0.9, TV))  # One is moved by hand,
+            ways.append([run.rects(after * soft * MS)["cup"][0] for after in range(0, 700, 20)])
+            for _ in range(20):
+                run.see(("cup", 0.9, moved(CUP, 40)), ("tv", 0.9, TV))
+            run.see(("cup", 0.9, moved(CUP, 42)), ("tv", 0.9, moved(TV, 2)), shift=(2, 0))  # and then the head sways.
+            ways[-1] += [run.rects(after * soft * MS)["tv"][0] for after in range(0, 700, 20)]
+        for a, b, c in zip(*ways):  # It is the same way, in half the time or in twice the time.
+            self.assertAlmostEqual(a, b, places=6)
+            self.assertAlmostEqual(b, c, places=6)
 
     def test_a_turn_of_the_head_carries_every_box_those_the_detector_missed_too(self):
         run = Run()

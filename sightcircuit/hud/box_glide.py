@@ -46,7 +46,7 @@ import math
 
 from .contract import MAX_PANEL_BOXES, PanelBox
 
-__all__ = ("DOUBT", "HOLD_NS", "THINGS", "Glide", "PictureShift", "Shown", "sure_scores_valid")
+__all__ = ("DOUBT", "HOLD_NS", "SOFT", "THINGS", "Glide", "PictureShift", "Shown", "sure_scores_valid")
 
 SECOND = 1e9  # Times are in nanoseconds of the host's monotonic clock.
 THINGS = MAX_PANEL_BOXES  # The most things of one result that are followed: more than are drawn.
@@ -77,8 +77,9 @@ SHAKE_PX, SHAKE_PART = 1.5, 0.03
 A_LITTLE, NEARLY_ALL = 0.3, 0.85
 
 # How a correction is drawn (``sprung``), for what the whole picture did and for what one box did: half of it is done after
-# 1.7 of these times, nine tenths after 3.9. With longer ones the boxes glide more and trail more.
-SETTLES_ALL, SETTLES_ONE = 0.05 * SECOND, 0.11 * SECOND
+# 1.7 of these times, nine tenths after 3.9. With longer ones the boxes glide more and trail more: a run can ask for so
+# many times theirs, from the first number of ``SOFT`` to the second.
+SETTLES_ALL, SETTLES_ONE, SOFT = 0.05 * SECOND, 0.11 * SECOND, (0.25, 4.0)
 # While the next result is awaited the boxes go on with the picture as fast as it last went, and slower and slower: a
 # third of that speed is left after ``COASTS``. A slow sway of the head is not followed so, or the boxes would sway with
 # every error in it.
@@ -160,11 +161,12 @@ class Shown:
 
 
 class Glide:
-    """Follows things from result to result; see the module's rules. ``threshold`` is the run's detection threshold, and
-    ``sure_scores`` the two that part sure boxes from unsure ones; without them every box is sure, and there at once."""
+    """Follows things from result to result; see the module's rules. ``threshold`` is the run's detection threshold,
+    ``sure_scores`` the two that part sure boxes from unsure ones (without them every box is sure, and there at once), and
+    ``soft`` how many times longer than the program's own times the boxes take to settle (``SOFT``)."""
 
-    def __init__(self, config, threshold, sure_scores=None):
-        self.config, self.threshold, self.sure_scores = config, threshold, sure_scores
+    def __init__(self, config, threshold, sure_scores=None, soft=1.0):
+        self.config, self.threshold, self.sure_scores, self.soft = config, threshold, sure_scores, soft
         self.turned = 0  # How often a box that was up went from sure to unsure or back.
         self.clear()
 
@@ -195,7 +197,7 @@ class Glide:
         faded = math.exp(-min(since or 0, APART) / FADES)
         for thing in self.things:
             thing.rect = [side + moved[index % 2] for index, side in enumerate(thing.rect)]
-            thing.left, thing.goes = map(list, zip(*(sprung(left, goes, after, SETTLES_ONE)
+            thing.left, thing.goes = map(list, zip(*(sprung(left, goes, after, SETTLES_ONE * self.soft)
                                                      for left, goes in zip(thing.left, thing.goes))))
             thing.names = {name: belief * faded for name, belief in thing.names.items()}
         for box, thing in self.matched(boxes):
@@ -291,14 +293,15 @@ class Glide:
         if self.taken_ns is None:
             return (0.0, 0.0), (0.0, 0.0)
         slower = math.exp(-max(0, now_ns - self.taken_ns) / COASTS)
-        parts = [sprung(left, goes, self.after(now_ns), SETTLES_ALL) for left, goes in zip(self.left, self.goes)]
+        after, settles = self.after(now_ns), SETTLES_ALL * self.soft
+        parts = [sprung(left, goes, after, settles) for left, goes in zip(self.left, self.goes)]
         return (tuple(speed * COASTS * (1 - slower) + left for speed, (left, _goes) in zip(self.speed, parts)),
                 tuple(speed * slower + goes for speed, (_left, goes) in zip(self.speed, parts)))
 
     def sides(self, thing, now_ns):
         """Where ``thing``'s box is drawn at ``now_ns``, exactly, on the panel or beside it."""
         (by, _goes), after = self.carried(now_ns), self.after(now_ns)
-        return [side + by[index % 2] + sprung(left, goes, after, SETTLES_ONE)[0]
+        return [side + by[index % 2] + sprung(left, goes, after, SETTLES_ONE * self.soft)[0]
                 for index, (side, left, goes) in enumerate(zip(thing.rect, thing.left, thing.goes))]
 
     def judge(self, thing, stood):

@@ -30,13 +30,13 @@ class BoxPresenter:
     nothing to show any more; ``failed(error)`` once, if anything here raises: nothing more is drawn then; and
     ``drawn(milliseconds)`` with what each picture took to draw. All are called on this object's own thread. ``names``
     gives the boxes the names that are written. ``scale`` is how much larger the camera's picture is on the panel,
-    across and down (the wearer's alignment), and ``sure_scores`` the two that part sure boxes from unsure ones
-    (``Glide``).
+    across and down (the wearer's alignment), ``sure_scores`` the two that part sure boxes from unsure ones, and ``soft``
+    how softly the boxes glide (``Glide``).
     """
 
     def __init__(self, config, threshold, *, pictures_per_second, scale, names, send, take_down, failed, drawn,
-                 sure_scores=None):
-        self.config, self.glide, self.shift = config, Glide(config, threshold, sure_scores), PictureShift()
+                 sure_scores=None, soft=1.0):
+        self.config, self.glide, self.shift = config, Glide(config, threshold, sure_scores, soft), PictureShift()
         self.period_ns, self.scale, self.names = round(1e9 / pictures_per_second), scale, names
         self.send, self.take_down, self.failed, self.drawn = send, take_down, failed, drawn
         self.wake = threading.Condition()  # Over everything below.
@@ -88,7 +88,8 @@ class BoxPresenter:
                 with self.wake:
                     while not (self.ended or self.fresh):
                         now_ns = time.monotonic_ns()
-                        gliding = self.glide.told_ns is not None and now_ns < self.glide.told_ns + GLIDES_NS
+                        gliding = (self.glide.told_ns is not None and
+                                   now_ns < self.glide.told_ns + GLIDES_NS * self.glide.soft)
                         if gliding and now_ns >= due_ns:
                             break
                         self.wake.wait((due_ns - now_ns) / 1e9 if gliding else None)
