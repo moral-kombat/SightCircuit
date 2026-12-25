@@ -1,271 +1,220 @@
-# HUD masking, calibration and expiry
+<a id="hud-masking-calibration-and-expiry"></a>
 
-Use this reference when changing native-pixel masking, calibration checks, exclusion counters or stale-result expiry. These contracts are implemented and tested offline; production device use remains gated.
+# HUD rows, maximum age and mask
 
-[Architecture](../architecture.md) · [Qualification method](../hud-qualification.md) · [Current gates](../live-capture.md#edge-hud-acceptance-gates)
+This page holds three sets of rules for what the app may show. Read the one you are about to change.
+
+| Rules | Where they apply today |
+| --- | --- |
+| [Row selection](#row-selection): how detections become a list of names | The camera display, when its layout is the edge strip. The box panel shares the name and threshold rules |
+| [One maximum age](#one-maximum-age): how long a result may stay up | Every display |
+| [The mirror route's mask](#the-mirror-routes-mask): how our own panel is kept out of a picture | Generated pictures only. That route ended on 16 November 2026 |
+
+Nothing here opens a gate.
+
+## Row selection
+
+A row (`HudRow`) is a cleaned name, a score and a rough view direction. It is never a position. Every list of rows
+follows the same two rules, which live in `sightcircuit/hud/contract.py`:
+
+- **The name** (`row_label`). ASCII letters, digits, spaces, `_` and `-` stay. The name is cut to 20 characters
+  (`ROW_LABEL_CHARS`), then trimmed. A detection whose name has nothing left gets no row.
+- **The list** (`select_rows`). Rows are ordered by score, highest first, then by name, then by direction. Of rows with
+  the same name and direction only the first stays. The list ends at the layout's limit, 3 rows on the strip
+  (`HudConfig.rows`).
+
+### Rows from the camera
+
+`camera_rows` in `sightcircuit/hud/camera.py` selects rows for the edge strip. It uses no mask, no calibration and no
+split into eyes, which a test pins. A detection gets a row when all of this is true:
+
+- Its score is between the threshold and 1. The caller passes the threshold; the proof of concept uses 0.5
+  (`POC_THRESHOLD`).
+- Its box is finite, not empty and inside the frame.
+- Its name keeps at least one character.
+
+More than 128 detections in one frame are refused: `hud_detection_budget_exceeded`.
+
+`camera_hud --camera` needs two choices for the strip and has no default for either:
+
+| Option | Effect |
+| --- | --- |
+| `--directions` | Each row has an arrow, or a dot for the middle |
+| `--names-only`, instead of `--directions` | No arrow and no dot. Each name appears once |
+| `--orientation VALUE` | How a direction in the image is turned into the wearer's view |
+
+**The direction** is the place of the box's centre in a grid of 3 x 3 cells over the whole frame. A centre below 0.4 or
+above 0.6 of an axis leaves the middle cell. Exactly 0.4 or 0.6 is still the middle.
+
+**The orientation** names the operation that would make the image upright: `identity`, `flip_horizontal`,
+`flip_vertical`, `rotate_180`, `rotate_90_cw`, `rotate_90_ccw`, `transpose` or `transverse`. In the code `identity` is
+only the default, not a finding. The left camera's image is a quarter turn from upright
+([E103](../evidence/e103.md)), and no headset run has tested the arrows.
+
+**`--orientation` is not `--rotation`.** The rotation turns the image before recognition, and the arrows do not follow
+it. The [camera HUD stage](camera-hud.md#two-layouts-and-a-region-of-view-items-b5-and-l17) has the pairs that match.
+
+The strip's header reads "View direction (approx.)", also with `--names-only`.
+
+The [box panel](box-panel.md#camera_boxes) refuses all three options, because it draws a box where the object is. Its
+selector is `camera_boxes`.
+
+`camera_rows` displays nothing itself. The camera HUD stage draws the rows and sends them to the bridge. Its tests in
+`tests/test_hud_camera_rows.py` use generated detections. No displayed run has used the strip so far.
+
+<a id="synthetic-validation-counts-and-one-maximum-age-2026-11-01"></a>
+<a id="synthetic-validation-counts-and-one-maximum-age"></a>
+
+## One maximum age
+
+**No result and no picture stays up for longer than one second.** `MAX_DISPLAY_AGE_NS` is the maximum and the default for
+every display.
+
+- The second starts when the source frame was observed. Neither the end of recognition nor sending a picture again
+  renews it. Only a newer frame does.
+- A pipeline with a HUD stage refuses a longer age: `hud_max_age_exceeds_contract`. A shorter one also applies to the
+  [validation checks](#counts-of-a-synthetic-run).
+- A run or a calibration that ends earlier shortens the deadline further.
+- The overlay bridge enforces the same second by itself; see [expiry](overlay.md#expiry).
 
 <a id="runtime-calibration-and-one-margin-rule-2026-11-01"></a>
+<a id="runtime-calibration-and-one-margin-rule"></a>
 
-## Runtime calibration and one margin rule
+## The mirror route's mask
 
-The runtime `Calibration` that `HudMask` applies now comes from exactly two
-factories. It carries the context and lifetime of its record, and the mask
-fails closed when either no longer holds. Nothing here opens a gate: `HudMask`
-still uses synthetic fixtures only, and every gate in `sightcircuit/gates.py`
-stays closed. The tests are cloud runs on generated frames and fixture
-records, not Frame evidence.
+**This mask works on generated pictures only.** The SteamVR mirror also shows our own panel. So the mask covers the
+panel's place before the detector sees the picture. No mask for real mirror pictures was ever accepted, and no work on
+one is planned ([HUD qualification](../hud-qualification.md)). The code still runs in
+`live_pipeline --synthetic-check --synthetic-hud` and in tests.
 
-- **Two factories.** `MappingCandidate.calibration()` issues a calibration from
-  a schema-checked candidate record, including one built from an observer
-  report. `runtime.synthetic.fixture_calibration()` issues one for generated
-  frames whose `source_id` starts with `synthetic:`;
-  `synthetic_hud_calibration()` is the one for `SyntheticSource`.
-  `Calibration(...)` and `dataclasses.replace()` raise `TypeError`, so a
-  calibration cannot be hand-built or edited. `validated` is no longer a
-  field: it is true only for `synthetic_fixture` provenance. A candidate's
-  calibration stays unvalidated, so the mask still rejects it. A test checks
-  that no other module calls the factories' private constructor.
-- **Carried context.** Each calibration holds its record's `source_id`,
-  `session_id`, `runtime_id`, `timebase_id`, `tracking_origin` and
-  `recenter_epoch`, the native format (dimensions, fourcc, stride and buffer
-  sizes), `crop_xyxy`, `orientation_degrees`, `capture_layout`,
-  `hud_config_sha256`, `observed_ns` and `expires_ns`. `context()` returns the
-  version 2 record context, so a candidate's calibration reproduces its
-  record's context exactly (a version 1 record's, with an empty metadata
-  object). Construction checks the tokens, the configuration
-  digest, a lifetime of at most 300 seconds, a full-frame crop and
-  orientation 0.
-- **Native format metadata (version 2, 2026-11-07).** `CaptureFormat` holds
-  the six native-format fields and, as sorted pairs, every other key the
-  source reports with its format: for the SteamVR mirror the V4L2 `field`,
-  `colorspace_code`, `format_flags`, `ycbcr_encoding_code`,
-  `quantization_code` and `transfer_function_code`. A version 2 candidate
-  record carries them as `native_format.metadata`, so a candidate's
-  calibration carries them too, and `HudMask.check_context` compares a frame's
-  format with the calibration's exactly: the same six fields and the same
-  metadata values, or `hud_capture_format_changed`. A version 1 record carries
-  no metadata, so its calibration matches a frame without metadata only, and
-  a real mirror frame fails it precisely. `Calibration.context()` no longer
-  raises `hud_capture_metadata_unrepresentable`; the record form is written by
-  `CaptureFormat.record()`. See
-  [record versions](hud-candidates.md#record-versions). This changes no gate:
-  the mask accepts synthetic fixtures only, and `HARDWARE_MAPPING` refuses
-  every non-synthetic calibration whether or not it carries metadata.
-- **Expiry.** The mask requires `observed_ns <= time.monotonic_ns() <
-  expires_ns` every time it validates: when it is built, at every
-  capture-context admission (when capture publishes a frame, before
-  inference, after inference and before each sink) and before it renders
-  rows. Otherwise it raises `hud_calibration_expired_or_clock_changed`.
-  `CaptureContext` latches that failure, so inference and presentation stop,
-  and the engine clears its sinks as the run ends. Each HUD result's deadline
-  is also capped at the calibration's `expires_ns`, and the overlay bridge
-  receives the capped deadline. Content already shown is therefore withdrawn
-  on time even when no new frame arrives. A new calibration never extends an
-  earlier result. The clock is the one `Frame.observed_ns` uses.
-- **Session tokens.** `CaptureContext` passes the source's declared identity,
-  when it is created, and each frame's session metadata to
-  `HudMask.check_session`. Wherever the source declares, or a frame reports,
-  `session_id`, `runtime_id`, `timebase_id`, `tracking_origin` or
-  `recenter_epoch`, the value must equal the calibration's, with the same
-  type; `False` is not recenter epoch 0. Once a frame arrives, each token must
-  come from one of the two. Otherwise admission fails with
-  `hud_<token>_changed` or `hud_<token>_undeclared`, and the failure latches.
-  `SyntheticSource` declares the synthetic session (`SyntheticSession`) that
-  fixtures pin. A mirror source takes them from read-only providers; see
-  [session tokens for the mirror source](hud-session.md#session-tokens-for-the-mirror-source-2026-11-03).
-- **View fields.** `HudMask.check_session` also compares `crop_xyxy`,
-  `orientation_degrees` and `hud_config_sha256` (`VIEW_FIELDS` in
-  `contract.py`) wherever the source declares them or a frame reports them,
-  from the first frame on, inside and outside validation runs. Each must equal
-  the calibration's value with its type; a crop may be a JSON list or a tuple
-  of integers. A mismatch fails with `hud_crop_xyxy_changed`,
-  `hud_orientation_degrees_changed` or `hud_config_sha256_changed`, when the
-  capture context is created or at admission, where the failure latches. An
-  undeclared view field is the calibration's full, upright frame
-  and HUD configuration, which is what the mask applies.
-- **Reports.** HUD run reports include `calibration_provenance` and
-  `calibration_expires_ns`.
+**Never reuse an old mask, silently recalibrate or enlarge the visible HUD beyond the qualified mask.**
+
+### Who may issue a calibration
+
+A `Calibration` says where the panel is in the picture, for which source and session, and until when. Only two functions
+issue one:
+
+| Function | For | Does the mask take it? |
+| --- | --- | --- |
+| `runtime.synthetic.fixture_calibration()` | Generated pictures whose source id starts with `synthetic:`. `synthetic_hud_calibration()` is the ready one for `SyntheticSource` | Yes |
+| `MappingCandidate.calibration()` | A [candidate record](hud-candidates.md), also one made from an observer report | No: `hud_calibration_unvalidated` |
+
+- `Calibration(...)` and `dataclasses.replace()` raise `TypeError`. So nobody can build, extend or edit one by hand.
+- Behind the refusal stands the closed gate for real mappings: `hud_hardware_mapping_not_approved`.
+- A calibration lasts at most 300 seconds (`hud_calibration_lifetime_invalid`). Its crop is the full frame
+  (`hud_runtime_crop_unsupported`) and its orientation is 0 (`hud_runtime_orientation_unsupported`).
+
+### What ends a run
+
+The mask checks the situation when it is built and before rows are drawn. During a run it also checks when a frame is
+captured, before and after recognition, and before each output.
+
+| What must be true | Otherwise |
+| --- | --- |
+| The calibration is in force: `observed_ns <= now < expires_ns` | `hud_calibration_expired_or_clock_changed` |
+| The source, the eye layout and the HUD configuration are the calibration's | `hud_source_changed`, `hud_capture_layout_changed`, `hud_config_changed` |
+| So is the picture format, with all its metadata | `hud_capture_format_changed` |
+| Each [session token](hud-session.md#the-five-tokens) that the source or a frame gives is equal, and of the same type | `hud_<token>_changed` |
+| Once a frame has arrived, every token is known | `hud_<token>_undeclared` |
+| The crop, the orientation and the HUD digest are equal, if the source or a frame gives them | `hud_crop_xyxy_changed`, `hud_orientation_degrees_changed`, `hud_config_sha256_changed` |
+
+A change after the first frame can have another name, because the run compares each frame with the first one before it
+asks the mask: `source_or_session_changed` or `native_capture_format_changed`.
+
+**The first failure is final.** Recognition and display stop, and the outputs are cleared as the run ends. A new
+calibration never extends an earlier result.
+
+- A crop, orientation or digest that nobody gives means the full, upright frame and the fixed HUD.
+- A version 1 record holds no format metadata, so it never matches a real mirror frame
+  ([record versions](hud-candidates.md#record-versions)).
+- A run's report has `calibration_provenance` and `calibration_expires_ns`.
+
+`HudMask.select` is this route's own row selector. It drops a box that touches a masked region or crosses an eye. It
+takes the direction inside the box's own eye, where `camera_rows` takes it over the whole frame.
 
 ### One margin rule
 
-Every consumer applies `margin_valid` in `sightcircuit/hud/contract.py`: a
-margin is an integer from `max(8, ceil(sum of measured error terms) + 2)` to
-128 pixels. These are policy bounds; qualification still requires measured
-error terms.
+The mask is larger than the panel by a margin. `margin_valid` in `sightcircuit/hud/contract.py` is the one rule: a whole
+number of pixels from `max(8, ceil(sum of measured error terms) + 2)` to 128.
 
-| Consumer | Current bound in native pixels |
+| Used by | Allowed margin |
 | --- | --- |
-| Runtime mask (`HudMask`) | 8–128; it has no measured error terms |
-| Marker observer (`ObserverConfig`) | 8–128 |
-| Candidate record (`MappingCandidate.from_mapping`) | `max(8, ceil(terms) + 2)` through 128 |
-| Observer report to candidate (`candidate.py`) | 8–128 |
+| The mask (`HudMask`), the marker observer (`ObserverConfig`) and the report conversion (`candidate.py`), which have no measured error terms | 8 to 128 pixels |
+| The candidate record (`MappingCandidate.from_mapping`) | The rule with the record's own measured terms |
 
-Step 4 of the [G4 method](../hud-qualification.md#proposed-g4-method) derives the margin from an
-error budget: corner measurement uncertainty, raster/filter support and the
-displacement between observations. Measured terms set the minimum. An unknown
-term adds nothing to the structural check and stays a named unknown, which
-qualification rejects. The 2 px guard and 8 px floor are policy values, not
-measurements. The runtime mask sees no error terms, so it applies the floor.
-The 128 px ceiling bounds each blind region before the per-eye quarter budget
-applies. The native bridge draws no mask, so it does not duplicate this rule.
+- An unknown error term adds nothing here. It stays a named unknown, and qualification rejects it.
+- The guard of 2, the floor of 8 and the ceiling of 128 are chosen values, not measurements.
+- A masked region must lie inside its eye and cover at most a quarter of it.
+- The bridge draws no mask, so it has no copy of this rule.
 
-The synthetic fixture has an 8 px margin. Its footprint is
-`(67, 42, 88, 56)` and its masked region `(59, 34, 96, 64)` in the 96x64
-frame. Tests check that the mask, the observer and the record accept exactly
-the same margins, and that each of them, and the observer-report conversion,
-follows the contract when its bounds change. From the checkout:
+The synthetic fixture has a margin of 8 pixels. In its 96 x 64 frame the panel's place is `(67, 42, 88, 56)` and the
+masked region is `(59, 34, 96, 64)`.
+
+After a change to the calibration or the margin, run from the checkout:
 
 ```bash
 .venv-replay/bin/python -m unittest tests.test_hud_calibration tests.test_hud_mask \
   tests.test_hud_qualification tests.test_hud_candidate tests.test_capture_context
 ```
 
-<a id="synthetic-validation-counts-and-one-maximum-age-2026-11-01"></a>
-
-## Synthetic validation counts and one maximum age
-
-Synthetic HUD runs feed a bounded `ValidationLedger`. They check software
-contracts using generated input; they do not observe physical headset expiry
-or open a production gate.
-
-With a HUD stage, `pipeline.hud_checks` records frames checked, footprint pixels
-left non-zero after zeroing and before filling/resizing, mask-overlap rejections
-and eye-boundary rejections. Without a HUD stage it is null. A non-zero pixel
-count stops the run before inference with `hud_mask_zeroing_failed`.
-
-The runtime drops a detection touching the mask or crossing an eye boundary,
-so it cannot be presented. Validation is stricter: any such detection fails the
-whole run, including one whose result arrived too late to present. Both use
-`geometry.exclusion`, with mask overlap checked first.
-
-`runtime.live.run_pipeline` installs a `ValidationSink` before the presenting
-sink. It checks context, matching frame/result identity, sequence, timing and
-original-frame deadlines. It uses a fixture candidate with explicit unknown
-observation terms. An invalid result stops the run before presentation.
-
-| Device-template counter | Synthetic source |
-| --- | --- |
-| `frames_checked` | `hud_checks.frames_checked` |
-| `native_mask_zeroing_failures` | `hud_checks.mask_zeroing_failures` |
-| `hud_footprint_detections` | `hud_checks.mask_overlap_rejections` |
-| `mask_and_eye_boundary_rejections` | Mask overlap plus eye-crossing rejections |
-| `context_invalidations` | Latched capture-context failure plus ledger context failure |
-| `frame_result_identity_failures` | Ledger identity/order rejection |
-
-A validation rejection produces `validation_failed`, exit 1, when it is the
-run's failure. Existing errors, `cleanup_failed` and cancellation keep their
-own status/reason; cancellation keeps exit 130. `g5_software.status` is
-`checked_unqualified` for a clean completed run, `failed` when validation
-fails, `incomplete` otherwise, and `not_run` with null counts before validation.
-Reports include the failure reason, configured bounds,
-`evidence_kind: synthetic_fixture` and `physical_expiry_verified: false`.
-
-`MAX_DISPLAY_AGE_NS` is 1,000 ms and is the shared maximum and default for HUD
-results. The deadline begins at the original frame's observation time; neither
-inference completion nor retransmission renews it. A shorter configured age
-applies to the ledger too. Calibration expiry can shorten the deadline further.
-`Pipeline` rejects a HUD stage with a greater maximum age.
-
-The bridge enforces its side of this in two modes only, `--validate-stdin`
-and the real-output [`--fixed-hud`](overlay.md#fixed-hud-mode-work-order-item-l7-2026-11-16)
-(work-order item L7, 2026-11-16, checked against a fake runtime; on the Frame in
-attended sessions, [E108](../evidence/e108.md) to [E120](../evidence/e120.md)).
-There it takes the tile down itself within one 20 ms input poll of the
-deadline and writes `frame_expired` with the time the hide returned. In
-`--fixed-hud` every frame is an [observed frame](overlay.md#the-observed-frame-opcode-6)
-carrying its identity and its source's observation time, so the bridge refuses
-a deadline later than `observed_ns + MAX_DISPLAY_AGE_NS`: a retransmission
-changes nothing, and only a newer observation renews a deadline. A frame that
-arrives expired, or whose upload returns after its deadline, is never shown.
-Every other real-output mode still refuses a frame with a deadline, Python's
-`LIVE_HUD_OUTPUT` check still refuses to send one to a real bridge, and the
-Frame's bridge is rebuilt with the mode only under a device approval. That
-`observed_ns` is truly the source frame's capture time stays the producer's
-rule; the bridge can only hold it to the number it sends.
-
-The default-detector synthetic run now passes after the neutral-fill change
-below. The earlier zero-fill failure and its measurement details remain in
-[the historical analysis](../history/hud-qualification-2026-11-07.md#synthetic-validation-counts-and-one-maximum-age-2026-11-01).
-
 <a id="neutral-mask-fill-2026-11-03"></a>
 
-## Neutral mask fill
+### Neutral mask fill
 
-`HudMask.prepare_counted` copies the native frame, zeroes each footprint plus
-margin, and counts any surviving footprint pixels before resizing. It then
-replaces each region with one neutral color: the rounded per-channel mean of
-pixels in an 8-pixel surrounding ring, inside the same eye and outside every
-masked region. Only the zeroed copy is read. Integer arithmetic makes the
-result deterministic across CPUs.
+`HudMask.prepare_counted` prepares each picture in this order:
 
-This preserves the exclusion contract: changing any HUD pixel must leave the
-detector input unchanged. The fill cannot read another eye or any masked
-region. Detections that touch the masked region still fail a validation run;
-neutral fill does not weaken that rule.
+1. It copies the frame at its native size.
+2. It sets the panel's place plus the margin to zero.
+3. It counts panel pixels that are still not zero. Any such pixel ends the run before recognition:
+   `hud_mask_zeroing_failed`.
+4. It fills each region with one neutral colour: the rounded mean of a ring of 8 pixels around it. The ring stays inside
+   the same eye and outside every masked region.
+5. Only then does it resize the picture.
 
-The default `ring_mean` fill removed a synthetic artifact where MobileNet-SSD
-recognized a black-filled mask as a TV. Cloud evaluation compared six fills
-on uniform frames and six public seed images. It supports this implementation
-choice, not a claim about unseen Frame scenes. Full methods, result tables,
-costs and limitations are retained in [E78](../evidence/e078.md) and the
-[historical evaluation](../history/hud-qualification-2026-11-07.md#neutral-mask-fill-2026-11-03).
+**Changing any pixel of the panel must leave the detector's input unchanged.** The fill does not weaken the rule that a
+detection touching the masked region fails a validation run.
 
-`scripts/evaluate_mask_fill.py` compares fills without changing the runtime.
-Its library is never imported by the live path. The
-[development procedure](../development.md#hud-mask-fill-evaluation) owns its commands.
+The fill is there because MobileNet-SSD took a black region for a TV on 93 of 127 uniform grey pictures. With the fill it
+did so on none. These are cloud results ([E76](../evidence/e076.md), [E78](../evidence/e078.md)). They support this choice
+of fill, and say nothing about scenes seen through the headset.
 
-## Row selection
+`scripts/evaluate_mask_fill.py` compares fills; [HUD development](hud-development.md#hud-mask-fill-evaluation) has the
+commands. The live path never imports its library.
 
-A HUD row (`HudRow`) is a sanitised name, a score and an approximate view
-direction; it is never a position. Two selectors produce rows, and both end in
-the same hygiene, which `sightcircuit/hud/contract.py` owns:
+### Counts of a synthetic run
 
-- `row_label(label)` keeps ASCII letters, digits, spaces, `_` and `-`, cuts
-  the result to 20 characters (`ROW_LABEL_CHARS`) and strips it. A label with
-  nothing left gets no row.
-- `select_rows(rows, limit)` orders rows by descending score, then label, then
-  direction, keeps the first of each `(label, direction)` pair and stops at
-  `limit` rows (`HudConfig.rows`, 3 in `fixed-edge-hud-v1`).
+These counts describe generated pictures, never a headset.
 
-`HudMask.select` is the masked selector for mirror-style input: it drops a box
-that touches a masked region or crosses an eye, and takes the direction from
-the box centre inside its own eye.
+| In `pipeline.hud_checks` | In `g5_software` | Counts |
+| --- | --- | --- |
+| `frames_checked` | `frames_checked` | Frames checked |
+| `unmasked_footprint_px` | Not there | Panel pixels left after they were set to zero |
+| `mask_zeroing_failures` | `native_mask_zeroing_failures` | Frames with such pixels |
+| `mask_overlap_rejections` | `hud_footprint_detections` | Boxes that touched the mask |
+| `eye_crossing_rejections` | Not there | Boxes that crossed an eye |
+| Not there | `mask_and_eye_boundary_rejections` | Both kinds of box together |
+| Not there | `context_invalidations` | Changes of the source, session, format or calibration that ended the run |
+| Not there | `frame_result_identity_failures` | Results that did not belong to their frame, or came out of order |
 
-`camera_rows(detections, frame_shape, config, *, threshold, directions=True,
-orientation="identity")` in `sightcircuit/hud/camera.py` is the mask-free
-selector for camera detections
-([work order item L6](../live-capture.md#camera-display-work-order-adopted-2026-11-16)).
-It uses no calibration, footprint or eye split, and a test pins that the module
-imports only `Detection` and the shared row names. A detection gets a row when
-its score is from `threshold` to 1 and its box is finite, nonempty and inside
-the frame; the caller passes the threshold (`POC_THRESHOLD`, 0.5, for the proof
-of concept). At most 128 detections are accepted per frame.
+Without a HUD stage, `hud_checks` is null.
 
-- **With directions.** The direction is the 3x3 cell of the box centre over
-  the full frame: a centre fraction below 0.4 or above 0.6 on an axis leaves
-  the middle cell, and exactly 0.4 or 0.6 stays in it. The nine cells are the
-  eight directions and the centre `(0, 0)`, which the tile draws as a dot.
-- **Names only.** With `directions=False` every row carries `NO_DIRECTION`
-  (`None`), and rows deduplicate by name alone. `draw_tile` draws such a row's
-  name in its usual place with no arrow and no dot; rows that carry a
-  direction draw exactly as before, which pinned tile digests check. The
-  tile's fixed header line still reads "View direction (approx.)" on a
-  names-only tile; changing that is left to the runner item.
-- **Orientation.** Whether the camera image's axes match the wearer's view is
-  not measured; a device step decides it. `orientation` names the operation
-  that would make the image upright: `identity`, `flip_horizontal`,
-  `flip_vertical`, `rotate_180`, `rotate_90_cw`, `rotate_90_ccw`, `transpose`
-  or `transverse` (`ORIENTATIONS`). It turns the image cell into the view
-  direction. Identity is the default, not a finding.
+**One box has two consequences:**
 
-`camera_boxes` stands beside `camera_rows` for the box panel: positions,
-where a row has only a direction. It shares `row_label` and the threshold
-rule and has its own page, the [box panel reference](box-panel.md); no stage
-or command selects it yet, and the strip's geometry, renderer and digests are
-unchanged by it.
+- Outside a validation run, a box that touches the mask or crosses an eye is only dropped.
+- In a validation run, any such box fails the whole run, even if its result came too late to be shown.
 
-The selector opens no gate and displays nothing. A runner that shows its rows
-remains subject to `sightcircuit/gates.py`; the stage that sends its tiles to
-the bridge is the [camera HUD stage](camera-hud.md). Its tests
-(`tests/test_hud_camera_rows.py`) are cloud runs on generated detections, not
-Frame evidence.
+A box that does both counts as an overlap. In a validation run, `ValidationSink` sits before the sink that shows
+anything. It checks the context, the identity and order of results, the times and the deadline. So a wrong result ends
+the run before it is shown.
+
+A failed validation ends with status `validation_failed` and exit code 1. A run that failed for another reason keeps its
+own status: an error, `cleanup_failed`, or a cancellation with exit code 130.
+
+| `g5_software.status` | Meaning |
+| --- | --- |
+| `checked_unqualified` | The run completed and nothing failed |
+| `failed` | A check failed; `failure_reason` names it |
+| `incomplete` | The run did not complete |
+| `not_run` | Validation never started. The counts are null |
+
+The block always says `evidence_kind: synthetic_fixture` and `physical_expiry_verified: false`.

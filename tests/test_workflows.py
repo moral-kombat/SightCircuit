@@ -26,6 +26,7 @@ FIXTURE_MENTIONS = {("test_frame_agent.py", "docs/status.md")}
 # route as well as in the full suite; mentioning a docs path cannot bypass them.
 DOCUMENTATION_TESTS = {"test_generate_status.py", "test_check_docs.py"}
 CANONICAL_COMMAND_INPUTS = {
+    "docs/guides/camera-hud.md", "docs/guides/camera-hud-steps.md",
     "docs/guides/hud-checkpoint.md", "docs/reference/capture-provider.md",
     "docs/reference/hud-development.md", "docs/reference/hud-candidates.md",
     "docs/reference/pipeline.md",

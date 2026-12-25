@@ -1,133 +1,104 @@
-# Plan: run Claude Code on Frame for automated testing
+<a id="plan-run-claude-code-on-frame-for-automated-testing"></a>
+<a id="goal"></a>
 
-The fixed on-device runner, guard and settings are implemented.
-[E82](evidence/e082.md) records the November 3 Phase 0 checks on Frame and
-installed settings matching the template. Actual guard enforcement and a
-Tier A run have not been tested on Frame. [E77](evidence/e077.md) and
-[E84](evidence/e084.md) record the cloud implementation and later review work;
-those checks do not establish device enforcement. See the
-[current plan](live-capture.md) for the active checkpoint and approval scope.
+# Claude Code on the headset
 
-Use [Frame sessions](guides/frame-sessions.md#run-automated-checks-with-an-on-device-agent)
-for supported commands and result handling. The agent package is operations
-tooling outside the production gates (decision D7): it claims no gate, and the
-[checkpoint manifest](reference/hud-development.md#checkpoint-artifact-manifest)
-pins it in its own `agent` group, separate from the HUD checkout identity. The
-[November 1 proposal and later updates](history/agent-on-frame-2026-11-01.md)
-preserve the full research, technical design and phase procedures. This overview
-does not turn proposed phases into authorization for device execution.
+What the guarded agent on the headset may do, what holds it to that, and how far the work is. To run it,
+use [Frame sessions](guides/frame-sessions.md#run-automated-checks-with-an-on-device-agent).
 
-## Goal
+The guarded agent is Claude Code, started in the project's folder on the headset. It runs a fixed list of
+checks and drafts a summary. It cannot use the camera, show anything in the headset or restart anything.
+What can be seen, and whether passthrough and tracking are normal, only the wearer can say.
 
-Run a fixed set of bounded checks on Frame and draft a reviewable summary.
-A wearer still supplies visibility, passthrough and tracking observations.
+This agent is a tool beside the program, outside the [gates](live-capture.md#edge-hud-acceptance-gates). The
+[checkpoint manifest](reference/hud-development.md#checkpoint-artifact-manifest) lists its files in a group
+of their own, `agent`.
 
-## Prior work
+**The Frame manager is a different agent session.** It starts outside this folder, so this guard does not
+limit it ([E82](evidence/e082.md), [E118](evidence/e118.md)). It works on the owner's clicks
+([who is who](glossary.md#people-and-sessions)).
 
-Community comparisons and their limits are preserved in the
-[proposal research](history/agent-on-frame-2026-11-01.md#prior-work).
+<a id="safety-model"></a>
+<a id="1-a-fixed-task-runner-is-the-only-command-the-agent-may-run"></a>
+<a id="2-claude-code-permissions-allow-only-the-runner"></a>
+<a id="3-a-pretooluse-hook-re-checks-every-bash-call"></a>
+<a id="4-operating-limits"></a>
 
-## Where Claude Code runs
+## What holds it to the list
 
-The shipped guard targets Claude Code running in the Frame checkout. Remote
-Control was proposed as a way to drive that same session. PC-side SSH automation
-needs separate Frame-side enforcement and review; a local prefix rule is
-insufficient. See the [options and rationale](history/agent-on-frame-2026-11-01.md#where-claude-code-runs).
+1. **One command.** The agent may run only the task runner, `scripts/frame_agent_run.py`. The runner takes
+   the name of a task, never a command. The list is in `sightcircuit/agent/tasks.py`.
+2. **Permissions.** The settings installed in that folder allow the runner and the summary file. They keep
+   private pictures, recordings and credentials unread. What they allow counts only once the folder is trusted
+   in Claude Code ([setup](guides/frame-sessions.md#guarded-claude-code-settings)).
+3. **A guard.** A hook checks every command, file, search and web call before it happens: the exact command,
+   and where a path really leads. If the guard itself fails, the call is blocked.
+4. **Limits.** The tasks read the state of services and change none. They write to the local environments,
+   `.cache/` and `artifacts/`. An [update of the checkout](guides/frame-sessions.md#updates-and-checkout-state)
+   has conditions of its own.
 
-## Safety model
-
-The runner accepts task IDs, never arbitrary commands. Current Tier B and C
-IDs are refused. Read the [supported runner procedure](guides/frame-sessions.md#run-automated-checks-with-an-on-device-agent)
-for setup, statuses, timeouts and handoff.
-
-### 1. A fixed task runner is the only command the agent may run
-
-The task table is `sightcircuit/agent/tasks.py`; [the proposal](history/agent-on-frame-2026-11-01.md#1-a-fixed-task-runner-is-the-only-command-the-agent-may-run)
-explains the fixed argument vectors and their boundaries.
-
-### 2. Claude Code permissions allow only the runner
-
-The reviewed local settings constrain commands, reads and writes. Installation
-is described once in [Frame sessions](guides/frame-sessions.md#guarded-claude-code-settings);
-[the archived design](history/agent-on-frame-2026-11-01.md#2-claude-code-permissions-allow-only-the-runner)
-explains the permission rules.
-
-### 3. A PreToolUse hook re-checks every Bash call
-
-The hook checks shell syntax and resolved file paths as well as permissions.
-See the [guard design and limits](history/agent-on-frame-2026-11-01.md#3-a-pretooluse-hook-re-checks-every-bash-call).
-
-### 4. Operating limits
-
-Tier A can read service metadata and update local environments/artifacts; it
-does not change service state or produce VR output. Updates require a clean
-checkout, a commit on `origin/main`, required agent files and a guard version
-at least as high as the running version. Older commits are not categorically
-refused, and a version comparison is not a semantic guard review. See
-[checkout behavior](guides/frame-sessions.md#updates-and-checkout-state).
+The [first design](history/agent-on-frame-2026-11-01.md#safety-model) explains each part and its limits.
 
 ## Test tiers
 
-| Tier | Current runner behavior |
-| --- | --- |
-| A | Fixed setup, inventory, service reads, builds, offline tests, offscreen replay and existing-still evaluation |
-| B | Mirror recognition and new stills are refused; wearer-assisted automation remains proposed. The replay's visible panel (`tier-b/overlay`) is refused as retired (2026-11-29, L24), not as waiting for that automation |
-| C | Camera probe, runtime/session changes and capture-layer trials are refused; calibration output (`tier-c/hud-calibration`) is refused as retired (2026-11-29, L24) |
+| Tier | What is in it | May the agent run it? |
+| --- | --- | --- |
+| A | Setup, inventory, service states, builds, offline tests, replay without a display, detector comparison on existing stills | Yes: fourteen tasks |
+| B | Recognition in the SteamVR mirror, new stills | No. It needs a wearer and their approval (Phase 4 below) |
+| C | The public camera probe, restarts of SteamVR or of the session, trials of the capture layer | Never. A person runs them [over SSH](on-device.md#verify-independent-ssh-access), after a separate review and approval |
 
-The [historical tier design](history/agent-on-frame-2026-11-01.md#test-tiers)
-records the intended later wearer-approval model; it is not implemented behavior.
+The runner refuses every Tier B and Tier C task by name. Two of them, `tier-b/overlay` and
+`tier-c/hud-calibration`, are refused as retired.
+
+<a id="phases"></a>
+<a id="phase-0-install-and-verify-manual-owner"></a>
+<a id="phase-1-runner-guard-and-settings-cloud-work"></a>
+<a id="phase-2-first-agent-driven-tier-a-run-approval-needed"></a>
+<a id="phase-3-on-demand-runs-from-the-app-or-cloud"></a>
+<a id="phase-4-wearer-assisted-runs"></a>
+
+## How far it is
+
+| Phase | What | State |
+| --- | --- | --- |
+| Phase 0 | Install and verify Claude Code on the headset | Done on 3 November 2026 ([E82](evidence/e082.md)). The signature check was repeated for version 2.1.319 ([E86](evidence/e086.md)) |
+| Phase 1 | The runner, the guard and the settings | Built and tested in the cloud ([E77](evidence/e077.md), [E84](evidence/e084.md)) |
+| Phase 2 | The guard tested on the headset | Done on 8 November, with fewer cases than planned ([E92](evidence/e092.md)) |
+| Phase 3 | Runs started from the app or the cloud, or on a schedule | Not built |
+| Phase 4 | Runs with a wearer (Tier B) | Not built. A refusal that says "until Phase 4" means this |
+
+- **In the guard test** seven forbidden attempts were made. All were refused and none ran, and the one allowed
+  task passed. The [guide](guides/agent-enforcement-test.md) says how to repeat it. That needs a new approval.
+- **In use** on 22 December the agent updated the checkout and ran twelve tasks ([E118](evidence/e118.md)).
+  Eight passed, three ended with exit code 1, and the unit tests hit their 1,800-second limit. The guard also
+  blocked another agent session that had been started in the same folder.
+- **Not measured:** how much the agent itself slows down what it measures. Compare speeds only between runs
+  made the same way.
+
+## Where Claude Code runs
+
+- **Option A: on the headset, in the project's folder.** This is what the guard covers.
+- **Option B: Remote Control**, a way to drive that same session from elsewhere. Proposed only.
+- **Option C: Claude Code on a PC, sending commands over SSH.** The guard does not cover this. Do not use it as
+  it is. It first needs a check of its own on the headset, for example a forced command that accepts only task
+  names, and a separate review. A rule on the PC that only compares the start of a command is not enough.
+
+The install script names option C when Claude Code cannot start on the headset. The
+[old comparison](history/agent-on-frame-2026-11-01.md#where-claude-code-runs) has the reasons.
 
 ## Evidence handling
 
-Keep agent-run commands distinct from user-reported wearer observations, cloud
-checks and CI. The agent drafts a run summary; the evidence coordinator records
-reviewed results through [evidence maintenance](evidence/README.md). Private
-images stay on Frame. Process cleanup does not prove physical recovery.
+Keep what the agent ran apart from what the wearer said, from cloud checks and from CI. The agent only drafts
+its summary. The coordinator reviews it and writes the [evidence record](evidence/README.md#maintaining-evidence).
+Private pictures stay on the headset. A program that ended cleanly does not prove that the view came back.
 
-## Phases
+## Earlier sections
 
-The [current plan](live-capture.md) owns the active sequence. Historical phases
-remain addressable below so existing links still resolve.
+<details>
+<summary>Older links to this page lead here</summary>
 
-### Phase 0: install and verify (manual, owner)
+- <a id="prior-work"></a>[Prior work](history/agent-on-frame-2026-11-01.md#prior-work)
+- <a id="open-questions-and-risks"></a>[Open questions and
+  risks](history/agent-on-frame-2026-11-01.md#open-questions-and-risks)
 
-Installed on Frame in [E82](evidence/e082.md): the reported Phase 0 stages
-passed with no failures or warnings, and the installed guard settings matched
-the template. The signature check covered Claude Code 2.1.316; the later
-2.1.317 update was not rechecked. The original procedure is preserved in the
-[Phase 0 procedure](history/agent-on-frame-2026-11-01.md#phase-0-install-and-verify-manual-owner).
-
-### Phase 1: runner, guard and settings (cloud work)
-
-Implemented and cloud-tested in [E77](evidence/e077.md); see the
-[implementation scope](history/agent-on-frame-2026-11-01.md#phase-1-runner-guard-and-settings-cloud-work).
-
-### Phase 2: first agent-driven Tier A run (approval needed)
-
-Use the [runner guide](guides/frame-sessions.md#run-automated-checks-with-an-on-device-agent)
-within the approved scope. [E82](evidence/e082.md) records no Tier A run or
-device test of guard enforcement. The
-[enforcement test guide](guides/agent-enforcement-test.md) is the scheduled
-test's scope: the trust precondition, the negative matrix that
-`scripts/agent_enforcement_check.py` drives offline, the positive control, the
-counts-only report and the approval boundary. The proposed first-run acceptance and negative test
-are preserved in [Phase 2](history/agent-on-frame-2026-11-01.md#phase-2-first-agent-driven-tier-a-run-approval-needed).
-
-### Phase 3: on-demand runs from the app or cloud
-
-Remote Control and scheduling remain in the
-[Phase 3 proposal](history/agent-on-frame-2026-11-01.md#phase-3-on-demand-runs-from-the-app-or-cloud).
-
-### Phase 4: wearer-assisted runs
-
-Tier B approval integration is proposed, not enabled. The
-[Phase 4 design](history/agent-on-frame-2026-11-01.md#phase-4-wearer-assisted-runs)
-considers observation-page integration and reviewed third-party tooling.
-
-## Open questions and risks
-
-Guard behavior in a live Claude session, the first Tier A run and measurement
-contention still need device evidence; installation is recorded in
-[E82](evidence/e082.md). See the
-[recorded risks](history/agent-on-frame-2026-11-01.md#open-questions-and-risks)
-and [current plan](live-capture.md).
+</details>

@@ -508,10 +508,24 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual(camera_hud.MAX_REPORT_BYTES, 65536 + 20480)
 
 
+class GuidePages:
+    """The camera HUD guide's two pages, read as one text: the operator's page, then the suspended acceptance steps.
+
+    The second page holds most of the commands, and its steps follow the rules of the first. Whoever checks the
+    guide (this file and the tests of the windows, the picture, the targets and the app) therefore reads both, so
+    every command, pinned sentence and release file is checked wherever it stands.
+    """
+    def __init__(self, *paths):
+        self.paths = paths
+
+    def read_text(self):
+        return "\n".join(path.read_text() for path in self.paths)
+
+
 @unittest.skipUnless(RUNNABLE, NEEDS)
 class GuideAndTemplateTests(unittest.TestCase):
     """The guide's commands parse with the real parsers, and the device report template follows the reports."""
-    GUIDE = ROOT / "docs/guides/camera-hud.md"
+    GUIDE = GuidePages(ROOT / "docs/guides/camera-hud.md", ROOT / "docs/guides/camera-hud-steps.md")
     TEMPLATE = ROOT / "docs/templates/camera-hud-device-report.json"
 
     def commands(self, script, **variables):
@@ -540,13 +554,12 @@ class GuideAndTemplateTests(unittest.TestCase):
     def test_every_documented_command_parses_and_names_its_opt_ins_record_and_manifest(self):
         from scripts import checkpoint_manifest
         commands = self.commands("scripts/camera_hud.py")
-        # Validate; the strip's L-D3, L-D4 and L-D5; the panel's synthetic step and its camera step; the panel's
-        # alignment targets (B4) and the solver, which reads two reports and launches nothing
-        # (``tests/test_synthetic_targets.py`` checks both further); the canary's picture (L-D2,
-        # ``tests/test_synthetic_picture.py`` checks it further); and the headset window's flows (item L20: the boxes,
-        # L-D4 and, since L12's third review, L-D5 on the panel; ``tests/test_display_window.py``). Since part 2 of item
-        # L20 also the window's canary and targets, each with its camera run, and the solver on the window's two
-        # reports (``tests/test_paired_window.py``). Since item L32 the window's LIVE run on the panel.
+        # The operator's page: validate, and the window's LIVE run on the panel (item L32). The page of the acceptance
+        # steps, first by window on the panel (item L20): the synthetic boxes; the canary (L-D2) and the alignment
+        # targets (B4), each with its camera run, and the solver on the targets' two reports, which launches nothing
+        # (``tests/test_paired_window.py``); L-D4 and L-D5 (``tests/test_display_window.py``). Then the same at the
+        # terminal: the boxes, the picture (``tests/test_synthetic_picture.py`` checks it further), the targets and the
+        # solver (``tests/test_synthetic_targets.py`` checks both further) and L-D4. Last the strip: the rows, L-D4, L-D5.
         self.assertEqual(len(commands), 16)
         modes = []
         for arguments in commands:
@@ -591,19 +604,22 @@ class GuideAndTemplateTests(unittest.TestCase):
                 if synthetic and not (args.synthetic_targets or args.synthetic_picture):
                     plan = synthetic_rows.schedule(args.seconds, args.stops, args.stop_seconds)
                     self.assertGreaterEqual(sum(value for kind, value in plan if kind == "rows"), 375)  # Row G9.
-        self.assertEqual(modes, ["validate", "rows", "camera", "camera", "boxes", "panel", "targets", "solve",
-                                 "picture", "boxes", "panel", "panel", "panel", "picture", "targets", "solve"])
+        self.assertEqual(modes, ["validate", "panel",
+                                 "boxes", "picture", "targets", "solve", "panel", "panel",
+                                 "boxes", "picture", "targets", "solve", "panel",
+                                 "rows", "camera", "camera"])
         # No documented command names a watcher or turns the watch off: there is no such option.
         # (``--watch-seconds`` is the headset window's passthrough watch after the run, 10 or 30 s, not the presence
         # watch; nothing else may say "watch".)
         self.assertFalse([argument for arguments in commands for argument in arguments
                           if "watch" in argument and argument != "--watch-seconds"])
-        # The L-D5 command can pass row G10: under an ideal run (the label up from the bridge's ready until the
-        # out_of_view cue, down for the cued pause, up again to the end) a contiguous 60 s window qualifies, even
-        # when the bridge takes its whole ready wait and the client's bound ends the run that much early.
+        # The strip's L-D5 command, the guide's last, can pass row G10: under an ideal run (the label up from the
+        # bridge's ready until the out_of_view cue, down for the cued pause, up again to the end) a contiguous 60 s
+        # window qualifies, even when the bridge takes its whole ready wait and the client's bound ends the run that
+        # much early.
         from sightcircuit.camera import marks as camera_marks
         from sightcircuit.hud.contract import BRIDGE_READY_WAIT_SECONDS
-        final = camera_hud.build_parser().parse_args(commands[3])
+        final = camera_hud.build_parser().parse_args(commands[15])
         cued = dict((label, offset_ms / 1000) for offset_ms, label in
                     (camera_marks.parse_cue(text, final.seconds) for text in final.cue))
         self.assertEqual((final.step, final.seconds, sorted(cued)), ("L-D5", 100, ["in_view", "out_of_view"]))
@@ -641,7 +657,9 @@ class GuideAndTemplateTests(unittest.TestCase):
         text = " ".join(self.GUIDE.read_text().split())
         for sentence in ("This guide is a procedure, not an approval.",
                          # What has run on the headset, and that none of it is accepted (up to E120).
-                         "**What has run on the Frame.** The first-light shortcut of 2026-11-28, outside the acceptance order",
+                         "Camera boxes have been shown in the headset on three days: first light on 28 November 2026 "
+                         "([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)), and "
+                         "sessions 2 and 3 on 24 December 2026 ([E119](../evidence/e119.md), [E120](../evidence/e120.md)).",
                          "the longest 4 min 53 s ([E119](../evidence/e119.md), [E120](../evidence/e120.md)). None of it is accepted.",
                          "not a cryptographic one", "No screen showing the Frame's desktop, the replay window or the "
                          "SteamVR mirror may be in the cameras' view", "no software path in this checkout touches it",
@@ -653,15 +671,17 @@ class GuideAndTemplateTests(unittest.TestCase):
                          "It holds no presence watch, because nothing it shows came from a camera",
                          "The run ends by itself at its bound and on Ctrl-C exactly as `--synthetic-rows` does",
                          "the Frame manager replaces them with the solve's, in the staging command and the run command alike",
-                         "A helper built before 2026-11-25 must be rebuilt before its next use",
-                         # The watch sentence of 2026-11-30 moved the digest and not the version: since 2026-12-01
-                         # a version 3 helper of another digest is refused by name, as the version 2 ones are.
-                         "a version 3 helper built from a checkout without that change must be rebuilt before its "
-                         "next use** as well, and is refused by name until it is (`contract_digest_mismatch`",
-                         "no step on the panel has been accepted."):
+                         # The one rule on old helpers. It took the place of two dated ones, for the helpers of before
+                         # 2026-11-25 and for the version 3 helpers of before the watch sentence of 2026-11-30; the
+                         # helper reference, below, keeps those.
+                         "A helper built from an earlier revision must be rebuilt before its next use",
+                         "a helper built from another contract text is refused by name until it is rebuilt "
+                         "(`contract_digest_mismatch`",
+                         "On the box panel, the synthetic boxes (L-D3) and camera boxes have run on the Frame; the canary's "
+                         "picture (L-D2) and the alignment targets (B4) have not, and no step on the panel has been accepted."):
             self.assertIn(sentence, text)
         self.assertIn("(guides/camera-hud.md)", (ROOT / "docs/on-device.md").read_text())
-        helper_reference = " ".join((ROOT / "docs/reference/camera-helper.md").read_text().split())
+        helper_reference = " ".join((ROOT / "docs/reference/camera-helper-build.md").read_text().split())
         self.assertIn("a helper built before that change must be rebuilt before its next use", helper_reference)
         self.assertIn("a version 3 helper built from a checkout without this change must be rebuilt before its next use",
                       helper_reference)
@@ -687,10 +707,11 @@ class GuideAndTemplateTests(unittest.TestCase):
                                   for arguments in self.commands("scripts/camera_hud.py"))
                 if not (args.validate or args.solve_alignment)]
         self.assertEqual([(args.step, args.layout) for args in staged],
-                         [("L-D3", "fixed-edge-hud-v1"), ("L-D4", "fixed-edge-hud-v1"),
-                          ("L-D3", "head-fixed-box-panel-v1"), ("L-D4", "head-fixed-box-panel-v1"),
-                          ("B4", "head-fixed-box-panel-v1"), ("L-D2", "head-fixed-box-panel-v1"),
-                          ("L-D5", "head-fixed-box-panel-v1"), ("LIVE", "head-fixed-box-panel-v1")])
+                         [("LIVE", "head-fixed-box-panel-v1"),
+                          ("L-D3", "head-fixed-box-panel-v1"), ("L-D2", "head-fixed-box-panel-v1"),
+                          ("B4", "head-fixed-box-panel-v1"), ("L-D4", "head-fixed-box-panel-v1"),
+                          ("L-D5", "head-fixed-box-panel-v1"),
+                          ("L-D3", "fixed-edge-hud-v1"), ("L-D4", "fixed-edge-hud-v1")])
         # The LIVE record is staged for ten minutes, below the step's 1800 s, and its run asks for no more.
         self.assertEqual([(args.step, args.max_seconds) for args in staged if args.max_seconds is not None],
                          [("LIVE", 600)])
@@ -734,8 +755,8 @@ class GuideAndTemplateTests(unittest.TestCase):
         self.assertEqual(paired_runs, 12)
         self.assertEqual({run.scope_record.name for run in runs} - {args.out.name for args in staged},
                          {"scope-L-D5.json"})
-        # The same staging commands with the watch not required are what the tool refuses, for both layouts.
-        for args in (staged[1], staged[3]):
+        # The same staging commands (L-D4's) with the watch not required are what the tool refuses, for both layouts.
+        for args in (staged[7], staged[4]):
             view, refusal = scope.view_value(scope.CAMERA_LEFT, fixed_layout(args.layout), args.region, args.rotation,
                                              args.alignment, stage_scope_record.PRESENCE_WATCH["none"])
             self.assertEqual((view, refusal), (None, "scope_presence_watch_required"))

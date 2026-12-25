@@ -1602,13 +1602,12 @@ class CommandLineTests(unittest.TestCase):
         # Since L12's third review L-D5 on the panel has its own window command: the L-D4 one with its step, its
         # record and its 100 s, the same view.
         self.assertEqual([("boxes" if args.synthetic_boxes else args.step) for args in parsed],
-                         ["boxes", "L-D4", "L-D5", "LIVE"])  # LIVE since item L32: no cue, no target label.
-        live = parsed[3]
+                         ["LIVE", "boxes", "L-D4", "L-D5"])  # LIVE since item L32: no cue, no target label.
+        live, _, l_d4, l_d5 = parsed
         self.assertEqual((live.seconds, live.scope_record.name, live.target_label, live.layout, live.region,
                           live.rotation, live.alignment),
-                         (600, "scope-LIVE-panel.json", None, PANEL.layout_id, parsed[1].region, parsed[1].rotation,
-                          parsed[1].alignment))
-        l_d4, l_d5 = parsed[1], parsed[2]
+                         (600, "scope-LIVE-panel.json", None, PANEL.layout_id, l_d4.region, l_d4.rotation,
+                          l_d4.alignment))
         self.assertEqual((l_d4.seconds, l_d5.seconds, l_d4.scope_record.name, l_d5.scope_record.name),
                          (40, 100, "scope-L-D4-panel.json", "scope-L-D5-panel.json"))
         self.assertEqual([(args.camera, args.layout, args.region, args.rotation, args.alignment, args.fps,

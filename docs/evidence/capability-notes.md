@@ -1,187 +1,127 @@
 # Capability details
 
-These maintained notes hold the detail behind the [status summaries](../status.md).
-They summarize existing records and implemented changes; they are not new test
-results. The linked evidence owns its execution context, numbers and unknowns.
-Use [current work](../live-capture.md#current-work-order) for pending decisions.
+These notes give the detail behind the short rows on the [status page](../status.md). They
+summarise the numbered records and are not test results themselves. If a note and a record
+differ, the record counts. All dates are in 2026. What happens next is in
+[current work](../live-capture.md#current-work-order).
+
+## Displayed runs so far
+
+Eighteen runs have shown our box panel in the headset. All are device reports; none was checked
+from the cloud. None is accepted for an acceptance row.
+
+| Date | Shown | How it ended | SteamVR's compositor |
+| --- | --- | --- | --- |
+| 28 November ([E108](e108.md)) | Synthetic boxes, 14.5 seconds of a planned 30 | An error at the pause: the bridge asked at once whether the panel was hidden, and SteamVR still said visible | Kept running |
+| 28 November ([E109](e109.md)) | Camera boxes, 30 seconds, the first ever. The box overlapped the bottle, too high | At its own limit | Crashed as the bridge disconnected; the session restarted |
+| 3 December ([E110](e110.md)) | Synthetic boxes, 30 seconds, on a bridge with a slower ending | At its own limit | Kept running |
+| 6 December ([E112](e112.md)) | Synthetic boxes, 110 seconds with eight pauses | At its own limit | Kept running |
+| 12 December ([E116](e116.md)) | Synthetic boxes, 90 seconds (step L-D3) | At its own limit | Kept running |
+| 12 December ([E116](e116.md)) | Synthetic boxes, 36 seconds | The wearer's Stop | Kept running |
+| 20 December ([E117](e117.md)) | Synthetic boxes, 90 seconds (step L-D3 again) | At its own limit. The tracking service was killed in the watch after it, so the run does not count | Kept running |
+| 22 December ([E118](e118.md)) | Camera boxes, four runs: 84, 84, 16 and 84 seconds | Three at their own limit, the third by the wearer's Stop | Kept running through all four |
+| 24 December ([E119](e119.md)) | Camera boxes in the app, six runs: 33, 100, 293, 58, 100 and 100 seconds | The first by taking the headset off, the third and fourth by the wearer's Stop, the others at their own limit | Kept running through all six |
+| 24 December ([E120](e120.md)) | Camera boxes in the app, now gliding, 100 seconds | At its own limit | Kept running |
+
+The camera was on in twelve of the eighteen. The longest run lasted 4 min 53 s.
 
 ## Bounded mirror recognition
 
-[E48](../status.md#e48-live-mirror-recognition-poc-and-matching-preview) reports
-100 captured reads and 51 processed reads, 4.993 processed fps and 40.065 ms mean
-inference, with clean shutdown. The user confirmed matching preview labels and
-boxes, and normal passthrough and tracking during and after the run. Broader
-accuracy and continuous display remain separate acceptance questions.
-
-[E76](../status.md#e76-offline-work-packages-ah-cloud-checks) records the offline
-restoration of `--detector` and `--still`, including pinned still digests for
-the WP2 still-image work.
-
-[E81](e081.md) records a November 3 Frame rerun of the rewritten mirror path.
-It exited 0, and the `person`, `sofa` and `tvmonitor` labels matched the owner's
-view. Passthrough and tracking stayed normal throughout the sitting. The
-initial attempt lacked wearer confirmation and is preserved as invalid;
-the confirmed rerun supplies the result.
+- In [E48](e048.md) the program read 100 frames from the SteamVR mirror and processed 51, about 5
+  a second, with a mean inference time of 40 ms. The user confirmed that labels and boxes in the
+  preview matched, and that passthrough and tracking were normal.
+- In [E81](e081.md), on 3 November, the rewritten program ran again. `person`, `sofa` and
+  `tvmonitor` matched what the owner saw. A first attempt without the wearer's confirmation is
+  kept in the record as invalid.
+- Accuracy over many scenes and continuous display were not tested.
 
 ## Native head-relative VR replay panel
 
-[E47](e047.md) reports 576 VR images submitted with clean shutdown and no
-forced termination. The user confirmed a visible panel and labels, and normal
-passthrough. In [E81](e081.md), a November 3 real-time run submitted all 400
-frames, closed cleanly and kept changing visibly to the end. This exercises
-the upstream reports of an approximately 200-call `SetOverlayRaw` limit; one
-device/runtime observation does not settle those reports.
-
-The newer bridge probes as Background before connecting as Overlay, with
-watchdog and stdout isolation changes recorded in [E84](e084.md). That newer
-connect path has no headset result in the record and needs its listed device
-check; the earlier 400-frame run does not validate it.
+- In [E47](e047.md) 576 pictures were submitted to a panel in the headset, which closed cleanly.
+  The user saw the panel and its labels, with normal passthrough.
+- In [E81](e081.md) all 400 frames of a real-time run were submitted, and the panel kept changing
+  to the end. Others report that such panels freeze after about 200 updates. One run on one
+  headset does not settle that. The box panel has since taken 2,458 updates in one run of 100
+  seconds, and none was refused ([E120](e120.md)). That does not settle it either.
+- The replay's headset output was retired on 29 November. The bridge itself lives on in the box
+  panel. Its later way of connecting ([E84](e084.md)) has worked in every displayed run above.
 
 ## Real-time recorded replay
 
-The earlier Frame result was 0.97 processed fps
-([E53](../status.md#e53-unattended-replay-regression-and-pacing-rerun)). In
-[E62](../status.md#e62-keyframe-catch-up-realtime-replay-cloud-checks), keyframe
-catch-up and newest-frame inference reached a 0.94 real-time ratio on a
-synthetic stand-in where the previous version reproduced that slow behavior.
-This is a cloud comparison, not a new Frame measurement.
-
-[E76](../status.md#e76-offline-work-packages-ah-cloud-checks) adds latency
-percentiles, processed-media fraction and an ARM64 runner-CPU stand-in job.
-Its measurements use a separately generated clip; they are not repeated
-measurements of E62's clip.
-
-[E81](e081.md) adds a November 3 Frame measurement: 8.4 processed frames per
-second on that evening's recording and build. No latency percentiles were
-taken from the reports. It is one Frame result, not a general throughput or
-latency guarantee.
+- Before it was made faster, replay reached 0.97 processed frames a second on the headset
+  ([E53](e053.md)).
+- After a change to skip to key frames and always take the newest frame, replay kept 0.94 of real
+  time on a synthetic clip in the cloud, where the old version was as slow as before
+  ([E62](e062.md)). That is not a headset measurement.
+- On the headset, on 3 November, it processed 8.4 frames a second with that evening's recording
+  and build ([E81](e081.md)). No latency percentiles were taken. One result is not a guarantee.
 
 ## Candidate detector and evaluation harness
 
-[E73](../status.md#e73-reproducible-preprocessing-audit-and-ssd-channel-correction)
-records corrections to SSD channel normalization and per-axis scoring, with
-pinned audit variants and factual annotation coverage. The original still and
-reference digest for [E61](../status.md#e61-file-only-detector-comparison-on-the-evening-grayscale-still)
-were unavailable during that cloud audit.
-
-[E76](../status.md#e76-offline-work-packages-ah-cloud-checks) adds detector-owned
-preprocessing, a mirror-preview variant, per-label diagnostics and a CI seed
-pin. These offline changes do not select a Frame detector; the default is
-unchanged.
-
-[E80](e080.md) records a file-only November 3 rerun on Frame. The original
-640 × 360 gray8 still was present; its digest matched the saved reference and
-the required-digest check passed. Both detectors missed the TV at the unchanged
-0.5 threshold in the baseline and all four audit variants. Those variants fed
-identical bytes on this image, so they do not explain the miss. YOLOX's best TV
-score was 0.427. MobileNet-SSD no longer reported E61's bottle; the reason is
-untested. WP1 remains open: the miss is reproduced, not explained.
-
-[E81](e081.md) adds five unboxed WP2 stills with owner-provided presence and
-absence labels. Both detectors missed the bottle, correctly reported no bottle
-when it was removed, did not call the rug a sofa, missed the sofa and found
-the chair. The owner switched the POC object to chair on November 4. Five
-unboxed stills do not select a detector default, and one rug still does not
-resolve the earlier false positive. WP2 and the model choice remain open.
-
-## Capture watchdog, provider/layer lifecycle and exact recovery
-
-[E35](../status.md#e35-watchdog-provider-and-recovery-tests-on-frame) covers
-bounded workers, metadata/GPU provenance, registry changes, owned endpoints
-and conditional restoration. Its 28 generated-data tests on Frame did not
-establish real driver/layer execution or physical device restoration. Later
-metadata-only loading and restoration are recorded separately in
-[E65](../status.md#e65-v2-recovered-candidate-snapshots-compared-and-visual-check-passed).
-
-Two supervisor cancellation races were fixed on November 4, 2026, with cloud
-checks; the publication race was also reproduced on a CI runner. There is no
-Frame result for those fixes. See [worker containment and publication recovery](../development.md#worker-containment-and-publication-recovery).
-
-## Metadata-only provider and producer synchronization review
-
-[E36](../status.md#e36-metadata-only-provider-and-synchronization-review) and
-[E37](../status.md#e37-metadata-only-provider-and-diagnostic-on-frame) cover
-generated metadata-only checks, without layer activation. The v3 ARM64 build
-and all 24 generated-data tests passed on Frame.
-
-Later real metadata loading and restoration appear in
-[E65](../status.md#e65-v2-recovered-candidate-snapshots-compared-and-visual-check-passed).
-The layer retains and exports no image file descriptors. Live image access
-stays blocked, and the provider track remains paused.
-
-## Bounded metadata-layer trial and post-exit recovery
-
-The bare SteamVR stop was refused after the session coupling was found
-([E63](../status.md#e63-service-only-rehearsal-and-graphical-session-dependency)).
-The platform session test subsequently passed, with a normal headset reported
-([E64](../status.md#e64-platform-session-test-completed-and-headset-confirmed)).
-
-Two metadata trials loaded the provider and restored normal startup. They
-found eight stable candidate records, but the full registry did not settle
-([E65](../status.md#e65-v2-recovered-candidate-snapshots-compared-and-visual-check-passed)).
-Image access remains blocked. [E46](../status.md#e46-read-only-runtime-baseline-on-frame)
-preserves the earlier runtime baseline.
+- [E73](e073.md) corrected how MobileNet-SSD's colour channels were centred, and how the evaluator
+  scales the boxes drawn on a test picture before it compares them with the found ones.
+  [E76](e076.md) added the comparison tools and the seed check that CI runs. Neither chose a
+  detector.
+- [E80](e080.md): on the original grey still of [E61](e061.md), both detectors again missed the TV
+  at the 0.5 threshold. YOLOX's best score for it was 0.427. The miss is reproduced, not
+  explained.
+- [E81](e081.md): on five stills without boxes, both detectors missed the bottle and the sofa,
+  found the chair, reported no bottle once it was gone, and did not call the rug a sofa.
+- [E93](e093.md): on six stills of a chair, taken from the SteamVR mirror, MobileNet-SSD found it
+  in 4 and YOLOX-Nano in 3.
+- These sets are too small to choose a default. The comparison is on hold. For the app the owner
+  chose YOLOX-Nano, after a run of 100 seconds with it on the headset ([E120](e120.md)).
+- On 24 December four recognizers were compared in the cloud on
+  [public photographs of rooms](../reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24).
+  That says nothing about the headset's camera pictures.
 
 ## Fixed edge HUD, marker and offline live pipeline
 
-Native masking, original-frame expiry and the qualification schema were
-verified offline in [E72](../status.md#e72-shared-hud-runtime-and-independent-lifecycle-fixes)
-and [E74](../status.md#e74-evidence-generation-and-offline-mapping-qualification-support).
-The recovered V4 report and source explain the software stop
-([E75](../status.md#e75-recovered-v4-evidence-and-software-termination-analysis));
-they do not explain the green physical outcome.
+This was the mirror route: a strip at the edge of the view, fed from the SteamVR mirror. Its
+headset work has ended.
 
-[E79](e079.md) closes G2 on the owner's November 3 confirmation after a recovery
-procedure was rehearsed with normal passthrough and tracking. The green-input
-cause remains unknown. The rehearsal had no green input, so it demonstrates
-the procedure's observed safety, not that it cures the fault. Production
-gates stay closed.
-
-[E76](../status.md#e76-offline-work-packages-ah-cloud-checks) verifies cooperative
-marker stop, guardian-loss containment, one generated HUD contract,
-observer-to-candidate conversion, factory-only calibrations and exclusion
-counters offline. [E78](../status.md#e78-mirror-session-tokens-and-neutral-hud-mask-fill-cloud-checks)
-adds mirror session tokens from read-only providers and neutral mask fill
-that passes the strict synthetic run with the default detector. The mirror
-recognizer passes no session; tracking tokens await a native reporter.
-
-The marker observer's off-by-default `--record-session-tokens` option and the
-`--from-observer` conversion that takes tokens only from the observer record
-are cloud-checked. Their evidence record is pending; the
-[observed-token reference](../hud-qualification.md#observed-session-tokens-for-the-candidate-2026-11-03)
-documents the implementation.
-
-[E83](e083.md) records the first G3 attempt and one approved retry on November 3.
-Both stopped at the observer's contour budget before the bridge initialized
-or any marker was shown. Cleanup, passthrough and tracking were normal. G3
-stays open: this failed scene precondition supplies no HUD mapping evidence.
-An offline precondition change and separate approval are required before a
-further attempt.
-
-[E84](e084.md) records later reviewed cloud work: the bridge's Background-first
-connection, watchdog and stdout isolation, run-context sensors, HUD prediction
-cross-check and file-only observer scene statistics. Their listed device
-follow-ups remain unverified by that offline record.
+- The mask, the one-second expiry and the qualification format pass offline
+  ([E72](e072.md), [E74](e074.md), [E76](e076.md), [E78](e078.md)).
+- One marker run ended with a green view. The report explains why the software stopped
+  ([E75](e075.md)), not why the view turned green. The owner accepted a rehearsed recovery on
+  3 November, which closed row G2 ([E79](e079.md)). The rehearsal had no green view, so it shows
+  that the procedure is safe, not that it cures the fault.
+- The three last attempts to find the marker in the mirror were rejected: the first stopped before the
+  marker was shown ([E83](e083.md)), the second could not decode it ([E89](e089.md)), and the third
+  decoded it once and then saw it move too far while the wearer turned ([E90](e090.md)).
 
 ## Guarded on-device agent runner
 
-[E77](../status.md#e77-claude-code-on-frame-runner-guard-and-installer-cloud-checks)
-records cloud tests of the fixed Tier A runner, fail-closed PreToolUse guard
-and settings template. The Phase 0 installer's path, verify, signature, smoke
-and record stages were tested with a fake `claude`. The signature stage used
-locally generated keys and a fake download. Precheck, installation and
-interactive login were not tested.
+- The guard, the runner and the installer were first tested in the cloud ([E77](e077.md)).
+- On 3 November the installer's checks passed on the headset ([E82](e082.md)).
+- On 8 November all seven forbidden calls that were made were refused: four by the guard, two by the
+  task runner, and a picture read by the settings before the guard was asked ([E92](e092.md)). Two of
+  the nine planned cases could not be tried, because that version of Claude Code has no Glob tool in
+  the mode used. Reading outside the checkout, reading private files and network calls were checked
+  offline only.
+- On 22 December the owner's guarded agent ran twelve tasks. Eight passed, three ended with exit 1,
+  and the unit tests ran into their time limit ([E118](e118.md)).
 
-[E82](e082.md) adds the first Frame Phase 0 result on November 3: precheck,
-verify, signature, smoke and record passed with zero failures and warnings,
-and the guard settings matched the installed template. The signature check
-covered Claude Code 2.1.316; the later same-day update to 2.1.317 was not
-re-checked. Guard blocking and the Tier A runner have not been tested on Frame.
-Installing the setup does not prove automated checks work.
+## Paused capture-provider track
 
-[E84](e084.md) records review of the cycle-3 follow-ups: glob confinement,
-update outcomes, lock-file and checkout-state reporting. Those follow-ups,
-with the installer's cleanup bound, are merged in SightCircuit PR #2 (the
-former #27), cloud-checked only: none has run on Frame, and the guard
-version 4 install there needs its own approval. These later records do not
-change E77's original offline provenance.
+<a id="capture-watchdog-providerlayer-lifecycle-and-exact-recovery"></a>
+
+**Workers and recovery.** 28 tests with generated data passed on the headset ([E35](e035.md)). They
+do not show that a real driver or layer works, or that a real headset is restored. Two races in the
+supervisor's cancellation were fixed on 4 November and tested in the cloud only ([E84](e084.md)).
+
+<a id="metadata-only-provider-and-producer-synchronization-review"></a>
+
+**Metadata only.** The third version of the provider was built on the headset and its 24 tests with
+generated data passed, without activating a layer ([E36](e036.md), [E37](e037.md)). The layer keeps
+and exports no image file descriptors.
+
+<a id="bounded-metadata-layer-trial-and-post-exit-recovery"></a>
+
+**Trials with SteamVR.** Stopping SteamVR on its own was tried once and failed: it took the graphical
+session down with it, which then restarted by itself. The check before such a run now refuses it
+([E63](e063.md)). A platform session test then passed ([E64](e064.md)). Two trials
+loaded the provider and restored the normal start. They found eight stable candidate records, but
+the full list never settled ([E65](e065.md)). [E46](e046.md) has the state before.
+
+Access to live images stays blocked, and the track is paused.

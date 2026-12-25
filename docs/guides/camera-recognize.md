@@ -1,124 +1,59 @@
 # Recognize objects on frames the camera helper exports
 
-`camera_recognize` is the fourteenth command: bounded CPU recognition, without
-display, on frames that `sightcircuit-camera-helper --export-frames` writes on
-its stdout. It is the Python half of the proof of concept that lane S builds
-toward ([current work](../live-capture.md#current-work-order)); the helper's
-export mode is the native half. This guide describes the command as it exists
-and is checked in the cloud against a fake producer. It has run on the Frame
-against the helper and the camera ([E98](../evidence/e098.md),
-[E99](../evidence/e099.md)); those entries are the device results, and no
-device run is approved by this page.
+This guide is for the Frame manager, the agent session on the headset. `camera_recognize` looks for objects in
+the pictures of the Arcturus camera, for at most 30 seconds. It runs in a terminal and prints a report of
+labels, boxes and times. It shows nothing in the headset and saves no picture.
 
-[Scope](../poc-scope.md) · [Gates](../../sightcircuit/gates.py) ·
-[Input review](../history/2026-11-09-arcturus-sdk-input-review.md) ·
-[Mirror recognition, the pattern it follows](mirror-recognition.md)
+**What may be run now.** No camera run: they are all stopped. Only the owner's click at the start of a session
+reopens them, and only for the runs its text names
+([the rules of a session](../live-capture.md#the-running-program-2026-12-22)). This page is a procedure, not an
+approval.
 
-## Gate statement
+[`--validate`](#validate-the-reader-without-any-helper) and building the programs open no camera and are not stopped.
+But each build on the headset needs the owner's word.
 
-Every gate stays closed and none is lifted by this command. The report of
-every run carries `gates.claims()`: `production_live_input_enabled`,
-`production_camera_input_enabled` (since work-order item L10),
-`mapping_qualified` and `production_hud_enabled` are `false`, and a
-`gate_statement` field says the following. On 2026-11-09 the owner classified
-bounded camera recognition without display (counts, labels, boxes and timings
-only, no saved image, at most 30 seconds) as a confirmed use outside the
-live-input gate, exactly as the bounded SteamVR mirror recognizer of
-[E48](../evidence/e048.md) is; that classification changed no gate, and nothing
-here feeds the live `Pipeline` or the HUD path. The command never builds the live
-pipeline, opens no window and writes no image. A run against the helper's SDK
-build on the Frame is still a device step with its own approval, under the
-accepted passthrough rule (any wearer-visible passthrough change during a run
-or in the 10 seconds after stops the SDK track; 30 seconds until the owner's
-decision of 2026-11-28, which keeps them only for the first run of each
-displayed step, and this command shows nothing); nothing in this guide
-approves one, and until one is approved the command runs only against the
-fake producer.
+| You want to | Section |
+| --- | --- |
+| Check that the camera path works | [The 10-second camera check](#the-10-second-camera-check) |
+| Know what a status or a refusal means | [What the result means](#what-the-result-means) |
+| End a run when the headset comes off | [The presence stop](#the-presence-stop---presence-watcher) |
+| Look at a part of the picture, or turn it | [A region of view](#a-region-of-view) |
+| Measure a run with marks, cues and one target | [Times, marks and the target summary](#times-marks-and-the-target-summary) |
 
-## Camera Data
+To lead the wearer through a run with a window, use [`camera_guide`](camera-guide.md). To show boxes in the
+headset, use [`camera_hud`](camera-hud.md).
 
-Under the Arcturus camera SDK agreement (sections 1 and 3.2) the detections,
-labels, scores and boxes derived from camera frames are Camera Data, and so is
-every per-frame record in the report. The command says so in its docstring and
-in the report's `camera_data` block. The owner's consent decision of
-2026-11-09 allows counts, labels, boxes, inference timings and format metadata
-to be saved locally on the Frame and published in evidence; pixels, stills,
-previews and calibration data are never saved or published anywhere, and the
-camera's red LED is untouched. The command saves nothing on its own: the
-report goes to stdout, and to a file only when the operator names a new
-`.json` path with `--report`, which is the operator's explicit action to save
-Camera Data. The report never contains pixels (`pixels_in_report: false`),
-and no preview, still or other file is written.
+<a id="gate-statement"></a>
 
-## What the command does
+Every gate stays closed, and each report says so. The owner has classified bounded recognition without a display
+as a use outside the live-input gate ([scope](../poc-scope.md#approvals-and-sessions)). The command needs no
+one-run record; those are for displayed runs. It last ran on the headset on 24 December 2026
+([E119](../evidence/e119.md)).
 
-1. Asks for the informed start on its own terminal (owner decision
-   2026-11-09): prints the helper's export notice verbatim
-   (`contract.EXPORT_NOTICE`, the same text the generated header gives the
-   helper) with the run's bounds, requires an interactive stdin (otherwise
-   `confirmation_requires_terminal`, nothing launched) and the operator's
-   exact typed `yes` (anything else is `confirmation_declined`); no flag,
-   environment variable or piped answer stands in. The report records
-   `confirmation: operator_terminal`, and the helper is launched with
-   `--parent-confirmed`, which it accepts only with `--export-frames`; its
-   `ready` and `end` headers then say `confirmation: parent`.
-2. Loads the detector (`--detector`, MobileNet-SSD by default) before anything
-   is launched; a missing model ends the run `error`.
-3. Launches the helper binary named with `--helper`, in `--export-frames` mode
-   with `--fps`, `--max-seconds`, `--max-frames` and `--cameras`, through the
-   supervision primitive (`sightcircuit.runtime.supervision.supervise_owned`):
-   an owned session, a deadline of the time bound plus ten seconds, SIGTERM
-   then group escalation, and a cleanup verdict independent of the helper's
-   claims. The path is given explicitly and never searched; a path inside the
-   checkout is refused unless it is under the ignored `artifacts/` directory,
-   where `scripts/build_camera_helper.sh` writes, so no tracked file can be
-   run as the helper.
-4. Reads the helper's stdout with the strict export reader
-   (`sightcircuit/camera/export_reader.py`), which refuses the stream on the
-   first violation of the contract with a named reason and then stops the
-   helper. The helper's stderr (JSON diagnostic lines) is collected into the
-   report, bounded to 256 lines of at most 8 KiB, and never printed raw.
-5. Keeps the latest validated frame in a one-frame slot and processes it on a
-   second thread: conversion to at most 960 pixels on the longer side (the
-   detectors' processing bound), the one-second input age limit (a frame whose
-   acquisition is older is counted `stale_inputs_skipped`), then the detector.
-   A frame replaced before it was processed counts as `pending_frames_replaced`.
-6. Ends when the helper ends on its bound (`max_frames` or `max_seconds`), and
-   reports.
+## Before a run
 
-During the export it also keeps time and takes marks
-([below](#times-marks-and-the-target-summary)): a cue you scheduled is
-printed with a bell when due, and, when key marks were asked for, Enter
-records a mark. With none of the new options nothing is printed during the
-run, the terminal is not read or flushed after the confirmation (what is
-typed stays in its input queue, as before), the helper is launched with the
-same arguments, and the status and exit code are what they were; the report
-only gains the times.
+- **The session's click names the run.** The
+  [rules for every camera run](../live-capture.md#the-running-program-2026-12-22) hold.
+- **The camera is free and its service is there.** The [probe guide](camera-probe.md#before-a-probe) lists what to
+  check, and what only the owner may do.
+- **The helper is built from this checkout** ([how to build and check it](camera-probe.md#preparation)). One with
+  another camera contract is refused, `contract_digest_mismatch`, before it reads a frame. An older helper with the
+  same contract is not noticed.
+- **`.venv-replay` is set up**, with the detector's model: `bash scripts/setup_window.sh`.
+- **The report gets a new name.** `--report` takes a `.json` path that does not exist yet, in a folder that does
+  (`mkdir -p artifacts/camera` makes the one used here). Every attempt writes the file, also one that was declined
+  or stopped. So the next attempt needs a new name.
 
-Ctrl+C, Ctrl-\\ (SIGQUIT) or SIGTERM cancels: the primitive sends the helper
-SIGTERM, which the helper collects between SDK calls and answers with an `end`
-packet of reason `stop_signal`; the command exits 128 + signal. The command
-cannot leave a core file ([no core files](../reference/camera-helper.md#no-core-files);
-the report's `core_limit_zero` and `not_dumpable`).
+**The report's name is checked only after the run.** With a bad name the camera has been used all the same. The
+report is then printed but not saved, `report_error` says why, and the exit code is 1.
+
+<a id="what-the-command-does"></a>
 
 ## Run it
 
-Both bounds are required and both are checked by the helper and the command:
-`--seconds` is at most 30, `--max-frames` at most 300, `--fps` at most 10
-(default 5). The helper's own bounds are wider (1800 seconds, 18000 frames,
-camera export v4, work-order items S6, L4, L25 and L32); the command never asks for more than its own. `--allow-camera-input` is the opt-in, named like the observer's
-flags; without it nothing is launched.
-
-**Rebuild the helper first.** The checkout speaks camera export v4. A helper
-built from an earlier checkout writes version 3 (or an earlier one), and the reader refuses its
-first packet (`refused`, `unsupported_version`) before any frame is read; a
-version 4 helper built from a checkout with another contract text (another
-notice) is refused by name before its export is launched (`refused`,
-`contract_digest_mismatch`, from its `--describe` record; see [refusal by
-contract digest](../reference/camera-helper.md#refusal-by-contract-digest)). So
-the operator rebuilds the helper on the Frame
-(`bash scripts/build_camera_helper.sh --sdk DIR`, the build step of the [probe guide](camera-probe.md#preparation))
-before any run with this checkout.
+This is the general form. It looks at the whole picture of both cameras. On the headset the helper is
+`artifacts/camera-helper/sightcircuit-camera-helper`, and one camera, a region and a turn are added, as in the
+[camera check](#the-10-second-camera-check).
 
 ```bash
 .venv-replay/bin/python scripts/camera_recognize.py --allow-camera-input \
@@ -127,79 +62,141 @@ before any run with this checkout.
   --report artifacts/camera/run-01.json
 ```
 
+1. **Read the notice to the wearer.** The command prints the helper's notice, then a line with the bounds, such
+   as `Bounds: 50 frames, 10 seconds, 5 frames a second, cameras 0,1.`
+2. **Type `yes`**, exactly. Anything else ends the command, and nothing has been launched. The answer must be
+   typed at a terminal. No option and no piped text replaces it.
+3. **Wait.** The command loads the detector, asks the helper which contract it was built from, and starts it. It
+   prints nothing during the run unless you asked for cues or marks.
+4. **The run ends by itself**, at its number of frames or its seconds. The report is printed on the terminal.
+5. **The wearer goes on watching** the view for 10 seconds. If it changes in the run or in this time, start
+   nothing more ([what counts as a change](camera-hud.md#the-passthrough-watch)).
+
+**To stop a run,** press Ctrl-C or send SIGTERM. The helper turns its frame reader off and ends. The exit code is
+128 plus the number of the signal: 130 for Ctrl-C.
+
+**The wearer has no Stop button in this run.** Stop it when they ask, and at any change of the view.
+
+**One sentence of the notice needs a warning.** It says that the export ends when the headset is removed. On the
+headset that is true only with the [presence watcher](#the-presence-stop---presence-watcher). Without it the
+frames can keep coming.
+
+| Option | Meaning |
+| --- | --- |
+| `--allow-camera-input` | The opt-in. Without it nothing is launched |
+| `--helper PATH` | The camera helper. Never searched. Inside the checkout only under `artifacts/` |
+| `--seconds N` | 1 to 30. Required |
+| `--max-frames N` | 1 to 300. Required |
+| `--fps N` | Frames a second, 1 to 10. Default 5 |
+| `--cameras` | `0` is the left camera, `1` the right. **The default is both, `0,1`.** Every run on the headset has used `0` |
+| `--region`, `--rotation` | [Which part of the picture](#a-region-of-view) to look at, and how far to turn it |
+| `--detector` | `mobilenet-ssd`, the default, or `yolox-nano` |
+| `--threshold` | The lowest score that counts, 0 to 1. Default 0.5 |
+| `--target-label`, `--cue`, `--key-marks`, `--mark-labels` | [Measuring a run](#times-marks-and-the-target-summary) |
+| `--presence-watcher PATH` | [The presence stop](#the-presence-stop---presence-watcher) |
+| `--report PATH` | The new `.json` file for the report |
+| `--helper-arg ARG` | One more argument for the helper, for test builds. Write it with an equals sign: `--helper-arg=--fake-scenario` |
+
+Which camera is the left one is the helper's statement; Python does not check it. The command keeps only the newest
+frame, shrinks it to at most 960 pixels, and drops one that is older than a second. An installed checkout also has
+the command as `sightcircuit-camera-recognize`.
+
 ### The 10-second camera check
 
-The camera check of 2026-11-28 ([E107](../evidence/e107.md), check 1b): a
-10 s recognition run through the first-light region turned 90, looking for
-the bottle, with nothing displayed. It is one of the camera checks that are
-repeated before any camera run after a SteamOS, SteamVR, Mesa or Arcturus
-update (the [current work order](../live-capture.md#current-work-order)),
-and like every run of this command it is a device step that needs the
-owner's approval:
+This is the one camera check that the current plan still uses. After an update of SteamOS, SteamVR, Mesa or the
+Arcturus application it comes before any other camera run or displayed step, together with [three checks of the
+build](camera-hud.md#after-an-update). A session also begins with it when the session's click names it. It opens
+the camera, so it needs the owner's click like every run.
 
-```bash
-mkdir -p artifacts/camera
-.venv-replay/bin/python scripts/camera_recognize.py --allow-camera-input \
-  --helper artifacts/camera-helper/sightcircuit-camera-helper \
-  --seconds 10 --max-frames 50 --fps 5 --cameras 0 \
-  --region 0.19,0.33,0.83,0.97 --rotation 90 --target-label bottle \
-  --report artifacts/camera/first-light-check.json
-```
+1. The wearer holds a bottle up in the middle of the view. It is up before the `yes` is typed and stays up until
+   the run has ended.
+2. Start the check. It looks at the middle of the wearer's view, through the left camera:
 
-The terminal confirmation is the command line's only path to the helper. Its
-code is `sightcircuit/camera/confirmation.py`, shared with
-[`camera_hud`](camera-hud.md) since work-order item L9 so that neither
-command imports the other; this command's behaviour is unchanged. The
-library functions beneath it, `camera_recognize.recognize(confirmed=...)` and
-`camera_helper.run_export(confirmed=...)`, trust their caller's word that the
-operator confirmed: they exist for the tests (which pass `confirmed=True`
-against the stand-in) and for a caller that performs its own informed
-start. One command does: [`camera_guide`](camera-guide.md), the guided
-window (2026-11-19), shows the same notice above a Start button and calls
-`recognize()` after the wearer's click, recorded as `confirmation:
-operator_window`. No other shipped command calls them without the typed
-answer, and this command's own start is still the typed `yes`.
+   ```bash
+   mkdir -p artifacts/camera
+   .venv-replay/bin/python scripts/camera_recognize.py --allow-camera-input \
+     --helper artifacts/camera-helper/sightcircuit-camera-helper \
+     --seconds 10 --max-frames 50 --fps 5 --cameras 0 \
+     --region 0.19,0.33,0.83,0.97 --rotation 90 --target-label bottle \
+     --report artifacts/camera/first-light-check.json
+   ```
 
-`--cameras` takes `0`, `1` or `0,1` (camera index 0 is reported as the left
-camera and 1 as the right; the assignment is the helper's, made from the
-camera transforms as the SDK example does it, and nothing in Python verifies
-it). `--helper-arg` passes an extra argument through to the helper after the
-contract ones, for a fake build's `--fake-scenario`. The console entry point
-of an editable install is `sightcircuit-camera-recognize`.
+   The file `first-light-check.json` exists after the first use. Move the old one away, or give another name.
+3. The wearer watches the view for 10 seconds more.
 
-Expect `report_kind: camera_recognition`, `status: recognized`, exit 0 and
-`cleanup_ok: true` when at least one frame was processed and the helper ended
-on its bound. Other statuses: `no_frames` (nothing processed; `reason` says
-whether every frame was stale), `refused` (the stream violated the contract;
-`reason` names the rule), `helper_ended_early` (the helper's own `end` reason:
-`headset_removed`, `standby`, `sdk_error`, `pixel_path_error`, `watchdog`,
-`consumer_stalled`), `presence_ended` and `presence_watch_lost` (only with
-`--presence-watcher`; see [the presence stop](#the-presence-stop---presence-watcher)),
-`cancelled`, `timed_out`, `stopped`, `error` (a helper that exited non-zero,
-a failing detector, an unusable helper path, a presence watch that could not
-be armed, or `camera_path_prime_failed`: the conversion's first use, paid
-once every check that launches nothing has passed and before the watcher or
-the export is launched, failed, and nothing was launched; a run that one of
-those checks refuses is refused by it as before, and its first use is not
-paid) and
-`cleanup_failed`. Every
-status but `recognized` exits 1, a cancellation 128 + signal.
+**What you should see:** `"status": "recognized"`, exit 0, `"cleanup_ok": true` and `"frames_processed": 50`. The
+reason in `helper_end` is `max_frames`.
+
+`target.frames_with_target` says in how many frames the bottle was found. On the headset it was 44 to 50 of 50
+when the bottle was up from the start ([E107](../evidence/e107.md), [E115](../evidence/e115.md),
+[E117](../evidence/e117.md), [E118](../evidence/e118.md)). It was 16 when the bottle was raised after the start
+([E113](../evidence/e113.md)). In the last check, on 24 December, it was 33. The record does not say why, and the
+runs went ahead ([E119](../evidence/e119.md)). **No page sets a number that must be reached.**
+
+**If it looks different:**
+
+- Few frames with the bottle: ask the wearer whether it was up from the start. Another check is a new camera run
+  and needs the owner's word.
+- `helper_ended_early` with `sdk_error`: the camera service is missing, access is off, or another program has the
+  camera. The helper's `final` line under `capture.diagnostics` says which: `provider_unreachable`,
+  `permission_denied` or `camera_busy`. The [probe guide](camera-probe.md#reading-the-result) says what to do.
+- Anything else: see the next table.
+
+### What the result means
+
+Only `recognized` exits 0. A cancelled run exits 128 plus the signal's number. Every other end exits 1. A wrong or
+missing option is different: the command prints a message before the notice, exits 2 and writes no report.
+
+"Report it" means: keep the report and tell the coordinator. The 10-second watch follows every run, whatever the
+result.
+
+| `status` | Meaning | What to do |
+| --- | --- | --- |
+| `recognized` | At least one frame was looked at, and the run ended at its limit | Nothing |
+| `no_frames` | No frame was looked at: `all_exported_frames_stale` or `no_frame_processed` | Report it |
+| `refused` | `contract_digest_mismatch`: the helper was built from another camera contract. Any other reason names a rule that the helper's stream broke | [Build the helper again](camera-probe.md#preparation). For another reason, report it |
+| `helper_ended_early` | The helper stopped by itself: `sdk_error`, `headset_removed`, `standby`, `pixel_path_error`, `watchdog` or `consumer_stalled` | For `sdk_error` see the check above. Otherwise report it |
+| `presence_ended` | SteamVR said that the headset is off. In a test of the headset-off stop this is the end you want | Nothing |
+| `presence_watch_lost` | The presence watcher failed during the run, so the run was stopped | See [the lost watcher](#when-the-watcher-is-lost) |
+| `cancelled` | Ctrl-C or another signal | Nothing |
+| `stopped` | The Stop of a window: `stop_requested` or `stopped_before_launch` | Nothing |
+| `timed_out` | The helper was still running 10 seconds after its limit and was ended (`helper_deadline`) | Report it |
+| `error` | See the reasons below | See below |
+| `cleanup_failed` | Frames were looked at, but something did not end cleanly | Look for a helper that is still running. Report it |
+
+The reasons of `error`:
+
+| `reason` | Meaning |
+| --- | --- |
+| `confirmation_requires_terminal`, `confirmation_unavailable`, `confirmation_declined` | No `yes` was typed at a terminal. Nothing was launched |
+| `helper_not_found`, `helper_inside_work_tree`, `helper_not_executable` | The path after `--helper` is wrong. Nothing was launched |
+| `detector_unavailable` | The model could not be loaded. Run `bash scripts/setup_window.sh` |
+| `camera_path_prime_failed` | The first use of the picture conversion failed. Nothing was launched. Report it |
+| `presence_watch_not_armed` | [The watcher did not start](#when-the-watcher-does-not-start). The camera was not read |
+| `core_files_not_prevented`, `helper_core_files_not_prevented` | This process or the helper could have left a [core file](../reference/camera-helper.md#no-core-files). No frame was accepted. Report it |
+| `helper_exit_code`, `helper_streams_still_open`, `stream_incomplete` | The helper ended badly. Report it |
+| `processing_failed`, `processor_did_not_finish`, `frame_handler_failed` | The detector's side failed. Report it |
 
 ## The presence stop (`--presence-watcher`)
 
-The helper's own stop on headset removal waits for the camera to go quiet: it
-ends `headset_removed` or `standby` after a 2.0 s gap in frames. Device step
-L-D1's first run ([E100](../evidence/e100.md)) showed that on the Frame no
-gap comes: frames kept arriving at five a second after the headset was off,
-while SteamVR reported standby 7.0 s after the wearer's click. The owner
-decided on 2026-11-20 ("Yes, use SteamVR's signal (Recommended)") that the
-run takes "the headset is off" from SteamVR. The helper's frame-gap stop
-stays as the second line of defence.
+This section is the home of the headset-off stop, for every command that uses it.
 
-**Nothing here has run on the Frame.** The watcher has been checked in the
-cloud against a fake OpenVR runtime and a stand-in; whether SteamVR on the
-Frame delivers the event to a background application, and how soon, is for a
-device run to show.
+On the headset the camera frames kept coming after the headset was taken off ([E100](../evidence/e100.md)). The
+helper's own stop waits for two seconds without a frame, so it did not act. SteamVR does notice, and goes to
+standby. A small program, the presence watcher, listens for that signal, and the run ends when it comes.
+
+This command also runs without the watcher. A displayed camera run always has it.
+
+- **Seen on the headset:** SteamVR's signal came 5 seconds after the headset fell idle
+  ([E101](../evidence/e101.md)). In the acceptance run for this stop (row G7) it came 7.8 seconds after the wearer's
+  click. The helper ended 19.6 ms later, with no frame in between ([E106](../evidence/e106.md)).
+- **It has also ended a run that shows boxes:** on 24 December the order to hide the picture was written 0.61 ms
+  after the signal ([E119](../evidence/e119.md)). Two days before, the headset was only lifted for a moment, and
+  no signal came ([E118](../evidence/e118.md)).
+- **Not known:** whether a headset that is worn but kept very still also goes to standby. That would end a run too
+  ([E106](../evidence/e106.md)).
+
+Build the watcher and name it:
 
 ```bash
 bash scripts/build_presence_watcher.sh
@@ -209,131 +206,69 @@ bash scripts/build_presence_watcher.sh
   --seconds 30 --max-frames 150 --fps 5 --cameras 0 --report artifacts/camera/run-01.json
 ```
 
-`--presence-watcher` names `sightcircuit-presence-watcher`
-(`tools/presence_watcher.cpp`), held to the helper's path rules: given
-explicitly, never searched, and inside the checkout only under `artifacts/`.
-After the typed `yes` and before the helper, the command launches it with a
-bound of the run's seconds plus 20 and waits for its `ready` line.
+The build prints `Built: …/artifacts/presence-watcher/sightcircuit-presence-watcher`, and then one line about the
+offline check. The first build in a checkout downloads the pinned OpenVR sources. A warning in the watcher's own code
+fails the build.
+`--presence-watcher` follows the same path rules as `--helper`.
 
-**What the watcher is.** A small OpenVR client that joins a running SteamVR
-as a `VRApplication_Background` application, which never starts SteamVR. It
-asks for `IVRSystem` and nothing else. It creates no overlay, writes no
-setting, requests no tracked-camera interface and reads **no camera data, no
-image and no calibration value**: only runtime events and the headset's
-activity level. It ends on SIGTERM, with its parent, on its own bound, or when
-SteamVR quits, and a loop step that blocks for five seconds ends it. Its
-output is strict JSON lines (`presence-watch/1`), each with a sequence number
-and the host's monotonic and realtime clocks: `ready`, `presence`, a
-`heartbeat` every 500 ms and `end`. `--describe` prints the signal table and
-these facts without calling SteamVR.
+**This example looks at the whole, unturned picture.** On the headset add `--region` and `--rotation 90`, as the
+[camera check](#the-10-second-camera-check) does.
 
-**Which signal ends a run.** One table, in `tools/presence_signals.hpp` and
-`sightcircuit/camera/presence.py`; a line that disagrees with it is refused.
+### What happens in a run
 
-| Signal | From (pinned OpenVR header) | Ends the run |
+1. After the `yes` and before the helper, the command starts the watcher and waits for its `ready` line, at most
+   12 seconds. The watcher's own time limit is the run's seconds plus 20.
+2. When SteamVR goes to standby, the helper is told to stop at once. The report says `presence_ended`, reason
+   `standby`, exit 1. In `camera_hud` the same end exits 0.
+3. A signal that comes before the helper has started launches nothing: `helper_launched` is false.
+4. A signal after the helper's own end, or after another stop, is recorded and changes nothing.
+5. After the signal no more marks are taken. Later ones are counted in `marks_refused_after_end`.
+
+A region, a turn or a scan changes nothing about this.
+
+Only `enter_standby_event` ends a run. The other signals are recorded with their times, because each can come while
+the headset is still worn: `leave_standby_event`, `proximity_off`, `proximity_on`, `user_interaction_ended`,
+`user_interaction_started` and `hmd_activity_changed`.
+
+In the report's `presence_watch` block, look at `requested` and `armed` first. **If both are false, the run had no
+such stop.** The others are `refusal`, `ended_run` with `ending_signal`, `lost`, `signal_to_helper_end_ms` and
+`frames_received_after_signal`. `events` holds the first and the last 32 signals, and `signal_counts` counts all.
+
+### When the watcher does not start
+
+**A run that names the watcher does not read the camera without it.** It ends `error`,
+`presence_watch_not_armed`, and launches no helper. `presence_watch.refusal` says why:
+
+| Refusal | Cause | What to do |
 | --- | --- | --- |
-| `enter_standby_event` | `VREvent_EnterStandbyMode` | yes, with reason `standby` |
-| `leave_standby_event` | `VREvent_LeaveStandbyMode` | no; recorded, and nothing restarts |
-| `proximity_off`, `proximity_on` | `VREvent_ButtonUnpress` and `VREvent_ButtonPress` of `k_EButton_ProximitySensor` on the headset | no; recorded |
-| `user_interaction_ended`, `user_interaction_started` | `VREvent_TrackedDeviceUserInteractionEnded` and `...Started` for the headset | no; recorded |
-| `hmd_activity_changed` | `GetTrackedDeviceActivityLevel` of the headset, polled every 20 ms | no; recorded |
+| `watcher_not_found`, `watcher_inside_work_tree`, `watcher_not_executable` | The path is wrong, or the watcher is not built | Build it. Inside the checkout it must be under `artifacts/` |
+| `watcher_error:vrserver_not_running` | SteamVR is not running | Don't start it yourself. Tell the coordinator |
+| `headset_in_standby_at_start` | The headset is off or asleep | The wearer puts it on first |
+| `watcher_error:usage` | The watcher refused its arguments, for example because it is too old for the time limit | Build it again |
+| `error_line_refused`, `ready_camera_data_read_refused` and others like them | A line from the watcher broke a rule | Build it again. If that does not help, report it |
+| `watcher_error:vr_init_failed` | SteamVR refused the connection | Report it, with `init_error_code` and `init_error_name` |
+| `watcher_not_ready_in_time`, `watcher_exited` | No `ready` line came within 12 seconds, or the watcher ended first | Report it |
+| `watcher_error:headset_not_connected`, `watcher_error:ivrsystem_unavailable`, `watcher_error:parent_death_signal_unavailable`, `watcher_launch_failed`, `watcher_start_off_main_thread`, `watcher_lost_before_launch:…` | The watcher could not work, or did not stay up | Report it |
+| `watcher_not_pinned` | Only in displayed runs (`camera_hud`): the file is not the one in the manifest | See [what a refusal means](camera-hud.md#what-a-refusal-means) |
 
-Only SteamVR's standby event ends a run, because it is SteamVR's own
-statement that the headset is idle and the one signal E100's journal shows on
-the Frame. The others may well be faster, and each is recorded with its time
-so that a device run can show how much. None ends a run yet: none has been
-observed on the Frame, and each can fire with the headset still on (a hand
-at the proximity sensor, a still head; the header gives the activity level's
-standby as "idle for at least 5 seconds"). Ending on one of them is a
-one-line change of the table once a device run supports it.
+The field can also hold a refusal of the run itself, from the moment before the watcher starts. The run's `reason`
+is then that word: `camera_path_prime_failed`, or in a displayed run `contract_digest_mismatch`.
 
-**When the signal comes** the run's stop is set at once: the helper is sent
-SIGTERM and ends `stop_signal` between SDK calls, the watcher is ended, and
-the report says `status: presence_ended`, `reason: standby`, exit 1. A signal
-that arrives before the helper is launched launches nothing
-(`helper_launched: false`). A signal after the helper's own end record, or
-after a stop someone else asked for, is recorded and ends nothing. A helper
-whose own end record says `max_frames` or `max_seconds` ended on its bound:
-such a run is never a presence stop, even if the signal arrived as it ended.
-Once the signal has ended the run no further mark is accepted
-(`marks.marks_refused_after_end`), so a `remove` made after it cannot be
-measured against an end that came before it.
+### When the watcher is lost
 
-**With a region of view or a scan.** The watch is independent of what the
-detector looks at: `--region`, `--rotation` and the guided window's `scan`
-script run under it unchanged. A scan the signal ends keeps the tallies of
-the frames it processed, a region run's removal entry reads the signal as
-any other, and a scan detector that fails leaves the watch armed for the
-detector that carries on; however the run ends, the watcher is closed.
+The run stops at once if the watcher exits, is silent for 3 seconds or writes a line that is not accepted, or if
+SteamVR quits. The status is `presence_watch_lost`. The reason says what happened: `watcher_exited`,
+`heartbeat_missed`, `watcher_ended:runtime_quit`, `line_not_json`, `presence_event_age_invalid`, `reader_failed`
+or another like them. Report it.
 
-**Fail closed.** A run that names the watcher does not read the camera
-without it, because a removal stop that silently is not there is the failure
-E100 found:
+A watcher that had to be killed makes the report's `cleanup_ok` false.
 
-- If the watch cannot be armed, the run ends `status: error`, `reason:
-  presence_watch_not_armed`, no helper is launched and
-  `presence_watch.refusal` says why: `watcher_not_found`,
-  `watcher_inside_work_tree`, `watcher_not_executable`,
-  `watcher_launch_failed`, `watcher_start_off_main_thread`,
-  `watcher_not_ready_in_time` (no line for 12 s), `watcher_exited` (it ended
-  before `ready`; a connect that hangs is ended by the watcher's own alarm
-  after 10 s and reads as this), `watcher_error:vrserver_not_running`
-  (SteamVR's own "no server for a background application"),
-  `watcher_error:vr_init_failed` (any other failed connect),
-  `watcher_error:headset_not_connected`, `headset_in_standby_at_start` (the
-  ending signal is an edge that would never come), or the rule a `ready` line
-  broke (for example `ready_camera_data_read_refused`). A failed connect
-  leaves `init_error_code`, the number `VR_Init` returned, and
-  `init_error_name` when it is one of the codes this checkout names from the
-  pinned header; the watcher's own text is never copied.
-- `presence_watch.refusal` can also hold a word of the run's own, not the
-  watcher's: the step the watch runs after its own checks and right before it
-  launches the watcher refused, so no watcher was launched. That step asks the
-  pinned helper's `--describe` (`contract_digest_mismatch`, the run then
-  `refused`) and pays the camera path's first use (`camera_path_prime_failed`,
-  the run then `error`). The run's `reason` is that word, not
-  `presence_watch_not_armed`.
-- If the watcher is lost during the run (it exits, writes nothing for 3 s,
-  writes a line that is not accepted, or the reader of its lines fails for
-  any reason), the helper is stopped at once and the run ends `status:
-  presence_watch_lost` with the reason (`watcher_exited`, `heartbeat_missed`,
-  `watcher_ended:runtime_quit`, `line_not_json`,
-  `presence_event_age_invalid`, `reader_failed`, ...). Every key the command
-  reads from a line is required with its type; a line that is valid JSON and
-  still malformed is a loss, never a silent one.
-- A run that named the watcher says so in every report it leaves, whatever
-  ended it: a cancellation while the watch arms, a detector that would not
-  load, a run stopped before the launch. `presence_watch.requested` is
-  `true`, `armed`, `lost`, `forced_kill` and `cleanup_ok` are what happened,
-  and a watcher that had to be killed makes the report's `cleanup_ok` false.
-- A run without the option is what it was, and its report says so:
-  `presence_watch.requested` and `.armed` are `false`, and each removal entry
-  has `presence_watch_armed: false`.
+<a id="the-watcher-alone-the-first-device-step-for-this-item"></a>
 
-`presence_watch` in the report: `requested`, `armed`, `refusal`; the
-watcher's path and SHA-256; `launched`, `armed_at` and the watcher's `ready`
-(the headset's activity level, whether it reports a proximity sensor, the
-interface version); `events`, the first 32 and the last 32 presence events
-of the run (so a signal that flaps while the headset is worn cannot push out
-the ones around the removal), each with `signal`, `ends_run`, `end_reason`,
-the headset's activity level, the watcher's `monotonic_ns` with `utc_ns`,
-`received_monotonic_ns`, `event_age_ms` and `after_run_end`; `event_count`
-and `signal_counts` cover them all and `events_not_listed` says how many are
-not repeated; `ending_signal` and
-`ended_run`; `run_end_reason`; `signal_to_helper_end_ms`, from the signal to
-the helper's end record; `frames_received_after_signal`; `lost`;
-`heartbeats`; the watcher's `end` line, `exit_code`, `forced_kill` and
-`cleanup_ok`, which counts towards the report's. The watcher stamps with
-`CLOCK_MONOTONIC`, the clock the report's timebase uses. Counts, closed names
-and times only.
+### The watcher alone
 
-### The watcher alone: the first device step for this item
-
-Before any camera run uses the watch, the watcher can be run by itself. It
-opens no camera and launches no helper, so it answers the open questions
-about the signal without reading Camera Data. **It is still a device step:
-it connects to SteamVR on the Frame and needs the owner's approval, staged by
-the Frame manager. Nothing here approves it, and it has not been run.**
+Use this to check a new build of the watcher. It reads no camera. `--describe` makes no call to SteamVR, so it may
+be run at any time. **`--watch` connects to SteamVR and needs the owner's word.**
 
 ```bash
 bash scripts/build_presence_watcher.sh
@@ -342,129 +277,45 @@ artifacts/presence-watcher/sightcircuit-presence-watcher --watch --seconds 60 \
   > artifacts/presence-watch-01.jsonl; echo "exit $?"
 ```
 
-With SteamVR running and the headset on: wear it for about 20 seconds, take
-it off for about 20 seconds, put it back on. The run ends by itself after
-its seconds (1 to 1820 since work-order item L32; 1 to 120 before) with exit 0. It prints one JSON line per record, each
-with `seq`, `monotonic_ns` and `realtime_ns`:
+SteamVR is running and the headset is on. The wearer keeps it on for about 20 seconds, takes it off for about 20
+seconds and puts it back on. The watcher ends by itself after 60 seconds with exit 0. This has been done on the
+headset, with two removals ([E101](../evidence/e101.md)).
 
-| Line | Keys beyond the three | When |
-| --- | --- | --- |
-| `ready` | `protocol`, `tool`, `application_type`, `starts_steamvr`, `interfaces_requested`, `overlay_created`, `settings_written`, `camera_data_read`, `signals`, `poll_ms`, `heartbeat_ms`, `seconds_range`, `pid`, `max_seconds`, `hmd_connected`, `hmd_activity`, `hmd_has_proximity_sensor` | once, after the connect and the first poll |
-| `presence` | `signal`, `ends_run`, `end_reason`, `hmd_activity`, `event_age_ms` | per signal of the table above |
-| `heartbeat` | none | every 500 ms |
-| `end` | `reason` (`max_seconds`, `stop_signal`, `runtime_quit`, `parent_gone`), `events_polled`, `presence_lines`, `shutdown_returned`, `exit_code` | last |
-| `error` | `reason`, and for a failed connect `init_error_code` and `init_error` | in place of `ready`; exit 1 |
+- The file holds one JSON line for each record: `ready` first, then `presence` for each signal and a `heartbeat`
+  every 500 ms, and `end` last.
+- If it fails, `error` comes instead of `ready`, and the exit code is 1. A wrong argument exits 64.
+- `--seconds` takes 1 to 1820. A watcher built before step `LIVE` existed takes 120 at most.
 
-What the Frame manager relays, and nothing else is needed: the `ready`
-record's `hmd_activity` and `hmd_has_proximity_sensor`; every `presence`
-line with its `signal`, `hmd_activity`, `monotonic_ns` and `realtime_ns`;
-the `end` record; the exit code; and the wall-clock times at which the
-headset came off and went back on, with the journal's XRService
-`onEnterStandby` and `onLeaveStandby` lines for the same minute. That shows
-whether a background application receives SteamVR's standby event on the
-Frame, how long after removal, which of the faster signals exist and by how
-much they lead, and what the activity level reads while the headset is worn
-(the `headset_in_standby_at_start` refusal depends on it).
-`tests/test_presence_watcher_native.py` pins this mode's bound and every key
-above against the fake runtime.
+The watcher joins a running SteamVR in the background and never starts it. It shows nothing, changes no setting and
+reads no camera data. It ends when its parent ends, at its time limit, on SIGTERM, or when SteamVR quits.
 
 ## Times, marks and the target summary
 
-Work-order item L15 added these so that a device run can be measured (the
-removal stop, the coverage and the cued positions of step L-D1 in the
-[camera display work order](../live-capture.md#camera-display-work-order-adopted-2026-11-16)).
-They are checked in the cloud against the fake producer only. The command's
-bounds are unchanged (30 seconds, 300 frames), it still opens no display and
-saves no image, and everything added to the report is a count, a label from a
-closed list, a box, a time or a declared constant.
+These options measure a run: when something happened, and in which frames one object was found.
 
-**Times.** The host monotonic clock is the measurement: the helper stamps
-each frame with it at acquisition (`observed_ns`), and the command reads the
-same clock for marks and for the helper's end record. One realtime sample at
-the run's start (`timebase.anchor`, UTC nanoseconds since the Unix epoch)
-places those times in the day: every `utc_ns` in the report is the anchor
-plus a monotonic difference, never a second reading, so two times differ by
-the same amount on either clock. `timebase.wall_clock_step_ns` is how far a
-second realtime reading at the end differed from the derived one (a clock
-step or slew during the run). Each frame record also carries the helper's own
-realtime stamp, `helper_realtime_ns`, as the header gave it.
+**A mark** is a label and a time. The labels are a closed list: `remove`, `reseat`, `near`, `far`, `left`,
+`centre`, `right`, `up`, `down`, `out_of_view` and `in_view`. Any other label is refused before the run starts.
 
-**Marks.** A mark is a label and a time. The labels are a closed list:
-`remove`, `reseat`, `near`, `far`, `left`, `centre`, `right`, `up`, `down`,
-`out_of_view`, `in_view`. There is no free text: any other label is refused
-before the confirmation is asked, and what you type during a run is counted
-for line ends and discarded.
+| Option | What it does | Limits |
+| --- | --- | --- |
+| `--cue SECONDS:LABEL` | Prints `CUE <label>` with a bell, that many seconds after the first frame, and records the mark | Rising times within `--seconds`, at most 32 |
+| `--key-marks` | Each Enter during the run records `mark` and prints `MARK <label>`. Typed text is ignored | At most 64 marks in all |
+| `--mark-labels LABEL,LABEL` | The same, but the first presses get these labels in turn | As above |
 
-- `--cue SECONDS:LABEL` (repeatable, at strictly rising times within
-  `--seconds`, at most 32) schedules a cue from the first frame's acquire
-  time. When it is due the terminal shows `CUE <label>` with a bell, and the
-  mark records the scheduled and the actual time (`late_ms` apart). A cue the
-  run ended before is listed in `cues_not_reached`. The bell is the terminal's:
-  check before a device run that the wearer can hear or see it.
-- With `--key-marks` or `--mark-labels`, and only then, Enter on the terminal
-  during the run records a key mark, for the moment only the operator knows.
-  `--mark-labels LABEL,LABEL` gives successive presses their labels; further
-  presses, or all of them under `--key-marks` alone, record `mark`. The
-  terminal shows `MARK <label>`. With either option the terminal's pending
-  input is discarded when the run starts and everything typed during the run
-  is read and dropped; without them the terminal is left alone. Key marks
-  need the terminal the confirmation was typed on. At most 64 marks are
-  recorded; every scheduled cue keeps its place, key marks take the rest (at
-  least 32) and further presses are counted (`marks_dropped`).
+- **A cue's time is when it was shown,** not when the wearer acted. For the moment the headset is really off, press
+  Enter yourself with `--mark-labels remove`.
+- The bell is the terminal's. Check beforehand that the wearer can hear or see it.
+- Cues that the run did not reach are listed in `cues_not_reached`. Presses over the limit are counted in
+  `marks_dropped`.
 
-A cue's time is when it was shown, not when the wearer acted on it. Every
-`remove` mark, cue or key, gets its own entry in `summary.removal`, so a run
-can use a cue as the prompt and an operator key mark (`--mark-labels remove`)
-as the moment the headset is actually off. The helper itself has no presence
-signal (the [presence stop](#the-presence-stop---presence-watcher) is the
-command's): it ends `headset_removed` or `standby` once no frame set has arrived for two
-seconds ([helper reference](../reference/camera-helper.md)), found at the end
-of an acquire that timed out. The time from a cued `remove` to the helper's
-end therefore holds the wearer's reaction, then that two-second gap, then the
-acquire timeout. `last_frame_acquire_after_mark_ms` separates them: it is
-about when frames stopped after the mark, and the rest of
-`helper_end_after_mark_ms` is the helper's.
+**A target** is one class of the detector, given with `--target-label`, for example `bottle`. It needs one camera:
+`--cameras 0` or `--cameras 1`. Each frame record then says whether the object was found, and in which of nine
+cells the middle of its box lies. The lines between the cells are at 0.4 and 0.6 of each side.
 
-Neither kind touches the informed start: the typed `yes` is read first, the
-helper is still launched with `--parent-confirmed` and reads no terminal, and
-Ctrl+C still cancels.
+Left, right, up and down are sides of the exported picture, not of the wearer's view. The two differ by a quarter
+turn on the headset ([E105](../evidence/e105.md)).
 
-**Target.** `--target-label CLASS` names one class of the chosen detector
-(`bottle` for both models; an unknown class is refused before the
-confirmation). It needs a single camera, `--cameras 0` or `--cameras 1`
-(the default `0,1` is refused with it), so no window, cell or coverage tally
-pools the two cameras' frames. Without a target the `frames` counts are over
-every selected camera. Each frame record then has `target`: whether the class was
-detected at or above the threshold, how many boxes, and for the best one its
-confidence, its box and the 3x3 cell of its centre over the full frame. The
-cell uses 0.4 and 0.6 on each axis: a centre below 0.4 of the width is
-`left`, above 0.6 `right`, otherwise `centre`; `up`, `centre`, `down` on the
-height likewise; the nine names are `up_left`, `up`, `up_right`, `left`,
-`centre`, `right`, `down_left`, `down`, `down_right`.
-
-The cell is taken on the image as the helper exported it. Nothing in this
-command knows the camera's mounting orientation, so `left`, `right`, `up` and
-`down` name sides of the exported image, not of the wearer's view. The cued
-run is what shows how the two relate; the report repeats this in
-`target.orientation_statement` and gives no verdict on whether a cue and a
-cell agree.
-
-**Summaries** (`summary`, counts only, derived from the frame records and
-the marks; frames are placed by acquire time). An interval or span is bounded
-by a cue's scheduled time and a key or window mark's actual time (`boundary`:
-`scheduled` or `actual`), so the span between cues at 3 and 20 seconds is 17
-windows whatever the scheduler's wake-up jitter; the removal figures use each
-mark's actual time:
-
-| Field | Meaning |
-| --- | --- |
-| `windows` | 1-second windows from the first frame's acquire time to the last processed frame: `frames` processed in each and, with a target, `target_frames` |
-| `intervals` | Per mark, from its `boundary` to the next mark's or the run's end (the helper's end record, else the export's return): `frames`, and with a target `target_frames`, the frames per cell (`cells`, all nine names), per `columns` and per `rows`; the whole 1-second `windows` from the mark, those with a frame and those with the target, and the `remainder_ms` left over |
-| `coverage` | With a target. A span opens at `in_view`, `near`, `far` or a position mark and closes at the next `out_of_view` or `remove`, or the run's end. Per span and in total: the whole 1-second windows from the span's start, `windows_with_target`, `windows_without_frames` (they count against coverage) and `fraction` |
-| `removal` | Per `remove` mark: `frames_processed_after_mark`, `frames_acquired_over_limit` (acquire time more than 2,000 ms after the mark), `last_frame_acquire_after_mark_ms`, `helper_end_after_mark_ms` and `helper_end_reason` from the helper's end record, `helper_end_is_presence_stop` (`headset_removed` or `standby`) and `helper_end_within_limit` (3,000 ms); `helper_end_after_last_frame_ms`, from the run's last processed frame to the end record (added 2026-11-19 for a `remove` mark made before the headset comes off); the two limits are repeated per entry (`late_frame_limit_ms`, `end_limit_ms`) and are this command's 2,000 and 3,000, which only the [guided window](camera-guide.md) can be given otherwise; the end fields are `null` when no end record was read. Since 2026-11-20, for the [presence stop](#the-presence-stop---presence-watcher): `presence_watch_armed`; `presence_signal` (the ending signal, `null` when none came); `presence_signal_after_mark_ms`, from the mark to the signal; `helper_end_after_presence_signal_ms`, from the signal to the helper's end record; `frames_received_after_presence_signal`; `run_ended_by` (`presence_watch` or `helper`) and `run_end_reason` (`standby` from the watch, else the helper's own reason). `helper_end_reason` stays the helper's own end record, which is `stop_signal` when the watch stopped it, and `helper_end_is_presence_stop` is then `true` as well. A run that ends only on its bound has it `false`, armed or not. `mark_after_presence_signal` is `true` for a mark made after the ending signal: that entry is not a removal, `presence_signal_after_mark_ms` is negative, and `helper_end_is_presence_stop` and `helper_end_within_limit` are `false` |
-
-A run for the removal and the coverage, then one for the cued positions
-(examples of the options, not an approved device step):
+These two commands show the options. They are examples, not approved steps. Each run needs a report name of its own.
 
 ```bash
 .venv-replay/bin/python scripts/camera_recognize.py --allow-camera-input \
@@ -480,47 +331,73 @@ A run for the removal and the coverage, then one for the cued positions
   --cue 27:out_of_view --report artifacts/camera/run-02.json
 ```
 
+**Both look at the whole, unturned picture.** On the headset the bottle was never found that way
+([E99](../evidence/e099.md), [E100](../evidence/e100.md)). There, add `--region` and `--rotation 90`
+([a region of view](#a-region-of-view)).
+
+The report's `summary` holds counts only:
+
+| Field | Meaning |
+| --- | --- |
+| `windows` | For each second of the run: the frames, and those with the target |
+| `intervals` | From each mark to the next: the frames, those with the target, and the cells |
+| `coverage` | The share of whole seconds with the target, while it should be in view. A second without a frame counts against it |
+| `removal` | For each `remove` mark: how soon the frames, the signal and the helper ended after it |
+
+For `coverage` the target should be in view from a mark `in_view`, `near`, `far` or a position until `out_of_view`,
+`remove` or the end of the run.
+
+The fields of a `removal` entry:
+
+| Field | Meaning |
+| --- | --- |
+| `run_ended_by`, `run_end_reason` | `presence_watch` or `helper`, and why |
+| `frames_acquired_over_limit` | Frames taken more than 2,000 ms after the mark (`late_frame_limit_ms`) |
+| `helper_end_within_limit` | Whether the helper ended within 3,000 ms of the mark (`end_limit_ms`) |
+| `helper_end_is_presence_stop` | True if the signal ended the run, or the helper's own `headset_removed` or `standby` did |
+| `mark_after_presence_signal` | True if the mark came after the signal. The entry is then not a removal |
+| `presence_watch_armed`, `presence_signal`, `presence_signal_after_mark_ms` | Whether the watcher was ready, the signal, and how long after the mark it came |
+| `helper_end_after_mark_ms`, `helper_end_after_presence_signal_ms`, `helper_end_after_last_frame_ms` | When the helper ended, counted from the mark, the signal and the last frame |
+| `helper_end_reason` | The helper's own reason. After the signal it is `stop_signal` |
+| `frames_processed_after_mark`, `last_frame_acquire_after_mark_ms`, `frames_received_after_presence_signal` | The frames that still came |
+
+**On the headset the 3,000 ms are not met.** SteamVR's signal alone came 7.0 and 7.8 seconds after the wearer's click
+to take it off ([E100](../evidence/e100.md), [E106](../evidence/e106.md)). This command cannot change the two limits.
+The [guide window](camera-guide.md) can.
+
+**Times.** All times come from the host's monotonic clock. Every `utc_ns` is worked out from one reading of the
+day's clock at the start (`timebase.anchor`). `timebase.wall_clock_step_ns` says how far that clock moved during the
+run.
+
 ### A region of view
 
-Work-order item L14. The Frame's camera frame is 2464 pixels square and very
-wide; resized whole to the 960-pixel processing size, a hand-held object can
-be too small for the detector.
+The camera's frame is 2464 pixels square and very wide. Shrunk to 960 pixels as a whole, a thing held in the hand
+becomes too small to find. So the detector can be given a part of it:
 
-- `--region X0,Y0,X1,Y1`: the detector looks at this rectangle of the frame
-  only. The four numbers are fractions of the frame with the origin at the
-  top left, `0 <= x0 < x1 <= 1` and `0 <= y0 < y1 <= 1`, each side at least
-  0.05; `0.25,0.25,0.75,0.75` is the centre half. The rectangle is sliced out
-  of the native frame before anything is resized or converted, then resized
-  to at most 960 pixels (never enlarged).
-- `--rotation 0|90|180|270`: what the detector sees is turned by this many
-  degrees clockwise.
+- `--region X0,Y0,X1,Y1`: look only at this rectangle. The numbers are fractions of the frame, from its top left
+  corner. Each side is at least 0.05. The part is cut from the full-size frame and then shrunk to at most 960
+  pixels, never enlarged.
+- `--rotation 0|90|180|270`: turn what the detector sees, in degrees clockwise.
 
-Boxes are mapped back, so every box in the report is in one space that
-covers the whole frame: `whole_frame_processing_pixels`, the frame scaled so
-that its longest side is at most 960. That is the same space the boxes have
-without a region, where the detector's input is the whole frame at that size
-(`detector_input_pixels`); the cell, side and coverage arithmetic above is
-therefore unchanged in meaning. A mapped box is clamped to the frame and is
-at least one pixel wide and tall. With a region each frame record carries
-`box_coordinate_space: whole_frame_processing_pixels`, `box_space_size`,
-`detector_input_size` (what the detector really saw) and `view.index`, and
-the report states the region once, in `view` (`mode: region`, the region,
-the rotation, `crop_native_xyxy` and `resized_size`, the detector requested
-and the orientation statement).
+A bad value is refused before the confirmation. `camera_guide` and `camera_hud` take the same two options.
 
-A malformed region or rotation is refused on the command line, before the
-confirmation is asked and so before the camera is touched. Without the two
-options, or with the whole frame unturned spelled out, nothing is cropped
-and the report has no `view` block: apart from `schema_version`, it is what
-it was.
+**What is known from the headset:**
 
-Neither value is a finding. Nothing here knows where "straight ahead" falls
-in the image or which way up it is, and no calibration data is read. The
-[guided window's scan](camera-guide.md#the-scan-where-in-the-image-and-which-way-up)
-is the one bounded run that tries the candidates. The shared code is
-`sightcircuit/camera/region.py`.
+- Turned by 90 the picture is upright, and it is not mirrored ([E105](../evidence/e105.md)).
+- `0.19,0.33,0.83,0.97` is the middle of the wearer's view. The camera check uses it, and so did every run with
+  camera boxes so far ([E109](../evidence/e109.md), [E118](../evidence/e118.md), [E119](../evidence/e119.md),
+  [E120](../evidence/e120.md)).
+- `0.07,0.33,0.93,0.97` is wider. Only guided runs that showed nothing have used it
+  ([E114](../evidence/e114.md), [E115](../evidence/e115.md)).
 
-[`camera_hud`](camera-hud.md) does not take these options yet.
+An alignment of the boxes belongs to the region it was judged in. Which region the next session uses is not
+settled here: the coordinator's page for that session names it. The
+[scan](camera-guide.md#the-scan-where-in-the-image-and-which-way-up) tries several regions and turns in one run.
+
+**Boxes in the report always refer to the whole frame,** scaled to at most 960 pixels. In each frame record
+`box_coordinate_space` says so: `whole_frame_processing_pixels` with a region or a turn, `detector_input_pixels`
+without. `detector_input_size` is the size of what the detector really saw. With a region or a turn the report also has
+a `view` block, which names both.
 
 ### Validate the reader without any helper
 
@@ -528,95 +405,54 @@ is the one bounded run that tries the candidates. The shared code is
 python3 scripts/camera_recognize.py --validate
 ```
 
-Runs the reader, in process, over the fake producer's valid stream and over
-every invalid stream in its catalogue (`sightcircuit/camera/fake_export.py`:
-every framing violation, every field violation, out-of-order kinds, oversize
-headers and payloads, a truncated stream, a stream with no end), and reports
-each expected and observed refusal. No helper, no detector, no camera;
-standard library only. Expect `status: validated` and exit 0.
+This feeds the reader good streams and every known bad one, and checks each refusal. It needs no helper, no model,
+no camera and no `.venv-replay`, and takes no run option. Expect `"status": "validated"` and exit 0. If a check
+fails, the status is `validation_failed`.
 
 ## The report
 
-| Field | Meaning |
+The report is JSON on the terminal, and in a file only with `--report`. `report_kind` is `camera_recognition` and
+`schema_version` is 5.
+
+| Fields | What they say |
 | --- | --- |
-| `seconds_requested`, `max_frames_requested`, `fps_requested`, `cameras_requested` | The run limits, which the helper echoes in its `ready` packet (a different echo is a refusal) |
-| `detector`, `threshold` | The model (`name`, `runtime`, class count) and the score threshold (`POC_THRESHOLD` by default) |
-| `frames_received`, `frames_processed`, `stale_inputs_skipped`, `pending_frames_replaced` | Frames the reader delivered; frames the detector saw; frames older than `maximum_input_observation_age_ms` (1000) at processing; frames replaced in the latest slot |
-| `labels_seen` | Every label detected in the run |
-| `confirmation` | `operator_terminal` once the typed answer was given on this command's terminal; `null` when the run was refused before launch |
-| `schema_version` | 5 since 2026-12-03: `prime_ms` is present and the reason `camera_path_prime_failed` may occur. 4 since the presence stop (item L16, 2026-11-20): `presence_watch` is always present, each removal entry carries the presence fields, `marks.marks_refused_after_end` exists and the statuses `presence_ended` and `presence_watch_lost` may occur. 3 since item L14: with a region or a scan a record's `box_coordinate_space` may be `whole_frame_processing_pixels`, where `detector_input_size` is what the detector saw and `box_space_size` is the box space, and the report may carry `view` and `scan`; a run without them has the fields of 2 (item L15: the times, marks, target and summaries) unchanged |
-| `presence_watch`, `helper_launched` | [The presence stop](#the-presence-stop---presence-watcher): whether SteamVR's headset-off signal was armed, each presence event with its times, what ended the run; `helper_launched: false` only when the watch kept the helper from being launched |
-| `timebase`, `run_started`, `first_frame`, `helper_end`, `export_returned` | The declared clocks with the anchor, and `{monotonic_ns, utc_ns}` of the run's start, the first frame's acquire, the helper's end record as read (with its `reason`; `null` without one) and the export's return; see [times](#times-marks-and-the-target-summary) |
-| `marks` | The vocabulary, the cues and key labels requested, `cues_not_reached`, `key_marks_enabled`, `key_presses`, `key_marks_capacity`, `marks_dropped` and `recorded`: per mark `index`, `source` (`cue`, `key`, or `window` for a mark the [guided window](camera-guide.md) records at a click; `window_marks` counts those, and this command makes none), `label`, `monotonic_ns`, `utc_ns`, `offset_ms` from the first frame's acquire (`null` before it), and for a cue the scheduled offset and times and `late_ms` |
-| `target_label`, `target`, `summary` | The class named with `--target-label` (`null` without); its threshold, frame count, cell thresholds and the orientation statement; the counts-only [summaries](#times-marks-and-the-target-summary) |
-| `detections` | One record per processed frame: `sequence`, `frame_set_sequence` (the acquired set; both cameras of a set share it), `source_id` (`arcturus_camera_left` or `_right`), `camera_index`, `frame_id`, `observed_ns` (the helper's host monotonic clock at acquisition), `observed_utc_ns` (derived), `helper_realtime_ns`, with a target `target` (`present`, `count`, `confidence`, `box_xyxy`, `column`, `row`, `cell`, `centre_fraction`), `input_age_ms`, `processing_ms`, `inference_ms`, `labels`, up to 20 `detections` (`label`, `confidence`, `box_xyxy` in `detector_input_pixels`), `detection_count`, `native_size`, `detector_input_size`; Camera Data |
-| `view` | Only with `--region` or `--rotation` (or the guided window's scan): `mode` (`region` or `scan`), `box_coordinate_space` (`whole_frame_processing_pixels`), the `region`, `rotation`, `crop_native_xyxy` and `resized_size`, the `detector` requested and the orientation statement; each frame record then has `box_space_size` and `view.index`. See [a region of view](#a-region-of-view) |
-| `scan` | Only from the guided window's scan: the schedule and each detector's tallies; `summary.coverage` is then `null` (`coverage_omitted`). See [the scan](camera-guide.md#the-scan-where-in-the-image-and-which-way-up) |
-| `last_result` | The last record of `detections` |
-| `prime_ms` | The conversion's first use (a blank frame through the run's conversion or each region's preparation; no detector is called), paid once the checks that launch nothing have passed (the helper's path, limits, cameras, core files and pinned digest, the watcher's own checks) and the helper's describe has stated this checkout's contract digest, and before the watcher or the export is launched: the wait it added, in ms; `null` when it was not paid (the run was refused or stopped before it) or failed |
-| `inference_ms`, `processing_ms`, `input_age_ms` | Count, sample size, nearest-rank p50 and p95 and the maximum, as the pipeline statistics report them |
-| `inference_p95_budget_ms`, `inference_p95_within_budget` | `LIVE_INFERENCE_P95_BUDGET_MS` (200) and whether this run's p95 met it; which machine ran it is the report's business, so a cloud figure is never a Frame figure |
-| `capture` | The source report: `helper` (resolved path, SHA-256, arguments), `supervision` (the primitive's block: pid, exit code, forced termination, tree reaped), `stream` (packets and frames read, frames per camera, dropped frames, the `ready` and `end` headers, `end_received_monotonic_ns`, the refusal if any), `diagnostics` (the collected stderr lines and the counts of dropped, non-JSON and oversize lines), `helper_exit_code` |
-| `camera_data` | The Camera Data statement, `report_saved_by_operator` and `report_path` |
-| `gate_statement`, `production_live_input_enabled`, `production_camera_input_enabled`, `mapping_qualified`, `production_hud_enabled` | The owner's 2026-11-09 classification in one sentence, and `gates.claims()`, all `false` |
-| `cleanup_ok`, `images_saved`, `pixels_in_report`, `display_started`, `overlay_requested` | The primitive's cleanup verdict and the processing thread's exit; the last four are always `false` |
+| `status`, `reason`, `exit_code`, `cleanup_ok` | [How the run ended](#what-the-result-means) |
+| `seconds_requested`, `max_frames_requested`, `fps_requested`, `cameras_requested`, `detector`, `threshold` | What was asked for |
+| `confirmation` | `operator_terminal` after the typed `yes`, `operator_window` from the guide window, `null` if it was refused |
+| `frames_received`, `frames_processed` | Frames that arrived, and frames that were looked at |
+| `stale_inputs_skipped`, `pending_frames_replaced` | Frames older than 1,000 ms, and frames that a newer one replaced |
+| `labels_seen`, `detections`, `last_result` | Every label that was found, one record for each frame that was looked at, and the last record |
+| `inference_ms`, `processing_ms`, `input_age_ms` | Times: count, p50, p95 and maximum |
+| `inference_p95_budget_ms`, `inference_p95_within_budget` | The limit of 200 ms for the p95, and whether this run kept it |
+| `prime_ms` | How long the first use of the picture conversion took, before anything was launched |
+| `helper_launched` | False if the watcher or that first use kept the helper from being launched |
+| `timebase`, `run_started`, `first_frame`, `helper_end`, `export_returned` | The clocks, and the main moments of the run |
+| `marks`, `target_label`, `target`, `summary` | [Marks and the target](#times-marks-and-the-target-summary) |
+| `view`, `scan` | [The region](#a-region-of-view), and the guide window's [scan](camera-guide.md#the-scan-where-in-the-image-and-which-way-up) |
+| `presence_watch` | [The presence stop](#what-happens-in-a-run) |
+| `capture` | The helper: path, digest, `contract_digest`, the stream and its end, its messages (`diagnostics`) and exit code |
+| `camera_data` | The statement on Camera Data, and where the report was saved |
+| `core_limit_zero`, `not_dumpable` | True: this process can leave no core file |
+| `gate_statement`, `production_live_input_enabled`, `production_camera_input_enabled`, `mapping_qualified`, `production_hud_enabled` | The gates. The four claims are always false |
+| `images_saved`, `pixels_in_report`, `display_started`, `overlay_requested` | Always false |
 
-## The wire protocol, camera export v4
+A frame record in `detections` holds `sequence`, `camera_index`, `observed_ns` and `observed_utc_ns` for the moment
+the helper took the frame, `labels`, `detection_count` and up to 20 boxes with `label`, `confidence` and `box_xyxy`.
+With a target it also holds `target`.
 
-The helper's stdout is a sequence of packets and nothing else. A packet is a
-16-byte little-endian prefix (the magic `SCCF`, the version 4, the header size,
-the payload size), then the header (UTF-8 JSON, one object, at most 16384
-bytes), then the payload (at most 33554432 bytes). The header's `kind` is
-`ready` (first, once; backend, pixel path, build facts, the delivered format
-`BGR3`, the camera selection, the limits in force and how the start was
-confirmed, `parent` or `terminal`; no payload; a pixel path of `undecided`
-means the helper ended the run before choosing one, and no frame may follow),
-`frame` (sequence from 1
-without gaps, the frame set it belongs to, numbered from 1 without gaps with
-each camera at most once per set, frame id, camera index, exposure and host
-clocks, width, height, `BGR3`, stride and buffer size equal to the payload,
-derivation, the acquisition format with its DRM FourCC, modifier, planes,
-pixel format, encoding, transfer and primaries, and the frames dropped since
-the last) or `end` (last, once; the reason, counts, elapsed time, digests and
-the confirmation; no payload). The helper's stderr carries JSON diagnostic lines only.
+A time measured in the cloud is not a time on the headset.
 
-`sightcircuit/camera/contract.py` is the protocol as data: the prefix layout,
-the bounds, the exact fields of each kind with types and bounds, the end
-reasons, the format vocabulary (the helper's spelling of the SDK enumerators)
-and the helper's run limits (`fps` 1 to 10, `max_seconds` 1 to 1800,
-`max_frames` 1 to 18000, the bounds of work-order item S6 as raised by L4,
-L25 and L32; version 1 had 60 and 600, version 2 90 and 900, version 3 100 and 1000, and the versions refuse each other by the
-prefix version, `unsupported_version`). `python3 scripts/camera_contract_header.py --write` generates
-`tools/camera_export_protocol.hpp` for the helper and `--check` fails when it
-is stale (CI runs it; `tests/test_camera_contract.py` pins it). The reader
-enforces every rule and names its refusals (`export_reader.REASONS`).
+## Camera Data
 
-## Cloud checks
+Under the camera SDK's agreement, detections, labels, scores and boxes are Camera Data, and so is every frame record
+in a report. The owner allows them to be saved on the headset and published, but never a picture or calibration data
+([the full rule](../poc-scope.md#what-may-be-shown)). The command saves only the file that you name with `--report`,
+and it never holds pixels.
 
-`tests/test_camera_contract.py`, `tests/test_camera_export_reader.py`,
-`tests/test_camera_marks.py` (the vocabulary, the cue schedule, key marks
-through a pseudo-terminal and the summaries on scripted sequences) and
-`tests/test_camera_helper_source.py` run in the dependency-free CI job (the
-stand-in helper, `tests/fake_camera_export.py`, is installed outside the
-checkout and launched exactly as the real helper would be);
-`tests/test_camera_recognize.py` adds the end-to-end runs with a stand-in
-detector in the replay job, including cued and key-marked runs on the fake
-producer and a check that no field added by item L15 can hold pixels, free
-text or calibration values. `tests/test_camera_region.py` covers the region
-of view (item L14): the arguments, the inverse mapping for every rotation on
-frames the test draws, a region at the frame's edge, the scan schedule and
-its tallies; the recognition tests add the runs through a region and a scan,
-the refusal of a bad region before the confirmation, and the unchanged
-default. Nothing in CI builds against or links the SDK, and
-nothing here ran on the Frame.
+<details>
+<summary>Earlier sections</summary>
 
-The presence stop: `tests/test_presence_watch.py` holds the line rules, the
-watch against a stand-in watcher (`tests/fake_presence_watcher.py`: the
-signal, the refusals, a watcher that dies, falls silent or writes a bad
-line, a signal after the run's end, leaving standby, cleanup) and
-recognition runs it ends, refuses or loses; `tests/test_presence_watcher_native.py`
-runs the watcher `scripts/build_presence_watcher.sh` built (it does not build
-the watcher; it compiles the fake `vrclient.so` into a temporary directory)
-against the bridge tests' fake OpenVR runtime, which scripts the events and logs that the watcher made
-one Background connect, asked for `IVRSystem` alone and made no overlay call.
-A fake runtime shows what the watcher calls, not what SteamVR sends.
+- <a id="the-wire-protocol-camera-export-v4"></a>[The wire protocol, camera export v4](../reference/camera-helper.md#the-export-mode-s6)
+- <a id="cloud-checks"></a>[Cloud checks](../development.md#run-the-development-checks)
+
+</details>

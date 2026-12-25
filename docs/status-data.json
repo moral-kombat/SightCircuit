@@ -1,181 +1,146 @@
 {
   "schema_version": 1,
-  "review_date": "2026-11-29",
+  "review_date": "2026-12-24",
+  "status_summary": [
+    "**Works on the headset, in short runs:** replaying a recording, recognising objects in the SteamVR mirror, and recognising objects from the Arcturus colour camera on the headset.",
+    "**Camera boxes in the wearer's view** have been shown on three days, in attended runs with a time limit, the longest just under five minutes. These were not acceptance runs. No step that shows something in the headset has been accepted yet. On 2026-11-28 SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). SteamVR stayed up through the four runs of 2026-12-22 ([E118](evidence/e118.md)) and the app's seven runs of 2026-12-24 ([E119](evidence/e119.md), [E120](evidence/e120.md)).",
+    "**Paused:** the [capture provider](reference/capture-provider.md), an older plan to read the cameras through a layer of our own inside SteamVR."
+  ],
   "capabilities": [
     {
       "capability": "Arcturus SDK camera input, bounded recognition without display",
-      "state": "Frame-confirmed: the bottle is found through a region turned 90 degrees, in 11 of 13 one-second windows in the removal run; detection at a true 1 m not shown",
-      "evidence": "The helper connected to the camera service and read NV12 UBWC frames with passthrough unchanged ([E96](#e96-second-phase-a-camera-probe-on-frame-the-helper-connected-to-the-camera-service-and-read-its-control-state), [E97](#e97-phase-b-camera-probe-on-frame-the-reader-delivered-nv12-ubwc-frame-metadata-with-passthrough-unchanged)). After a driver refusal ([E98](#e98-pixel-path-check-on-frame-the-gpu-import-of-the-ubwc-camera-buffer-was-refused-by-the-driver)) the GPU import delivered 100 frames to the detector, inference p95 39 ms ([E99](#e99-bounded-camera-recognition-on-frame-arcturus-camera-frames-reached-the-detector-through-the-gpu-import)). A 150-frame run kept the consent and passthrough rules and found the bottle in no frame ([E100](#e100-guided-window-recognition-run-on-frame-the-window-worked-the-bottle-was-not-detected-and-removal-did-not-end-the-run)). Left camera only; no image is saved; recognition quality is not evaluated. On SteamOS 0.5.10 with a newer camera service both probes were clean ([E102](#e102-camera-probes-on-frame-after-an-os-update-two-session-crashes-and-a-power-loss-both-probes-clean)), and a scan found the bottle with both detectors on the 90 and 270 axis only, 7 of 7 through the centre half at 90 ([E103](#e103-scan-run-on-frame-both-detectors-found-the-bottle-with-the-camera-image-turned-a-quarter-turn)). The positions run settled the turn at 90 and showed the first region off the wearer's centre ([E105](#e105-positions-run-on-frame-through-the-guided-window-the-camera-turn-settled-at-90-the-looked-at-region-off-the-wearers-centre)); with the region moved the removal run found the bottle in 11 of 13 windows at about arm's length ([E106](#e106-removal-run-on-frame-the-armed-presence-watch-ended-the-run-on-steamvrs-standby-signal-and-row-g7-is-met))"
+      "state": "Works on the headset in short runs; accuracy not measured",
+      "evidence": "Camera frames reach the detector through the GPU with passthrough undisturbed, and detection took 39 ms at the 95th percentile ([E99](evidence/e099.md)). The detector has to look at a part of the picture, turned 90 degrees ([E103](evidence/e103.md), [E105](evidence/e105.md)). A bottle at about arm's length was found in 11 of the 13 seconds in which it was in view ([E106](evidence/e106.md)) and later in 50 of 50 frames ([E118](evidence/e118.md)). On 2026-12-24 a bottle was found in 33 of 50 frames; how far away it was is not recorded ([E119](evidence/e119.md)). Detection at a true 1 m is still to be shown."
     },
     {
       "capability": "Guided window for bounded camera runs",
-      "state": "Operated by the wearer on Frame for the removal, scan and positions scripts, with the Start hold",
-      "evidence": "The owner started and finished a 30-second run unaided in the Steam session ([E100](#e100-guided-window-recognition-run-on-frame-the-window-worked-the-bottle-was-not-detected-and-removal-did-not-end-the-run)) and ran the scan script ([E103](#e103-scan-run-on-frame-both-detectors-found-the-bottle-with-the-camera-image-turned-a-quarter-turn)), clicking Start before the operator's word, so a companion watcher did not run. With the Start hold the positions and removal scripts ran on a fixed, turned region, Start released by the operator and clicked by the wearer ([E105](#e105-positions-run-on-frame-through-the-guided-window-the-camera-turn-settled-at-90-the-looked-at-region-off-the-wearers-centre), [E106](#e106-removal-run-on-frame-the-armed-presence-watch-ended-the-run-on-steamvrs-standby-signal-and-row-g7-is-met))"
+      "state": "Used by the wearer on the headset",
+      "evidence": "The wearer started and finished a run unaided ([E100](evidence/e100.md)) and ran the scan that looks for the right part of the picture ([E103](evidence/e103.md)). Later runs held Start back until the operator released it ([E105](evidence/e105.md), [E106](evidence/e106.md))."
     },
     {
       "capability": "Presence stop from SteamVR's signal",
-      "state": "Frame-confirmed in a camera run without display: row G7 met and accepted by the owner on 2026-11-28; armed through the first displayed run, which ended on its bound, and on 2026-12-22 through four displayed runs in which it saw no event (E118); on 2026-12-24 it ended a displayed run when the wearer took the headset off, by the report and by the wearer's click (E119)",
-      "evidence": "The camera service kept delivering frames with the headset off, so the frame-gap stop did not fire ([E100](#e100-guided-window-recognition-run-on-frame-the-window-worked-the-bottle-was-not-detected-and-removal-did-not-end-the-run)). The watcher of #100 received SteamVR's standby event as a background application, within 3 ms of SteamVR's log and 5.03 s after interaction ended ([E101](#e101-presence-watcher-alone-on-frame-steamvrs-standby-event-reached-a-background-application)). Whether a worn, still headset goes to standby is not known. The watcher was to observe during the scan and did not run ([E103](#e103-scan-run-on-frame-both-detectors-found-the-bottle-with-the-camera-image-turned-a-quarter-turn)). Armed in the removal run, it ended the run on SteamVR's standby event 7.8 s after the wearer's click, the helper's end 20 ms after the signal with no frame after it ([E106](#e106-removal-run-on-frame-the-armed-presence-watch-ended-the-run-on-steamvrs-standby-signal-and-row-g7-is-met)). On 2026-12-22 the watch was armed in four displayed camera runs and saw no event; the last was to be ended by taking the headset off and went to its bound, the wearer answering \"Lifted it only briefly\", so ending a displayed run by taking the headset off was not exercised that day ([E118](#e118-session-1-camera-boxes-on-frame-steamvrs-compositor-outlived-four-run-ends-the-tracking-service-was-killed-before-run-1-and-the-headset-off-stop-was-not-exercised)). On 2026-12-24, in the first run of session 2, it ended a displayed camera run on SteamVR's standby event, the hide written 0.61 ms after the signal and no camera frame after it; the wearer clicked that the headset was off their head when the boxes went, so they did not see it happen ([E119](#e119-session-2-the-apps-six-camera-box-runs-on-frame-taking-the-headset-off-ended-the-first-and-stop-two-more-nothing-crashed-or-restarted-and-the-wearer-missed-a-bottom-line-on-boxes-and-asked-for-fewer-false-names-and-smoother-boxes))"
+      "state": "Has ended a camera run that shows nothing (row G7, met on 2026-11-28) and, on 2026-12-24, one that shows boxes",
+      "evidence": "SteamVR's signal came 7.8 seconds after the wearer clicked \"I am taking it off now\", and no frame followed it ([E106](evidence/e106.md)). In the run with boxes the hide was written 0.61 ms after the signal, and the wearer clicked that the headset was off when the boxes went ([E119](evidence/e119.md)). Whether a headset that is worn but still also sends the signal is not known."
     },
     {
       "capability": "Camera label display (`camera_hud`)",
-      "state": "Shown on Frame outside the acceptance order: on 2026-11-28, in a 30 s run, a camera box was on the bottle for about 17 s (17.253 s in 22 spells), overlapping it and offset upward by the wearer's account, and SteamVR's compositor crashed as the bridge disconnected; two synthetic runs on the rebuilt bridge then ended with SteamVR running (E110, E112), and whether a hidden panel leaves the wearer's view (L27) is closed by the owner's word on the second of them (E112), not shown by a record; shown again on 2026-12-22 in four camera-boxes runs under one-run records, SteamVR's compositor and server unchanged through all four ends as reported, the wearer's Stop ending one and no alignment chosen as final (E118); on 2026-12-24 the app (step `LIVE`, with its own window and look) ran six times on the headset, up to 4 min 53 s, nothing crashed or restarted, and the wearer found the boxes jittery, often without a bottom line and with many false names (E119); in a second session that day the app, its boxes now gliding and named by the recognizer of 80 kinds of things, ran its 100 seconds, 2,458 box pictures, nothing crashed or restarted, and the wearer found the movement smooth and the wrong names fewer and saw no difference between sure and unsure boxes (E120); camera runs and displayed steps are stopped again since that session's end; gates closed",
-      "evidence": "The camera stage, the bridge's real-output mode with expiry, the one-run scope record and the camera input gate are merged and independently reviewed in the cloud, as [current work](live-capture.md#camera-display-work-order-adopted-2026-11-16) records. Since 2026-11-26 the box panel, the region of view and the presence watch are in it, and a camera display record without the watch is refused (#114, #116); acceptance rows G8 to G10, restated for the box panel, are not met or accepted (G9's step L-D3 ran in the acceptance sittings of 2026-12-12 and 2026-12-20, [E116](#e116-acceptance-sitting-1-on-frame-at-779f0e7-the-synthetic-boxes-with-every-line-of-their-list-holding-and-the-run-ended-by-stop-in-its-designed-case-then-the-tracking-service-killed-and-restarted-twice-after-the-last-run), [E117](#e117-acceptance-sitting-2-on-frame-at-779f0e7-the-10-second-camera-check-as-expected-and-l-d3-run-again-to-its-bound-then-the-tracking-service-killed-during-the-watch-after-that-run-and-the-sitting-ended-before-l-d2); G8 and G10 have had no acceptance run). On 2026-11-28, on the owner's first-light shortcut, the synthetic boxes showed upright and transparent and ended at their pause on the bridge's same-instant hide check ([E108](#e108-first-light-synthetic-boxes-on-frame-the-panel-showed-upright-and-see-through-the-run-ended-at-its-pause-on-the-bridges-same-instant-hide-check)), and the first camera boxes ran their 30 s with capture to display at 179 ms p95 and the box overlapping the bottle, offset upward with no alignment; the compositor took a bus error within about 100 ms of the bridge's normal close ([E109](#e109-first-light-camera-boxes-on-frame-a-box-overlapped-the-bottle-above-its-place-and-steamvrs-compositor-crashed-as-the-bridge-disconnected)). The preparation and two camera checks on SteamOS 0.5.11 were clean ([E107](#e107-first-light-preparation-and-camera-checks-on-steamos-0511-clean-at-abd0ef2-the-provider-socket-returned-when-the-headset-was-worn)). The bridge's hide confirmation and retirement were rebuilt (L23): on it the teardown check's synthetic boxes ended with the compositor surviving ([E110](#e110-teardown-check-on-frame-steamvr-survived-the-paced-end-of-a-synthetic-boxes-run-and-the-wearer-saw-no-blank-at-the-pause)), and the pause observation's 110 s with eight pauses completed, the runtime confirming each hide about 10 ms after its call, while the wearer, asked afterwards, said the boxes went away at the end and no number stood still and picked \"4 to 7 times\" for how often they disappeared ([E112](#e112-pause-observation-on-frame-eight-hides-confirmed-by-the-runtime-and-the-wearer-reported-the-boxes-going-with-no-number-standing-still-but-picked-four-to-seven-disappearances-from-offered-ranges)); row L27 was closed afterwards by the owner's word on that run. On 2026-12-22, in session 1 of the running program, four camera-boxes runs of at most 84 s from the headset window ended with SteamVR's compositor and server the same processes by the Frame manager's reports, the wearer's Stop ending one; the headset-off stop was not exercised, and no alignment was chosen as final ([E118](#e118-session-1-camera-boxes-on-frame-steamvrs-compositor-outlived-four-run-ends-the-tracking-service-was-killed-before-run-1-and-the-headset-off-stop-was-not-exercised)). On 2026-12-24, in session 2, the app was built on the headset at the revision merged with #204 and ran six times under one-run records: taking the headset off ended the first run and the wearer's Stop two, three went to their limit of 100 s; SteamVR's compositor, server and tracking service were the same processes from the session's click to its end; capture to present was 209 to 248 ms at the median with 5 pictures looked at a second and 193 ms with 8, which the wearer preferred; no run passed ten minutes, and what the wearer asked for (fewer false names, smoother boxes, a closed bottom line) is work-order item L36 ([E119](#e119-session-2-the-apps-six-camera-box-runs-on-frame-taking-the-headset-off-ended-the-first-and-stop-two-more-nothing-crashed-or-restarted-and-the-wearer-missed-a-bottom-line-on-boxes-and-asked-for-fewer-false-names-and-smoother-boxes)). Later that day, in session 3, the app as merged with #209 ran once for its limit of 100 s with `yolox-nano`: a name came up 54 times, against 238 in session 2's run at the same rate, capture to present was 179 ms at the median, the box panel took 2,458 pictures with none refused and SteamVR's memory grew by 1.4 MB at most; the wearer ended the session there, so no run passed ten minutes and the check of where the boxes sit did not run ([E120](#e120-session-3-the-app-with-gliding-boxes-and-the-second-recognizer-ran-its-100-seconds-on-frame-smooth-and-with-fewer-wrong-names-by-the-wearers-clicks-no-difference-seen-between-sure-and-unsure-boxes-and-the-session-ended-before-the-long-run-and-the-box-check))"
+      "state": "Shown on Frame on three days, in runs of up to 4 min 53 s, none of them an acceptance run; its rows G8, G9 and G10 are open",
+      "evidence": "2026-11-28: the box overlapped the bottle but sat too high, and SteamVR's compositor crashed as the run ended ([E109](evidence/e109.md)). 2026-12-22: the box on a bottle straight ahead was right, and boxes toward the edges sat too near the centre ([E118](evidence/e118.md)). 2026-12-24: the app ran six times without a crash. The wearer found the boxes jittery, often without a bottom line, and with many false names ([E119](evidence/e119.md)). Later that day the changed app ran for 100 seconds: the wearer clicked \"Smooth\" for the movement and \"Fewer\" for the wrong names ([E120](evidence/e120.md)). What has changed since then has been tested in the cloud only. [All displayed runs](evidence/capability-notes.md#displayed-runs-so-far)."
     },
     {
       "capability": "Linux development setup and smoke check",
-      "state": "Cloud-tested",
-      "evidence": "Linux x86_64, Python 3.12; generated repeated-image video, CPU detection and offscreen rendering; [E7](#e7-cloud-validation); integration through [E78](#e78-mirror-session-tokens-and-neutral-hud-mask-fill-cloud-checks)"
+      "state": "Checked in the cloud",
+      "evidence": "Linux x86_64 with Python 3.12: a generated video is decoded, objects are detected on the CPU and the result is drawn offscreen ([E7](evidence/e007.md), up to [E78](evidence/e078.md))."
     },
     {
       "capability": "Read-only device and recording inspection",
-      "state": "Device-confirmed",
-      "evidence": "Inventory and MP4 header reports supplied by the user; device presence does not prove capture; [E1](#e1-frame-inventory), [E4](#e4-recordings-and-container-metadata)"
+      "state": "Works on the headset",
+      "evidence": "Lists the device and reads the headers of recordings ([E1](evidence/e001.md), [E4](evidence/e004.md)). A camera in the list is not proof that it can be read."
     },
     {
       "capability": "Vendor Arcturus app live preview and recording",
-      "state": "Device-confirmed",
-      "evidence": "User reports the vendor app works; it does not supply frames to SightCircuit; [E2](#e2-vendor-app)"
+      "state": "Works on the headset",
+      "evidence": "Reported by the owner ([E2](evidence/e002.md)). The app itself gives no frames to SightCircuit. They come from the camera service that is installed with it ([E111](evidence/e111.md))."
     },
     {
       "capability": "Selected-track HEVC decoding and RGB conversion",
-      "state": "Device-confirmed",
-      "evidence": "Three frames decoded from video ordinal 0; not full-file or stereo validation; [E5](#e5-selected-track-decode)"
+      "state": "Works on the headset",
+      "evidence": "Three frames of one video track were decoded; a whole file and stereo were not checked ([E5](evidence/e005.md))."
     },
     {
       "capability": "Annotated Qt replay window",
-      "state": "Device-confirmed",
-      "evidence": "E47 reports 576 frames and reports four labels; label accuracy remains unevaluated; [E47](#e47-recorded-recognition-and-vr-panel-poc-on-frame)"
+      "state": "Works on the headset",
+      "evidence": "A replay showed 576 frames, reported four labels and closed cleanly. Whether the labels were right was not checked ([E47](evidence/e047.md))."
     },
     {
       "capability": "Native head-relative VR replay panel",
-      "state": "Frame replay confirmed; newer connect path unverified",
-      "evidence": "The 400-frame run kept updating to the end with clean shutdown ([E81](#e81-catch-up-session-on-frame-regressions-400-frame-panel-run-mirror-and-wp2-stills)). [Earlier results and newer bridge limits](evidence/capability-notes.md#native-head-relative-vr-replay-panel)."
+      "state": "Worked on the headset; its headset output was retired on 2026-11-29",
+      "evidence": "A 400-frame run kept updating to the end and shut down cleanly ([E81](evidence/e081.md)). `replay_window --overlay` is now refused; `--validate-overlay`, which shows nothing, stays. [Earlier results](evidence/capability-notes.md#native-head-relative-vr-replay-panel)."
     },
     {
       "capability": "Public OpenVR tracked-camera probe",
-      "state": "Device-confirmed failure",
-      "evidence": "No frames and observed passthrough interruption; do not repeat the unchanged test; [E3](#e3-public-camera-probe)"
+      "state": "Fails on the headset; do not repeat it",
+      "evidence": "It got no frame, and the wearer's view went black while it ran ([E3](evidence/e003.md))."
+    },
+    {
+      "capability": "Capture layer inside SteamVR",
+      "state": "Loaded on the headset in two trials that read information about images, and no image",
+      "evidence": "The normal start came back both times. Eight of the listed images stayed the same, but the full list never settled ([E65](evidence/e065.md)). [Details](evidence/capability-notes.md#paused-capture-provider-track)."
+    },
+    {
+      "capability": "The track's own programs: transport, publication, image import, supervisor and recovery",
+      "state": "Built on the headset, and their tests with generated data passed there, each in the version it had at the time",
+      "evidence": "Later changes and the GPU-resource tests have no result from the headset on record. [What ran](reference/capture-provider.md#where-the-track-stands)."
+    },
+    {
+      "capability": "Shared-memory reader",
+      "state": "Its 14 tests passed on the headset",
+      "evidence": "With generated data only ([E23](evidence/e023.md)). It has never read a real capture."
+    },
+    {
+      "capability": "Vulkan driver query",
+      "state": "Works on the headset; the driver has what the image import needs",
+      "evidence": "Turnip Adreno 750 reports two memory planes and dedicated DMA-BUF import. The query itself imports nothing, and passthrough stayed normal ([E30](evidence/e030.md))."
+    },
+    {
+      "capability": "Community capture program",
+      "state": "Works by its author's report; never run here",
+      "evidence": "Its code was reviewed and adapted. [What other projects report](steam-frame-camera.md#what-other-projects-report)."
+    },
+    {
+      "capability": "The headset's built-in cameras",
+      "state": "No picture known to come from them",
+      "evidence": "Others report empty buffers of that camera's size. Our frames come from the Arcturus camera module, through its SDK ([E99](evidence/e099.md))."
     },
     {
       "capability": "Continuous live input in the Qt/VR application",
-      "state": "Mirror input superseded as the display's input (2026-11-16); production closed",
-      "evidence": "Mirror includes our panel; the fixed edge HUD requires qualified full-footprint native masking plus feedback/expiry acceptance; [E18](#e18-vr-panel-included-in-mirror-input), [E69](#e69-offline-edge-hud-and-native-mask-validation); the camera rows above carry current work"
+      "state": "Replaced by the SDK camera route on 2026-11-16; gates closed",
+      "evidence": "The mirror's picture contains our own panel ([E18](evidence/e018.md)), so the older edge strip needed a mask that was never qualified on the headset ([E69](evidence/e069.md)). The camera rows above are the current work."
     },
     {
       "capability": "Recognition on the saved room still",
-      "state": "Frame execution confirmed; false positive",
-      "evidence": "One image processed and annotated; user identifies the `sofa`-labeled item as a rug; [E15](#e15-saved-room-recognition-and-rug-false-positive)"
+      "state": "Ran on the headset; one wrong label",
+      "evidence": "The one object it found, a `sofa`, is a rug ([E15](evidence/e015.md))."
     },
     {
       "capability": "Bounded mirror recognition",
-      "state": "Rewritten path re-run on Frame; broader accuracy open",
-      "evidence": "The November 3 rerun had labels matching the owner’s view ([E81](#e81-catch-up-session-on-frame-regressions-400-frame-panel-run-mirror-and-wp2-stills)). [Earlier measurements, still export and limits](evidence/capability-notes.md#bounded-mirror-recognition)."
+      "state": "Works on the headset; accuracy not measured",
+      "evidence": "On 2026-11-03 the labels matched what the owner saw ([E81](evidence/e081.md)). [Earlier measurements and limits](evidence/capability-notes.md#bounded-mirror-recognition)."
     },
     {
       "capability": "Real-time recorded replay",
-      "state": "Synthetic cloud checks and one Frame measurement",
-      "evidence": "Frame replay reached 8.4 processed fps on November 3; no latency percentiles were taken ([E81](#e81-catch-up-session-on-frame-regressions-400-frame-panel-run-mirror-and-wp2-stills)). [Comparison context](evidence/capability-notes.md#real-time-recorded-replay)."
+      "state": "Works; its speed has been measured once on the headset since it was made faster",
+      "evidence": "8.4 processed frames per second on 2026-11-03, without latency percentiles ([E81](evidence/e081.md)). [Comparison](evidence/capability-notes.md#real-time-recorded-replay)."
     },
     {
       "capability": "Candidate detector and evaluation harness",
-      "state": "E61 miss reproduced; the representative set begun on Frame (six presence-only stills); Frame model choice open",
-      "evidence": "The original still and digest were verified on Frame; the miss remains unexplained ([E80](#e80-file-only-detector-re-run-on-the-e61-still-with-audit-variants)). Five unboxed stills support the chair demo, not a model default. The C5 sitting's first part took six lamps-on chair stills at 1 to 2 m, pinned and scored file-only for presence (MobileNet-SSD 4 of 6, YOLOX-Nano 3 of 6, no absent violations, no boxes yet); it resumes on the owner's word ([E93](#e93-c5-evaluation-sitting-on-frame-part-one-six-presence-only-chair-stills-paused-by-the-owner)). [Evaluation details](evidence/capability-notes.md#candidate-detector-and-evaluation-harness)."
+      "state": "Two detectors run; the app uses YOLOX-Nano, by the owner's choice",
+      "evidence": "On six chair stills taken from the SteamVR mirror, all with the lamps on, MobileNet-SSD found the chair in 4 and YOLOX-Nano in 3 ([E93](evidence/e093.md)). An earlier miss was reproduced and not explained ([E80](evidence/e080.md)). More stills are on hold. A [comparison in the cloud](reference/detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) on public photographs of rooms gave YOLOX-Nano fewer wrong names. It named things in the app on the headset for 100 seconds ([E120](evidence/e120.md)). [Details](evidence/capability-notes.md#candidate-detector-and-evaluation-harness)."
     },
     {
       "capability": "Existing-mirror diagnostic",
-      "state": "Frame capture confirmed; VR panel included in input",
-      "evidence": "Physical-room preview and bounded inference work, but this composited view includes our overlay; physical camera identity/timing remain unknown; [E14](#e14-physical-room-visible-in-the-mirror-preview), [E18](#e18-vr-panel-included-in-mirror-input)"
-    },
-    {
-      "capability": "Dedicated-camera shared-memory reader",
-      "state": "Controlled x86_64 and Frame ARM64 tests passed",
-      "evidence": "All 14 reader/supervisor tests pass on Frame; actual provider and upstream writer ordering remain unverified; [E23](#e23-reference-build-and-controlled-reader-on-frame)"
-    },
-    {
-      "capability": "Native capture prerequisite report",
-      "state": "Frame report received",
-      "evidence": "aarch64 SteamOS 0.5.6, GCC 15.1.1 and Vulkan 1.4.309 development metadata/headers; no capture configuration at checked paths; [E21](#e21-capture-prerequisites-on-frame)"
-    },
-    {
-      "capability": "Pinned capture reference build",
-      "state": "Cloud and Frame ARM64 compile/link checks passed",
-      "evidence": "Unmodified upstream inspection artifacts only; no activation, runtime fixes still required; [E23](#e23-reference-build-and-controlled-reader-on-frame)"
-    },
-    {
-      "capability": "Descriptor transport adaptation",
-      "state": "Controlled cloud and Frame ARM64 checks passed",
-      "evidence": "Adapted components compile/link on Frame and fixture reports seven groups passed; live callbacks and remaining provider work unverified; [E25](#e25-descriptor-transport-on-frame)"
-    },
-    {
-      "capability": "Provider publication and loop controls",
-      "state": "Controlled cloud and Frame tests passed",
-      "evidence": "Exclusive private runtime file, ordered writer and bounded loop controls; all eight generated-data process tests passed on Frame; full GPU/provider lifecycle pending; [E27](#e27-publication-and-loop-controls-on-frame)"
-    },
-    {
-      "capability": "Bounded Vulkan capability query",
-      "state": "Frame-confirmed; queried requirements passed",
-      "evidence": "Turnip Adreno 750, target NV12 modifier has two memory planes, dedicated DMA-BUF import supported; clean query and normal passthrough; no actual FD import; [E30](#e30-vulkan-capabilities-on-frame)"
-    },
-    {
-      "capability": "Image import validation and ownership",
-      "state": "ARM64 build and ten synthetic tests passed; cloud suite now eleven",
-      "evidence": "FD/image ownership and failure paths validated with fake dispatch; added two-plane case cloud-only; real GPU import remains untested; [E31](#e31-import-build-and-synthetic-tests-on-frame), [E32](#e32-two-plane-import-fixture-cloud-checks)"
-    },
-    {
-      "capability": "Device and remaining GPU resource ownership",
-      "state": "Inspection adaptation built; nine synthetic cloud tests passed",
-      "evidence": "Startup/child lifetimes, private allocations, imported-image device retention and 57 injected failures; actual driver and ARM64 execution pending; [E33](#e33-gpu-resource-ownership-cloud-checks)"
-    },
-    {
-      "capability": "Capture watchdog, provider/layer lifecycle and exact recovery",
-      "state": "Earlier synthetic Frame checks passed; later fixes cloud-only",
-      "evidence": "The v2 milestone passed 28 generated-data tests on Frame. Driver execution and physical recovery remain unverified. [Lifecycle and November 4 fix details](evidence/capability-notes.md#capture-watchdog-providerlayer-lifecycle-and-exact-recovery)."
-    },
-    {
-      "capability": "Metadata-only provider and producer synchronization review",
-      "state": "Metadata-only checks passed; image access blocked",
-      "evidence": "The v3 build and 24 generated-data tests passed on Frame. E65 separately records actual metadata loading/restoration. [Scope and limits](evidence/capability-notes.md#metadata-only-provider-and-producer-synchronization-review)."
-    },
-    {
-      "capability": "Inactive v3 bundle and SteamVR service preflight",
-      "state": "Frame report received",
-      "evidence": "Bundle prepared without activation; active simple/control-group user service, 20-second stop timeout, no drop-ins; [E38](#e38-inactive-bundle-and-steamvr-service-on-frame)"
-    },
-    {
-      "capability": "Bounded metadata-layer trial and post-exit recovery",
-      "state": "Metadata loading/restoration reported; inspection unstable",
-      "evidence": "Two trials found eight stable candidate records, but the full registry did not settle. Image access stays blocked. [Session sequence and evidence](evidence/capability-notes.md#bounded-metadata-layer-trial-and-post-exit-recovery)."
+      "state": "Works on the headset; its picture includes our own panel",
+      "evidence": "It shows the physical room ([E14](evidence/e014.md)) and our own output ([E18](evidence/e018.md)). Which camera the picture comes from, and its timing, are unknown. The [box check](guides/box-check.md) reads the same picture to measure how well the app's boxes sit; it has done so in the cloud only."
     },
     {
       "capability": "Fixed edge HUD, marker and offline live pipeline",
-      "state": "Offline validation passed; G2 closed; G3 open, the D2 attempt budget exhausted; mirror-route device work ended with the camera route",
-      "evidence": "The owner accepted rehearsed recovery; the green-input cause is unknown ([E79](#e79-g2-green-input-log-analysis-and-recovery-rehearsal-on-frame)). G3 stopped before any marker ([E83](#e83-g3-marker-observer-attempt-stopped-at-the-observer-scene-precondition)); the file-only analysis of the chair still on Frame predicts that the O3 precondition passes ([E88](#e88-a2-file-only-still-analysis-on-frame-the-chair-still-passes-the-o3-precondition)). On November 7 the marker tile appeared in the mirror for the first time and its whole pattern matched, but the corner tags did not decode at the tile's size in the mirror, so the attempt was rejected ([E89](#e89-a4-marker-observer-attempt-on-frame-the-marker-appeared-and-its-tags-did-not-decode-at-the-mirrors-scale)). On November 8 the decode change worked: one complete copy decoded at 0.885 of native with every check passing and was accepted as the first marker sample on the Frame; 0.2 s later the copy had moved about 45 px while the wearer turned and the run was rejected on the 8 px drift limit, the last budgeted attempt, so the D2 exit rule is reached ([E90](#e90-a5-marker-observer-attempt-on-frame-the-marker-decoded-and-the-run-was-rejected-on-marker-movement-the-d2-budget-is-exhausted)). Production gates stay closed; [implementation and limits](evidence/capability-notes.md#fixed-edge-hud-marker-and-offline-live-pipeline)."
+      "state": "Passes offline; its headset work ended with the mirror route, before row G3 was met. That row is now superseded",
+      "evidence": "Recovery after a failed run was rehearsed and accepted (row G2, [E79](evidence/e079.md)). The marker that locates the panel in the mirror was read once, and that run was rejected because the marker moved ([E90](evidence/e090.md)). The allowed attempts are used up. [Details](evidence/capability-notes.md#fixed-edge-hud-marker-and-offline-live-pipeline)."
     },
     {
       "capability": "Guarded on-device agent runner",
-      "state": "Phase 0 installed and re-verified on SteamOS 0.5.8; guard version 4 active; the Phase 2 enforcement run passed on Frame with reduced coverage",
-      "evidence": "Phase 0 passed and guard settings were installed ([E82](#e82-guarded-claude-code-setup-installed-on-frame-phase-0)). Installation does not validate automated checks or blocking. The review's cycle-3 follow-ups (glob guard, update signal handling and outcome, lock-file and checkout-state reporting, installer cleanup) are fixed, cloud-checked and merged ([E84](#e84-ship-pass-of-2026-11-06-cloud-checks-for-prs-22-24-25-26-and-27)); none has run as a task on Frame. The installer re-run at 6e648c7 on SteamOS 0.5.8 passed all five stages with the first recorded signature pass of Claude Code 2.1.319, and the pull to 45771fe made guard version 4 the active guard with the settings file unchanged ([E86](#e86-installer-run-at-6e648c7-on-frame-first-signature-pass-of-claude-code-21319-and-the-guard-version-4-disclosure)). On November 8 the Phase 2 enforcement run on Frame refused every negative call it saw (four hook blocks, two runner refusals, one settings denial) and passed the positive control, with the two Glob cases unattempted because the build has no Glob tool in print mode and the hook's verdict on an image Read unobserved behind the settings' deny rule ([E92](#e92-phase-2-guard-enforcement-run-on-frame-no-negative-call-allowed-and-the-positive-control-passed-with-reduced-coverage)). [Coverage and follow-ups](evidence/capability-notes.md#guarded-on-device-agent-runner)."
+      "state": "Installed on the headset; every forbidden call that was tried was refused, with reduced coverage",
+      "evidence": "Seven forbidden calls were refused, by the guard, the task runner or the settings, and two cases could not be tried ([E92](evidence/e092.md)). On 2026-12-22 the owner's guarded agent ran twelve tasks. Eight passed, three ended with exit 1, and the unit tests ran into their time limit ([E118](evidence/e118.md)). [Details](evidence/capability-notes.md#guarded-on-device-agent-runner)."
     },
     {
-      "capability": "Dedicated Arcturus Vulkan capture",
-      "state": "Upstream-reported",
-      "evidence": "Community implementation reviewed; no SightCircuit deployment or device capture result"
-    },
-    {
-      "capability": "Built-in passthrough camera input",
-      "state": "Unverified through the paused provider track",
-      "evidence": "Upstream reports empty built-in-camera-sized buffers; no source-identified built-in-camera frames have been received; the Arcturus SDK route, a different path, does deliver camera frames ([E99](#e99-bounded-camera-recognition-on-frame-arcturus-camera-frames-reached-the-detector-through-the-gpu-import))"
-    },
-    {
-      "capability": "Stereo depth and world-space labels",
+      "capability": "Depth, and labels fixed in the room",
       "state": "Deferred",
-      "evidence": "Calibration, depth and pose/timebase alignment remain unresolved"
+      "evidence": "Needs lens data, depth, and the positions of camera and head on one clock. [What it would take](steam-frame-camera.md#calibration-spatial-labels-and-gaussian-splats)."
     },
     {
-      "capability": "Gaussian splat reconstruction and viewing",
-      "state": "Deferred optional work",
-      "evidence": "Recorded-data workflow researched; training and headset splat rendering not validated by this project"
+      "capability": "Gaussian splats",
+      "state": "Deferred, optional",
+      "evidence": "The way from a recording was researched. This project has trained nothing and shown nothing on the headset."
     }
   ],
   "architecture_capabilities": [
@@ -183,30 +148,21 @@
     "Presence stop from SteamVR's signal",
     "Camera label display (`camera_hud`)",
     "Annotated Qt replay window",
-    "Bounded mirror recognition",
-    "Candidate detector and evaluation harness",
-    "Fixed edge HUD, marker and offline live pipeline",
-    "Stereo depth and world-space labels",
-    "Gaussian splat reconstruction and viewing"
+    "Candidate detector and evaluation harness"
   ],
   "capability_groups": [
     {
-      "title": "Active POC",
+      "title": "Camera recognition and display",
       "capabilities": [
         "Arcturus SDK camera input, bounded recognition without display",
         "Guided window for bounded camera runs",
         "Presence stop from SteamVR's signal",
         "Camera label display (`camera_hud`)",
-        "Continuous live input in the Qt/VR application",
-        "Fixed edge HUD, marker and offline live pipeline",
-        "Bounded mirror recognition",
-        "Existing-mirror diagnostic",
-        "Recognition on the saved room still",
         "Candidate detector and evaluation harness"
       ]
     },
     {
-      "title": "Replay and development",
+      "title": "Replay, tools and development",
       "capabilities": [
         "Annotated Qt replay window",
         "Native head-relative VR replay panel",
@@ -219,48 +175,50 @@
       ]
     },
     {
-      "title": "Paused provider research",
+      "title": "The mirror route, now a diagnostic",
+      "capabilities": [
+        "Continuous live input in the Qt/VR application",
+        "Fixed edge HUD, marker and offline live pipeline",
+        "Bounded mirror recognition",
+        "Existing-mirror diagnostic",
+        "Recognition on the saved room still"
+      ]
+    },
+    {
+      "title": "Paused: the capture-provider track",
       "capabilities": [
         "Public OpenVR tracked-camera probe",
-        "Dedicated-camera shared-memory reader",
-        "Native capture prerequisite report",
-        "Pinned capture reference build",
-        "Descriptor transport adaptation",
-        "Provider publication and loop controls",
-        "Bounded Vulkan capability query",
-        "Image import validation and ownership",
-        "Device and remaining GPU resource ownership",
-        "Capture watchdog, provider/layer lifecycle and exact recovery",
-        "Metadata-only provider and producer synchronization review",
-        "Inactive v3 bundle and SteamVR service preflight",
-        "Bounded metadata-layer trial and post-exit recovery",
-        "Dedicated Arcturus Vulkan capture",
-        "Built-in passthrough camera input"
+        "Capture layer inside SteamVR",
+        "The track's own programs: transport, publication, image import, supervisor and recovery",
+        "Shared-memory reader",
+        "Vulkan driver query",
+        "Community capture program",
+        "The headset's built-in cameras"
       ]
     },
     {
       "title": "Deferred",
       "capabilities": [
-        "Stereo depth and world-space labels",
-        "Gaussian splat reconstruction and viewing"
+        "Depth, and labels fixed in the room",
+        "Gaussian splats"
       ]
     }
   ],
   "current_account": {
     "reviewed": "2026-12-24",
-    "active_input": "the left passthrough camera, read through the Arcturus SDK by the camera helper in bounded runs that save no image. The SteamVR mirror, the earlier input, is kept as a diagnostic route only.",
-    "display": "boxes and names on the box panel, a transparent panel fixed in the middle of the view (layout `head-fixed-box-panel-v1`), drawn by the overlay bridge; each box expires one second after its camera frame (on the device, in a synthetic run, the runtime confirmed the withdrawal of an expired panel at a pause and the wearer did not see it go blank, E110; in a synthetic run with eight pauses the runtime confirmed each hide and the wearer, asked afterwards, picked \"4 to 7 times\" for how often the boxes disappeared, E112; asked with E112, the owner said every pause they saw was blank and they only lost count, which closes row L27 by the owner's word; in step L-D3 of the first acceptance sitting the bridge's hide returned about 11 ms after each of three deadlines, the runtime's reading confirmed each withdrawal, and the wearer answered that the panel went blank in each pause, E116; L-D3 again in the second acceptance sitting had the hide return about 10 to 11 ms after each deadline, in a run its card does not count, E117).",
+    "active_input": "the left camera of the Arcturus Vision Camera, an add-on for the headset, read through its maker's SDK in runs with a time limit. No picture is saved.",
+    "display": "a box and a name for each object on the box panel, a transparent panel fixed in the middle of the view.",
     "last_device_outcome": {
       "evidence": "E120",
       "date": "2026-12-24",
-      "summary": "session 3 of the running program, on the owner's session click in the Frame manager's session, in which they also chose the project's second recognizer (`yolox-nano`, 80 kinds of things) and allowed a check of the boxes in SteamVR's own picture, numbers only. The app on the headset was brought to the revision merged with #209, its programs not rebuilt, and ran once, for its limit of 100 seconds, with boxes that glide and are the more solid the surer the match. SteamVR took 2,458 box pictures, refused none and kept its memory; its compositor, its server and the headset's tracking service were the same processes from before the click to the end. A name came up 54 times, 238 times in session 2's run at the same rate. By their clicks the wearer found the movement \"Smooth\" and the wrong names \"Fewer\", and between sure and unsure boxes they \"saw no difference\"; whether the headset shows a half-clear pixel as half clear is not known. They ended the session there, so the long run and the box check did not run: no run has passed ten minutes, and where the boxes sit on their things is still not measured. The run counts toward no acceptance row. Recorded from the Frame project manager's reports; nothing about the run was verified from the cloud."
+      "summary": "session 3, one run of the app, which ended at its limit of 100 seconds. It was the app's first run with gliding boxes and with `yolox-nano`. SteamVR took 2,458 pictures of the panel and refused none. Its compositor, its server and the headset's tracking service stayed up through the whole session. By their clicks the wearer found the movement \"Smooth\" and the wrong names \"Fewer\". They saw no difference between sure boxes and unsure ones, which were then meant to look fainter, not white. They ended the session there, so the longer runs and the check of where the boxes sit did not take place."
     },
     "open_rows": [
       "G8",
       "G9",
       "G10"
     ],
-    "open_rows_status": "none met or accepted. G9 has had two runs, each under its own record: step L-D3 in the first acceptance sitting on 2026-12-12 (E116), read for the sitting's stop rule only: whether the row is met is the owner's to accept with the sitting's record; and L-D3 again in the second sitting on 2026-12-20 (E117), which by that sitting's card is not counted, because the tracking service was killed in its step; G8 and G10 have had no acceptance run; the displayed runs of 2026-11-28 (E108, E109), of 2026-12-03 (E110) and of 2026-12-06 (E112) count toward no row, nor do that day's camera checks and positions run (E113, E114), the preparation sitting of 2026-12-07 (E115), the run ended by Stop of 2026-12-12 (E116), the camera checks of 2026-12-20 (E117), the camera check and the four camera-boxes runs of session 1 on 2026-12-22 (E118), the camera check and the six runs of the app in session 2 on 2026-12-24 (E119) or the app's one run in session 3 the same day (E120): by the work order the runs of the running program and its checks count toward no row",
-    "stopped": "camera runs and every displayed step, with or without the camera, since 2026-11-28, until the owner reopens them. The teardown check (30 seconds of synthetic boxes, no camera) ran on 2026-12-03 (E110). On 2026-12-04 the owner reopened three runs and nothing else: the two camera checks after the platform updates (camera on, nothing displayed) and one synthetic run of 110 seconds with eight pauses to observe whether a hidden panel leaves the wearer's view (no camera). On 2026-12-06 the owner reopened, for one acceptance sitting of stable version 1, the five displayed steps and a short synthetic run ended by the window's Stop, each under its own one-run record and on the owner's word at the time, the four camera steps only once the camera provider is back and the two camera checks are done; and approved one guided positions run that displays nothing, in the sitting of the two camera checks and after both, on the owner's word at the time; a change in passthrough during a run or its watch, or a crash, stops them again, and no gate opens. By the Frame project manager's reports, recorded since: the pause observation ran on 2026-12-06 (E112); the camera provider came back that day when the owner opened the Arcturus application (E111); the two camera checks then ran (E113), and after them the positions run (E114); row L27 is closed by the owner's word on E112; by the owner's answers to decisions 9 and 12 a preparation sitting with nothing displayed comes first (one update and rebuild with the bridge's fix, the two camera checks on the new build, a positions run through the picture's full height and a camera check at the canary's monitor, each run on the owner's word at the time), and the acceptance sitting's card goes to the Frame manager only after it (work order); the preparation sitting ran on 2026-12-07 (E115), each run on the owner's clicked word, and by its positions run the acceptance sitting uses the drafted region. On 2026-12-11 the owner split the acceptance sitting in two and reopened the four camera steps for the second sitting; the first sitting ran on 2026-12-12 (E116), L-D3 and the run ended by Stop, each on the owner's clicked word. After it the headset's tracking service was killed and restarted twice with no SightCircuit process running, which by the sitting's card (a crash or a restart at any point of a sitting) stopped the camera track and every displayed step again from 2026-12-12 11:52 EST. The owner reopened them the same day for the second sitting and nothing else: first the two short camera checks, each on the owner's click, then L-D3 again under a new record, then L-D2, B4, L-D4 and L-D5, in one sitting with long pauses, each run on the owner's clicked word at the time; a change in passthrough during a run or its watch, or a crash, stops them again, and no gate opens. The second sitting's card was issued on 2026-12-13 and replaced on 2026-12-20 UTC by a shorter one, on the owner's answers to a dialog on which checks to drop and their click to use it. The second sitting began on 2026-12-20 (E117): the 10-second camera check ran twice and L-D3 again, each on the owner's clicked word; about 80 seconds after L-D3's run, in its window's watch, the tracking service was killed a third time, which by the card ended the sitting before L-D2 and stopped the camera track and every displayed step again from 2026-12-20 17:41 EST. They were not reopened until the session click of 2026-12-22 (below). The owner chose that day to update SteamOS and the Arcturus application. On 2026-12-22, on the owner's typed direction and clicked answers of that day, the coordinator made the running program the route in place of the acceptance sitting (work order): the next session with the headset was planned to go straight to live camera boxes in runs of at most 100 seconds, if the owner clicks for it at the session's start in the Frame manager's session, and that click is also what reopens the camera track and the displayed steps, for that one session with the headset only; a kill of the headset's tracking service then ends the run in progress, if there is one, and that run, or the run in whose watch the kill came, is discarded, the session going on once the owner clicks that the view looks normal, while a crash of SteamVR's compositor or server or any other unexplained change of the view stops them again; and the owner allowed runs of up to 30 minutes ended by the wearer, through the step `LIVE` (work-order item L32, in the running program's table). Until a session's click they stay stopped, and no gate opens. The owner gave that click on 2026-12-22 in the Frame manager's session, by the Frame manager's report (E118): it reopened the camera track and the displayed steps for that one session with the headset, and session 1 ran, a 10-second camera check and four camera-boxes runs. They were stopped again from that session's end (23:40 UTC that day). The owner gave the next session's click on 2026-12-24 at about 04:09 UTC, by the Frame manager's report (E119), and session 2 ran, a 10-second camera check and six runs of the app. They were stopped again from that session's end (04:40 UTC that day). The owner gave the next click the same day at about 23:34 UTC, by the Frame manager's report (E120), and session 3 ran, one run of the app. Since that session's end (by 23:41 UTC that day) they are stopped again, until the owner's click at the start of the next session, in the Frame manager's session; no gate opens. Preparation that opens no camera and shows nothing is not stopped."
+    "open_rows_status": "none is accepted yet. They ask that the camera does not see what the headset shows, that old boxes disappear on time, and that one 60-second run with camera boxes goes well",
+    "stopped": "every camera run, and every run that shows something in the headset, since session 3 ended. Only the owner reopens them, with a click at the start of the next session, and for that session alone. The click is given in the dialog of the Frame manager, the agent that runs the commands on the headset. Preparation that opens no camera and shows nothing is not stopped, but every pull and build on the headset needs the owner's word."
   }
 }
