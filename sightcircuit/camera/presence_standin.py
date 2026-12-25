@@ -22,6 +22,7 @@ import threading
 import time
 
 from . import presence
+from ..runtime import supervision
 
 HEARTBEAT_SECONDS = 0.1
 NAME = "sightcircuit-presence-watcher-standin"
@@ -54,9 +55,10 @@ def main(argv=None, standby_after_ms=None, standby_trigger=None):
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 3 or argv[0] != "--watch" or argv[1] != "--seconds" or not argv[2].isdigit():
         return 64
-    stop, sequence = threading.Event(), [0]
-    for number in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(number, lambda *_: stop.set())
+    # SIGTERM and SIGINT set the stop through the process's stop relay (``supervision.stop_on``), never from the
+    # handler itself: a handler that called ``stop.set()`` on this thread deadlocked when the signal landed while
+    # the wait below held the event's own lock, and the watch then had to kill a stand-in that never left.
+    stop, sequence = supervision.stop_on(threading.Event(), (signal.SIGTERM, signal.SIGINT)), [0]
 
     def line(event, **fields):
         message = dict(fields, event=event, seq=sequence[0], monotonic_ns=time.monotonic_ns(), realtime_ns=time.time_ns())

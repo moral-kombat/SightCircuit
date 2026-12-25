@@ -934,16 +934,20 @@ def documented_run_view(run, layout):
     return scope.view_value(source, layout, list(region.fractions), region.rotation, alignment, True)
 
 
-def described(report, passes=()):
+def described(report, passes=(), halves=()):
     """An assertion's message for a validation that did not give the verdict expected: its status, reason and parts
-    not ok, and for each camera pass in ``passes`` (the stage reports, in run order) its frames, results and
-    pipeline counts and its timings' count, p50 and max. Counts and timings only, so a sighting on any host
-    describes itself."""
+    not ok, each such part as the validation reports it, for each camera pass in ``passes`` (the stage reports, in
+    run order) its frames, results and pipeline counts and its timings' count, p50 and max, and each paired flow's
+    camera half in ``halves`` (``kept_camera_halves``). Statuses, counts and timings only, so a sighting on any
+    host describes itself."""
     if not isinstance(report, dict):
         return repr(report)[:2000]
-    lines = [f"status {report.get('status')}, reason {report.get('reason')}; parts not ok: "
-             + ", ".join(name for name, _ in camera_hud.VALIDATION_PARTS
-                         if (report.get(name) or {}).get("ok") is not True)]
+    failed = [name for name, _ in camera_hud.VALIDATION_PARTS if (report.get(name) or {}).get("ok") is not True]
+    lines = [f"status {report.get('status')}, reason {report.get('reason')}; parts not ok: " + ", ".join(failed)]
+    # Which of a part's own conditions failed: the one sighting of ``window_targets`` (main, 2026-12-25) gave its
+    # name and nothing else.
+    lines.extend(json.dumps({"part": name, "reported": report.get(name)}, default=str)[:2000] for name in failed)
+    lines.extend(json.dumps({"camera_half": half}, default=str)[:4000] for half in halves)
     for index, stage in enumerate(passes):
         pipeline, timings = stage.get("pipeline") or {}, stage.get("timings") or {}
         lines.append(json.dumps({
@@ -967,6 +971,34 @@ def kept_camera_passes():
         kept.append(copy.deepcopy(report))
         return report
     with mock.patch.object(camera_hud, "run_camera", run):
+        yield kept
+
+
+@contextlib.contextmanager
+def kept_camera_halves():
+    """``camera_hud.paired_part`` as it is, with what each paired flow's camera half reported also kept in the list
+    yielded: the window's ``paired`` block, the camera report's status, reason and counts, and how its helper and
+    its presence watcher ended (a watcher the watch had to kill reads ``forced_kill``, and the half is then not
+    ``recognized``). No text of an error, only its type."""
+    paired_part, kept = camera_hud.paired_part, []
+
+    def part(window_part, config, camera):
+        window = ((window_part.get("_report") or {}).get("window") or {})
+        saved = camera_hud.guided_run.saved(camera) or {}
+        capture = saved.get("capture") if isinstance(saved.get("capture"), dict) else {}
+        watch = saved.get("presence_watch") if isinstance(saved.get("presence_watch"), dict) else {}
+        kept.append({
+            "flow": config.flow, "paired": copy.deepcopy(window.get("paired")),
+            "camera": {name: saved.get(name) for name in ("status", "reason", "cleanup_ok", "phase", "exit_code",
+                                                          "frames_received", "frames_processed")},
+            "error_type": str(saved["error"]).split(":")[0][:64] if saved.get("error") else None,
+            "capture": {name: capture.get(name) for name in ("status", "reason", "cleanup_ok", "frames_read")},
+            "supervision": copy.deepcopy(capture.get("supervision")),
+            "presence_watch": {name: copy.deepcopy(watch.get(name)) for name in (
+                "armed", "refusal", "lost", "ended_run", "heartbeats", "lines", "lines_ignored", "end", "exit_code",
+                "forced_kill", "cleanup_ok")}})
+        return paired_part(window_part, config, camera)
+    with mock.patch.object(camera_hud, "paired_part", part):
         yield kept
 
 
@@ -1009,11 +1041,17 @@ class ValidateTests(unittest.TestCase):
             report = run_export(binary, limits, *arguments, **options)
             exports.append((dict(limits), copy.deepcopy(report.get("supervision") or {})))
             return report
-        with kept_camera_passes() as passes, mock.patch.object(camera_helper, "run_export", kept_export):
+        with kept_camera_passes() as passes, kept_camera_halves() as halves, \
+                mock.patch.object(camera_helper, "run_export", kept_export):
             code, report, _ = run_main(["--validate", "--helper", self.helper])
         self.assertEqual(os.environ.get("XDG_RUNTIME_DIR"), before)
         self.assertEqual((code, report["report_kind"], report["status"], report["reason"]),
-                         (0, "camera_hud_validation", "validated", None), described(report, passes))
+                         (0, "camera_hud_validation", "validated", None), described(report, passes, halves))
+        # Both paired flows' camera halves were kept for that message, each with its watcher gone on its own.
+        self.assertEqual([(half["flow"], half["camera"]["status"], half["presence_watch"]["forced_kill"],
+                           half["presence_watch"]["cleanup_ok"]) for half in halves],
+                         [("canary_picture", "recognized", False, True), ("alignment_targets", "recognized", False, True)],
+                         described(report, passes, halves))
         # The fix, pinned on the passes themselves: the strip's and the panel's stages were built with the frame
         # limit, processed exactly that many frames and ended on the stop they asked for, well before the helper's
         # backstop; the pass the helper's bound ends had no such limit and its helper emitted exactly its six.

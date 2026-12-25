@@ -1169,6 +1169,41 @@ class StandInTests(unittest.TestCase):
         self.assertEqual((watch.exit_code, watch.forced_kill, watch.cleanup_ok, watch.end["reason"], alive(pid)),
                          (0, False, True, "stop_signal", False))
 
+    def test_a_stop_signal_that_lands_inside_the_stand_ins_own_wait_still_ends_it(self):
+        # Between heartbeats the stand-in waits in ``Event.wait``, which holds the event's own lock as it goes to
+        # sleep and as it wakes. A handler that set the event on that thread waited there for a lock its own thread
+        # held: the stand-in never left, the watch killed it after ``STOP_WAIT_SECONDS``, and the run read as
+        # ``cleanup_failed`` (the whole-path validation's ``window_targets`` part, once on main, 2026-12-25). Here
+        # the signal is raised at exactly that place: inside the first wait, the event's lock held as the wait
+        # holds it. The stand-in leaves on it (``stop_signal``), half its bound of 20 s at the latest.
+        import subprocess
+        script = ("import signal, sys, threading, types\n"
+                  f"sys.path.insert(0, {str(ROOT)!r})\n"
+                  "from sightcircuit.camera import presence_standin\n"
+                  "class Landing(threading.Event):\n"
+                  "    landed = False\n"
+                  "    def wait(self, timeout=None):\n"
+                  "        if not Landing.landed:\n"
+                  "            Landing.landed = True\n"
+                  "            with self._cond:\n"
+                  "                signal.raise_signal(signal.SIGTERM)\n"
+                  "        return super().wait(timeout)\n"
+                  # The stand-in's own event only: every other event of the process stays what it is.
+                  "presence_standin.threading = types.SimpleNamespace(Event=Landing)\n"
+                  "sys.exit(presence_standin.main(['--watch', '--seconds', '20']))\n")
+        process = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)  # After the kill below: one that never left is not left behind either.
+        self.addCleanup(process.kill)
+        try:
+            output, _ = process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.fail("the stand-in did not leave on SIGTERM: its handler waits for a lock its own thread holds")
+        lines = [json.loads(line) for line in output.splitlines()]
+        self.assertEqual((process.returncode, lines[0]["event"], lines[-1]["event"], lines[-1]["reason"]),
+                         (0, "ready", "end", "stop_signal"), lines)
+        self.assertEqual({line["event"] for line in lines[1:-1]} - {"heartbeat"}, set(), lines)
+
     def test_the_stand_ins_standby_signal_ends_the_run_once_and_its_bound_ends_it_by_itself(self):
         watch = self.watch(standby_after_ms=300)
         self.assertIsNone(watch.start())

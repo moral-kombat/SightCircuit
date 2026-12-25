@@ -1,4 +1,5 @@
 """The supervision primitive: signal policies, hold-and-arm, the report stream, budgets and the arm handshake."""
+import ast
 import io
 import json
 import os
@@ -485,6 +486,55 @@ class StopRelayTests(unittest.TestCase):
         self.assertEqual(threading.active_count(), threads)
         if descriptors is not None:
             self.assertEqual(len(os.listdir("/proc/self/fd")), descriptors)
+
+
+class HandlersSetNoEventTests(unittest.TestCase):
+    """A Python-level signal handler runs on the main thread, wherever that thread is. One that sets a
+    ``threading.Event`` itself waits for the event's own lock when the signal lands inside the main thread's
+    ``Event.wait()`` (``StopWakeup``): the lane B flake, and on 2026-12-25 the presence watcher's stand-in, which the
+    watch then had to kill. The stop is the relay's to set (``stop_on``)."""
+
+    @staticmethod
+    def setting_handlers(source, name="<source>"):
+        """The line of every ``signal.signal(number, handler)`` in ``source`` whose handler, a lambda or a function
+        defined in the same file, calls a ``set`` method."""
+        tree = ast.parse(source, name)
+        functions = {node.name: node for node in ast.walk(tree)
+                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        lines = []
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "signal"
+                    and isinstance(node.func.value, ast.Name) and node.func.value.id == "signal"
+                    and len(node.args) == 2):
+                continue
+            handler = node.args[1]
+            body = (handler if isinstance(handler, ast.Lambda)
+                    else functions.get(handler.id) if isinstance(handler, ast.Name) else None)
+            if body is not None and any(isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
+                                        and inner.func.attr == "set" for inner in ast.walk(body)):
+                lines.append(node.lineno)
+        return lines
+
+    def test_the_search_finds_a_handler_that_sets_an_event_and_passes_one_that_does_not(self):
+        self.assertEqual(self.setting_handlers(
+            "import signal, threading\nstop = threading.Event()\n"
+            "signal.signal(signal.SIGTERM, lambda *_: stop.set())\n"
+            "def note(number, frame):\n    stop.set()\n"
+            "for number in (signal.SIGINT,):\n    signal.signal(number, note)\n"
+            "seen = []\nsignal.signal(signal.SIGHUP, lambda *_: seen.append(1))\n"
+            "def raised(number, frame):\n    raise KeyboardInterrupt\n"
+            "signal.signal(signal.SIGQUIT, raised)\nsignal.signal(signal.SIGUSR1, relay.handle)\n"), [3, 7])
+
+    def test_no_signal_handler_of_the_checkout_sets_an_event_itself(self):
+        found = []
+        for folder in ("sightcircuit", "scripts", "tools", "tests"):
+            for path in sorted((ROOT / folder).rglob("*.py")):
+                found.extend((path.relative_to(ROOT).as_posix(), line)
+                             for line in self.setting_handlers(path.read_text(), str(path)))
+        # The one that is left serves a host without a wakeup pipe, where no relay can be made (``stop_on``).
+        self.assertEqual([name for name, _ in found], ["sightcircuit/runtime/supervision.py"], found)
+        source = (ROOT / "sightcircuit/runtime/supervision.py").read_text().splitlines()
+        self.assertEqual(source[found[0][1] - 3].strip(), 'if os.name != "posix":', found)
 
 
 class WorkerSideTests(unittest.TestCase):
