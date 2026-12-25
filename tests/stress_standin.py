@@ -17,7 +17,7 @@ waits for its ``ready`` line, sends SIGTERM after a random delay of up to
 does not is asked where it is (SIGUSR1, on which ``faulthandler`` writes its
 Python traceback), killed and counted; the first ``--show`` tracebacks are
 printed. The last line is the count; the exit status is 0 when every
-stand-in left. Nothing here needs SteamVR or a camera, and the counts are
+stand-in left with exit 0 after its ``stop_signal`` line. Nothing here needs SteamVR or a camera, and the counts are
 runner-CPU observations on whatever machine runs them, never Frame
 measurements.
 """
@@ -31,18 +31,20 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+STANDIN = "sightcircuit/camera/presence_standin.py"
 CHILD = ("import faulthandler, signal, sys\n"
          "faulthandler.register(signal.SIGUSR1, all_threads=True)\n"
          "sys.path.insert(0, {tree!r})\n"
          "from sightcircuit.camera import presence_standin\n"
+         "assert presence_standin.__file__ == {standin!r}, presence_standin.__file__\n"
          "presence_standin.HEARTBEAT_SECONDS = {period!r}\n"
          "sys.exit(presence_standin.main(['--watch', '--seconds', '60']))\n")
 
 
 def trial(tree, period, spread, patience):
     """One stand-in, stopped once: ``(left, clean, traceback)``; ``clean`` is exit 0 after its ``stop_signal`` line."""
-    process = subprocess.Popen([sys.executable, "-c", CHILD.format(tree=str(tree), period=period)],
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    child = CHILD.format(tree=str(tree), standin=str(tree / STANDIN), period=period)
+    process = subprocess.Popen([sys.executable, "-c", child], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     ready, last = threading.Event(), [""]
 
     def drain():  # Its heartbeats must be read, or it blocks in a write and not in its wait.
@@ -52,8 +54,11 @@ def trial(tree, period, spread, patience):
     reader = threading.Thread(target=drain, daemon=True)
     reader.start()
     try:
-        if not ready.wait(30):
-            raise RuntimeError("the stand-in wrote no ready line: " + process.stderr.read()[-400:])
+        deadline = time.monotonic() + 30
+        while not ready.wait(0.05):
+            if process.poll() is not None or time.monotonic() > deadline:  # It died, or it never said it was ready.
+                process.kill()
+                raise RuntimeError("the stand-in wrote no ready line: " + process.stderr.read()[-400:])
         time.sleep(random.random() * spread)
         process.send_signal(signal.SIGTERM)
         try:
@@ -82,17 +87,22 @@ def main(argv=None):
     parser.add_argument("--patience", type=float, default=1.5, help="how long a stand-in has to leave, seconds")
     parser.add_argument("--show", type=int, default=2, help="how many tracebacks of stand-ins that never left to print")
     args = parser.parse_args(argv)
+    tree = args.tree.resolve()
+    if not (tree / STANDIN).is_file():  # Else the stand-in of the directory this runs in would be stopped instead.
+        parser.error(f"--tree has no {STANDIN}: {tree}")
+    # SIGTERM as Ctrl-C: the stand-in of the trial in hand is ended on the way out (one that is locked up never leaves).
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     began, stuck, clean = time.monotonic(), 0, 0
     for index in range(args.trials):
-        left, ended_clean, traceback = trial(args.tree, args.period, args.spread, args.patience)
+        left, ended_clean, traceback = trial(tree, args.period, args.spread, args.patience)
         clean += ended_clean
         if not left:
             stuck += 1
             if stuck <= args.show:
                 print(f"never left, trial {index}; where it is:\n{traceback[-1500:]}", flush=True)
-    print(f"period {args.period} s: {stuck} never left of {args.trials}; {clean} left with exit 0 and their "
-          f"stop_signal line; {time.monotonic() - began:.0f} s", flush=True)
-    return 0 if stuck == 0 else 1
+    print(f"{tree / STANDIN}, period {args.period} s: {stuck} never left of {args.trials}; {clean} left with exit 0 "
+          f"and their stop_signal line; {time.monotonic() - began:.0f} s", flush=True)
+    return 0 if stuck == 0 and clean == args.trials else 1
 
 
 if __name__ == "__main__":

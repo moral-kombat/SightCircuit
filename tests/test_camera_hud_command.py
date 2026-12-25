@@ -8,6 +8,7 @@ a copy of the bridge built here and whose pinned helper is the stand-in. Nothing
 SDK, a headset or a device, and no gate is open before, during or after.
 """
 import ast
+import builtins
 import contextlib
 import copy
 import importlib.util
@@ -16,6 +17,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -974,12 +976,21 @@ def kept_camera_passes():
         yield kept
 
 
+def error_type(text):
+    """The exception type that an error's text begins with ("Type: text", as ``guide_worker_failed`` writes it), else
+    ``error_text_withheld``: a report's other errors are free text, which may hold a path or a host's name."""
+    head = str(text).split(":")[0]
+    builtin = getattr(builtins, head, None) if head.isidentifier() else None
+    known = isinstance(builtin, type) and issubclass(builtin, BaseException)
+    return head if known or re.fullmatch(r"[A-Z][A-Za-z0-9]*(Error|Exception)", head) else "error_text_withheld"
+
+
 @contextlib.contextmanager
 def kept_camera_halves():
     """``camera_hud.paired_part`` as it is, with what each paired flow's camera half reported also kept in the list
     yielded: the window's ``paired`` block, the camera report's status, reason and counts, and how its helper and
     its presence watcher ended (a watcher the watch had to kill reads ``forced_kill``, and the half is then not
-    ``recognized``). No text of an error, only its type."""
+    ``recognized``). Of an error only its type (``error_type``)."""
     paired_part, kept = camera_hud.paired_part, []
 
     def part(window_part, config, camera):
@@ -991,7 +1002,7 @@ def kept_camera_halves():
             "flow": config.flow, "paired": copy.deepcopy(window.get("paired")),
             "camera": {name: saved.get(name) for name in ("status", "reason", "cleanup_ok", "phase", "exit_code",
                                                           "frames_received", "frames_processed")},
-            "error_type": str(saved["error"]).split(":")[0][:64] if saved.get("error") else None,
+            "error_type": error_type(saved["error"]) if saved.get("error") else None,
             "capture": {name: capture.get(name) for name in ("status", "reason", "cleanup_ok", "frames_read")},
             "supervision": copy.deepcopy(capture.get("supervision")),
             "presence_watch": {name: copy.deepcopy(watch.get(name)) for name in (

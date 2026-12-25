@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -491,50 +492,95 @@ class StopRelayTests(unittest.TestCase):
 class HandlersSetNoEventTests(unittest.TestCase):
     """A Python-level signal handler runs on the main thread, wherever that thread is. One that sets a
     ``threading.Event`` itself waits for the event's own lock when the signal lands inside the main thread's
-    ``Event.wait()`` (``StopWakeup``): the lane B flake, and on 2026-12-25 the presence watcher's stand-in, which the
-    watch then had to kill. The stop is the relay's to set (``stop_on``)."""
+    ``Event.wait()`` (``StopWakeup``): the lane B flake; shown on 2026-12-25 for the presence watcher's stand-in
+    too, which the watch then has to kill. The stop is the relay's to set (``stop_on``).
+
+    The search reads the ``signal.signal(number, handler)`` calls of the checkout's Python files and looks into a
+    handler that is a lambda, a function or a method defined in the same file (every one of that name), or either
+    arm of a conditional expression. Any call of a ``set`` method in it counts. What it cannot look into is listed
+    by its text (``NOT_LOOKED_INTO``), so that a handler of a new shape is read by a person before it passes. It
+    does not read scripts kept as strings, what a handler calls, or a ``signal`` imported under another name."""
+
+    # A saved handler given back after a block, and one of another module (``guard.stop_on_signal`` raises).
+    NOT_LOOKED_INTO = {"handler", "previous_sigint", "guard.stop_on_signal"}
 
     @staticmethod
-    def setting_handlers(source, name="<source>"):
-        """The line of every ``signal.signal(number, handler)`` in ``source`` whose handler, a lambda or a function
-        defined in the same file, calls a ``set`` method."""
+    def handlers(source, name="<source>"):
+        """``(lines, texts)``: the line of every ``signal.signal(number, handler)`` in ``source`` whose handler
+        calls a ``set`` method, and the text of every handler that cannot be looked into."""
         tree = ast.parse(source, name)
-        functions = {node.name: node for node in ast.walk(tree)
-                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
-        lines = []
+        functions = {}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                functions.setdefault(node.name, []).append(node)
+
+        def bodies(handler):
+            """What to read for ``handler``: its bodies, none for the interpreter's own, None when it cannot be read."""
+            if isinstance(handler, ast.Lambda):
+                return [handler]
+            if isinstance(handler, ast.IfExp):
+                arms = [bodies(arm) for arm in (handler.body, handler.orelse)]
+                return None if None in arms else arms[0] + arms[1]
+            if isinstance(handler, ast.Attribute) and isinstance(handler.value, ast.Name) and handler.value.id == "signal":
+                return []  # ``signal.SIG_DFL``, ``signal.SIG_IGN``, ``signal.default_int_handler``.
+            if isinstance(handler, (ast.Name, ast.Attribute)):  # A function, or a method by its name.
+                return functions.get(handler.id if isinstance(handler, ast.Name) else handler.attr)
+            return None
+        lines, texts = [], []
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "signal"
                     and isinstance(node.func.value, ast.Name) and node.func.value.id == "signal"
                     and len(node.args) == 2):
                 continue
-            handler = node.args[1]
-            body = (handler if isinstance(handler, ast.Lambda)
-                    else functions.get(handler.id) if isinstance(handler, ast.Name) else None)
-            if body is not None and any(isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
-                                        and inner.func.attr == "set" for inner in ast.walk(body)):
+            read = bodies(node.args[1])
+            if read is None:
+                texts.append((node.lineno, ast.unparse(node.args[1])))
+            elif any(isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) and inner.func.attr == "set"
+                     for body in read for inner in ast.walk(body)):
                 lines.append(node.lineno)
-        return lines
+        return sorted(lines), [text for _, text in sorted(texts)]  # In the file's order, whatever the walk's was.
 
     def test_the_search_finds_a_handler_that_sets_an_event_and_passes_one_that_does_not(self):
-        self.assertEqual(self.setting_handlers(
-            "import signal, threading\nstop = threading.Event()\n"
-            "signal.signal(signal.SIGTERM, lambda *_: stop.set())\n"
+        self.assertEqual(self.handlers(
+            "import signal, threading\n"
+            "stop = threading.Event()\n"
+            "signal.signal(signal.SIGTERM, lambda *_: stop.set())\n"                       # 3: a lambda that sets
             "def note(number, frame):\n    stop.set()\n"
-            "for number in (signal.SIGINT,):\n    signal.signal(number, note)\n"
-            "seen = []\nsignal.signal(signal.SIGHUP, lambda *_: seen.append(1))\n"
+            "for number in (signal.SIGINT,):\n    signal.signal(number, note)\n"          # 7: a function that sets
+            "seen = []\nsignal.signal(signal.SIGHUP, lambda *_: seen.append(1))\n"        # 9: a lambda that does not
             "def raised(number, frame):\n    raise KeyboardInterrupt\n"
-            "signal.signal(signal.SIGQUIT, raised)\nsignal.signal(signal.SIGUSR1, relay.handle)\n"), [3, 7])
+            "signal.signal(signal.SIGQUIT, raised)\n"                                     # 12: a function that does not
+            "class Relay:\n    def handle(self, number, frame):\n        stop.set()\n"
+            "relay = Relay()\nsignal.signal(signal.SIGUSR1, relay.handle)\n"              # 17: a method that sets
+            "signal.signal(signal.SIGUSR2, (lambda *_: None) if deaf else note)\n"        # 18: one arm of two sets
+            "def twice():\n    def raised(number, frame):\n        stop.set()\n"          # Another ``raised``: 12 is flagged too.
+            "signal.signal(signal.SIGTERM, signal.SIG_DFL)\n"                             # 22: the interpreter's own
+            "signal.signal(signal.SIGTERM, previous)\n"                                   # 23: cannot be looked into
+            "signal.signal(signal.SIGTERM, other.module.handler)\n"), ([3, 7, 12, 17, 18], ["previous", "other.module.handler"]))
 
     def test_no_signal_handler_of_the_checkout_sets_an_event_itself(self):
-        found = []
+        setting, unread = [], set()
         for folder in ("sightcircuit", "scripts", "tools", "tests"):
             for path in sorted((ROOT / folder).rglob("*.py")):
-                found.extend((path.relative_to(ROOT).as_posix(), line)
-                             for line in self.setting_handlers(path.read_text(), str(path)))
-        # The one that is left serves a host without a wakeup pipe, where no relay can be made (``stop_on``).
-        self.assertEqual([name for name, _ in found], ["sightcircuit/runtime/supervision.py"], found)
-        source = (ROOT / "sightcircuit/runtime/supervision.py").read_text().splitlines()
-        self.assertEqual(source[found[0][1] - 3].strip(), 'if os.name != "posix":', found)
+                source = path.read_text()
+                if re.search(r"signal\s*\.\s*signal\s*\(", source) is None:  # Most files install no handler.
+                    continue
+                lines, texts = self.handlers(source, str(path))
+                setting.extend((path.relative_to(ROOT).as_posix(), line) for line in lines)
+                unread.update(texts)
+        # A text that is new here names a handler the search cannot look into: read that handler, and add its text
+        # above only if it sets no event.
+        self.assertEqual(unread, self.NOT_LOOKED_INTO)
+        # The one that is left serves a host without a wakeup pipe, where no relay can be made (``stop_on``): the
+        # call lies inside that branch of that function.
+        self.assertEqual([name for name, _ in setting], ["sightcircuit/runtime/supervision.py"], setting)
+        tree = ast.parse((ROOT / "sightcircuit/runtime/supervision.py").read_text())
+        stop_on = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "stop_on"]
+        branches = [node for function in stop_on for node in ast.walk(function)
+                    if isinstance(node, ast.If) and ast.unparse(node.test) == "os.name != 'posix'"]
+        self.assertEqual((len(stop_on), len(branches)), (1, 1))
+        self.assertIn(setting[0][1], [inner.lineno for statement in branches[0].body for inner in ast.walk(statement)
+                                      if isinstance(inner, ast.Call)], setting)
 
 
 class WorkerSideTests(unittest.TestCase):

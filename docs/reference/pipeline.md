@@ -277,8 +277,8 @@ The primitive offers:
 `tests/test_supervision.py` covers the policies, the hold, the stream, the
 budgets, the handshake and the stop relay (a signal inside the event's own
 critical section, and one the main thread cannot handle yet, both still stop
-the worker promptly), and searches the checkout for a signal handler that
-sets an event itself; `tests/test_bounded_worker.py` covers the guard on
+the worker promptly), and searches the checkout's `signal.signal` calls for
+a handler that sets an event itself; `tests/test_bounded_worker.py` covers the guard on
 it with real subprocess chains, including a cancellation that arrives before
 the worker has armed and a worker that never arms.
 
