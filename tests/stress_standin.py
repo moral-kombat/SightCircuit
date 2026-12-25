@@ -1,0 +1,99 @@
+"""Stop the presence watcher's stand-in many times at random moments and count the ones that never leave (not a test).
+
+The loop behind the counts of the stand-in's stop handler
+(docs/reference/development-checks.md#the-validation-stand-ins-stop-handler-2026-12-25).
+``unittest discover`` ignores it (no ``test_`` prefix); run it by hand:
+
+    python3 tests/stress_standin.py --trials 3000
+    python3 tests/stress_standin.py --trials 3000 --tree /path/to/another/checkout
+
+Each trial starts ``sightcircuit.camera.presence_standin.main`` of ``--tree``
+(this checkout by default) in a process of its own, with the stand-in's
+heartbeat period set to ``--period`` seconds (0.2 ms by default, where the
+stand-in's own is 100 ms: it is then inside its wait's critical section far
+more often, so a fault of one stop in tens of thousands shows in thousands),
+waits for its ``ready`` line, sends SIGTERM after a random delay of up to
+``--spread`` seconds and gives it ``--patience`` seconds to leave. One that
+does not is asked where it is (SIGUSR1, on which ``faulthandler`` writes its
+Python traceback), killed and counted; the first ``--show`` tracebacks are
+printed. The last line is the count; the exit status is 0 when every
+stand-in left. Nothing here needs SteamVR or a camera, and the counts are
+runner-CPU observations on whatever machine runs them, never Frame
+measurements.
+"""
+import argparse
+from pathlib import Path
+import random
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+CHILD = ("import faulthandler, signal, sys\n"
+         "faulthandler.register(signal.SIGUSR1, all_threads=True)\n"
+         "sys.path.insert(0, {tree!r})\n"
+         "from sightcircuit.camera import presence_standin\n"
+         "presence_standin.HEARTBEAT_SECONDS = {period!r}\n"
+         "sys.exit(presence_standin.main(['--watch', '--seconds', '60']))\n")
+
+
+def trial(tree, period, spread, patience):
+    """One stand-in, stopped once: ``(left, clean, traceback)``; ``clean`` is exit 0 after its ``stop_signal`` line."""
+    process = subprocess.Popen([sys.executable, "-c", CHILD.format(tree=str(tree), period=period)],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    ready, last = threading.Event(), [""]
+
+    def drain():  # Its heartbeats must be read, or it blocks in a write and not in its wait.
+        for line in process.stdout:
+            last[0] = line
+            ready.set()
+    reader = threading.Thread(target=drain, daemon=True)
+    reader.start()
+    try:
+        if not ready.wait(30):
+            raise RuntimeError("the stand-in wrote no ready line: " + process.stderr.read()[-400:])
+        time.sleep(random.random() * spread)
+        process.send_signal(signal.SIGTERM)
+        try:
+            code = process.wait(patience)
+        except subprocess.TimeoutExpired:
+            process.send_signal(signal.SIGUSR1)
+            time.sleep(0.2)
+            process.kill()
+            return False, False, process.stderr.read()
+        reader.join(5)
+        return True, code == 0 and '"stop_signal"' in last[0], ""
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        process.stdout.close()
+        process.stderr.close()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--tree", type=Path, default=ROOT, help="the checkout whose stand-in is stopped (default: this one)")
+    parser.add_argument("--trials", type=int, default=3000)
+    parser.add_argument("--period", type=float, default=0.0002, help="the stand-in's heartbeat period, seconds")
+    parser.add_argument("--spread", type=float, default=0.01, help="SIGTERM comes up to this long after ready, seconds")
+    parser.add_argument("--patience", type=float, default=1.5, help="how long a stand-in has to leave, seconds")
+    parser.add_argument("--show", type=int, default=2, help="how many tracebacks of stand-ins that never left to print")
+    args = parser.parse_args(argv)
+    began, stuck, clean = time.monotonic(), 0, 0
+    for index in range(args.trials):
+        left, ended_clean, traceback = trial(args.tree, args.period, args.spread, args.patience)
+        clean += ended_clean
+        if not left:
+            stuck += 1
+            if stuck <= args.show:
+                print(f"never left, trial {index}; where it is:\n{traceback[-1500:]}", flush=True)
+    print(f"period {args.period} s: {stuck} never left of {args.trials}; {clean} left with exit 0 and their "
+          f"stop_signal line; {time.monotonic() - began:.0f} s", flush=True)
+    return 0 if stuck == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

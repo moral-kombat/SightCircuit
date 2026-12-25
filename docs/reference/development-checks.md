@@ -341,7 +341,9 @@ Shown on the cloud container (x86_64, 4 cores, Python 3.12.3):
   to 10 ms, 3,000 times: 38 never left, each stopped where the traceback
   below shows or a few lines on, as the wait took the lock back (read with
   `faulthandler` on SIGUSR1), and 2,962 left with exit 0 and their
-  `stop_signal` line. With the fix, by the same loop: 0 of 3,000.
+  `stop_signal` line. With the fix, by the same loop: 0 of 3,000. The loop is
+  `tests/stress_standin.py` (not a test; `unittest discover` ignores it),
+  whose `--tree` names the checkout whose stand-in it stops.
 
   ```text
   File "threading.py", line 300 in __enter__     # Condition.__enter__: acquiring the event's lock
