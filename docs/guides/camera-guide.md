@@ -454,13 +454,15 @@ a second: processing p95 was 37 ms for the whole frame and 32 ms for the
 centre half with `mobilenet-ssd`, 20 and 18 ms with `yolox-nano`, and 59 to
 71 ms for the scan with both detectors (maximum 136 ms). A scan report from
 that machine was about 0.23 MB for 127 frames, against 0.12 MB without the
-scan. The one Frame figure here is E100's: a processing p95 of 94 ms with
-`mobilenet-ssd` on the whole frame. `yolox-nano` has not been timed on the
-Frame's camera path, so the scan's time per frame there is not known; if
+scan. The Frame figures here are E100's, a processing p95 of 94 ms with
+`mobilenet-ssd` on the whole frame, and [E103](../evidence/e103.md)'s: the
+scan with both detectors took 70 ms a frame (p50; p95 76), `yolox-nano`'s
+own call 26. If
 frames are replaced in the latest slot, the schedule follows the frames that
 were processed and the report's `pending_frames_replaced` and timings say
 so. Whether either detector finds the bottle through any window on the Frame
-is what the run is for.
+is what the run is for: in E103's both did, almost only with the image
+turned a quarter turn.
 
 ## How the run is launched on the Frame
 

@@ -46,7 +46,7 @@ It does not say whether the names are right.
    looks for that step's cyan lines; the other steps draw green ones. It
    starts neither the app nor SteamVR.
 3. **There are things to look at**: at least three different ones that get a
-   box and stay where they are, some straight ahead and some toward the edges,
+   cyan box and stay where they are, some straight ahead and some toward the edges,
    high and low. A row of alike things, or a person walking about, is no help.
 
 The commands run on the headset, in the app's folder, in the environment the
@@ -99,7 +99,7 @@ table are made up:
 | Too few comparisons to say what is wrong. | It saw too little: look longer, at more things |
 | Not enough was seen near the upper and lower edge to say how the boxes sit there. | The same for one number alone. It says so rather than guess, and then names no alignment to try |
 | Alike things stand side by side: it cannot be told which box belongs to which. | Each box could belong to the thing beside it. Look at other things, or put something else between them |
-| Too few different things had a box to say where the boxes sit. | It needs three or more. Look at more of them |
+| Too few different things had a box to say where the boxes sit. | It needs three or more with a cyan box: a white one counts as none. Look at more of them |
 | Most of what had a box moved by itself. | A person walking about, for example. It says nothing more then. Look at things that stay where they are |
 | The head turned too little to say how late they are. | Turn the head slowly from side to side during the check |
 | When the head turns they are drawn 600 ms late or more. | Later than it can measure. The other numbers still count |
@@ -119,7 +119,8 @@ that is known and at least twice its error.
   decides.
 - **Late when the head turns:** no alignment helps. It is the number to
   compare when the app gets faster.
-- **Many things without a box, or a colour far from ours:**
+- **Many things without a box** (a white box counts as none: a run with
+  `--one-colour` tells whether that is all), **or a colour far from ours:**
   send the report to the coordinator. It holds numbers and no picture.
 
 ## Limits
