@@ -384,7 +384,7 @@ def view(Window, PointerButton):
             self.size_page(self.unit())
             if phase == base.PHASE_STATE:
                 self.say(words.APP_NAME, "", words.HOME_QUESTION, words.HOME_HINT)
-                self.tagline.setText(words.TAGLINE)
+                self.tagline.setText(words.TAGLINE_ONE_COLOUR if self.config.one_colour else words.TAGLINE)
                 self.say_headset()
             elif phase == base.PHASE_RUN:
                 self.say("", words.STARTING)

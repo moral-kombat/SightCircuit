@@ -295,10 +295,14 @@ the run's rate (`PIPELINE_HEADROOM`): it still holds a source that sends more
 than it was asked for, and no longer a frame that is on time. On the stand-ins
 in a cloud container, with a scripted detector that takes 60 ms, the wait went
 from 61 to 1 ms and the time from frame to box from 125 to 65 ms (p50, 8 a
-second); on the Frame it is not measured yet. This holds for every step. With
+second). This holds for every step. On the Frame, in session 3, the wait went
+from 107 to 59 ms and the time from frame to box from 193 to 179 (p50,
+[E120](../evidence/e120.md)), with another recognizer, whose looking and
+finding took 104 ms instead of 78. With
 gliding boxes the 65 ms are to the result's own picture, in which a box that was
-up already still stands where it was: it glides to its new place, half of the way
-in the next fifth of a second; and a thing that was not up yet has its box, when it is
+up already still stands where it was: it glides to its new place, most of the way
+in the next fifth of a second where something has clearly moved
+([how the boxes move](box-panel.md#how-the-apps-boxes-move)); and a thing that was not up yet has its box, when it is
 recognized well, with the second result that finds it, an eighth of a second later.
 
 `run(stop=None)` must be called on the main thread, because the source's

@@ -63,9 +63,11 @@ processor time as the calls. Within a call they do wait busily
 slept there too, and each call took longer for it, 17.6 ms instead of 13.8 in a
 cloud container (p50, 8 calls a second), at no less processor time. On the
 Frame a call took 80 ms so in session 3 ([E120](../evidence/e120.md)) where it
-had taken 26 in a recognition check ([E103](../evidence/e103.md)). This cannot be
-all of the difference: `mobilenet-ssd`, which it does not concern, took longer
-in session 2 than in that check too ([E119](../evidence/e119.md)). The next
+had taken 26 in a scan with both recognizers ([E103](../evidence/e103.md)). This
+cannot be all of the difference: with `mobilenet-ssd`, which it does not
+concern, looking and finding took 70 to 78 ms in session 2
+([E119](../evidence/e119.md)) where it had taken 44 to 47 in the camera checks
+before ([E113](../evidence/e113.md) to [E115](../evidence/e115.md)). The next
 report will say how much it was.
 Detectors keep native label names in reports (`sofa` for MobileNet-SSD,
 `couch` for YOLOX); evaluation compares them through canonical COCO names.
@@ -220,7 +222,7 @@ terms.
 | Candidate | Why consider it | Runtime and tradeoff |
 | --- | --- | --- |
 | Current MobileNet-SSD | Small working baseline with measured Frame execution | OpenCV DNN CPU; only 20 foreground classes and observed false positives |
-| [YOLOX-Nano](https://github.com/Megvii-BaseDetection/YOLOX) | **Implemented candidate** (`--detector yolox-nano`); standard COCO training covers 80 classes | Pinned 0.1.1rc0 ONNX export, letterbox input, grid decoding and class-aware NMS; ONNX Runtime CPU with OpenCV DNN fallback; Apache-2.0 source; limited Frame evaluation recorded in E80/E81, model selection still open |
+| [YOLOX-Nano](https://github.com/Megvii-BaseDetection/YOLOX) | **Implemented**; names things in the app (step `LIVE`) by the owner's choice of 2026-12-24, and elsewhere by `--detector yolox-nano`; standard COCO training covers 80 classes | Pinned 0.1.1rc0 ONNX export, letterbox input, grid decoding and class-aware NMS; ONNX Runtime CPU with OpenCV DNN fallback; Apache-2.0 source; Frame runs recorded in E80/E81, E103 and E120; the default of the other commands waits for the boxed stills (D6) |
 | [YOLO11n](https://docs.ultralytics.com/models/yolo11/) | Another small 80-class COCO detector with an established export workflow | Export off-device instead of requiring the training stack on Frame; verify ONNX operators/runtime and AGPL-3.0 or applicable commercial licensing |
 | [EfficientDet-Lite0](https://ai.google.dev/edge/litert/libraries/task_library/object_detector) | A mobile-oriented alternative, including quantized deployment | Requires a LiteRT/TFLite adapter and verified ARM64 runtime; quantized accuracy and preprocessing need measurement |
 | [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO) or [OWLv2](https://huggingface.co/docs/transformers/model_doc/owlv2) | Text-prompted categories such as rug/carpet without the current fixed label list | Much heavier candidates; begin with offline evaluation or an explicit companion-computer experiment before headset deployment |

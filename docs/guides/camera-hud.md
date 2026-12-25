@@ -1445,11 +1445,12 @@ passthrough watch afterwards. What differs:
   before item L35 (#204).
 - **Sure and unsure boxes.** On the box panel a box is cyan when the
   recognizer is sure of its name, and white when it is not
-  ([reference](../reference/box-panel.md#sure-and-unsure-boxes)). Cyan means as
-  sure as this recognizer gets, not certain: on photographs seen as by a moving
+  ([reference](../reference/box-panel.md#sure-and-unsure-boxes)). Cyan means
+  sure, not certain: on photographs seen as by a moving
   head 1 cyan box in 100 had a wrong name, and 18 white ones in 100. When a
   box changes its colour, one melts into the other in a third of a second.
-  `--one-colour` draws all of them in cyan.
+  `--one-colour` draws all of them in cyan, and the app's first page then
+  says so.
 - **Which recognizer.** `yolox-nano`, which knows 80 kinds of things, unless
   `--detector` says otherwise: the owner's choice after session 3. The other
   camera steps keep `mobilenet-ssd`.
@@ -1589,7 +1590,8 @@ once a second. What the wearer sees:
    report is saved as this page opens, not when it is closed.
 
 The names on the boxes are plain ones: "tv", "dining table" and "potted
-plant" for the detector's `tvmonitor`, `diningtable` and `pottedplant`. So
+plant" for `mobilenet-ssd`'s `tvmonitor`, `diningtable` and `pottedplant`
+(`yolox-nano`'s own names are the plain ones). So
 are the names on the last page; the boxes of `LIVE` write them in capitals.
 The report keeps the detector's own names, for every step.
 
@@ -2357,7 +2359,10 @@ picture, which covers the middle of the view. If an answer is about those
 only, the Frame manager says so, asks the question again in the same words
 and records the answer to that. After a run of step `LIVE` whose report says
 `neon` in `config.box_look` the third question is asked without its brackets:
-nothing the app draws is green, so any green over the room counts. (A build
+nothing the app draws is green, so any green over the room counts. (While a
+box comes or goes, for a fraction of a second, its thin line can look greenish
+before something of a strong yellow. That is the box and not the room: the
+Frame manager asks which of the two it was. A build
 from before item L35 has no such field and draws the boxes of `LIVE` green
 too: there the brackets stay.) The fourth is asked only after
 L-D2, B4, L-D4 and L-D5 (the steps with a camera run); after L-D3 its field

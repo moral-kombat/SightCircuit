@@ -173,6 +173,7 @@ class Config:
     again: object = None  # ``again(reading, whole)``: why no further start can follow, by name; None when one can.
     ready: object = None  # ``ready(reading)``: why this run may not start now, by name; None when it may.
     run_number: object = None  # ``(this run, all runs)`` that the app window may make.
+    one_colour: bool = False  # Every box is cyan, sure of its name or not (``--one-colour``).
 
 
 def result_text(report):

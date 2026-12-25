@@ -66,7 +66,7 @@ class WordTests(unittest.TestCase):
         for happened, advice in words.PROBLEMS.values():
             yield from (happened, advice)
         yield from words.AGAIN_REFUSED.values()
-        yield from (words.TAGLINE, words.HOME_QUESTION, words.HOME_HINT, words.STARTING, words.RUNNING,
+        yield from (words.TAGLINE, words.TAGLINE_ONE_COLOUR, words.HOME_QUESTION, words.HOME_HINT, words.STARTING, words.RUNNING,
                     words.STOPPING, words.PANEL, words.PANEL_ADVICE, words.WATCH, words.WATCH_COUNTING,
                     words.WATCH_BOXES_STILL_THERE, words.WATCH_COUNTING_STILL_THERE, words.WATCH_PAUSED,
                     words.WATCH_AFTER_PRESENCE_END,
@@ -471,6 +471,10 @@ class PageTests(Pages):
         self.assertEqual({key: window.buttons[key].text() for key in self.offered()},
                          {"Colour, stable": "Yes, it looks normal", "Something else": "No"})
         self.assertEqual((window.windowTitle(), window.reading_before), ("SightCircuit", SAME))
+
+    def test_home_does_not_say_what_the_colours_mean_in_a_run_that_has_one(self):
+        window = self.app_window(one_colour=True)
+        self.assertEqual(self.texts(window)[1], "Neon boxes name what you see: all in cyan, sure or not")
 
     def test_home_looks_at_the_charger_again_while_it_is_up_and_a_warning_stands_out(self):
         now, taken = {"charger_online": False}, []
@@ -1453,6 +1457,14 @@ class AppCommandTests(hud_tests.DeviceModeCase):
                          [0, 1, 2])
         self.assertEqual(self.ledger(), [])  # The window spends nothing: each run's own worker does, at its Start.
         self.assertEqual(printed.count('"run":'), 3)
+
+    def test_the_first_page_is_told_whether_the_boxes_tell_sure_from_unsure(self):
+        told = []
+        for extra in ((), ("--glide", "1.5"), ("--one-colour",), ("--pictures-per-second", "0")):
+            code, _, shown = self.main(self.arguments(self.live_record(), self.live_record(), extra=extra),
+                                       lambda config, following: told.append((config.one_colour, following().one_colour)))
+            self.assertEqual(code, 0, shown)
+        self.assertEqual(told, [(False, False), (False, False), (True, True), (True, True)])
 
     def test_a_report_that_cannot_be_printed_is_still_saved_and_the_exit_code_says_so(self):
         saved = []
