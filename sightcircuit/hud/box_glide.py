@@ -80,7 +80,7 @@ SHAKE_PX, SHAKE_PART = 1.5, 0.03
 A_LITTLE, NEARLY_ALL = 0.3, 0.85
 # A box rests while its thing does: as long as no side is off, evened out over some looks, by more than this part of what
 # the detector shakes by, nothing is corrected. ``EVENS_IN`` is how much of a look's correction goes into that evening out.
-RESTS, EVENS_IN = 0.75, 0.3
+RESTS, EVENS_IN = 0.5, 0.3
 
 # How a correction is drawn (``sprung``): half of it is done after 1.7 of these times, nine tenths after 3.9. The first is
 # for what the whole picture did and for a thing that has clearly moved (nearly all of its correction is taken), the
@@ -420,7 +420,9 @@ class PictureShift:
             return None
         if self.window is None:
             self.window = cv2.createHanningWindow((self.SIDE, self.SIDE), cv2.CV_32F)
-        (right, down), sure = cv2.phaseCorrelate(last, small, self.window)
+        # It works in the arrays it is given: ``last`` is done with, but ``small`` is what the next is compared with. (Until
+        # item L42 it was handed over itself, and a picture that stood still was read as creeping, always the same way.)
+        (right, down), sure = cv2.phaseCorrelate(last, small.copy(), self.window)
         right, down = right / self.SIDE, down / self.SIDE
         # A blank picture has no movement to find: the comparisons are written so that "not a number" fails them.
         return (right, down) if sure >= self.SURE and abs(right) <= self.FAR and abs(down) <= self.FAR else None
