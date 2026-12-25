@@ -264,8 +264,8 @@ The primitive offers:
   ([held-signal flake root cause](development-checks.md#held-signal-flake-root-cause-2026-11-08)).
   A forked child forgets the relay, so it cannot write into its parent's pipe.
   The presence watcher's stand-in set its stop from its own handler until
-  2026-12-25 and locked up in the same way
-  ([the record](development-checks.md#the-validation-stand-ins-stop-handler-2026-12-25));
+  2026-12-25 and can lock up in the same way (shown in the cloud:
+  [the record](development-checks.md#the-validation-stand-ins-stop-handler-2026-12-25));
   it takes the relay now.
 - **One report block**: `status`, `exit_code`, `cleanup_ok`, `reason`,
   `worker_pid`, `worker_armed`, `worker_reaped`, `worker_exit_code`,

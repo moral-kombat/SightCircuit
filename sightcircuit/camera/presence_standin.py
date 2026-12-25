@@ -55,8 +55,8 @@ def main(argv=None, standby_after_ms=None, standby_trigger=None):
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 3 or argv[0] != "--watch" or argv[1] != "--seconds" or not argv[2].isdigit():
         return 64
-    # SIGTERM and SIGINT set the stop through the process's stop relay (``supervision.stop_on``), never from the
-    # handler itself: a handler that calls ``stop.set()`` on this thread deadlocks when the signal lands while
+    # SIGTERM and SIGINT set the stop through the process's stop relay (``supervision.stop_on``), on POSIX never
+    # from the handler itself: a handler that calls ``stop.set()`` on this thread deadlocks when the signal lands while
     # the wait below holds the event's own lock, and the watch then has to kill a stand-in that never leaves.
     stop, sequence = supervision.stop_on(threading.Event(), (signal.SIGTERM, signal.SIGINT)), [0]
 

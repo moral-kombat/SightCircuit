@@ -311,9 +311,9 @@ reported `validation_failed` with `window_targets_failed`, every other part
 ok. Its message named the part and gave none of the part's fields. The same
 tree had passed on the pull request's head (`b36a354`, x86_64 and ARM64) and
 passed main's ARM64 run, and the failed job's one re-run passed. What the log
-does give is the test's time: 127.45 s. Seven passing runs of the same test
+does give is the test's time: 127.45 s. Eight passing runs of the same test
 on GitHub's x86_64 runners, from 2026-12-22 to that re-run, took 119.51 to
-120.50 s, and the four of them on runners as fast as this one (the test
+120.50 s, and the five of them on runners as fast as this one (the test
 before it took 69.41 to 69.53 s there, 69.46 s here) took 119.51 to 120.02 s:
 this run took 7.4 to 7.9 s more.
 
@@ -349,7 +349,9 @@ Shown on the cloud container (x86_64, 4 cores, Python 3.12.3):
   `Event.set` (each read with `faulthandler` on SIGUSR1; one is below), and
   2,934 left with exit 0 and their `stop_signal` line. With the fix:
   0 of 3,000. A first loop of the same kind had given 38 of 3,000 and 0 of
-  3,000; other work was running on the machine both times.
+  3,000; other work was running on the machine both times, and the count
+  moves with it, so a count of none means something only beside a run of
+  main's stand-in in the same session.
 
   ```text
   File "threading.py", line 300 in __enter__     # Condition.__enter__: acquiring the event's lock
@@ -371,23 +373,28 @@ Shown on the cloud container (x86_64, 4 cores, Python 3.12.3):
   exit -9; 31.2 s.
 
 Not shown: that the run on main failed in this way, since its log has no
-field of the part. The cause fits its reason, its other parts and its time.
-Its rate neither singles it out nor rules it out. One cycle of the shortened
-stand-in is 0.34 ms, so the two counts are 4 to 8 µs of each heartbeat in
-which a signal locks it up, which at its real period of 100 ms would be
-4 to 8 stops in 100,000. After a sleep of 100 ms the wait holds its lock for
+field of the part. This way fits its reason, its other parts and its time.
+Its rate neither singles it out nor rules it out, and it is known to an
+order of magnitude only. The loop's count moves with what else the machine
+does: 29, 38 and 66 of 3,000 in three runs beside other work, and in a
+reviewer's runs 2 of 2,500 with the loop's cores kept busy and 72 of 1,500
+with two free cores to itself. One cycle of the shortened stand-in is
+0.34 ms, so that is of the order of 1 to 10 µs of each heartbeat in which a
+signal locks it up, which at its real period of 100 ms would be 1 to 10
+stops in 100,000. After a sleep of 100 ms the wait holds its lock for
 longer than between sleeps of 0.2 ms: an independent check aimed the signal
 within half a millisecond of the unchanged stand-in's waking at its real
 period, and 29 of 1,244 never left (none of 667 with the fix), about 14 µs
 of each heartbeat, 14 stops in 100,000. The whole-path test stops a stand-in
-nine times, and its paired halves do not stop theirs at a random moment: the
+nine times, and six of those stops can fail it: the four camera passes and
+the two paired halves (a camera window's part does not read how its watcher
+ended). The paired halves do not stop theirs at a random moment: the
 stand-in helper's run of 2.8 s ends beside the stand-in's 29th heartbeat, and
 a second independent check found 21 of 44 such stops within 7 ms of a waking.
-By these counts the test fails in this way once in some 500 to 2,800 runs,
-so in the few hundred runs since the stand-in exists a sighting was possible
-and no more than that. (A stop at once after `ready`, which the validation
-does not make, locked main's stand-in up in 3 of 900 beside two busy loops
-in a third check, and the fixed one in none of 900.) No other way to an unconfirmed cleanup was seen: 24 runs
+By these counts the test fails in this way of the order of once in a
+thousand runs, between some hundreds and some thousands, so in the few
+hundred runs since the stand-in exists a sighting was possible and no more
+than that. No other way to an unconfirmed cleanup was seen: 24 runs
 of the part beside six busy loops and 360 of the camera half alone beside
 four all passed. Four independent reads of the code, each given the failed
 run's evidence and none the cause (the helper's end, the watch, the worker
@@ -395,8 +402,8 @@ and the window, what #212 changed), named this handler first. The other ways
 that they found need a trigger that nothing in the run supplies: the helper
 killed by a signal, a worker that ends without its report, or a process held
 for three to five seconds at one moment. All but one of them leave other
-fields behind (`camera_status` `error`, with the watch clean or with no
-report at all), which the test's message now prints; a stand-in merely held
+fields behind (`camera_status` `error`, `stopped` or `presence_watch_lost`
+with the watch clean, or no report at all), which the test's message now prints; a stand-in merely held
 for three seconds on its stop would read as one locked up does. #212's
 changes lie outside this part, whose camera half runs the scripted detector
 and whose display draws plain targets.
@@ -414,18 +421,21 @@ pipe, inside that branch of `stop_on`. A handler it cannot look into (a saved
 one given back, one of another module) is on a list in the test, so that a
 new shape is read by a person first; scripts kept as strings are not read.
 And the whole-path test says more when a validation fails: its message
-carries each failed part as the validation reports it and each paired flow's
-camera half (`kept_camera_halves`: the window's `paired` block, the camera
-report's status and counts, the helper's supervision block, and of the
-watcher its exit code, `forced_kill` and `cleanup_ok`), so the next sighting
-of any part names its own condition. The validation's own report is
-unchanged.
+carries each failed part as the validation reports it, for each camera pass
+its cleanup and how its watcher ended (a pass fails on a watcher that had to
+be killed, which its part does not say), and each paired flow's camera half
+(`kept_camera_halves`: the window's `paired` block, the camera report's
+status and counts, the helper's supervision block, and of the watcher its
+exit code, `forced_kill` and `cleanup_ok`), so the next sighting of a camera
+pass or a paired part shows how its helper and its watcher ended. The
+validation's own report is unchanged.
 
 These are runner-CPU observations on x86_64; nothing here ran on the Frame.
 A validation on the Frame uses the same stand-in, so until its checkout has
-this change one there can fail the same way: by the cloud's counts once in
-some 500 to 2,800 validations (the Frame's own rate is not measured), and
-typed once more it passes.
+this change one there can fail the same way: by the cloud's counts of the
+order of once in a thousand validations (the Frame's own rate is not measured). A
+second validation would then very likely pass; a session's page stops on a
+failed validation and asks the coordinator, who asks for the second one.
 
 ## Generated evidence summaries
 

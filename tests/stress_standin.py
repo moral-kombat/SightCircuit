@@ -17,9 +17,14 @@ waits for its ``ready`` line, sends SIGTERM after a random delay of up to
 does not is asked where it is (SIGUSR1, on which ``faulthandler`` writes its
 Python traceback), killed and counted; the first ``--show`` tracebacks are
 printed. The last line is the count; the exit status is 0 when every
-stand-in left with exit 0 after its ``stop_signal`` line. Nothing here needs SteamVR or a camera, and the counts are
-runner-CPU observations on whatever machine runs them, never Frame
-measurements.
+stand-in left with exit 0 after its ``stop_signal`` line, and 130 when the loop
+was stopped (it then prints the count so far). The count moves with what else
+the machine does, and a busy machine hides the fault (main's stand-in of
+8374d02: 72 never left of 1,500 with two free cores to itself, 2 of 2,500 with
+those cores kept busy), so a count of none means something only beside a run
+of a stand-in known to lock up, such as that one, in the same session. Nothing
+here needs SteamVR or a camera, and the counts are runner-CPU observations on
+whatever machine runs them, never Frame measurements.
 """
 import argparse
 from pathlib import Path
@@ -36,7 +41,8 @@ CHILD = ("import faulthandler, signal, sys\n"
          "faulthandler.register(signal.SIGUSR1, all_threads=True)\n"
          "sys.path.insert(0, {tree!r})\n"
          "from sightcircuit.camera import presence_standin\n"
-         "assert presence_standin.__file__ == {standin!r}, presence_standin.__file__\n"
+         "if presence_standin.__file__ != {standin!r}:\n"
+         "    sys.exit('not the stand-in of --tree: ' + presence_standin.__file__)\n"
          "presence_standin.HEARTBEAT_SECONDS = {period!r}\n"
          "sys.exit(presence_standin.main(['--watch', '--seconds', '60']))\n")
 
@@ -92,17 +98,21 @@ def main(argv=None):
         parser.error(f"--tree has no {STANDIN}: {tree}")
     # SIGTERM as Ctrl-C: the stand-in of the trial in hand is ended on the way out (one that is locked up never leaves).
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    began, stuck, clean = time.monotonic(), 0, 0
-    for index in range(args.trials):
-        left, ended_clean, traceback = trial(tree, args.period, args.spread, args.patience)
-        clean += ended_clean
-        if not left:
-            stuck += 1
-            if stuck <= args.show:
-                print(f"never left, trial {index}; where it is:\n{traceback[-1500:]}", flush=True)
-    print(f"{tree / STANDIN}, period {args.period} s: {stuck} never left of {args.trials}; {clean} left with exit 0 "
-          f"and their stop_signal line; {time.monotonic() - began:.0f} s", flush=True)
-    return 0 if stuck == 0 and clean == args.trials else 1
+    began, stuck, clean, done, stopped = time.monotonic(), 0, 0, 0, False
+    try:
+        for index in range(args.trials):
+            left, ended_clean, traceback = trial(tree, args.period, args.spread, args.patience)
+            done, clean = done + 1, clean + ended_clean
+            if not left:
+                stuck += 1
+                if stuck <= args.show:
+                    print(f"never left, trial {index}; where it is:\n{traceback[-1500:]}", flush=True)
+    except KeyboardInterrupt:  # Ctrl-C or SIGTERM: the stand-in in hand is ended (``trial``), the count so far stands.
+        stopped = True
+    print(f"{tree / STANDIN}, period {args.period} s: {stuck} never left of {done}; {clean} left with exit 0 "
+          f"and their stop_signal line; {time.monotonic() - began:.0f} s"
+          + (f"; stopped after {done} of {args.trials}" if stopped else ""), flush=True)
+    return 130 if stopped else 0 if stuck == 0 and clean == done else 1
 
 
 if __name__ == "__main__":

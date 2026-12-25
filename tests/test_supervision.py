@@ -496,13 +496,22 @@ class HandlersSetNoEventTests(unittest.TestCase):
     too, which the watch then has to kill. The stop is the relay's to set (``stop_on``).
 
     The search reads the ``signal.signal(number, handler)`` calls of the checkout's Python files and looks into a
-    handler that is a lambda, a function or a method defined in the same file (every one of that name), or either
-    arm of a conditional expression. Any call of a ``set`` method in it counts. What it cannot look into is listed
-    by its text (``NOT_LOOKED_INTO``), so that a handler of a new shape is read by a person before it passes. It
-    does not read scripts kept as strings, what a handler calls, or a ``signal`` imported under another name."""
+    handler that is a lambda, a function or a method defined in the same file (every one of that name; an
+    attribute ``x.name`` is read by its last name), or either arm of a conditional expression. Any call of a
+    ``set`` method in it counts. A handler it cannot look into is listed by its file and its text
+    (``NOT_LOOKED_INTO``), so that one of a new shape, or in a new place, is read by a person before it passes.
+    It does not read scripts kept as strings, what a handler calls, or a ``signal`` imported under another name."""
 
-    # A saved handler given back after a block, and one of another module (``guard.stop_on_signal`` raises).
-    NOT_LOOKED_INTO = {"handler", "previous_sigint", "guard.stop_on_signal"}
+    # A saved handler given back after a block (``handler``, ``previous_sigint``), and one of another module
+    # (``guard.stop_on_signal`` raises): each read where it stands, and none sets an event.
+    NOT_LOOKED_INTO = {
+        ("scripts/capture_gpu_check.py", "handler"), ("scripts/capture_provider_check.py", "handler"),
+        ("scripts/capture_supervisor.py", "handler"), ("scripts/shm_capture_check.py", "handler"),
+        ("sightcircuit/commands/camera_guide.py", "handler"), ("sightcircuit/commands/camera_hud.py", "handler"),
+        ("sightcircuit/commands/camera_hud.py", "guard.stop_on_signal"),
+        ("sightcircuit/commands/replay_window.py", "previous_sigint"), ("sightcircuit/hud/display_window.py", "handler"),
+        ("sightcircuit/runtime/guard.py", "handler"), ("sightcircuit/runtime/supervision.py", "handler"),
+        ("tests/test_capture_supervisor.py", "handler")}
 
     @staticmethod
     def handlers(source, name="<source>"):
@@ -529,12 +538,13 @@ class HandlersSetNoEventTests(unittest.TestCase):
         lines, texts = [], []
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "signal"
-                    and isinstance(node.func.value, ast.Name) and node.func.value.id == "signal"
-                    and len(node.args) == 2):
+                    and isinstance(node.func.value, ast.Name) and node.func.value.id == "signal"):
                 continue
-            read = bodies(node.args[1])
+            # Called with anything but a number and a handler (``signal.signal(*pair)``): the call itself is listed.
+            read = bodies(node.args[1]) if len(node.args) == 2 and not node.keywords and not any(
+                isinstance(argument, ast.Starred) for argument in node.args) else None
             if read is None:
-                texts.append((node.lineno, ast.unparse(node.args[1])))
+                texts.append((node.lineno, ast.unparse(node.args[1] if len(node.args) == 2 else node)))
             elif any(isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) and inner.func.attr == "set"
                      for body in read for inner in ast.walk(body)):
                 lines.append(node.lineno)
@@ -556,31 +566,39 @@ class HandlersSetNoEventTests(unittest.TestCase):
             "def twice():\n    def raised(number, frame):\n        stop.set()\n"          # Another ``raised``: 12 is flagged too.
             "signal.signal(signal.SIGTERM, signal.SIG_DFL)\n"                             # 22: the interpreter's own
             "signal.signal(signal.SIGTERM, previous)\n"                                   # 23: cannot be looked into
-            "signal.signal(signal.SIGTERM, other.module.handler)\n"), ([3, 7, 12, 17, 18], ["previous", "other.module.handler"]))
+            "signal.signal(signal.SIGTERM, other.module.handler)\n"                       # 24: nor this
+            "signal.signal(*pair)\n"),                                                    # 25: nor a call like this
+            ([3, 7, 12, 17, 18], ["previous", "other.module.handler", "signal.signal(*pair)"]))
 
     def test_no_signal_handler_of_the_checkout_sets_an_event_itself(self):
-        setting, unread = [], set()
+        setting, unread = [], {}
         for folder in ("sightcircuit", "scripts", "tools", "tests"):
             for path in sorted((ROOT / folder).rglob("*.py")):
                 source = path.read_text()
                 if re.search(r"signal\s*\.\s*signal\s*\(", source) is None:  # Most files install no handler.
                     continue
                 lines, texts = self.handlers(source, str(path))
-                setting.extend((path.relative_to(ROOT).as_posix(), line) for line in lines)
-                unread.update(texts)
-        # A text that is new here names a handler the search cannot look into: read that handler, and add its text
-        # above only if it sets no event.
-        self.assertEqual(unread, self.NOT_LOOKED_INTO)
+                name = path.relative_to(ROOT).as_posix()
+                setting.extend((name, line) for line in lines)
+                unread.update({(name, text): None for text in texts})
+        self.assertEqual(
+            set(unread), self.NOT_LOOKED_INTO,
+            "a signal handler that the search cannot look into is new, or one that was listed is gone (file, handler): "
+            f"{sorted(set(unread) ^ self.NOT_LOOKED_INTO)}. Read the handler where it is installed, and list it in "
+            "NOT_LOOKED_INTO only if it sets no event.")
         # The one that is left serves a host without a wakeup pipe, where no relay can be made (``stop_on``): the
         # call lies inside that branch of that function.
-        self.assertEqual([name for name, _ in setting], ["sightcircuit/runtime/supervision.py"], setting)
+        self.assertEqual([name for name, _ in setting], ["sightcircuit/runtime/supervision.py"],
+                         f"signal handlers that call a set method (file, line of the signal.signal call): {setting}")
         tree = ast.parse((ROOT / "sightcircuit/runtime/supervision.py").read_text())
         stop_on = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "stop_on"]
         branches = [node for function in stop_on for node in ast.walk(function)
                     if isinstance(node, ast.If) and ast.unparse(node.test) == "os.name != 'posix'"]
-        self.assertEqual((len(stop_on), len(branches)), (1, 1))
+        self.assertEqual((len(stop_on), len(branches)), (1, 1),
+                         "supervision.py is expected to have one function stop_on with one branch `if os.name != \"posix\":`")
         self.assertIn(setting[0][1], [inner.lineno for statement in branches[0].body for inner in ast.walk(statement)
-                                      if isinstance(inner, ast.Call)], setting)
+                                      if isinstance(inner, ast.Call)],
+                      f"the handler that sets an event is installed outside stop_on's branch for a host without a wakeup pipe: {setting}")
 
 
 class WorkerSideTests(unittest.TestCase):

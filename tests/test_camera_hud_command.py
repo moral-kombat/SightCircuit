@@ -941,9 +941,10 @@ def documented_run_view(run, layout):
 def described(report, passes=(), halves=()):
     """An assertion's message for a validation that did not give the verdict expected: its status, reason and parts
     not ok, each such part as the validation reports it, for each camera pass in ``passes`` (the stage reports, in
-    run order) its frames, results and pipeline counts and its timings' count, p50 and max, and each paired flow's
-    camera half in ``halves`` (``kept_camera_halves``). Statuses, counts and timings only, so a sighting on any
-    host describes itself."""
+    run order) its frames, results and pipeline counts, its timings' count, p50 and max, its cleanup and how its
+    presence watcher ended (a pass fails on a watcher that had to be killed, which its part does not say), and
+    each paired flow's camera half in ``halves`` (``kept_camera_halves``). Statuses, counts and timings only, so
+    a sighting on any host describes itself."""
     if not isinstance(report, dict):
         return repr(report)[:2000]
     failed = [name for name, _ in camera_hud.VALIDATION_PARTS if (report.get(name) or {}).get("ok") is not True]
@@ -954,8 +955,11 @@ def described(report, passes=(), halves=()):
     lines.extend(json.dumps({"camera_half": half}, default=str)[:4000] for half in halves)
     for index, stage in enumerate(passes):
         pipeline, timings = stage.get("pipeline") or {}, stage.get("timings") or {}
+        watch = stage.get("presence_watch") if isinstance(stage.get("presence_watch"), dict) else {}
         lines.append(json.dumps({
             "camera_pass": index, "status": stage.get("status"), "reason": stage.get("reason"),
+            "cleanup": stage.get("cleanup"),
+            "presence_watch": {name: watch.get(name) for name in ("armed", "end", "exit_code", "forced_kill", "cleanup_ok")},
             "frames": stage.get("frames"), "results": stage.get("results"),
             "pipeline": {name: pipeline.get(name) for name in (
                 "frames_received", "frames_processed", "frames_submitted", "stale_inputs_skipped",
@@ -979,8 +983,9 @@ def kept_camera_passes():
 
 
 def error_type(text):
-    """The exception type that an error's text begins with ("Type: text", as ``guide_worker_failed`` writes it), else
-    ``error_text_withheld``: a report's other errors are free text, which may hold a path or a host's name."""
+    """What an error's text begins with ("Type: text", as ``guide_worker_failed`` writes it) when that is a builtin
+    exception's name or one word ending in Error or Exception, else ``error_text_withheld``: a report's other
+    errors are free text, which may hold a path or a host's name."""
     head = str(text).split(":")[0]
     builtin = getattr(builtins, head, None) if head.isidentifier() else None
     known = isinstance(builtin, type) and issubclass(builtin, BaseException)
@@ -992,7 +997,8 @@ def kept_camera_halves():
     """``camera_hud.paired_part`` as it is, with what each paired flow's camera half reported also kept in the list
     yielded: the window's ``paired`` block, the camera report's status, reason and counts, and how its helper and
     its presence watcher ended (a watcher the watch had to kill reads ``forced_kill``, and the half is then not
-    ``recognized``). Of an error only its type (``error_type``)."""
+    ``recognized``). Of the report's ``error`` only its type (``error_type``); the helper's supervision block as
+    the report has it."""
     paired_part, kept = camera_hud.paired_part, []
 
     def part(window_part, config, camera):
@@ -1013,6 +1019,41 @@ def kept_camera_halves():
         return paired_part(window_part, config, camera)
     with mock.patch.object(camera_hud, "paired_part", part):
         yield kept
+
+
+class DescribedTests(unittest.TestCase):
+    """What a failed validation's message says, and what it withholds."""
+
+    def test_of_an_error_only_a_type_is_kept(self):
+        self.assertEqual([error_type(text) for text in (
+            "RuntimeError: boom", "FileNotFoundError: [Errno 2] No such file: '/home/someone/model.onnx'",
+            "KeyboardInterrupt", "HelperError: x")], ["RuntimeError", "FileNotFoundError", "KeyboardInterrupt", "HelperError"])
+        for text in ("could not load /home/someone/.cache/models/yolox_nano.onnx", "[Errno 28] No space left on device",
+                     "someones-laptop.local", "yolox_nano.onnx", "print", "type: x", "__import__", "the helper exited 3"):
+            with self.subTest(text=text):
+                self.assertEqual(error_type(text), "error_text_withheld")
+
+    def test_a_failed_part_a_pass_and_a_half_each_say_how_they_ended(self):
+        # A camera pass whose watcher had to be killed fails its part on the run's cleanup, which the part does not
+        # carry: the pass's own line has it, with the watcher's end. A paired part's half has its own line.
+        report = dict({name: {"ok": True} for name, _ in camera_hud.VALIDATION_PARTS},
+                      status="validation_failed", reason="camera_path_failed",
+                      camera={"ok": False, "status": "completed", "reason": "max_frames", "presence_armed": True})
+        stage = {"status": "completed", "reason": "max_frames",
+                 "cleanup": {"source_ok": True, "bridge_ok": True, "sinks_ok": True, "ok": False},
+                 "presence_watch": {"armed": True, "end": None, "exit_code": -9, "forced_kill": True, "cleanup_ok": False,
+                                    "watcher": {"path": "/home/someone/watcher"}}}
+        half = {"flow": "alignment_targets", "camera": {"status": "cleanup_failed"},
+                "presence_watch": {"exit_code": -9, "forced_kill": True, "cleanup_ok": False}}
+        first, part, half_line, pass_line = described(report, [stage], [half]).split("\n")
+        self.assertEqual(first, "status validation_failed, reason camera_path_failed; parts not ok: camera")
+        self.assertEqual(json.loads(part), {"part": "camera", "reported": report["camera"]})
+        self.assertEqual(json.loads(half_line), {"camera_half": half})
+        told = json.loads(pass_line)
+        self.assertEqual((told["camera_pass"], told["cleanup"], told["presence_watch"]),
+                         (0, stage["cleanup"], {"armed": True, "end": None, "exit_code": -9, "forced_kill": True,
+                                                "cleanup_ok": False}))
+        self.assertNotIn("someone", pass_line)  # Of the watch only how it ended: no path of the watcher's.
 
 
 def window_parts(failing=()):
