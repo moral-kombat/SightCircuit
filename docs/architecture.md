@@ -97,10 +97,11 @@ identity, hidden copies or feedback exclusion by itself.
 
 ## Recognition implementation and model replacement
 
-MobileNet-SSD is the default CPU detector. YOLOX-Nano is an implemented
-alternative. Models preserve their own labels; evaluation maps them to common
-names when appropriate. Neither model has a rug class. A successful command
-or a single detected object does not establish broad detection accuracy.
+MobileNet-SSD is the default CPU detector. YOLOX-Nano, implemented beside it,
+names things in the app (step `LIVE`), by the owner's choice of 2026-12-24.
+Models preserve their own labels; evaluation maps them to common names when
+appropriate. Neither model has a rug class. A successful command or a single
+detected object does not establish broad detection accuracy.
 
 The [detection reference](reference/detection.md) documents preprocessing,
 coordinates, the detector interface and the model-replacement procedure.

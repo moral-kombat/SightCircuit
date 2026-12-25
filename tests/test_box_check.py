@@ -29,7 +29,7 @@ if np is not None:
     from sightcircuit.hud import box_check
     from sightcircuit.hud.box_check import (DEGREE, HIGH, PANEL, PIXEL, WIDE, BoxCheck, Compared, Travel, boxes_in,
                                             fitted, levelled, without_boxes)
-    from sightcircuit.hud.box_neon import neon_layout, painted
+    from sightcircuit.hud.box_neon import SURE, neon_layout, painted
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "sightcircuit" / "hud" / "box_check.py"
@@ -83,10 +83,10 @@ def in_view(thing, yaw, pitch):
     return *seen.min(axis=0), *seen.max(axis=0)
 
 
-def with_panel(view, boxes, tilt=0.0, light=1.0, pale=1.0, solid=None):
-    """``view`` with the app's drawing of ``boxes`` over it, each as ``solid`` as that says, 0 to 1; both turned by
-    ``tilt`` and shown at ``light``."""
-    lights = None if solid is None else [(how, 1.0) for how in solid]
+def with_panel(view, boxes, tilt=0.0, light=1.0, pale=1.0, sure=None):
+    """``view`` with the app's drawing of ``boxes`` over it, each as ``sure`` as that says, cyan at 1 and white at 0; both
+    turned by ``tilt`` and shown at ``light``."""
+    lights = None if sure is None else [(how, 1.0) for how in sure]
     drawn = painted(neon_layout(tuple(boxes), CONFIG), CONFIG, lights).astype(np.float32)
     alpha = drawn[..., 3:] / 255
     colour = drawn[..., 2::-1]
@@ -458,14 +458,14 @@ class WholeCheckTests(unittest.TestCase):
         self.assertAlmostEqual(report["fit"]["behind_ms"]["value"], 450, delta=60)
         self.assertGreater(report["compared"], 3 * report["pictures"])
 
-    def test_boxes_of_which_some_are_faint_are_measured_by_the_others(self):
-        # As the app draws them since item L39: by the score. Every third box is faint, and is not found.
+    def test_boxes_of_which_some_are_white_are_measured_by_the_others(self):
+        # As the app draws them since item L40: by the score. Every third box is unsure, so white, and is not looked for.
         room, check = wall(), BoxCheck(ByColour())
         for index in range(60):
             at = index / 5
             boxes = on_panel(*self.head(at - self.LATE), self.alignment)
-            solid = [(1.0, 0.4, 1.0)[place % 3] for place in range(len(boxes))]
-            check.look(with_panel(seen_from(room, *self.head(at)), boxes, solid=solid), at)
+            sure = [(1.0, 0.0, 1.0)[place % 3] for place in range(len(boxes))]
+            check.look(with_panel(seen_from(room, *self.head(at)), boxes, sure=sure), at)
         report = check.report(self.alignment)
         self.assertTrue(0.5 * self.report["boxes"] < report["boxes"] < 0.8 * self.report["boxes"], report["boxes"])
         for name, number in report["fit"].items():
@@ -506,6 +506,13 @@ class WholeCheckTests(unittest.TestCase):
         self.assertGreaterEqual(len(seen), 4)
         # Spread too wide: on the left the boxes are further left of their things than on the right.
         self.assertLess(parts[1][0]["sideways_deg"], parts[1][2]["sideways_deg"])
+
+    def test_a_names_letters_are_too_pale_to_be_looked_at_as_lines(self):
+        # Also once the check has learnt how strong a line is in the pictures it gets: they show a thin line paler than it
+        # is drawn. Nine made-up rooms gave 163 where ``FULL`` is 198; letters are as thin, and are shown paler too.
+        red, *others = SURE.ink
+        self.assertLess(min(others) - red, 0.96 * box_check.CYAN * 163)
+        self.assertGreater(min(others) - red, 60)  # And yet they are cyan, beside an unsure name's white.
 
     def test_with_our_lines_left_in_it_would_be_wrong(self):
         # Why the lines are painted out: the recognizer is not to see them.

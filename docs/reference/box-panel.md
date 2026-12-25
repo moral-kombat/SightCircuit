@@ -245,9 +245,10 @@ checkpoint manifest, which pins every module of the package. The look's line
 and letters are made for this one panel, and any other configuration is
 refused (`box_panel_config_invalid`).
 
-What is the same: the input, the panel and the smallest box. Its transparency
-is the same where every box is solid (alpha 0 or 255); a gliding box can be
-[less than solid](#how-solid-a-box-is). Names lie over every outline, and the first name is whole. One rule,
+What is the same: the input, the panel and the smallest box, and its
+transparency (alpha 0 or 255) but for the moment in which a gliding box
+[comes or goes](#sure-and-unsure-boxes). Names lie over every outline, and the
+first name is whole. One rule,
 `layout`, finds the places of the names of both looks; `Lettering` tells it
 their sizes, so that a name can stand elsewhere than in the plain look. What
 differs:
@@ -258,12 +259,12 @@ differs:
 | Upper right and lower left corner | cut off at 45 degrees, as the window's panel and buttons are: 12 pixels, or a seventh of a small box's shorter side, and nothing under 3. The light gathers there: the slanted piece is a pixel wider than the sides, with a pale thread in its middle, and its light fades along both sides within 24 pixels |
 | Upper left and lower right corner | square and plain; so is every corner of a tiny box |
 | A side on the panel's edge | closed, like any other (`layout(closed=True)`). The plain look leaves it open, since the thing may go on beyond it; in the headset that looked like a box "cut off at the bottom", with "no bottom uh, boundary" (the owner, [E119](../evidence/e119.md)) |
-| Boxes that overlap | the smaller one stands in front: its frame stays whole and cyan, and the larger one's line is magenta, (255, 116, 223) in a dark violet casing, contrast 7.4:1, where it runs through it. So each frame can be followed around, and a magenta line inside a frame is not its own. A box inside another, clear of its edge and corners, crosses nothing, and all stays cyan. Of two as large the more confident is in front. The plain look puts the more confident box on top; here the sizes decide, because the confidence changes from one result to the next and the colours would change with it. Two boxes of nearly the same size can still change places |
-| A name | in capitals, in the window's tube letters: 13 pixels tall (1.7° at the centre; the plain look's small letters are 10, its capitals 14), strokes of two pixels, nearly white, with cyan light around them |
-| A plate | dark glass, 19 pixels tall (24 in the plain look) and as wide as the name plus 6 pixels each side, with a thin rim. It touches its box's line and takes a little of its light there; its upper right and lower left corner are cut where they stand clear of the box. Inside its box it keeps off the slanted corners too. A name's contrast is at least 9:1 on the brightest glass beside its letters |
+| Boxes that overlap | the smaller one stands in front: its frame stays whole in its own colour, and the larger one's line is magenta, (255, 116, 223) in a dark violet casing, contrast 7.4:1, where it runs through it. So each frame can be followed around, and a magenta line inside a frame is not its own. A box inside another, clear of its edge and corners, crosses nothing, and all stays cyan. Of two as large the more confident is in front. The plain look puts the more confident box on top; here the sizes decide, because the confidence changes from one result to the next and the colours would change with it. Two boxes of nearly the same size can still change places |
+| A name | in capitals, in the window's tube letters: 13 pixels tall (1.7° at the centre; the plain look's small letters are 10, its capitals 14), strokes of two pixels, in a pale cyan, (176, 248, 255), with cyan light around them |
+| A plate | dark glass, 19 pixels tall (24 in the plain look) and as wide as the name plus 6 pixels each side, with a thin rim. It touches its box's line and takes a little of its light there; its upper right and lower left corner are cut where they stand clear of the box. Inside its box it keeps off the slanted corners too. A name's contrast is at least 7:1 on the brightest glass beside its letters |
 | A name cut short | only when it can stand whole nowhere clear of the names before it; the plain look cuts a name inside its box sooner than it lays a whole one over another box's line |
 | Where a name stands | on the side of its box where it stood in the picture before, while it can stand there whole and clear of the names before it (`layout(stood=…)`). Chosen anew for each picture, a gliding box's name would change sides about once in two seconds on the bench below; kept, one name did so once in 81 seconds |
-| Colours | the window's cyan, [bluer the fainter a box is](#how-solid-a-box-is), and its magenta. Nothing drawn is greener than it is blue, and nothing is red or amber: a green view can then only be the fault at which the wearer stops at once, and red and amber stay Stop's and the warnings' |
+| Colours | the window's cyan and magenta, and white for a box that [is not sure](#sure-and-unsure-boxes). Nothing drawn is greener than it is blue, and nothing is red or amber: a green view can then only be the fault at which the wearer stops at once, and red and amber stay Stop's and the warnings' |
 
 It covers about as much of the panel as the plain look (5.8 % against 6.5 %
 in the made-up room it was designed in, five boxes) and takes three to
@@ -280,35 +281,33 @@ The look was seen in the headset on 2026-12-24, first with sides still open
 ([E120](../evidence/e120.md)); how its names read there was asked and not
 answered.
 
-### How solid a box is
+### Sure and unsure boxes
 
-Work-order item L39, on the owner's words of 2026-12-24: "Can the opacity of
-the box indicate the strength of the match 100 percent opacity doesn't equal
-100 per certainty". In step `LIVE`, while boxes glide, the room shows through
-a box the more, the less sure the recognizer is of what it found.
+Work-order item L40. The owner on 2026-12-24 asked "Can the opacity of the box
+indicate the strength of the match 100 percent opacity doesn't equal 100 per
+certainty" (item L39, #209), "saw no difference" in the headset
+([E120](../evidence/e120.md)), asked "Maybe sure vs unsure can be a color
+instead of opacity?" and, shown violet, yellow and white for the unsure ones,
+clicked "White". In step `LIVE`, while boxes glide:
 
 | Rule | How |
 | --- | --- |
-| By the score, each recognizer's own | faint at one score and solid from another, evenly in between: 0.45 and 0.85 for `yolox-nano`, 0.5 and 0.95 for `mobilenet-ssd`, read from [how often boxes of each score were right](detection.md#what-a-score-is-worth). A solid box is as sure as this recognizer gets, not certain |
-| The line more than the name | the faintest box's line is 30 % opaque and its name's plate 80 %, so that the name can still be read: 4.5:1 or more before a wall of any colour, on the brightest glass beside its letters (3:1 should the headset mix the light and not the numbers). A box has one alpha for all of its line, the magenta pieces too |
-| Never green | wood, cardboard and cream paint have more green than blue in them, and a half-clear cyan line before them is seen as a pale green, the colour at which the wearer stops. So the fainter a box, the bluer it is: (42, 113, 255) at its faintest, the window's own cyan from about 80 % opaque on. On 182 photographs of rooms the faintest line would have looked plainly green in 23 places of 100, and now does in one of 200; at 40 % opaque, the worst, in two of 100, before things of a strong yellow |
-| No flicker | the score is evened out: what was before a look counts for a third after 0.4 s. A look that calls the thing something else counts as a score of nothing for the name shown. What a look changes is drawn within about a fifth of a second |
+| Two colours | a sure box is cyan, an unsure one white, (222, 228, 234): its line, and on its name's plate the letters, the rim and the light. On a small box the name is most of what one sees; so the letters of a sure one are a pale cyan now, where they were nearly white, and no stronger, or the [box check](mirror.md#checking-the-apps-boxes) would look for lines in them. Where a line runs through a smaller box it is magenta, whichever it is |
+| By the score, each recognizer's own | from the higher of two scores on a box is sure, under the lower one it is not, and in between it stays what it was, a new one unsure: 0.6 and 0.75 for `yolox-nano`, 0.8 and 0.95 for `mobilenet-ssd`, read from [how often boxes of each score were right](detection.md#what-a-score-is-worth) |
+| Evened out | the score is that of the name shown, over some looks: what was before a look counts for a third after 0.8 s, and a look that calls the thing something else counts as a score of nothing. A corrected name has to earn its cyan, for a second or two. On [the moving photographs of rooms](detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) a box changes its colour about twice a minute |
+| One goes over into the other | in about a third of a second, by eight steps between white and cyan, none of them greener than it is blue. A box is one or the other all the same: how sure it is within its colour is not drawn (the owner, 2026-12-24: "Is the color transition binary?") |
+| What the colours are worth | on those photographs, with the app's own code: of `yolox-nano`'s cyan boxes 1 in 100 had a wrong name, of its white ones 18; of all wrong names 91 in 100 were white, of the right ones 37. Of `mobilenet-ssd`'s cyan ones 11 in 100, of its white ones 30. Cyan is as sure as the recognizer gets, not certain |
 | Coming and going | a new box begins at 40 % of its light and has all of it about a fifth of a second later. One whose thing is not found again fades from the second missed look on (at 8 a second), and is gone when [its rules](#how-the-apps-boxes-move) take it away |
-| Solid on request | `--solid-boxes` draws every box solid, as before this item; so do `--pictures-per-second 0` and every other step. The report states the two scores as `config.box_fade`, null where every box is solid |
+| Never green | wood, cardboard and cream paint have more green than blue in them, and a half-clear cyan line before them is seen as a pale green, the colour at which the wearer stops. So while a box comes or goes its cyan is bluer. On 182 photographs of rooms a line 40 % opaque would have looked plainly green in 14 places of 100, and now does in 2, before things of a strong yellow |
+| One colour on request | `--one-colour` draws every box in cyan, and whole at once; so does `--pictures-per-second 0`. The other steps draw all of theirs in the plain look's one colour, green |
+| In the report | `config.box_sure` has the two scores, `boxes.boxes_sent_sure` how many of the `boxes_sent` were sure, and `boxes.colour_changes` how often a box that was up changed; null where every box has one colour. The first version's report could not say how solid the boxes had been, so what the wearer had before them when they saw no difference is not known |
 
-It costs next to nothing: on the photographs below about 19 pictures a second
-are drawn instead of 18, at the same 2 ms each.
-
-**Not known: how the headset shows a half-clear pixel.** Until this item the
-panel had none. The picture's colours are not multiplied by their alpha
-beforehand, which is what OpenVR's documentation says an overlay without the
-flag for it is read as. If the Frame's compositor reads it the other way, a
-faint box is lighter than it should be; it is still there, and no more green
-(a test holds both ways against warm walls). In the first run with it, 100
-seconds in session 3, the wearer saw no difference between sure and unsure
-boxes ([E120](../evidence/e120.md)): that may be this, or a difference too small
-to notice, or few unsure boxes; the report does not say how solid they were.
-`--solid-boxes` is the way back.
+**Not known: how the headset shows a half-clear pixel**, which is now only what
+a box is while it comes or goes. The picture's colours are not multiplied by
+their alpha beforehand, which is what OpenVR's documentation says an overlay
+without the flag for it is read as. If the Frame's compositor reads it the
+other way, such a box is lighter for that moment, and no more green (a test
+holds both ways against warm walls).
 
 ### How the app's boxes move
 
@@ -320,7 +319,10 @@ the next?" The reports of that session show what they saw: a box stood where
 the last result had it until the next one came, and at 8 results a second
 names came up 238 times in 100 seconds, 171 of them for one result or two
 ([E119](../evidence/e119.md)). A stricter threshold (0.6) made "No difference"
-to them, and in its report 80 of 110 were as short.
+to them, and in its report 80 of 110 were as short. After session 3, the first
+with gliding boxes ([E120](../evidence/e120.md)), the owner clicked "Smooth",
+and then: "The gliding was better but it could also be a little more
+pronounced" (item L40).
 
 In step `LIVE` a result is therefore not drawn as it comes. `Glide`
 (`sightcircuit/hud/box_glide.py`) follows the things from result to result and
@@ -335,8 +337,22 @@ each result once, as every other step does).
 | It stays through three missed results | what is up stays while at least 0.3 of belief in its name is left: through three results that miss it at 8 a second, two at 5; and it is gone at the first result whose picture was taken more than half a second after the last one its thing was seen in. For this the detector's boxes are looked at from 0.2 under the threshold (not under 0.05, unless the threshold is): weak ones keep a box up and bring none up |
 | One thing, one box, one name | a box found where a thing is, is that thing, whatever its name in that result; the name changes when another was found twice within about half a second (1.2 of belief) and has 2.5 times the belief of the one shown. Of two things that cover nearly the same, and of more than the five that are drawn, those that have a box keep it, unless they have been found only under the threshold for a second and another has not. Nearly the same is an overlap of 75 % for two that both have a box, and of 55 % for one that has none yet, so that a shake of the detector's between the two changes nothing |
 | Small corrections are taken a little at a time | a side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) is moved by three tenths of it; one four and a half times as far off, or more, by 85 % |
-| Everything goes with the picture | how far the camera's picture moved since the result before (`PictureShift`: phase correlation of two grey copies of 128 × 128 pixels) says how far the head turned. Every box is moved by it, those the detector missed too, and goes on at half its speed until 0.22 s after the picture was taken, unless it moved slower than 25 pixels a second. A movement of 10 pixels or more does not count when the boxes found contradict it. With a quarter turn in the alignment the movement is not read |
-| Nothing jumps | what a result changes is what a box is still short of: that falls to a third in 30 ms for what the whole picture did and in 80 ms for what one box did |
+| Everything goes with the picture | how far the camera's picture moved since the result before (`PictureShift`: phase correlation of two grey copies of 128 × 128 pixels) says how far the head turned. Every box is moved by it, those the detector missed too, and goes on, at the picture's speed at first and slower and slower until the next result: a third of the speed is left 0.17 s after the picture was taken. A picture that moved slower than 25 pixels a second is not followed so. A movement of 10 pixels or more does not count when the boxes found contradict it. With a quarter turn in the alignment the movement is not read |
+| Nothing jumps and nothing darts | what a result changes is a way the box still has to go, and it goes as if a spring drew it. It sets off gently and settles gently. Where the whole picture moved, or this thing by itself so far that nearly all of the correction is taken, it is fastest after 0.05 s, half of the way is done after 0.08 s and nine tenths after 0.2 s; where the detector may only have shaken, after 0.11, 0.19 and 0.43 s; in between, in between. A result that comes before that changes neither its place nor its speed at once. `--glide` makes all of these times so many times longer (0.25 to 4) |
+
+Until item L40 a box set off at its highest speed and had two thirds of the
+way behind it after 0.03 s in a turn of the head and after 0.08 s otherwise.
+So in a steady turn of the head it all but stood still before each result and
+went at 2.6 times the turn's speed after it, eight times a second. Now it goes
+at 0.7 to 1.2 times that speed all the time, and trails the turn by 128 ms
+where it was 99. When a quick turn ends, it goes past its thing by as much as
+before, some 30 pixels (3.5 degrees), and has settled 0.35 s after the turn
+instead of 0.24. With `--glide 2` it keeps to 0.9 to 1.06 times the turn's
+speed, trails it by 207 ms and settles after half a second. A thing 60 pixels
+wide that is moved by hand, 60 pixels in 0.6 s, has its box 290 ms late where
+it was 265; a larger one, whose shaking is taken to be larger, up to 70 ms
+later than before. (Worked out for results that come 103 ms after their
+pictures, 8 a second.)
 
 What stays as it was: a picture's deadline is one second after its camera
 frame, and no box is up longer than that after its own thing was last seen;
@@ -364,8 +380,8 @@ gliding with the new pace's (102 ms):
 | the right names up, seconds | 401.8 | 400.4 |
 | The room: how often a name came up, run by run | 100, 98, 48, 71 | 16, 17, 7, 11 |
 | how much of the time a thing in view had its box, run by run | 44, 44, 60, 62 % | 58, 58, 65, 80 % |
-| how often a second a box moved by more than two pixels within a sixtieth of a second: the run with the head at rest; the other three | 5.0; 4.2 to 6.0 | 0.5; 1.8 to 3.8 |
-| how far a box is from its thing in a head turn (the middle value), pixels | 46 to 55 | 45 to 52 |
+| how often a second a box moved by more than two pixels within a sixtieth of a second: the run with the head at rest; the other three | 5.0; 4.2 to 6.0 | 0.2; 1.5 to 2.8 (until item L40 0.5; 1.8 to 3.8) |
+| how far a box is from its thing in a head turn (the middle value), pixels | 46 to 55 | 49 to 57 (until item L40 45 to 52) |
 
 Three things this does not solve. A name the detector gives a thing in every
 picture stays, right or wrong: in the photographs a giraffe, which it has no name
@@ -376,7 +392,7 @@ is for those). A box is drawn where its thing was
 when the camera looked, which in a head turn is behind by what the head did in the
 meantime. And a small thing that by itself moves about three quarters of its own
 width or more from one result to the next is not known for the same thing, and has
-no box while it does. Cloud numbers; how it looks in the headset is unseen.
+no box while it does. Cloud numbers. In the headset the wearer found the first version's movement smooth ([E120](../evidence/e120.md)); this one is unseen there.
 
 ## `camera_boxes`
 
@@ -560,7 +576,8 @@ report `boxes_report(selection, config)`: the metadata from the first
 counted result and the four counts summed over all of them, with
 `results_counted`. In the stage's block `boxes_shown` is named
 `boxes_selected` (a result can be selected and drawn and then not sent),
-beside `results_sent` and `boxes_sent`.
+beside `results_sent` and `boxes_sent`, and since item L40 `boxes_sent_sure` and
+`colour_changes` ([sure and unsure boxes](#sure-and-unsure-boxes)).
 
 ## The bridge and the panel (item B3)
 
@@ -754,7 +771,7 @@ compositor honours per-pixel alpha for a raw overlay (every image this
 bridge has been given so far, the test pattern, the marker and the strip's
 tile, is opaque throughout). Both were seen on 2026-11-28: the right way up, and
 transparent where nothing is drawn ([E108](../evidence/e108.md)). How a
-half-clear pixel looks is still unproven ([how solid a box is](#how-solid-a-box-is)).
+half-clear pixel looks is still unproven ([coming and going](#sure-and-unsure-boxes)).
 
 `box_scenes.orientation_scene(BOX_PANEL_CONFIG)` is the scene of the
 synthetic displayed step that is to settle both

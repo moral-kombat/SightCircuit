@@ -56,9 +56,17 @@ YOLOX-Nano instead letterboxes its input: the image is scaled to fit 416 × 416
 without distortion, padded at the bottom/right with gray 114, and boxes are
 mapped back through the inverse transform (`sightcircuit/preprocess.py`). Its
 scores are objectness × class probability after class-aware NMS at IoU 0.45.
-ONNX Runtime runs it on two threads that sleep between two calls (the
+ONNX Runtime runs it on two threads that sleep between two calls: the
 runtime's own default is to wait busily, which at 8 frames a second is as much
-processor time as the calls).
+processor time as the calls. Within a call they do wait busily
+(`session.force_spinning_stop`, not `allow_spinning`): in items L37 to L39 they
+slept there too, and each call took longer for it, 17.6 ms instead of 13.8 in a
+cloud container (p50, 8 calls a second), at no less processor time. On the
+Frame a call took 80 ms so in session 3 ([E120](../evidence/e120.md)) where it
+had taken 26 in a recognition check ([E103](../evidence/e103.md)). This cannot be
+all of the difference: `mobilenet-ssd`, which it does not concern, took longer
+in session 2 than in that check too ([E119](../evidence/e119.md)). The next
+report will say how much it was.
 Detectors keep native label names in reports (`sofa` for MobileNet-SSD,
 `couch` for YOLOX); evaluation compares them through canonical COCO names.
 
@@ -156,10 +164,11 @@ These are photographs, sharper and better lit than the headset's camera pictures
 of a room, and a program moved the view over them; the scripts are not in the
 repository. COCO's labels miss some things, so a few names counted wrong are
 right, and the YOLOX models were trained on other pictures labelled by the same
-rules. The default is unchanged: decision D6 makes a change wait for a set of
-boxed Frame stills, and an earlier one is the owner's to make. The app takes
-`yolox-nano` by `--detector yolox-nano`
-([item L37](../live-capture.md#the-running-program-2026-12-22)).
+rules. The app, step `LIVE`, names things with `yolox-nano` since the owner's
+click of 2026-12-24, after session 3 ("Yes, make it standard (Recommended)",
+[scope](../poc-scope.md#architecture-decisions-2026-11-07)); `--detector
+mobilenet-ssd` is the way back. For every other command the default is unchanged:
+decision D6 makes a change wait for a set of boxed Frame stills.
 
 ## What a score is worth
 
@@ -180,21 +189,23 @@ something of its name is labelled where it is (IoU 0.3 or more).
 | 0.95 and over | all of 10 | 87 % of 588 |
 
 So 0.9 is worth more from one recognizer than 0.95 from the other. For each, two
-scores were taken from this table (`detection.sure_scores`), between which the
-app's box goes [from faint to solid](box-panel.md#how-solid-a-box-is):
+scores were taken from this table (`detection.sure_scores`): from the higher one
+on the app's box is sure and cyan, under the lower one it is unsure and white
+([the rules](box-panel.md#sure-and-unsure-boxes)):
 
-| Recognizer | Faint at | Solid from | Right from there on |
-| --- | --- | --- | --- |
-| `mobilenet-ssd` | 0.5 | 0.95 | 87 % of 588 |
-| `yolox-nano` | 0.45 | 0.85 | 99 % of 507 |
+| Recognizer | Unsure under | Right from 0.5 to there | Sure from | Right from there on |
+| --- | --- | --- | --- | --- |
+| `mobilenet-ssd` | 0.8 | 59 % of 298 | 0.95 | 87 % of 588 |
+| `yolox-nano` | 0.6 | 65 % of 341 | 0.75 | 95 % of 960 |
 
 With the app's gliding boxes and the moving view above (121 pictures, six
-seconds each), by how much of a box's line is opaque:
+seconds each), where a name must be found twice and its score is evened out:
 
 | | `yolox-nano` | `mobilenet-ssd` |
 | --- | --- | --- |
-| A right name's box, in the middle; a wrong name's | 84 %; 53 % | 95 %; 69 % |
-| Wrong names among the boxes of 95 % and more; among those under 50 % | 1 in 100; 20 in 100 | 11 in 100; 31 in 100 |
+| Boxes that are cyan | 59 in 100 | 45 in 100 |
+| Wrong names among the cyan ones; among the white ones | 1 in 100; 18 in 100 | 11 in 100; 30 in 100 |
+| Of all wrong names, those in white; of all right ones | 91 in 100; 37 in 100 | 76 in 100; 49 in 100 |
 
 Photographs again, not the headset's pictures.
 

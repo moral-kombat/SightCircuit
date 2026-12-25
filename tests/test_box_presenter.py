@@ -87,6 +87,29 @@ class PresenterTests(unittest.TestCase):
         self.assertEqual((len(self.milliseconds), self.failures), (len(self.sent()), []))
         self.assertTrue(presenter.stop() and presenter.stop())
 
+    def test_boxes_that_glide_more_softly_are_drawn_for_longer(self):
+        presenter = self.presenter(pictures_per_second=50, soft=4.0)
+        for _ in range(4):
+            self.see(presenter, "still", CUP)
+        told = time.monotonic_ns()
+        self.see(presenter, "moved", moved(CUP, 40))
+        time.sleep(1.7)
+        after = [(at - told) / 1e9 for at, what, token, *_rest in self.done if (what, token) == ("sent", "moved")]
+        self.assertTrue(0.7 < after[-1] < 1.6, after)  # At their usual pace nothing is drawn after half a second.
+
+    def test_boxes_that_glide_more_briskly_are_drawn_until_they_have_come_to_rest_too(self):
+        # In a turn of the head, after whose last result none follows, a box goes on for as long as at the usual pace.
+        presenter = self.presenter(pictures_per_second=50, soft=0.25, sure_scores=(0.6, 0.75))
+        from sightcircuit.hud.box_glide import PictureShift
+        with mock.patch.object(PictureShift, "since_last", return_value=(0.07, 0.0)):
+            for look in range(6):
+                presenter.result([PanelBox("cup", 0.95, moved(CUP, 36 * look))], time.monotonic_ns(), object(), look)
+                time.sleep(0.125)
+            time.sleep(0.6)
+        _token, _first, shown, _image = self.sent()[-1]
+        rest = presenter.glide.standing(time.monotonic_ns() + 10**10)
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(shown.boxes[0].box_xyxy, rest.boxes[0].box_xyxy)), 3)
+
     def test_the_picture_is_the_apps_look_of_the_boxes_that_are_said_to_be_in_it(self):
         from sightcircuit.hud.box_neon import draw_neon_boxes
         self.know(self.presenter(), "one", CUP)

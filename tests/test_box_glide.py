@@ -1,5 +1,5 @@
-"""How the app's boxes come, go and move between results, and how solid they are (work-order items L36 and L39): the
-rules, on scripted sightings.
+"""How the app's boxes come, go and move between results, and which are sure (work-order items L36 and L40): the rules,
+on scripted sightings.
 
 Times are written here and nothing sleeps. Cloud checks only: how it looks in the headset is the wearer's to say.
 """
@@ -9,7 +9,8 @@ import random
 import unittest
 
 from sightcircuit.hud import box_glide
-from sightcircuit.hud.box_glide import AHEAD_FOR, HOLD_NS, SEEN_PX, TWINS, Glide, PictureShift, overlap
+from sightcircuit.hud.box_glide import COASTS, HOLD_NS, SEEN_PX, TWINS, Glide, PictureShift, overlap, sprung
+from sightcircuit.hud.box_presenter import GLIDES_NS
 from sightcircuit.hud.contract import BOX_PANEL_CONFIG as CONFIG
 from sightcircuit.hud.contract import PanelBox, panel_box_valid
 
@@ -28,8 +29,8 @@ def moved(rect, right, down=0):
 class Run:
     """A ``Glide`` told one result after another, an eighth of a second apart unless said otherwise."""
 
-    def __init__(self, threshold=0.5, fade=None):
-        self.glide, self.taken = Glide(CONFIG, threshold, fade), START - EIGHTH
+    def __init__(self, threshold=0.5, sure_scores=None, soft=1.0):
+        self.glide, self.taken = Glide(CONFIG, threshold, sure_scores, soft), START - EIGHTH
 
     def see(self, *boxes, shift=None, after=EIGHTH):
         """One result: ``(name, score, rectangle)`` each; returns the names shown once it has been told."""
@@ -44,17 +45,18 @@ class Run:
 
     def rects(self, after=0):
         """Where every box is drawn so long after the last result was told, by name, exactly."""
-        now = self.told + after
-        by, still = self.glide.carried(now), self.glide.unsettled(now, box_glide.SETTLES_ONE)
-        return {thing.name: [side + by[index % 2] + thing.left[index] * still for index, side in enumerate(thing.rect)]
-                for thing in self.glide.things if thing.up_ns is not None}
+        return {thing.name: self.glide.sides(thing, self.told + after) for thing in self.glide.things if thing.up_ns is not None}
 
     def names(self, after=0):
         return [box.label for box in self.glide.standing(self.told + after).boxes]
 
     def light(self, after=0):
-        """The first box's light so long after the last result was told: how solid it is, and how much of it is there."""
+        """Of the first box, so long after the last result was told: its colour, and how much of it is there."""
         return self.glide.standing(self.told + after).lights[0]
+
+    def sure(self):
+        """Whether the first box is sure of its name: the colour it has, or is about to have."""
+        return self.glide.standing(self.told).things[0].sure is not None
 
 
 class ComingAndGoingTests(unittest.TestCase):
@@ -257,50 +259,109 @@ class ComingAndGoingTests(unittest.TestCase):
         self.assertEqual(run.see(("tv", 0.9, TV), shift=(300, 0)), ())  # Its earlier sightings count no more.
 
 
-class LightTests(unittest.TestCase):
-    """How solid a box is (work-order item L39), with the scores of ``FADE`` for the faintest and the solid one."""
-    FADE, SETTLED = (0.45, 0.85), 124 * MS
+class SureTests(unittest.TestCase):
+    """Which boxes are sure (work-order item L40), with the scores of ``SURE``: under the first unsure, from the second on
+    sure; and how a box comes and goes."""
+    SURE, SETTLED = (0.6, 0.75), 124 * MS
 
-    def settled(self, *looks, fade=FADE):
-        """The light after these scores of a cup, a look each, just before the next result would come."""
-        run = Run(fade=fade)
-        for score in looks:
+    def looks(self, *scores, run=None):
+        """Whether the cup's box is sure after each of these scores, a look each; None while there is no box."""
+        run = run or Run(sure_scores=self.SURE)
+        shown = []
+        for score in scores:
             run.see(("cup", score, CUP))
-        return run.light(self.SETTLED)
+            shown.append(run.sure() if run.names() else None)
+        return shown
 
-    def test_a_box_is_as_solid_as_its_score_is_high_and_solid_before_the_score_is_one(self):
-        for score, solid in ((0.55, 0.25), (0.65, 0.5), (0.75, 0.75), (0.85, 1.0), (0.95, 1.0), (1.0, 1.0)):
-            is_solid, there = self.settled(*[score] * 30)
-            self.assertAlmostEqual(is_solid, solid, places=6, msg=score)
-            self.assertAlmostEqual(there, 1.0, delta=1e-6)
-        # A box that is kept by weaker sightings than bring one up is as faint as one gets, and still there.
-        self.assertAlmostEqual(self.settled(*[0.9] * 5, *[0.44] * 60)[0], 0.0, places=6)
+    def test_a_box_is_sure_from_the_higher_score_on_and_unsure_under_the_lower_one(self):
+        for score, sure in ((0.55, False), (0.65, False), (0.74, False), (0.75, True), (0.9, True), (1.0, True)):
+            shown = self.looks(*[score] * 30)
+            self.assertEqual({one for one in shown if one is not None}, {sure}, score)
 
-    def test_without_these_scores_every_box_is_solid_whatever_happens(self):
+    def test_between_the_two_scores_it_stays_what_it_was(self):
+        self.assertEqual(self.looks(*[0.9] * 5, *[0.65] * 60)[-1], True)
+        self.assertEqual(self.looks(*[0.55] * 12, *[0.7] * 60)[-1], False)
+        shown = self.looks(*[0.9] * 5, *[0.5] * 60, *[0.7] * 60, *[0.9] * 60)
+        self.assertEqual([one for one, before in zip(shown[2:], shown[1:]) if one != before], [False, True])
+
+    def test_one_odd_look_changes_no_colour(self):
+        self.assertEqual(set(self.looks(*[0.9] * 8, 0.35, *[0.9] * 8)[1:]), {True})
+        self.assertEqual(set(self.looks(*[0.58] * 20, 0.99, *[0.58] * 8)[8:]), {False})
+
+    def test_a_score_that_shakes_about_either_of_the_two_seldom_changes_the_colour(self):
+        for middle in (0.6, 0.675, 0.75):
+            rng, run = random.Random(5), Run(sure_scores=self.SURE)
+            self.looks(*[middle] * 10, run=run)
+            before = run.glide.turned
+            shown = self.looks(*(middle + rng.uniform(-0.12, 0.12) for _ in range(480)), run=run)  # A minute.
+            self.assertLessEqual(run.glide.turned - before, 2, middle)
+            self.assertEqual(sum(a != b for a, b in zip(shown, shown[1:])), run.glide.turned - before)
+
+    def test_without_the_two_scores_every_box_is_sure_and_there_at_once_whatever_happens(self):
         run = Run()
         for score in (0.9, 0.9, 0.5, 0.35, 0.95):
             run.see(("cup", score, CUP))
             for after in (0, 50 * MS, 300 * MS):
                 self.assertEqual(self.lights_of(run, after), {(1.0, 1.0)} if run.names() else set())
         run.see()
-        self.assertEqual(run.light(), (1.0, 1.0))
+        self.assertEqual((run.light(), run.glide.turned), ((1.0, 1.0), 0))
 
     @staticmethod
     def lights_of(run, after):
         return set(run.glide.standing(run.told + after).lights)
 
-    def test_a_score_that_shakes_makes_no_flicker(self):
-        rng, run, drawn = random.Random(5), Run(fade=self.FADE), []
-        for look in range(200):
-            run.see(("cup", 0.7 + rng.uniform(-0.12, 0.12), CUP))
-            if look > 20:
-                drawn += [run.light(after * MS)[0] for after in range(0, 125, 25)]
-        self.assertLess(max(drawn) - min(drawn), 0.45)  # The score itself goes over 0.6 of the range,
-        self.assertLess(max(abs(b - a) for a, b in zip(drawn, drawn[1:])), 0.05)  # and no step of it is to be seen.
-        self.assertAlmostEqual(sum(drawn) / len(drawn), (0.7 - 0.45) / 0.4, delta=0.03)
+    def test_a_look_that_calls_it_something_else_speaks_against_the_name(self):
+        run = Run(sure_scores=self.SURE)
+        self.assertEqual(set(self.looks(*[0.9] * 10, run=run)[1:]), {True})
+        for _ in range(20):
+            run.see(("cup", 0.9, CUP))
+            run.see(("bowl", 0.9, CUP))
+        self.assertEqual((run.names(), run.sure()), (["cup"], False))
+
+    def test_a_corrected_name_has_to_earn_it(self):
+        run = Run(sure_scores=self.SURE)
+        self.looks(*[0.95] * 10, run=run)
+        sure = []
+        for _ in range(30):
+            run.see(("bowl", 0.95, CUP))
+            sure.append((run.names(), run.sure()))
+        first = next(look for look, (names, _sure) in enumerate(sure) if names == ["bowl"])
+        self.assertEqual([one for names, one in sure[:first]], [True] * first)  # Until then it says cup, as before.
+        self.assertFalse(sure[first][1])
+        self.assertTrue(sure[-1][1])
+        self.assertEqual(run.glide.turned, 2)
+
+    def test_one_colour_goes_over_into_the_other_in_a_third_of_a_second_and_never_jumps(self):
+        for before, after, was in ((0.95, 0.55, 1.0), (0.55, 0.95, 0.0)):
+            run, colours = Run(sure_scores=self.SURE), []
+            self.looks(*[before] * 12, run=run)
+            self.assertAlmostEqual(run.light()[0], was)
+            for _ in range(30):
+                run.see(("cup", after, CUP))
+                colours += [(run.glide.turned, run.light(at * MS)[0]) for at in range(0, 125, 5)]
+            changed = [abs(colour - was) for turned, colour in colours if turned]  # 0 is the old colour, 1 the new.
+            self.assertLess(changed[0], 0.01)  # The look that changes it finds it as it was.
+            self.assertTrue(all(0 <= b - a < 0.06 for a, b in zip(changed, changed[1:])), changed)  # Steadily, over
+            self.assertTrue(0.55 < changed[20] < 0.7 and changed[60] > 0.94, changed)  # 0.1 s, and 0.3 s.
+
+    def test_a_new_box_has_its_own_colour_from_the_first(self):
+        for score, colour in ((0.55, 0.0), (0.95, 1.0)):
+            run = Run(sure_scores=self.SURE)
+            while not run.see(("cup", score, CUP)):
+                pass
+            self.assertEqual([run.light(after * MS)[0] for after in (0, 50, 125)], [colour] * 3)
+
+    def test_a_box_that_comes_up_again_begins_anew(self):
+        run = Run(sure_scores=self.SURE)
+        self.looks(*[0.9] * 6, run=run)
+        while run.names():
+            run.see()
+        turned = run.glide.turned
+        self.assertEqual({one for one in self.looks(*[0.65] * 6, run=run) if one is not None}, {False})
+        self.assertEqual(run.glide.turned, turned)  # Nothing that was up changed its colour.
 
     def test_a_new_box_comes_on_and_one_that_is_lost_fades_before_it_goes_but_not_for_one_missed_look(self):
-        run = Run(fade=self.FADE)
+        run = Run(sure_scores=self.SURE)
         run.know(("cup", 0.9, CUP))
         self.assertEqual(run.light(), (1.0, box_glide.COMES_ON))
         self.assertGreater(run.light(200 * MS)[1], 0.9)
@@ -319,7 +380,7 @@ class LightTests(unittest.TestCase):
 
     def test_a_box_that_waited_for_its_place_comes_on_like_any_other(self):
         six = [(f"thing{index}", 0.95, moved((10, 300, 90, 480), 100 * index)) for index in range(5)] + [("cup", 0.95, CUP)]
-        run = Run(fade=self.FADE)
+        run = Run(sure_scores=self.SURE)
         for _ in range(10):  # All six are known, and there are five boxes.
             run.see(*six)
         self.assertNotIn("cup", run.names())
@@ -328,47 +389,38 @@ class LightTests(unittest.TestCase):
         shown = run.glide.standing(run.told)
         lights = dict(zip((box.label for box in shown.boxes), shown.lights))
         self.assertAlmostEqual(lights.pop("cup")[1], box_glide.COMES_ON)
-        self.assertGreater(min(there for _solid, there in lights.values()), 0.999)  # The others stay as they were.
-        self.assertGreater(min(there for _solid, there in run.glide.standing(run.told + 300 * MS).lights), 0.95)
+        self.assertGreater(min(there for _sure, there in lights.values()), 0.999)  # The others stay as they were.
+        self.assertGreater(min(there for _sure, there in run.glide.standing(run.told + 300 * MS).lights), 0.95)
 
     def test_what_is_shown_can_always_be_seen(self):
         rng = random.Random(8)
         for trial in range(30):
-            run = Run(fade=self.FADE)
+            run = Run(sure_scores=self.SURE)
             for _ in range(60):
                 boxes = [(name, rng.uniform(0.3, 1), moved(rect, rng.randrange(20))) for name, rect in (("cup", CUP), ("tv", TV))
                          if rng.random() < 0.6]
                 run.see(*boxes, after=rng.choice((50, 125, 200, 400)) * MS)
                 for after in (0, 40 * MS, 500 * MS):
-                    for solid, there in self.lights_of(run, after):
-                        self.assertTrue(0 <= solid <= 1 and box_glide.GOES_AT <= there <= 1, (trial, solid, there))
+                    for sure, there in self.lights_of(run, after):
+                        self.assertTrue(0 <= sure <= 1 and box_glide.GOES_AT <= there <= 1, (trial, sure, there))
 
-    def test_a_look_that_calls_it_something_else_speaks_against_the_name(self):
-        run = Run(fade=self.FADE)
-        run.know(("cup", 0.9, CUP))
-        for _ in range(20):
-            run.see(("cup", 0.9, CUP))
-            run.see(("cup", 0.9, CUP))
-            run.see(("bowl", 0.9, CUP))
-        self.assertEqual(run.names(), ["cup"])
-        self.assertLess(run.light(self.SETTLED)[0], 0.6)
-        self.assertEqual(self.settled(*[0.9] * 60)[0], 1.0)
-
-    def test_a_picture_is_drawn_again_when_the_light_has_changed_enough_to_see(self):
-        run = Run(fade=self.FADE)
+    def test_a_picture_is_drawn_again_when_the_light_or_the_colour_has_changed(self):
+        run = Run(sure_scores=self.SURE)
         run.know(("cup", 0.9, CUP))
         self.assertIsNotNone(run.glide.picture(run.told))
         self.assertIsNone(run.glide.picture(run.told + 1 * MS))
         drawn = [run.glide.picture(run.told + after * MS) is not None for after in range(33, 1000, 33)]
         self.assertTrue(all(drawn[:5]), drawn)  # It comes on,
         self.assertFalse(any(drawn[12:]), drawn)  # and then nothing changes any more.
+        run.glide.things[0].light = 0.9, 1.0  # But for its colour.
+        self.assertIsNotNone(run.glide.picture(run.told + 1000 * MS))
 
     def test_only_two_scores_in_order_are_taken(self):
-        for fade in ((0.45, 0.85), [0, 1], (0.5, 0.95)):
-            self.assertTrue(box_glide.fade_valid(fade), fade)
-        for fade in (None, 0.5, (0.5,), (0.5, 0.5), (0.9, 0.5), (-0.1, 0.5), (0.5, 1.1), (0.1, 0.5, 0.9), (True, 0.5),
-                     ("0.4", "0.9"), (float("nan"), 0.5), (0.5, float("nan"))):
-            self.assertFalse(box_glide.fade_valid(fade), fade)
+        for scores in ((0.45, 0.85), [0, 1], (0.5, 0.95)):
+            self.assertTrue(box_glide.sure_scores_valid(scores), scores)
+        for scores in (None, 0.5, (0.5,), (0.5, 0.5), (0.9, 0.5), (-0.1, 0.5), (0.5, 1.1), (0.1, 0.5, 0.9), (True, 0.5),
+                       ("0.4", "0.9"), (float("nan"), 0.5), (0.5, float("nan"))):
+            self.assertFalse(box_glide.sure_scores_valid(scores), scores)
 
 
 class MovingTests(unittest.TestCase):
@@ -394,16 +446,71 @@ class MovingTests(unittest.TestCase):
             self.assertAlmostEqual(side, there, delta=6)
 
     def test_nothing_jumps_when_a_result_comes_and_what_it_changed_is_glided_to(self):
-        run = Run()
-        for _ in range(8):
-            run.see(("cup", 0.9, CUP))
-        before = run.rects(EIGHTH)["cup"]
-        run.see(("cup", 0.9, moved(CUP, 40)))
-        path = [run.rects(after * MS)["cup"][0] for after in range(0, 301, 10)]
-        self.assertAlmostEqual(path[0], before[0], places=6)
-        self.assertTrue(all(0 <= b - a < 6 for a, b in zip(path, path[1:])), path)  # Steadily, never back,
-        self.assertGreater(path[-1] - path[0], 25)
-        self.assertLess(path[-1] - path[-10], 2)  # and at rest long before the presenter stops looking.
+        # What has clearly moved is followed quickly, what the detector may only have shaken in about twice that time.
+        for by, taken, when, half in ((40, 34, range(4, 7), 0.084), (4, 1.2, range(9, 13), 0.185)):
+            run = Run()
+            for _ in range(8):
+                run.see(("cup", 0.9, CUP))
+            before = run.rects(EIGHTH)["cup"]
+            run.see(("cup", 0.9, moved(CUP, by)))
+            path = [run.rects(after * MS)["cup"][0] for after in range(0, GLIDES_NS // MS + 1, 10)]
+            self.assertAlmostEqual(path[0], before[0], places=6)
+            steps = [b - a for a, b in zip(path, path[1:])]
+            fastest = steps.index(max(steps))
+            # It sets off gently and settles gently: never back, and never far at once.
+            self.assertTrue(0 < steps[0] < 0.3 * steps[fastest] and fastest in when, (by, steps))
+            self.assertEqual(steps, sorted(steps[:fastest]) + sorted(steps[fastest:], reverse=True))
+            self.assertLess(steps[fastest], 0.08 * taken)
+            there = run.rects(10**12)["cup"][0]
+            self.assertAlmostEqual(there - path[0], taken, delta=0.01)
+            self.assertAlmostEqual(run.rects(half * 1000 * MS)["cup"][0], path[0] + taken / 2, delta=0.01 * taken)
+            self.assertLess(there - path[-1], 0.1)  # It rests when the presenter stops looking.
+
+    def test_a_result_changes_neither_the_place_nor_the_speed_of_a_box_at_once(self):
+        # In turns of the head that begin, end and go back, with a cup that is also moved by hand and changes its size: just
+        # before a result and just after it the box is in the same place and as fast, to a thirtieth of a pixel a millisecond.
+        generator, run, at, fastest = random.Random(40), Run(soft=1.5), 200.0, 0
+        for look in range(300):
+            turn = generator.choice((0, 0, 0, 25, 40, -30, -45)) if look > 3 else 0
+            hand = generator.choice((0, 0, 0, 0, 15, -20))
+            if not 60 < at + turn + hand < 380:
+                turn, hand = -turn, -hand
+            at += turn + hand
+            before = [run.rects(EIGHTH + after)["cup"] for after in (-MS, 0)] if look > 3 else None
+            run.see(("cup", 0.9, (at, 100, at + 80 + 10 * (look % 3), 200)), shift=(turn, 0) if look else None)
+            if before:
+                after = [run.rects(after)["cup"] for after in (0, MS)]
+                for (was, there), (still_there, goes) in zip(zip(*before), zip(*after)):
+                    self.assertAlmostEqual(there, still_there, places=6)
+                    self.assertAlmostEqual(there - was, goes - still_there, delta=0.035)
+                    fastest = max(fastest, abs(goes - still_there))
+        self.assertGreater(fastest, 0.3)  # They did move.
+
+    def test_half_of_a_correction_is_drawn_after_less_than_two_of_its_times_and_nine_tenths_after_four(self):
+        self.assertAlmostEqual(sprung(1.0, 0.0, 1.7, 1.0)[0], 0.5, delta=0.01)
+        self.assertAlmostEqual(sprung(1.0, 0.0, 3.9, 1.0)[0], 0.1, delta=0.01)
+        for left, goes in ((10.0, 0.0), (-3.0, 2.0), (4.0, -9.0)):  # It is the same whether it is asked for once or twice.
+            once, twice = sprung(left, goes, 1.2, 0.7), sprung(*sprung(left, goes, 0.5, 0.7), 0.7, 0.7)
+            for a, b in zip(once, twice):
+                self.assertAlmostEqual(a, b, places=9)
+            (a, speed), (b, _speed) = sprung(left, goes, 1.2, 0.7), sprung(left, goes, 1.2 + 1e-6, 0.7)
+            self.assertAlmostEqual((b - a) / 1e-6, speed, places=4)  # And the speed it says is the speed it has.
+
+    def test_a_run_can_ask_for_boxes_that_glide_more_softly_or_less(self):
+        ways = []
+        for soft in (0.5, 1.0, 2.0):
+            run = Run(soft=soft)
+            for _ in range(20):
+                run.see(("cup", 0.9, CUP), ("tv", 0.9, TV))
+            run.see(("cup", 0.9, moved(CUP, 40)), ("tv", 0.9, TV))  # One is moved by hand,
+            ways.append([run.rects(after * soft * MS)["cup"][0] for after in range(0, 700, 20)])
+            for _ in range(20):
+                run.see(("cup", 0.9, moved(CUP, 40)), ("tv", 0.9, TV))
+            run.see(("cup", 0.9, moved(CUP, 42)), ("tv", 0.9, moved(TV, 2)), shift=(2, 0))  # and then the head sways.
+            ways[-1] += [run.rects(after * soft * MS)["tv"][0] for after in range(0, 700, 20)]
+        for a, b, c in zip(*ways):  # It is the same way, in half the time or in twice the time.
+            self.assertAlmostEqual(a, b, places=6)
+            self.assertAlmostEqual(b, c, places=6)
 
     def test_a_turn_of_the_head_carries_every_box_those_the_detector_missed_too(self):
         run = Run()
@@ -422,11 +529,22 @@ class MovingTests(unittest.TestCase):
             run.see(("cup", 0.9, moved(CUP, 20 * turn)), shift=(20, 0) if turn else None)
         places = [run.rects(after * MS)["cup"][0] for after in range(0, 1000, 5)]
         self.assertTrue(all(b >= a - 1e-9 for a, b in zip(places, places[1:])))
-        there = CUP[0] + 20 * 11 + 20 * box_glide.AHEAD * AHEAD_FOR / EIGHTH
-        self.assertAlmostEqual(places[-1], there, delta=0.5)  # And then it waits, half a result ahead.
+        # And then it waits, by as much ahead of the last result as the turn went on in ``COASTS``.
+        self.assertAlmostEqual(places[-1], CUP[0] + 20 * 11 + 20 * COASTS / EIGHTH, delta=0.5)
         for turn in range(1, 6):  # A sway of 2 pixels a result.
             run.see(("cup", 0.9, moved(CUP, 220 + 2 * turn)), shift=(2, 0))
         self.assertEqual(run.glide.speed, (0.0, 0.0))
+
+    def test_in_a_steady_turn_a_box_goes_at_nearly_the_turns_speed_all_the_time_and_not_far_behind_it(self):
+        run, places, turn = Run(), [], 25
+        for look in range(16):  # The picture goes to the left, 25 pixels a result.
+            run.see(("tv", 0.9, moved((420, 100, 500, 200), -turn * look)), shift=(-turn, 0) if look else None)
+            if look >= 8:
+                places += [(run.told + after * MS, run.rects(after * MS)["tv"][0]) for after in range(0, 125, 5)]
+        speeds = [(a - b) / (turn * (then - now) / EIGHTH) for (now, a), (then, b) in zip(places, places[1:])]
+        self.assertTrue(0.65 < min(speeds) and max(speeds) < 1.25, (min(speeds), max(speeds)))
+        behind = [(there - 420) / turn + (now - START) / EIGHTH for now, there in places]  # In results.
+        self.assertTrue(0.8 < min(behind) and max(behind) < 1.2, (min(behind), max(behind)))  # A result's picture is 0.8 old.
 
     def test_a_movement_of_the_picture_that_the_boxes_contradict_is_not_believed(self):
         run = Run()
@@ -459,8 +577,8 @@ class MovingTests(unittest.TestCase):
         for shift, found, shown in (((-150, 0), [cut], None), (still, [cut], True), ((-60, 0), [], None), (still, [], False),
                                     ((60, 0), [cut], None), (still, [cut], True)):
             run.see(*(("cup", 0.9, rect) for rect in found), shift=shift)
-            if shown is not None:
-                self.assertEqual(run.names(EIGHTH - 1), ["cup"] if shown else [])
+            if shown is not None:  # A turn as sudden as these is drawn within a fifth of a second.
+                self.assertEqual(run.names(200 * MS), ["cup"] if shown else [])
         small = (200, 5, 207, 9)  # Smaller than the smallest box is drawn, and all of it is there.
         run = Run()
         run.know(("bird", 0.9, small))

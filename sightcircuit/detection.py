@@ -1,7 +1,8 @@
 """Detector interface, checksum-verified detectors and annotation.
 
-``mobilenet-ssd`` is the device-validated baseline (Pascal VOC, 20 classes).
-``yolox-nano`` is an 80-class COCO candidate under evaluation. Detectors keep
+``mobilenet-ssd`` is the device-validated baseline (Pascal VOC, 20 classes) and
+the default. ``yolox-nano`` (COCO, 80 classes) names things in the app, step
+LIVE of ``camera_hud``, and in ``box_check``. Detectors keep
 their native label names; ``sightcircuit.labels.canonical`` compares them.
 
 Each ``DETECTORS`` class owns everything callers need to know about it: its
@@ -100,7 +101,7 @@ class MobileNetSSD:
     """
     name, runtime = "mobilenet-ssd", "opencv-dnn"
     classes = tuple(CLASSES[1:])
-    sure_scores = (0.5, 0.95)  # See ``sure_scores``: at the first 5 of 10 boxes were right, from the second on 9 of 10.
+    sure_scores = (0.8, 0.95)  # See ``sure_scores``: under the first 6 of 10 boxes were right, from the second on 9 of 10.
     INPUT_SIZE, SCALE, MEAN = 300, 0.007843, (127.5, 127.5, 127.5)
 
     def __init__(self, name="mobilenet-ssd"):
@@ -165,7 +166,7 @@ class YoloxDetector:
     STRIDES = (8, 16, 32)
     PADDING_VALUE = 114
     classes = COCO_CLASSES
-    sure_scores = (0.45, 0.85)  # See ``sure_scores``: at the first 6 of 10 boxes were right, from the second on 99 of 100.
+    sure_scores = (0.6, 0.75)  # See ``sure_scores``: under the first 6 of 10 boxes were right, from the second on 95 of 100.
 
     def __init__(self, name="yolox-nano", runtime="auto", nms_threshold=0.45, threads=2):
         filename, self.size = self._model(name)
@@ -186,9 +187,11 @@ class YoloxDetector:
 
             options = ort.SessionOptions()
             options.intra_op_num_threads, options.inter_op_num_threads = threads, 1
-            # Its threads sleep between two forward calls. As shipped they first wait busily for more work: at 8 frames
-            # a second that is as much processor time (heat, on a headset) as the calls themselves, for 3 ms a call.
-            options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            # Its threads sleep between two forward calls. As shipped they wait busily for the next: at 8 frames a second
+            # that is as much processor time (heat, on a headset) as the calls themselves. Within a call they do wait
+            # busily, a moment at a time: a thread that sleeps there has to be woken for each of the model's many small
+            # steps, which made a call a quarter longer in the cloud (items L37 to L39 did so).
+            options.add_session_config_entry("session.force_spinning_stop", "1")
             self.session = ort.InferenceSession(str(path), sess_options=options,
                                                 providers=["CPUExecutionProvider"])
             self.input_name = self.session.get_inputs()[0].name
@@ -308,12 +311,12 @@ def preprocessing(name):
 
 
 def sure_scores(name):
-    """The two scores between which a box of detector ``name`` goes from faint, as faint as one is drawn, to solid.
+    """The two scores that part detector ``name``'s sure boxes from its unsure ones, which the app draws in another colour.
 
-    A score is not how often a box is right: what 0.9 is worth differs from model to model, and 1 is no certainty.
-    These two were read from how often the boxes of each score were right on 725 public photographs of rooms
-    (docs/reference/detection.md#what-a-score-is-worth): from the second on this detector is as sure as it gets. The
-    app draws a box between them the more solid, the nearer its score is to the second (``hud/box_glide.py``).
+    From the second on a box is sure, under the first it is not, and between them it stays what it was, so that it does
+    not change colour with every look (``hud/box_glide.py``). A score is not how often a box is right: what 0.9 is worth
+    differs from model to model, and 1 is no certainty. So each model has its own two, read from how often its boxes of
+    each score were right on 725 public photographs of rooms (docs/reference/detection.md#what-a-score-is-worth).
     """
     return registered(name).sure_scores
 
