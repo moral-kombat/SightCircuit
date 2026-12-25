@@ -423,7 +423,8 @@ new shape is read by a person first; scripts kept as strings are not read.
 And the whole-path test says more when a validation fails: its message
 carries each failed part as the validation reports it, for each camera pass
 its cleanup and how its watcher ended (a pass fails on a watcher that had to
-be killed, which its part does not say), and each paired flow's camera half
+be killed, which the parts of the first three do not say), and each paired
+flow's camera half
 (`kept_camera_halves`: the window's `paired` block, the camera report's
 status and counts, the helper's supervision block, and of the watcher its
 exit code, `forced_kill` and `cleanup_ok`), so the next sighting of a camera

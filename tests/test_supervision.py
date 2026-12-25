@@ -541,10 +541,11 @@ class HandlersSetNoEventTests(unittest.TestCase):
                     and isinstance(node.func.value, ast.Name) and node.func.value.id == "signal"):
                 continue
             # Called with anything but a number and a handler (``signal.signal(*pair)``): the call itself is listed.
-            read = bodies(node.args[1]) if len(node.args) == 2 and not node.keywords and not any(
-                isinstance(argument, ast.Starred) for argument in node.args) else None
+            plain = len(node.args) == 2 and not node.keywords and not any(
+                isinstance(argument, ast.Starred) for argument in node.args)
+            read = bodies(node.args[1]) if plain else None
             if read is None:
-                texts.append((node.lineno, ast.unparse(node.args[1] if len(node.args) == 2 else node)))
+                texts.append((node.lineno, ast.unparse(node.args[1] if plain else node)))
             elif any(isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) and inner.func.attr == "set"
                      for body in read for inner in ast.walk(body)):
                 lines.append(node.lineno)
@@ -567,8 +568,10 @@ class HandlersSetNoEventTests(unittest.TestCase):
             "signal.signal(signal.SIGTERM, signal.SIG_DFL)\n"                             # 22: the interpreter's own
             "signal.signal(signal.SIGTERM, previous)\n"                                   # 23: cannot be looked into
             "signal.signal(signal.SIGTERM, other.module.handler)\n"                       # 24: nor this
-            "signal.signal(*pair)\n"),                                                    # 25: nor a call like this
-            ([3, 7, 12, 17, 18], ["previous", "other.module.handler", "signal.signal(*pair)"]))
+            "signal.signal(*pair)\n"                                                      # 25: nor a call like this
+            "signal.signal(*numbers, note)\n"),                                           # 26: nor, with a star, this
+            ([3, 7, 12, 17, 18], ["previous", "other.module.handler", "signal.signal(*pair)",
+                                  "signal.signal(*numbers, note)"]))
 
     def test_no_signal_handler_of_the_checkout_sets_an_event_itself(self):
         setting, unread = [], {}

@@ -942,8 +942,8 @@ def described(report, passes=(), halves=()):
     """An assertion's message for a validation that did not give the verdict expected: its status, reason and parts
     not ok, each such part as the validation reports it, for each camera pass in ``passes`` (the stage reports, in
     run order) its frames, results and pipeline counts, its timings' count, p50 and max, its cleanup and how its
-    presence watcher ended (a pass fails on a watcher that had to be killed, which its part does not say), and
-    each paired flow's camera half in ``halves`` (``kept_camera_halves``). Statuses, counts and timings only, so
+    presence watcher ended (a pass fails on a watcher that had to be killed, which the parts of the first three
+    do not say), and each paired flow's camera half in ``halves`` (``kept_camera_halves``). Statuses, counts and timings only, so
     a sighting on any host describes itself."""
     if not isinstance(report, dict):
         return repr(report)[:2000]
@@ -959,7 +959,7 @@ def described(report, passes=(), halves=()):
         lines.append(json.dumps({
             "camera_pass": index, "status": stage.get("status"), "reason": stage.get("reason"),
             "cleanup": stage.get("cleanup"),
-            "presence_watch": {name: watch.get(name) for name in ("armed", "end", "exit_code", "forced_kill", "cleanup_ok")},
+            "presence_watch": {name: watch.get(name) for name in ("armed", "exit_code", "forced_kill", "cleanup_ok")},
             "frames": stage.get("frames"), "results": stage.get("results"),
             "pipeline": {name: pipeline.get(name) for name in (
                 "frames_received", "frames_processed", "frames_submitted", "stale_inputs_skipped",
@@ -1042,8 +1042,8 @@ class DescribedTests(unittest.TestCase):
                       camera={"ok": False, "status": "completed", "reason": "max_frames", "presence_armed": True})
         stage = {"status": "completed", "reason": "max_frames",
                  "cleanup": {"source_ok": True, "bridge_ok": True, "sinks_ok": True, "ok": False},
-                 "presence_watch": {"armed": True, "end": None, "exit_code": -9, "forced_kill": True, "cleanup_ok": False,
-                                    "watcher": {"path": "/home/someone/watcher"}}}
+                 "presence_watch": {"armed": True, "exit_code": -9, "forced_kill": True, "cleanup_ok": False,
+                                    "watcher_sha256": "someone's"}}
         half = {"flow": "alignment_targets", "camera": {"status": "cleanup_failed"},
                 "presence_watch": {"exit_code": -9, "forced_kill": True, "cleanup_ok": False}}
         first, part, half_line, pass_line = described(report, [stage], [half]).split("\n")
@@ -1052,9 +1052,8 @@ class DescribedTests(unittest.TestCase):
         self.assertEqual(json.loads(half_line), {"camera_half": half})
         told = json.loads(pass_line)
         self.assertEqual((told["camera_pass"], told["cleanup"], told["presence_watch"]),
-                         (0, stage["cleanup"], {"armed": True, "end": None, "exit_code": -9, "forced_kill": True,
-                                                "cleanup_ok": False}))
-        self.assertNotIn("someone", pass_line)  # Of the watch only how it ended: no path of the watcher's.
+                         (0, stage["cleanup"], {"armed": True, "exit_code": -9, "forced_kill": True, "cleanup_ok": False}))
+        self.assertNotIn("someone", pass_line)  # Of the watch only how it ended.
 
 
 def window_parts(failing=()):
