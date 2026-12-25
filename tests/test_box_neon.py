@@ -294,6 +294,10 @@ class NeonPixelTests(unittest.TestCase):
         # And its own strength while it comes or goes, line and name.
         image = box_neon.painted(placed, CONFIG, [(1.0, 1.0), (1.0, 0.4)])
         self.assertEqual([set(map(int, np.unique(half))) for half in (image[:, :256, 3], image[:, 256:, 3])], [{0, 255}, {0, 102}])
+        # Also where its line runs through a smaller box, in magenta.
+        boxes = (PanelBox("tv", 0.9, (40, 100, 300, 400)), PanelBox("cup", 0.9, (200, 200, 400, 300)))
+        image = box_neon.painted(neon_layout(boxes, CONFIG), CONFIG, [(1.0, 0.4), (1.0, 1.0)])
+        self.assertEqual((int(image[250, 297, 3]), bool(image[250, 297, 0] > image[250, 297, 1])), (102, True))
 
     def test_a_box_that_comes_or_goes_is_as_solid_as_its_light_says(self):
         generator = random.Random(40)
