@@ -31,6 +31,8 @@
 //                            A buffer nobody asked to keep (RefResource) is gone once another is named in its place.
 //   FAKE_VR_ImportDmabuf_FAIL, FAKE_VR_RefResource_FAIL  as above: the numbered calls are refused
 //   FAKE_VR_IMAGE_FAILS      a number: after so many SetOverlayTexture the runtime says VREvent_ImageFailed, once
+//   FAKE_VR_IMAGES_FAIL_FROM a number: it says so of that SetOverlayTexture and of every one after it
+//   FAKE_VR_COPY_FAILS       a number: it says so of that SetOverlayRaw
 //   FAKE_VR_HIDES_ITSELF_MS  the runtime takes the overlay down by itself so long after the first show, and says nothing
 // For the presence watcher's tests (tools/presence_watcher.cpp), all relative to the first Init:
 //   FAKE_VR_EVENTS           comma-separated ms:eventType[:device[:button]] entries PollNextEvent hands out when due
@@ -284,6 +286,7 @@ struct Overlay final : FakeOverlayStubs {
                                       uint32_t depth) override {
         Call call("SetOverlayRaw");
         if (!call.fail) textured = true;
+        if (nth("FAKE_VR_COPY_FAILS", 1) == long(calls["SetOverlayRaw"])) push_event(vr::VREvent_ImageFailed);
         // On request, the bytes handed over, exactly: the last upload replaces the file. Test images only.
         if (const char* path = std::getenv("FAKE_VR_RAW_DUMP")) {
             if (std::FILE* file = std::fopen(path, "wb")) {
@@ -306,7 +309,8 @@ struct Overlay final : FakeOverlayStubs {
             textured = true;
             if (named && named != handle && shared.count(named) && !shared[named].kept) let_go(named);
             named = handle;
-            if (nth("FAKE_VR_IMAGE_FAILS", 1) == long(calls["SetOverlayTexture"])) push_event(vr::VREvent_ImageFailed);
+            const long number = long(calls["SetOverlayTexture"]), from = nth("FAKE_VR_IMAGES_FAIL_FROM", 1);
+            if (nth("FAKE_VR_IMAGE_FAILS", 1) == number || (from && number >= from)) push_event(vr::VREvent_ImageFailed);
             const auto& a = one->second.attributes;
             const std::size_t stride = a.plane[0].unStride, size = stride * a.unHeight;
             void* mapped = ::mmap(nullptr, size, PROT_READ, MAP_SHARED, one->second.fd, 0);

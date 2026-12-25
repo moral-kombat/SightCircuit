@@ -49,6 +49,9 @@ constexpr unsigned kWatchdogCleanupSeconds = 5;
 constexpr int kWithdrawalPollMs = 10;
 // How long the trial of the shared pictures, before anything is shown, waits for the runtime to say that it cannot read one.
 constexpr std::uint64_t kPictureTrialMs = 100;
+// How long after the change to copies a "could not read an image" is still taken for one of the shared pictures named
+// before it: a runtime may say it once for each. A copy that cannot be read is then noticed that much later.
+constexpr std::uint64_t kLateFailureMs = 2000;
 // The cleanup alarm is re-armed for each step of the paced retirement (its settle and its call), so a slow call
 // costs its own step only; the retirement's worst case before the alarm ends the bridge is 4 steps of this.
 constexpr unsigned kRetireStepAlarmSeconds = 3;
@@ -217,6 +220,7 @@ public:
     std::uint32_t picture_width = 0, picture_height = 0;  // The size every picture of this run has.
     SharedPictures pictures;
     PictureCounts picture_counts;
+    std::uint64_t sharing_stopped_ns = 0;  // When the runtime stopped taking shared pictures; 0 when it never took any.
     std::vector<std::uint8_t> last_picture;  // The last shared picture; the same again is not given again.
     // The one visibility request (opcode visibility, stream or marker mode) whose runtime event is awaited, and
     // whether this run is validation-only (reported on every visibility line). Fallback item F1.
@@ -250,7 +254,8 @@ public:
     // does not take them says so while copies can still be chosen, and the ready line can say which way it is.
     void try_pictures();
     std::string runtime_size() noexcept;
-    // The runtime took a shared picture no more: from now on copies, and the pictures_copied line says why.
+    // The runtime took a shared picture no more: from now on copies. In a run the pictures_copied line says why.
+    void stop_sharing(const std::string& why);
     void copies_from_now(const std::string& why);
     // Take the tile down at its deadline: HideOverlay, then IsOverlayVisible at once (recorded, not judged), then
     // ClearOverlayTexture so the expired pixels are gone from the overlay. Never throws; the caller settles the

@@ -17,6 +17,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <linux/ioctl.h>  // Older kernel headers leave it to the user of the next.
 #include <linux/dma-buf.h>
 #include <string>
 #include <sys/mman.h>

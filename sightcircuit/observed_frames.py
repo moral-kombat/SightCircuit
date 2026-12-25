@@ -40,8 +40,8 @@ import threading
 import time
 
 from .gates import LIVE_HUD_OUTPUT
-from .hud.contract import (BRIDGE_READY_WAIT_SECONDS, FIXED_LAYOUTS, HUD_CONFIG, OPCODE_STOP, RGBA_BYTES,
-                           VISIBILITY_EVENT_BOUND_NS, config_digest)
+from .hud.contract import (BRIDGE_READY_WAIT_SECONDS, COPIED, COPIED_PICTURES_SECONDS, FIXED_LAYOUTS, HUD_CONFIG,
+                           OPCODE_STOP, RGBA_BYTES, SHARED, VISIBILITY_EVENT_BOUND_NS, config_digest)
 from .overlay import (DEFAULT_BRIDGE, OverlayClient, bridge_closed_cleanly, observed_frame_packet, packet,
                       visibility_packet)
 from .runtime.manifest import BRIDGE as PINNED_BRIDGE
@@ -57,12 +57,6 @@ LAYOUT_REFUSAL = "fixed_hud_layout_not_approved"
 # The bridge ends after ten seconds without a complete packet and takes no settings heartbeat in ``--fixed-hud``, so
 # the client repeats its last visibility request once this long has passed without a packet. A cloud choice.
 KEEPALIVE_SECONDS = 2.0
-# How a bridge in real output says it hands its pictures over: buffers the runtime was given once, or a copy of each
-# (``SetOverlayRaw``). Sessions 3 and 4 ran 100 seconds with copies; the longer run of session 4 ended after some eight
-# minutes with the compositor's crash, for which the copies are a suspected cause, not a proven one. So a run ends 100
-# seconds after its pictures began to go as copies at the latest, as at any bound of its own.
-SHARED, COPIED = "shared", "copied"
-COPIED_PICTURES_SECONDS = 100.0
 KEEPALIVE_MAX_SECONDS = 5.0  # Half the bridge's ten-second input timeout: a longer interval is refused.
 MAX_EXPIRY_EVENTS = 1024  # ``frame_expired`` lines kept; later ones are counted in ``expiry_events_dropped``.
 # What the client keeps of a ``frame_expired`` line: times, identities, flags and the bridge's outcome word.

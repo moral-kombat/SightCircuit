@@ -123,8 +123,12 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
     picture_counts.call_ns += took;
     picture_counts.call_max_ns = std::max(picture_counts.call_max_ns,took);
 }
-void Overlay::copies_from_now(const std::string& why) {
+void Overlay::stop_sharing(const std::string& why) {
     pictures.stop(why);
+    sharing_stopped_ns = monotonic_ns();
+}
+void Overlay::copies_from_now(const std::string& why) {
+    stop_sharing(why);
     emit_pictures_copied(why);
 }
 std::string Overlay::runtime_size() noexcept {
@@ -140,18 +144,18 @@ void Overlay::try_pictures() {
         const auto texture = pictures.write(clear.data());
         const auto error = api->SetOverlayTexture(handle,&texture);
         if (error != vr::VROverlayError_None) {
-            pictures.stop(std::string("SetOverlayTexture:")+api->GetOverlayErrorNameFromEnum(error));
+            stop_sharing(std::string("SetOverlayTexture:")+api->GetOverlayErrorNameFromEnum(error));
             return;
         }
     }
     // A runtime may find only later that it cannot read an image, and says so by an event.
     for (const auto until = monotonic_ns()+kPictureTrialMs*1000000ULL; monotonic_ns() < until && !stopping;) {
         poll_overlay_events_quietly();
-        const auto failed = std::find_if(deferred_events.begin(), deferred_events.end(),
-                                         [](const vr::VREvent_t& e) { return e.eventType == vr::VREvent_ImageFailed; });
-        if (failed != deferred_events.end()) {
-            deferred_events.erase(failed);
-            pictures.stop("image_failed");
+        const auto failed = std::remove_if(deferred_events.begin(), deferred_events.end(),
+                                           [](const vr::VREvent_t& e) { return e.eventType == vr::VREvent_ImageFailed; });
+        if (failed != deferred_events.end()) {  // One of the six or all of them.
+            deferred_events.erase(failed, deferred_events.end());
+            stop_sharing("image_failed");
             return;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(kWithdrawalPollMs));

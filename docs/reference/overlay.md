@@ -788,7 +788,8 @@ before anything is shown, and hands them to the runtime once:
    same without that call (`busy` counts these).
 4. Before the `ready` line each buffer is named twice with a picture that is
    clear all over, while the overlay is hidden, and 100 ms are left for the
-   runtime to say that it cannot read one.
+   runtime to say that it cannot read one. The header names that event for
+   copies and files only, so silence proves nothing.
 5. At the end the runtime's handles and the buffers are let go after the
    overlay is destroyed and that has settled, before the disconnect.
 
@@ -802,7 +803,9 @@ If any of this fails, the run goes on with copies, and the `ready` line says so:
 `pictures` is `shared` or `copied`. If the runtime refuses a shared picture
 later, or says that it could not read one (`VREvent_ImageFailed`), copies take
 over from that picture or the next, and a `pictures_copied` line gives the
-reason; a copy that is refused ends the run by name, as before. No answer of
+reason. It may say so once for each: within two seconds of the change that ends
+nothing. A copy that is refused ends the run by name, as before, and so does one
+that the runtime could not read, after those two seconds. No answer of
 the runtime's says that a picture is empty, upside down or in wrong colours, or
 comes at all when the driver hangs: for that `SIGHTCIRCUIT_PICTURES=copies` in
 the environment of the command asks for copies from the start (reason

@@ -5,6 +5,11 @@ runtime that takes the buffers. The bridge itself is the real binary in its real
 it makes, with which bytes and in which order; not that a headset shows them, and nothing about the Frame's driver.
 """
 import importlib.util
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
 import tempfile
 import threading
 import time
@@ -161,6 +166,15 @@ class SharedPictureTests(unittest.TestCase):
         block = self.finished(run)["pictures"]
         self.assertEqual((block["shared"], block["unchanged_not_sent"]), (2, 1))
 
+    def test_a_picture_is_unchanged_only_against_the_last_one_and_only_when_all_of_it_is(self):
+        run = self.run_bridge()
+        for number, (mark, last) in enumerate(((1, 0), (2, 0), (1, 0), (2, 0), (2, 0), (2, 9)), 1):
+            run.send(tile(number, time.monotonic_ns(), 950 * MS, mark=mark)[:-1] + bytes([last]))
+            run.wait("frame_presented", number)
+        block = self.finished(run)["pictures"]
+        self.assertEqual([one["first"] for one in self.given(run)], [1, 2, 1, 2, 2])
+        self.assertEqual((block["shared"], block["unchanged_not_sent"]), (5, 1))
+
     def test_a_shared_picture_after_an_expired_one_is_shown_again(self):
         run = self.run_bridge()
         self.send_marked(run, 1)
@@ -225,13 +239,51 @@ class SharedPictureTests(unittest.TestCase):
                 self.assertEqual(len(run.calls("UnrefResource")), 3)  # Kept until the end: one may still be up.
                 self.assertGreater(run.calls("UnrefResource")[0]["start_ns"], run.calls("DestroyOverlay")[0]["end_ns"])
 
+    def test_a_runtime_that_says_of_every_shared_picture_that_it_cannot_read_it_gets_copies_too(self):
+        for name, first, late_ms, way in (("in the trial", 1, 0, "copied"), ("in the run", TRIAL + 2, 60, "shared"),
+                                          ("of the trial, but after it", 1, 150, "shared")):
+            with self.subTest(name):
+                run = self.run_bridge(FAKE_VR_IMAGES_FAIL_FROM=str(first), FAKE_VR_EVENT_DELAY_MS=str(late_ms))
+                self.assertEqual(run.wait("ready")["pictures"], way)
+                for number in range(1, 13):
+                    run.send(tile(number, time.monotonic_ns(), 950 * MS, mark=number))
+                    time.sleep(1 / 30)
+                run.wait("frame_presented", 12)
+                block = self.finished(run)["pictures"]
+                self.assertEqual((block["way"], block["not_shared_reason"], block["shared"] + block["copied"]),
+                                 ("copied", "image_failed", 12))
+                self.assertEqual(len(run.named("pictures_copied")), int(way == "shared"))
+
     def test_a_copy_that_the_runtime_cannot_read_still_ends_the_run(self):
-        run = self.run_bridge(FAKE_VR_SHARED="1", FAKE_VR_IMAGE_FAILS=str(TRIAL + 1), FAKE_VR_SetOverlayRaw_FAIL="1")
+        run = self.run_bridge(FAKE_VR_IMAGE_FAILS=str(TRIAL + 1), FAKE_VR_SetOverlayRaw_FAIL="1")
         run.send(tile(1, time.monotonic_ns(), 950 * MS, mark=1))
         run.wait("pictures_copied")
         run.send(tile(2, time.monotonic_ns(), 950 * MS, mark=2))
         code, report = run.finish(stop=False)
         self.assertEqual((code, report["error"]), (1, "SetOverlayRaw:VROverlayError_RequestFailed"))
+        for name, fake, wait in (("no picture was ever shared", {"SIGHTCIRCUIT_PICTURES": "copies", "FAKE_VR_COPY_FAILS": "1"}, 0),
+                                 ("long after the last one was", {"FAKE_VR_IMAGE_FAILS": "3", "FAKE_VR_COPY_FAILS": "1"}, 2.1)):
+            with self.subTest(name):
+                run = self.run_bridge(**fake)
+                time.sleep(wait)
+                run.send(tile(1, time.monotonic_ns(), 950 * MS, mark=1))
+                code, report = run.finish(stop=False)
+                self.assertEqual((code, report["error"], report["cleanup_ok"]), (1, "overlay_image_failed", True))
+
+    def test_a_stop_during_the_trial_ends_the_bridge_with_nothing_shown_and_everything_let_go(self):
+        log = Path(self.directory.name) / "stopped.jsonl"
+        with subprocess.Popen([str(DEFAULT_BRIDGE), "--fixed-hud"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env={**os.environ, **self.runtime_env, **self.graphics, "FAKE_VR_LOG": str(log),
+                                   "FAKE_VR_SetOverlayTexture_DELAY_MS": "0,400"}) as bridge:
+            end = time.monotonic() + 8
+            while time.monotonic() < end and not any(one["call"] == "SetOverlayTexture" for one in fake_vrclient.calls(log)):
+                time.sleep(0.01)
+            bridge.send_signal(signal.SIGTERM)
+            lines = [json.loads(line) for line in bridge.communicate(timeout=8)[0].splitlines()]
+        self.assertEqual((bridge.returncode, lines[-1]["status"], lines[-1]["cleanup_ok"], [line["event"] for line in lines]),
+                         (0, "stopped", True, ["closed"]))
+        calls = [one["call"] for one in fake_vrclient.calls(log)]
+        self.assertEqual((calls.count("ShowOverlay"), calls.count("UnrefResource"), calls.count("gbm_bo_destroy")), (0, 3, 3))
 
     def test_buffers_whose_begin_and_end_calls_fail_are_still_written_and_counted(self):
         run = self.run_bridge(FAKE_GBM_SYNC_FAILS="1")

@@ -1320,7 +1320,9 @@ the same process after a run is named in the last page's small print
 **A desktop that goes away** (work-order item L42) counts as SIGHUP: when Qt
 says that the connection to the display server its window is on has broken, the
 window notes that signal itself, once. A run still going is stopped, nothing
-is asked, and the report is written, with exit 129. Before, such a window could
+is asked, and the report is written: with exit 129 if this is what ended the
+run; a run that had ended already keeps its own code (1 where SteamVR had gone
+first, as in E121). Before, such a window could
 be neither seen nor closed and kept its report until a signal came
 ([E121](../evidence/e121.md)).
 

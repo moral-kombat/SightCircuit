@@ -529,6 +529,9 @@ class WindowTests(unittest.TestCase):
             """A terminal that went with the desktop."""
             def write(self, text):
                 raise BrokenPipeError
+        def before(*_said):
+            """The handler that was there before the window."""
+        self.addCleanup(QtCore.qInstallMessageHandler, QtCore.qInstallMessageHandler(before))
         for terminal in (io.StringIO(), Gone(), None):
             with self.subTest(terminal=type(terminal).__name__), contextlib.redirect_stderr(terminal) as said:
                 window = self.window()
@@ -537,6 +540,7 @@ class WindowTests(unittest.TestCase):
                     self.assertIsNone(window.signal_number)
                     for _ in range(2):  # Qt can say it more than once: one end, not a second signal.
                         QtCore.qWarning("The X11 connection broke (error 1). Did the X11 server die?")
+                self.assertIs(QtCore.qInstallMessageHandler(before), before)  # Given back with the window.
                 self.assertEqual((window.signal_number, window.signal_count), (1, 1))
                 self.advance(50)
                 self.assertEqual((window.final["reason"], window.final["command"]["exit_code"], window.leave), ("signal", 129, True))

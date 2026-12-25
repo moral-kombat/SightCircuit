@@ -106,6 +106,13 @@ BRIDGE_CONNECT_BUDGET_SECONDS = 6
 BRIDGE_READY_MARGIN_SECONDS = 2
 BRIDGE_READY_WAIT_SECONDS = BRIDGE_CONNECT_BUDGET_SECONDS + BRIDGE_READY_MARGIN_SECONDS
 
+# How a bridge in real output says it hands its pictures over: buffers the runtime was given once, or a copy of each
+# (``SetOverlayRaw``). Sessions 3 and 4 ran 100 seconds with copies; the longer run of session 4 ended after some eight
+# minutes with the compositor's crash, for which the copies are a suspected cause, not a proven one. So a run ends 100
+# seconds after its pictures began to go as copies at the latest, as at any bound of its own.
+SHARED, COPIED = "shared", "copied"
+COPIED_PICTURES_SECONDS = 100.0
+
 # The one footprint margin rule, from the G4 method's error budget
 # (docs/hud-qualification.md#runtime-calibration-and-one-margin-rule-2026-11-01):
 # at least the measured error terms rounded up plus a guard, never below the

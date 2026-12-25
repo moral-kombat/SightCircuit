@@ -71,7 +71,7 @@ class WordTests(unittest.TestCase):
                     words.WATCH_BOXES_STILL_THERE, words.WATCH_COUNTING_STILL_THERE, words.WATCH_PAUSED,
                     words.WATCH_AFTER_PRESENCE_END,
                     words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED, words.CONFIRM, words.NOTHING_NAMED, words.GONE,
-                    words.NOT_GONE, words.STILL_THERE, words.CHANGED, words.CHANGED_ADVICE, *words.UNKNOWN)
+                    words.NOT_GONE, words.STILL_THERE, *words.KEPT_SHORT, words.CHANGED, words.CHANGED_ADVICE, *words.UNKNOWN)
 
     def test_no_sentence_holds_a_program_an_option_a_reason_or_a_step(self):
         for sentence in self.sentences():
@@ -126,6 +126,20 @@ class WordTests(unittest.TestCase):
                 ("fixed_hud_output_not_approved", ("refused", "fixed_hud_output_not_approved"), {"scope": "scope_revoked"})):
             with self.subTest(expected=expected, options=options):
                 self.assertEqual(words.cause_of(report(*arguments, **options)), expected)
+
+    def test_a_run_kept_short_by_the_old_way_of_the_pictures_does_not_say_as_set(self):
+        for way, given, early in (("copied", 1800, True), ("copied", 100, False), ("shared", 1800, False), (None, 1800, False)):
+            with self.subTest(way=way, given=given):
+                finished = report("completed", "output_bound")
+                finished["config"], finished["bridge"]["final_report"] = {"seconds": given}, {"pictures": {"way": way}}
+                said = words.ending(finished, 100)
+                self.assertEqual((said.title, said.planned), ("DONE", True))
+                self.assertIs(said.happened.startswith("The boxes stopped early after 100 seconds: SteamVR took them "
+                                                       "only the old way, and such a run is kept short.\n"), early)
+                self.assertIs("as set." in said.happened, not early)
+                self.assertEqual(said.advice, "Tell the Frame manager." if early else "")
+        finished["bridge"] = {"final_report": None}  # Nothing there says how: the plain words.
+        self.assertIn("as set.", words.ending(finished, 100).happened)
 
     def test_each_end_says_what_happened_and_claims_the_boxes_gone_only_when_confirmed(self):
         for arguments, options, title, begins, planned in (
