@@ -1033,6 +1033,7 @@ class DescribedTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(error_type(text), "error_text_withheld")
 
+    @unittest.skipUnless(NUMPY_CV2, "Needs NumPy and OpenCV")  # The command names the parts, and it imports both.
     def test_a_failed_part_a_pass_and_a_half_each_say_how_they_ended(self):
         # A camera pass whose watcher had to be killed fails its part on the run's cleanup, which the part does not
         # carry: the pass's own line has it, with the watcher's end. A paired part's half has its own line.
