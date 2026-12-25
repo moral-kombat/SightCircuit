@@ -87,7 +87,7 @@ The numbers in this table are made up:
 | Too few comparisons to say what is wrong. | It saw too little. Look longer, at more things |
 | Not enough was seen near the upper and lower edge to say how the boxes sit there. | The same for one number alone. It then names no alignment to try |
 | Alike things stand side by side: it cannot be told which box belongs to which. | Each box could belong to the thing beside it. Look at other things, or put something else between them |
-| Too few different things had a box to say where the boxes sit. | It needs three or more. Look at more of them |
+| Too few different things had a box to say where the boxes sit. | It needs three or more with a cyan box. A white one counts as none. Look at more of them |
 | Most of what had a box moved by itself. | A person walking about, for example. Look at things that stay where they are |
 | The head turned too little to say how late they are. | Turn the head slowly from side to side during the check |
 | When the head turns they are drawn 600 ms late or more. | Later than it can measure. The other numbers still count |
@@ -103,7 +103,8 @@ whether it can be relied on. Act only on a number that is known and at least twi
 | On their things with the head still | Leave the alignment as it is |
 | Too high or low, or too far out or in | Take the five numbers of `boxes.alignment.to_try`, but leave `offset_x`, the sideways one, as it was ([why](#limits)). They go into the next run's record, never into the running one. The wearer says whether it is better, and their word decides |
 | Late when the head turns | No alignment helps. Keep the number, to compare when the app gets faster |
-| Many things without a box, or a colour far from ours | Send the report to the coordinator. It holds numbers and no picture |
+| Many things without a box | A white box counts as none: a run of the app with `--one-colour` tells whether that is all. Send the report to the coordinator. It holds numbers and no picture |
+| A colour far from ours | Send the report to the coordinator |
 
 ## Limits
 

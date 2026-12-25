@@ -305,8 +305,8 @@ upright, and it is not mirrored ([E105](../evidence/e105.md)). The code does not
 | 180 | `rotate_180` |
 | 270 | `rotate_90_ccw` |
 
-**Names.** The panel draws plain names from `labels.canonical`, for example "tv" for `tvmonitor`, and in step `LIVE` in
-capitals. The strip, the choice of boxes and every report keep the detector's names.
+**Names.** The panel draws plain names from `labels.canonical`, for example "tv" for `mobilenet-ssd`'s `tvmonitor`,
+and in step `LIVE` in capitals. The strip, the choice of boxes and every report keep the detector's names.
 
 <a id="the-presence-watch-on-the-displayed-path-items-b5-and-l17"></a>
 

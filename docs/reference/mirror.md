@@ -199,7 +199,7 @@ was given (`alignment_given`).
 | Field under `boxes` | Meaning |
 | --- | --- |
 | `pictures`, `pictures_unchanged`, `pictures_with_boxes` | Pictures looked at; those that were the same as the one before and only counted; those with a box of ours in them |
-| `boxes` | Boxes seen, counted anew in every picture |
+| `boxes` | Boxes seen, counted anew in every picture. One that lacks a side is not counted, nor is a white one |
 | `clear_things`, `clear_things_with_a_box` | Things that the recognizer is sure of, away from the panel's edge, counted anew in every picture; those whose box was found. [White boxes](../guides/box-check.md#limits) are not found |
 | `compared`, `compared_with_what_moves` | How often a box was compared with its thing; how often with one that moves by itself. The latter count nowhere below |
 | `things`, `only_answer` | How many different things the sums are from; whether no other answer explains nearly as many boxes |

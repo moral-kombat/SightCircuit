@@ -271,8 +271,8 @@ is `box_panel_box_invalid`.
 | A name over 190 pixels | Cut to the longest part that fits, without a mark. Every COCO class name fits |
 | Boxes that overlap | All outlines first, then all plates. In each pass the most confident box is on top |
 
-A camera run draws plain names: "tv" for the detector's `tvmonitor`, "dining table" for `diningtable`. The selection and
-every report keep the detector's names.
+A camera run draws plain names: "tv" for `mobilenet-ssd`'s `tvmonitor`, "dining table" for its `diningtable`. The
+names of `yolox-nano` are plain already. The selection and every report keep the detector's names.
 
 Six reference pictures have fixed SHA-256 digests in the tests, for each of the two looks. A change of the drawing has
 to change them on purpose.
@@ -313,7 +313,7 @@ but not the white yet. The wearer was asked whether the names can be read there 
 | The upper right and lower left corner | Cut off at 45 degrees: 12 pixels, or a seventh of a small box's shorter side, and nothing under 3. The cut is brighter, and its light fades along both sides within 24 pixels |
 | A side on the panel's edge | Closed, like any other (`layout(closed=True)`). Left open, it looked "cut off at the bottom" to the wearer ([E119](../evidence/e119.md)) |
 | Boxes that overlap | The smaller one is in front and keeps its colour. The larger one's line is magenta, (255, 116, 223), where it runs through it. Contrast 7.4:1 |
-| A name | In capitals, 13 pixels tall (1.7 degrees), with strokes of two pixels. A sure one is pale cyan, (176, 248, 255), an unsure one white. The cyan must stay this pale, or the [box check](mirror.md#checking-the-apps-boxes) would look for lines in the letters. Contrast at least 7:1 |
+| A name | In capitals, 13 pixels tall (1.7 degrees), with strokes of two pixels. A sure one is pale cyan, (176, 248, 255), an unsure one white. Contrast at least 7:1 |
 | A name plate | Dark glass, 19 pixels tall (24 in the plain look) and as wide as the name plus 6 pixels each side |
 | A name cut short | Only if there is no place where it can stand whole and clear of the names before it |
 | Where a name stands | On the side of its box where it stood in the picture before, while it can stand there whole and clear of the names before it (`layout(stood=…)`). So a gliding box's name does not jump from side to side |
@@ -322,9 +322,13 @@ but not the white yet. The wearer was asked whether the names can be read there 
 next. Of two gliding boxes of one size, the one that came up first is in front; two of nearly one size can still swap.
 A box inside another, clear of its line, crosses nothing, and both keep their colour.
 
+**The cyan of a sure name must stay this pale.** Otherwise the [box check](mirror.md#checking-the-apps-boxes) would look
+for boxes in the letters. It still can, if its pictures are so soft that they show our line at less than three quarters of
+its strength.
+
 **Nothing in this look is green, red or amber.** So a green view can only be the fault at which the wearer stops at
 once. Red stays the colour of Stop, amber that of the warnings. A cyan box is [bluer](#sure-and-unsure-boxes) while it
-comes or goes, so that it does not look green either.
+comes or goes, so that it hardly ever looks green either.
 
 The smallest box and the order of places for a name are as in the plain look. So is the transparency, except while a
 box [comes or goes](#sure-and-unsure-boxes). The letters have other sizes, so a name can stand elsewhere. With gliding
@@ -462,8 +466,8 @@ thing can be up to 70 ms later than before.
 ### Sure and unsure boxes
 
 In step `LIVE`, while the boxes glide, **a box is cyan when the recognizer is sure of its name, and white when it is
-not.** Cyan means as sure as this recognizer gets. It is not certain: on photographs 1 in 100 of `yolox-nano`'s cyan
-boxes had a wrong name, and 18 in 100 of its white ones ([the numbers](detection.md#what-a-score-is-worth)).
+not.** Cyan means sure, not certain: on photographs 1 in 100 of `yolox-nano`'s cyan boxes had a wrong name, and 18 in
+100 of its white ones ([the numbers](detection.md#what-a-score-is-worth)).
 
 The owner chose the colours after session 3. There an unsure box was meant to look fainter instead, and the wearer saw
 no difference ([E120](../evidence/e120.md)). The headset has not shown the two colours yet.

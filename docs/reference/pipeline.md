@@ -326,9 +326,10 @@ In the worker:
 
 - Call `stop_on_signals()` once, early. It returns the stop event and tells the supervisor that the
   worker is ready ("armed").
-- **Never call `Event.set()` in a signal handler.** It can
-  [lock up the worker](development-checks.md#held-signal-flake-root-cause-2026-11-08).
-  `stop_on_signals()` sets the event from another thread.
+- **Never call `Event.set()` in a signal handler.** It can [lock up the
+  worker](development-checks.md#held-signal-flake-root-cause-2026-11-08). `stop_on_signals()` sets the
+  event from another thread. A program that is not a supervised worker can also call
+  `supervision.stop_on(event)`, which does the same.
 - Ask `guard.cleanup_budget(default)` how long a cleanup step may take. Under the guard the answer is
   four seconds, or `default` if that is longer. Run alone, it is `default`.
 - Send progress as lines `{"event": "progress", "report": {...}}`. The last line is

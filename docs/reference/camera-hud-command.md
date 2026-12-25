@@ -45,8 +45,9 @@ also needs `--allow-camera-input` and `--step`. **The two `--allow-…` options 
 
 A synthetic mode checks only the bridge, and for the picture also the picture.
 
-- **Not every run leaves a report file.** One that was declined, or refused before its record was looked at, only prints
-  its report, and the name stays free. `--validate`, `--solve-alignment` and the headset window always save theirs.
+- **Not every run leaves a report file.** One that was declined, or refused before its record was looked at, only
+  prints its report, and the name stays free. The headset window always saves its report. `--validate` and
+  `--solve-alignment` save theirs whenever you give `--report`.
 - The command waits up to 13 s for the pipeline before it starts the helper, because the bridge is started first and may
   take 8 s.
 - Every notice of a displayed run says that the record is marked as used, with run id, step, time and process id, and

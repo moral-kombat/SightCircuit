@@ -239,11 +239,12 @@ two threads do while they have nothing to do:
   calls a second), at no less processor time.
 
 **On the headset** a call took 80 ms in session 3, when the threads still slept within it, and 26 ms in
-an earlier check (medians, [E120](../evidence/e120.md), [E103](../evidence/e103.md)). The sleeping is
-probably not the whole reason. It does not concern `mobilenet-ssd`, and yet a whole look at a picture
-with that one took 70 to 78 ms in session 2 ([E119](../evidence/e119.md)), as long as with both
-recognizers together in the earlier check. How long a call takes now has not been measured on the
-headset.
+an earlier scan with both recognizers (medians, [E120](../evidence/e120.md),
+[E103](../evidence/e103.md)). The sleeping is probably not the whole reason. It does not concern
+`mobilenet-ssd`, and yet a whole look at a picture with that one took 70 to 78 ms in session 2
+([E119](../evidence/e119.md)), where it had taken 44 to 47 in the camera checks before
+([E113](../evidence/e113.md) to [E115](../evidence/e115.md)). How long a call takes now has not been
+measured on the headset.
 
 ## Candidate models
 

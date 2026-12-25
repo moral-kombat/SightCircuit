@@ -176,9 +176,9 @@ The first command never overwrites a clip. Delete `standin.mp4` before you run i
 <a id="cancellation-test-root-cause-2026-11-07"></a>
 <a id="held-signal-flake-root-cause-2026-11-08"></a>
 
-## Two past flaky failures
+## Past flaky failures
 
-Both appeared only now and then, on loaded machines. New code can bring them back.
+These appeared only now and then. New code can bring them back.
 
 **A worker was stopped before its signal handlers were set.** SIGTERM then killed it, and it left no
 report ([E84](../evidence/e084.md)). Now a worker says when its handlers are in place ("armed"). A stop
@@ -196,15 +196,18 @@ To hunt a failure like these, repeat the test under load:
 python3 tests/stress_supervision.py TEST_ID --runs 50 --probe
 ```
 
-- `TEST_ID` is a name as `python -m unittest` takes it.
+- `TEST_ID` is the test's name with `tests.` in front, such as `tests.test_presence_watch.StandInTests`.
+- If the test needs packages, start the loop with `.venv-replay/bin/python` instead of `python3`. Without
+  them the test is skipped, and a skipped test counts as passed.
 - `--stress` picks the load: `stress-ng` (the default; it must be installed), `python` (eight busy
   loops) or `none`.
 - `--probe` records what a worker was doing just before it is killed.
 - Failed runs are kept in `artifacts/stress-supervision/`.
 
-Both fixes had to pass fifty times in a row under load. How each failure was found, with the traceback and
-the counts, is in [this page as it was](https://github.com/moral-kombat/SightCircuit/blob/8374d02be4209cfc065fe874bd818646498ca542/docs/reference/development-checks.md#held-signal-flake-root-cause-2026-11-08)
-on 24 December 2026.
+Both fixes had to pass fifty times in a row under load. How each failure was found, with the traceback
+and the counts, is in [this page as it
+was](https://github.com/moral-kombat/SightCircuit/blob/c8984f728f144847710ddfadbc69f2fd01a7e40f/docs/reference/development-checks.md#held-signal-flake-root-cause-2026-11-08)
+before it was shortened.
 
 ## Generated evidence summaries
 

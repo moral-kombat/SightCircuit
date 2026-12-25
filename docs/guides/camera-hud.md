@@ -65,10 +65,10 @@ For a camera run:
   and every box is cyan.
 - `--glide` belongs there too. It says how softly the boxes glide: 1.5 is softer than the usual 1, and 0.7 brisker. It
   takes 0.25 to 4. The softer, the further the boxes trail.
-- `--one-colour` belongs there as well. It draws every box in cyan. With it, or with `--pictures-per-second 0`, the
-  app's first page still says "cyan is sure, white is not", so tell the wearer that this does not hold. Without
-  either, a box is [white when the recognizer is not sure of its
-  name](../reference/box-panel.md#sure-and-unsure-boxes).
+- `--one-colour` belongs there as well. It draws every box in cyan. The app's first page then says so, as it does with
+  `--pictures-per-second 0`. A checkout from before #213, such as the one of session 4, still says "cyan is sure,
+  white is not": tell the wearer that this does not hold. Without either option, a box is [white when the recognizer
+  is not sure of its name](../reference/box-panel.md#sure-and-unsure-boxes).
 - `--detector` names the recognizer. Without it step `LIVE` uses `yolox-nano`, which knows 80 kinds of things, and the
   other steps `mobilenet-ssd`. The lowest score (`--threshold`) is 0.5.
 - Only the left camera is used, and only the three programs that the manifest lists are started. No option names
@@ -282,8 +282,9 @@ Step `LIVE` opens the app: a window called "SightCircuit", with pages made for t
 session 2, with both stops and "Start again" ([E119](../evidence/e119.md)). The wearer said nothing about how the
 window reads there.
 
-1. **Home** says what the colours of the boxes mean: "cyan is sure, white is not". Then it asks "Does the room look
-   normal: in colour and steady?" "Yes, it looks normal" goes on. "No" ends the attempt, with nothing launched.
+1. **Home** says what the colours of the boxes mean: "cyan is sure, white is not". If every box is cyan, it says "all
+   in cyan, sure or not" ([since #213](#the-modes)). Then it asks "Does the room look normal: in colour and steady?"
+   "Yes, it looks normal" goes on. "No" ends the attempt, with nothing launched.
 2. **The camera** and **The boxes** are the two approved notices, word for word. The wearer reads each to its end, the
    left column first; there is normally nothing to scroll. Cancel ends the attempt. Start is on the second page and
    waits for your release.
@@ -306,9 +307,9 @@ window reads there.
   ([how](../reference/box-panel.md#sure-and-unsure-boxes)). The names are plain words in capitals, such as "TV". Where
   two boxes overlap, the larger one's line turns magenta where it runs through the smaller one. Nothing the app draws
   is green. The report keeps the detector's names.
-- **Cyan is as sure as this recognizer gets, not certain.** On photographs seen as by a moving head, 1 in 100 of
-  `yolox-nano`'s cyan boxes had a wrong name, and 18 in 100 of its white ones. When a box changes its colour, one
-  colour melts into the other in a third of a second.
+- **Cyan means sure, not certain.** On photographs seen as by a moving head, 1 in 100 of `yolox-nano`'s cyan boxes had
+  a wrong name, and 18 in 100 of its white ones. When a box changes its colour, one colour melts into the other in a
+  third of a second.
 - **Every box has four sides,** also at the panel's edge.
 - **The boxes glide** from one place to the next, setting off and settling gently
   ([how](../reference/box-panel.md#how-the-apps-boxes-move)). A box comes up when its thing has been found twice in a
@@ -690,7 +691,9 @@ session must say whether you ask once or for each run.
 - **What the run shows does not count:** the boxes, whose outlines are green in every step but `LIVE`, or the picture
   of horses. If an answer is about those, say so and ask again in the same words.
 - **If the report says `neon` in `config.box_look`,** ask the third without its brackets. Nothing the app draws is
-  green, so any green over the room counts.
+  green, so any green over the room counts. But for a fraction of a second, while a box comes or goes, its thin line
+  can look greenish in front of something of a strong yellow. That is the box and not the room: ask which of the two
+  it was.
 - **Ask the fourth only after a run that used the camera.** Its answer is recorded, not acted on.
 - **A No to the first or a Yes to the third** is a change of the view:
   [see what to do](#when-something-goes-wrong).

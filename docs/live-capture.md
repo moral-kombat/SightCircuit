@@ -61,8 +61,8 @@ the recognizer has already run on the headset, in session 3:
   `yolox-nano`'s cyan boxes had one, and 18 in 100 of its white ones ([what a score is
   worth](reference/detection.md#what-a-score-is-worth)). `--one-colour` draws all boxes in cyan.
 - **The boxes glide more gently.** They set off and settle softly. For that they trail a turn of
-  the head a little more. `--glide` makes them softer or brisker without a new build, so the
-  wearer's word can be followed between two runs.
+  the head a little more. `--glide` makes them softer or brisker, without a new build, for one
+  start of the app and all its runs. So the wearer's word can be followed within the session.
 - **`yolox-nano` is now the app's own recognizer,** by the owner's click. It knows 80 kinds of
   things, and `mobilenet-ssd` 20. On public photographs of rooms 8 in 100 of its boxes had a wrong
   name, against 19 in 100 ([the
@@ -78,9 +78,11 @@ Before the session:
 1. The coordinator writes one page for the session and rehearses its commands in the cloud. The
    Frame manager works from that page. It also says where the second checkout lies.
 2. On the owner's word, the Frame manager brings the second checkout, the one that sessions 2 and
-   3 used, to the main branch as it is then. No program is built again, because only Python files
-   have changed.
-3. The Frame manager writes and verifies a new checkpoint manifest there, and validates.
+   3 used, to the commit that the coordinator's page names. The plan is `8374d02`, the main branch
+   as #212 left it, without the later changes. No program is built again, because only Python
+   files have changed.
+3. The Frame manager writes and verifies a new checkpoint manifest there, and
+   [validates](guides/camera-hud.md#validate-in-the-cloud-or-on-the-frame).
 4. The first checkout, with the build made from commit `779f0e7`, stays untouched. It is the way
    back.
 5. The Frame manager checks that the camera service is running: its
@@ -182,6 +184,10 @@ check slows the app or changes the view.
    - A small program, [the sampler](reference/pipeline.md#run-context-sensor-sidecar), may also
      take readings every 10 seconds during the long runs, if the session's click names it. It did
      in session 2.
+   - A second small reader may note, for one minute of a run, which processor cores the app's
+     threads work on and how fast those cores run. The session's page gives this script in full. It
+     reads `/proc` and `/sys` only and keeps numbers only. It too runs only if the session's click
+     names it.
    - Between two runs of one app window, the app takes these readings itself. It starts no
      further run if the compositor or the server has changed or cannot be read, if the
      headset is slowing itself down, or if the charger is off. Heat or charger values that
@@ -241,7 +247,7 @@ the Frame manager presses Ctrl-C. The guide has the
 
 | Item | What is open | Who | Waits for |
 | --- | --- | --- | --- |
-| Set-up for session 4 (RP6) | The second checkout at the main branch as it is then, a new manifest, the validation | Frame manager | The coordinator's page, and the owner's word for the pull |
+| Set-up for session 4 (RP6) | The second checkout at commit `8374d02` (#212), a new manifest, the validation | Frame manager | The coordinator's page, and the owner's word for the pull |
 | Session 4 (RP6) | The runs above | Owner, Frame manager | The set-up and the owner's click |
 | Box check (L38) | One check of 30 to 60 seconds during a run of the app. An alignment it names is tried only in a later run, and the wearer says whether it is better | Owner, Frame manager | The owner's click for session 4, if it names this check |
 | Colours and gliding (L40) | Whether cyan and white tell the wearer sure from unsure, and how the boxes glide. The report also shows [how long the recognizer takes now](reference/detection.md#how-long-a-call-takes) | Owner, Frame manager | Session 4 |
@@ -262,8 +268,9 @@ the Frame manager presses Ctrl-C. The guide has the
 
 **For session 4**
 
-- The session click: which runs it names, how many runs the window may start, and whether the sampler
-  takes readings during the long runs.
+- The session click: which runs it names, how many runs the window may start, and whether the
+  sampler and the reader of the processor cores ([rule 6](#the-running-program-2026-12-22)) may
+  take readings.
 - In that click too, whether a run that goes wrong may be made once more, and whether the boxes
   may be moved a little between runs. The click for session 2 allowed both
   ([E119](evidence/e119.md)), the one for session 3 only the second ([E120](evidence/e120.md)).

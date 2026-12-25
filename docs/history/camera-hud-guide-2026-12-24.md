@@ -1449,11 +1449,12 @@ passthrough watch afterwards. What differs:
   before item L35 (#204).
 - **Sure and unsure boxes.** On the box panel a box is cyan when the
   recognizer is sure of its name, and white when it is not
-  ([reference](../reference/box-panel.md#sure-and-unsure-boxes)). Cyan means as
-  sure as this recognizer gets, not certain: on photographs seen as by a moving
+  ([reference](../reference/box-panel.md#sure-and-unsure-boxes)). Cyan means
+  sure, not certain: on photographs seen as by a moving
   head 1 cyan box in 100 had a wrong name, and 18 white ones in 100. When a
   box changes its colour, one melts into the other in a third of a second.
-  `--one-colour` draws all of them in cyan.
+  `--one-colour` draws all of them in cyan, and the app's first page then
+  says so.
 - **Which recognizer.** `yolox-nano`, which knows 80 kinds of things, unless
   `--detector` says otherwise: the owner's choice after session 3. The other
   camera steps keep `mobilenet-ssd`.
@@ -1554,7 +1555,7 @@ have been on, in a ring that closes towards the run's limit, with a mark for
 every minute of a ten-minute run. Nothing moves but the clock and its ring,
 once a second. What the wearer sees:
 
-1. **Home.** The app's name and one question, "Does the room look normal: in
+1. **Home.** The app's name, a line on what the boxes' colours mean, and one question, "Does the room look normal: in
    colour and steady?": "Yes, it looks normal", or "No", which ends there
    with nothing launched. The charger and the heat are read again every five
    seconds; a charger that is not connected or a headset that has slowed
@@ -1593,7 +1594,8 @@ once a second. What the wearer sees:
    report is saved as this page opens, not when it is closed.
 
 The names on the boxes are plain ones: "tv", "dining table" and "potted
-plant" for the detector's `tvmonitor`, `diningtable` and `pottedplant`. So
+plant" for `mobilenet-ssd`'s `tvmonitor`, `diningtable` and `pottedplant`
+(`yolox-nano`'s own names are the plain ones). So
 are the names on the last page; the boxes of `LIVE` write them in capitals.
 The report keeps the detector's own names, for every step.
 
@@ -1678,15 +1680,15 @@ at the revision merged with #204 and used in six runs, the longest 4 min 53 s
 ended a run, Start again worked, and its readings of the charger and the heat
 were found on that SteamOS (0.5.12). Later that day the version merged with
 #209, its boxes gliding, ran there for 100 seconds
-([E120](../evidence/e120.md)). In the cloud: the record's bounds, the
-window's flow with a scripted worker, the step on
-the camera stand-in and the fake OpenVR runtime, 30 minutes of simulated
-frames through the stage's bookkeeping (each result drawn once, not with
-gliding boxes), and the app's pages drawn offscreen
-at 640 by 480 to 1920 by 1080. Not shown: how the headset, the helper or
-SteamVR behave over 30 minutes, how the window and the names read through the
-headset's lenses (the wearer was not asked about the one and did not answer
-on the other), and anything of the gliding boxes (item L36) on a headset.
+([E120](../evidence/e120.md)). In the cloud: the record's bounds, the window's
+flow with a scripted worker, the step on the camera stand-in and the fake
+OpenVR runtime, 30 minutes of simulated frames through the stage's bookkeeping
+(each result drawn once, not with gliding boxes), and the app's pages drawn
+offscreen at 640 by 480 to 1920 by 1080. Not shown: how the headset, the
+helper or SteamVR behave over 30 minutes, how the window and the names read
+through the headset's lenses (the wearer was not asked about the one and did
+not answer on the other), the gliding boxes there for longer than those 100
+seconds, and anything of item L40's colours and gentler glide there.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
@@ -2361,7 +2363,10 @@ picture, which covers the middle of the view. If an answer is about those
 only, the Frame manager says so, asks the question again in the same words
 and records the answer to that. After a run of step `LIVE` whose report says
 `neon` in `config.box_look` the third question is asked without its brackets:
-nothing the app draws is green, so any green over the room counts. (A build
+nothing the app draws is green, so any green over the room counts. (While a
+box comes or goes, for a fraction of a second, its thin line can look greenish
+before something of a strong yellow. That is the box and not the room: the
+Frame manager asks which of the two it was. A build
 from before item L35 has no such field and draws the boxes of `LIVE` green
 too: there the brackets stay.) The fourth is asked only after
 L-D2, B4, L-D4 and L-D5 (the steps with a camera run); after L-D3 its field
