@@ -38,7 +38,8 @@ template <class F> bool symbol(void* library, const char* name, F& into) {
     into = reinterpret_cast<F>(::dlsym(library, name));
     return into != nullptr;
 }
-// Whether nobody reads the buffer any more, after a few milliseconds at most. The driver's mapping would wait for that
+// Whether no fence says any more that the buffer is read, after a few milliseconds at most. (A reader that leaves no
+// fence on the buffer itself, as a Vulkan program may, is not seen.) The driver's mapping would wait for that
 // without a bound, and with it the loop that takes an old picture down.
 constexpr int kBusyWaitMs = 4;
 bool free_to_write(int fd) {
@@ -140,8 +141,9 @@ SharedPictures::Buffer* SharedPictures::free_buffer() noexcept {
 bool SharedPictures::write(const void* rgba, vr::Texture_t& texture) noexcept {
     auto* buffer = free_buffer();
     if (!buffer) { reason = "buffers_busy"; return false; }
-    // Through the graphics driver, which knows what it takes for the GPU to see the bytes. Written into the dma-buf's own
-    // mapping between its begin and end calls, as at first, they left old pictures in the wearer's view (E122).
+    // Through the graphics driver's own mapping, whatever it takes there for the GPU to see the bytes. At first they went
+    // into the dma-buf's own mapping, between its begin and end calls; whether that left the old pictures of E122 in the
+    // wearer's view is not known.
     std::uint32_t mapped_stride = 0;
     void* mapping = nullptr;
     auto* to = static_cast<std::uint8_t*>(gbm.bo_map(buffer->object, 0, 0, width, height, kGbmTransferWrite, &mapped_stride, &mapping));

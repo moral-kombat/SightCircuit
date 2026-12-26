@@ -133,7 +133,7 @@ public:
     // Makes and imports every buffer, or none: false with the step that failed in reason (never throws).
     bool open(std::uint32_t width, std::uint32_t height) noexcept;
     bool ready() const noexcept { return is_ready; }
-    // Writes the picture into a buffer that nobody reads and fills in what SetOverlayTexture is to be given; false, with
+    // Writes the picture into a buffer that no fence marks as read and fills in what SetOverlayTexture is to be given; false, with
     // the step that failed in reason, when none became free within a few milliseconds or the driver does not map it.
     bool write(const void* rgba, vr::Texture_t& texture) noexcept;
     // No picture goes this way any more, and why. The buffers stay until close(): the runtime may still show one.

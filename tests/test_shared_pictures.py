@@ -230,6 +230,7 @@ class SharedPictureTests(unittest.TestCase):
                 made = len(run.calls("gbm_bo_create"))
                 taken = [one for one in run.calls("ImportDmabuf") if one["ok"]]
                 self.assertEqual((len(run.calls("gbm_bo_destroy")), len(run.calls("UnrefResource"))), (made, len(taken)))
+                self.assertEqual(len(run.calls("map")), len(run.calls("unmap")))
 
     def test_unless_asked_for_nothing_is_made_or_named_and_every_picture_is_copied_and_shown(self):
         """The app's standard since session 5 (E122): all the calls are those of the runs before item L42."""

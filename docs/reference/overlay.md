@@ -793,8 +793,9 @@ before anything is shown, and hands them to the runtime once:
    item L44), and `SetOverlayTexture` names that buffer
    (`TextureType_SharedTextureHandle`). The mapping would wait for whoever
    still reads the buffer, without a bound, so the bridge looks first, for 4 ms
-   at most, and passes over a buffer still in use to the next (`busy` counts
-   these), but never to the one named last. If none is free, copies take over
+   a buffer at most, and passes over one still marked as in use to the next
+   (`busy` counts these), but never to the one named last. A reader that leaves
+   no fence on the buffer is not seen, so `busy` 0 does not show that nobody reads. If none is free, copies take over
    (`buffers_busy`).
 4. Before the `ready` line each buffer is named twice with a picture that is
    clear all over, while the overlay is hidden, and 100 ms are left for the
@@ -839,9 +840,11 @@ Another program for the Frame, Frametop, describes the same three linear
 buffers, imported once and named in turn, as its cure for the flicker of
 `SetOverlayRaw`, and writes them through `gbm_bo_map` and `gbm_bo_unmap`
 ([its panel](https://github.com/Frametop/frametop/blob/main/screens/overlaypanel.h),
-read in excerpts only). That was the one difference found in how the bytes
-reach the buffer, and it is now gone; whether it was the cause the
-headset has to say. The tests drive the real binary against
+read in excerpts only). Whether that difference is the cause is not
+known, and there is a reason to doubt it: by the independent review's reading of the public driver
+sources both ways reach the same memory on this kind of graphics chip. Other
+differences are left: a runtime that keeps what it once read of a buffer, or
+reads it again only at a show, would look the same to the wearer. The tests drive the real binary against
 a pretend driver and a pretend runtime (`tests/test_shared_pictures.py`), which
 read each buffer when it is named: they show the calls and the bytes, and could
 not show this.
