@@ -1,6 +1,6 @@
 // Overlay bridge, pictures unit: the shared pictures (item L42). A few linear buffers of the panel's size are made
 // once through libgbm on the GPU's render node, handed to the runtime once as dma-bufs, and then written in turn by
-// this process: SetOverlayTexture names a buffer the runtime was given, instead of handing it another copy. What the
+// this process, through libgbm: SetOverlayTexture names a buffer the runtime was given, instead of handing it another copy. What the
 // runtime then does with it is its own affair. libgbm is part of the system's graphics driver; it is loaded when it
 // is there and never linked, so the bridge builds and runs without it (with copies, as before). Nothing here shows
 // or hides anything, and no buffer's contents ever leave the process but to the runtime.
@@ -8,16 +8,12 @@
 // Frame the runtime took the buffers and every call, and the wearer saw old boxes stand still in front of them (E122),
 // which no answer of the runtime's said.
 #include "overlay_bridge.hpp"
-#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
-#include <linux/dma-buf.h>
 #include <poll.h>
-#include <sys/ioctl.h>
-#include <sys/mman.h>
 #include <unistd.h>
 
 namespace sightcircuit_bridge {
@@ -30,8 +26,10 @@ struct Gbm {
     void (*bo_destroy)(void*);
     int (*bo_get_fd)(void*);
     std::uint32_t (*bo_get_stride)(void*);
+    void* (*bo_map)(void*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t*, void**);
+    void (*bo_unmap)(void*, void*);
 } gbm{};
-constexpr std::uint32_t kGbmLinear = 1U << 4, kGbmRendering = 1U << 2;
+constexpr std::uint32_t kGbmLinear = 1U << 4, kGbmRendering = 1U << 2, kGbmTransferWrite = 1U << 1;
 // DRM_FORMAT_ABGR8888, "AB24": the bytes R, G, B, A in memory order, as the frames arrive.
 constexpr std::uint32_t kFormat = std::uint32_t('A') | std::uint32_t('B') << 8 | std::uint32_t('2') << 16 | std::uint32_t('4') << 24;
 constexpr std::uint64_t kModifierLinear = 0;  // DRM_FORMAT_MOD_LINEAR
@@ -40,14 +38,7 @@ template <class F> bool symbol(void* library, const char* name, F& into) {
     into = reinterpret_cast<F>(::dlsym(library, name));
     return into != nullptr;
 }
-bool sync(int fd, std::uint64_t flags) {
-    dma_buf_sync request{};
-    request.flags = flags | DMA_BUF_SYNC_WRITE;
-    int result;
-    do result = ::ioctl(fd, DMA_BUF_IOCTL_SYNC, &request); while (result && (errno == EINTR || errno == EAGAIN));
-    return result == 0;
-}
-// Whether nobody reads the buffer any more, after a few milliseconds at most. The begin call would wait for that
+// Whether nobody reads the buffer any more, after a few milliseconds at most. The driver's mapping would wait for that
 // without a bound, and with it the loop that takes an old picture down.
 constexpr int kBusyWaitMs = 4;
 bool free_to_write(int fd) {
@@ -90,9 +81,6 @@ bool SharedPictures::make(Buffer& buffer) {
     const auto size = ::lseek(buffer.fd, 0, SEEK_END);
     const auto needed = std::size_t(stride) * height;
     if (stride < width * contract::kRgbaBytes || size < 0 || std::size_t(size) < needed) { reason = "buffer_too_small"; return false; }
-    buffer.mapped = ::mmap(nullptr, needed, PROT_READ | PROT_WRITE, MAP_SHARED, buffer.fd, 0);
-    if (buffer.mapped == MAP_FAILED) { buffer.mapped = nullptr; reason = "buffer_not_mapped"; return false; }
-    buffer.size = needed;
     vr::DmabufAttributes_t attributes{};
     attributes.unWidth = width; attributes.unHeight = height; attributes.unDepth = 1;
     attributes.unMipLevels = attributes.unArrayLayers = attributes.unSampleCount = 1;
@@ -122,7 +110,8 @@ bool SharedPictures::open(std::uint32_t w, std::uint32_t h) noexcept {
         if (!library) return failed("libgbm_not_found");
         if (!symbol(library, "gbm_create_device", gbm.create_device) || !symbol(library, "gbm_device_destroy", gbm.device_destroy) ||
                 !symbol(library, "gbm_bo_create", gbm.bo_create) || !symbol(library, "gbm_bo_destroy", gbm.bo_destroy) ||
-                !symbol(library, "gbm_bo_get_fd", gbm.bo_get_fd) || !symbol(library, "gbm_bo_get_stride", gbm.bo_get_stride))
+                !symbol(library, "gbm_bo_get_fd", gbm.bo_get_fd) || !symbol(library, "gbm_bo_get_stride", gbm.bo_get_stride) ||
+                !symbol(library, "gbm_bo_map", gbm.bo_map) || !symbol(library, "gbm_bo_unmap", gbm.bo_unmap))
             return failed("libgbm_incomplete");
         node = open_render_node();
         if (node < 0) return failed("no_render_node");
@@ -139,30 +128,43 @@ bool SharedPictures::open(std::uint32_t w, std::uint32_t h) noexcept {
         return false;
     }
 }
-vr::Texture_t SharedPictures::write(const void* rgba) noexcept {
-    auto& buffer = buffers[next];
-    next = (next + 1) % kCount;
-    const bool idle = free_to_write(buffer.fd);
-    if (!idle) ++busy;
-    const bool began = !idle || sync(buffer.fd, DMA_BUF_SYNC_START);
+SharedPictures::Buffer* SharedPictures::free_buffer() noexcept {
+    // The one named longest ago, or the one after it; never the one named last, which the runtime shows now.
+    for (unsigned at = 0; at + 1 < kCount; ++at) {
+        auto& buffer = buffers[(next + at) % kCount];
+        if (free_to_write(buffer.fd)) { next = (next + at + 1) % kCount; return &buffer; }
+        ++busy;
+    }
+    return nullptr;
+}
+bool SharedPictures::write(const void* rgba, vr::Texture_t& texture) noexcept {
+    auto* buffer = free_buffer();
+    if (!buffer) { reason = "buffers_busy"; return false; }
+    // Through the graphics driver, which knows what it takes for the GPU to see the bytes. Written into the dma-buf's own
+    // mapping between its begin and end calls, as at first, they left old pictures in the wearer's view (E122).
+    std::uint32_t mapped_stride = 0;
+    void* mapping = nullptr;
+    auto* to = static_cast<std::uint8_t*>(gbm.bo_map(buffer->object, 0, 0, width, height, kGbmTransferWrite, &mapped_stride, &mapping));
     const std::size_t row = std::size_t(width) * contract::kRgbaBytes;
+    if (!to || mapped_stride < row) {
+        if (to) gbm.bo_unmap(buffer->object, mapping);
+        reason = "buffer_not_mapped"; return false;
+    }
     const auto* from = static_cast<const std::uint8_t*>(rgba);
-    auto* to = static_cast<std::uint8_t*>(buffer.mapped);
-    if (stride == row) std::memcpy(to, from, row * height);
-    else for (std::uint32_t y = 0; y < height; ++y) std::memcpy(to + std::size_t(y) * stride, from + y * row, row);
-    if (!sync(buffer.fd, DMA_BUF_SYNC_END) || !began) ++sync_failures;
-    vr::Texture_t texture{};
-    texture.handle = &buffer.shared;  // A pointer to the handle, as the header says; it lives as long as the buffer.
+    if (mapped_stride == row) std::memcpy(to, from, row * height);
+    else for (std::uint32_t y = 0; y < height; ++y) std::memcpy(to + std::size_t(y) * mapped_stride, from + y * row, row);
+    gbm.bo_unmap(buffer->object, mapping);
+    texture = {};
+    texture.handle = &buffer->shared;  // A pointer to the handle, as the header says; it lives as long as the buffer.
     texture.eType = vr::TextureType_SharedTextureHandle;
     texture.eColorSpace = vr::ColorSpace_Gamma;
-    return texture;
+    return true;
 }
 void SharedPictures::close() noexcept {
     is_ready = false;
     for (auto& buffer : buffers) {
         if (buffer.shared != INVALID_SHARED_TEXTURE_HANDLE)
             if (auto* manager = vr::VRIPCResourceManager()) manager->UnrefResource(buffer.shared);
-        if (buffer.mapped) ::munmap(buffer.mapped, buffer.size);
         if (buffer.fd >= 0) ::close(buffer.fd);
         if (buffer.object) gbm.bo_destroy(buffer.object);
         buffer = Buffer{};

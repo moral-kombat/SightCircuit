@@ -25,11 +25,11 @@ from tests import fake_vrclient, test_fixed_hud_runtime as strip
 from tests.test_fixed_hud_runtime import MS, Run, tile
 
 W, H = HUD_CONFIG.width_px, HUD_CONFIG.height_px
-SYNC_START_WRITE, SYNC_END_WRITE = 2, 6  # linux/dma-buf.h: DMA_BUF_SYNC_WRITE, and with DMA_BUF_SYNC_END.
+WRITE = 2  # gbm.h: GBM_BO_TRANSFER_WRITE.
 AB24, LINEAR = int.from_bytes(b"AB24", "little"), 0
 TRIAL = 6  # Pictures that are clear all over, named before anything is shown: each buffer twice.
-BUFFER_CALLS = ("sync", "busy", "ImportDmabuf", "RefResource", "UnrefResource", "gbm_bo_create", "gbm_bo_destroy", "gbm_device_destroy")
-CALLS = ("sync", "SetOverlayTexture", "SetOverlayRaw", "ShowOverlay", "HideOverlay", "ClearOverlayTexture",
+BUFFER_CALLS = ("map", "unmap", "busy", "ImportDmabuf", "RefResource", "UnrefResource", "gbm_bo_create", "gbm_bo_destroy", "gbm_device_destroy")
+CALLS = ("map", "unmap", "SetOverlayTexture", "SetOverlayRaw", "ShowOverlay", "HideOverlay", "ClearOverlayTexture",
          "DestroyOverlay", "UnrefResource", "gbm_bo_destroy", "gbm_device_destroy")
 
 
@@ -82,8 +82,8 @@ class SharedPictureTests(unittest.TestCase):
         self.assertEqual(run.calls("SetOverlayRaw"), [])
         block = report["pictures"]
         self.assertEqual((block["way"], block["shared_buffers"], block["not_shared_reason"], block["shared"],
-                          block["copied"], block["unchanged_not_sent"], block["sync_failures"], block["busy"]),
-                         ("shared", 3, None, 7, 0, 0, 0, 0))
+                          block["copied"], block["unchanged_not_sent"], block["busy"]),
+                         ("shared", 3, None, 7, 0, 0, 0))
         self.assertGreater(min(block["call_max_ms"], block["making_ms"]), 0)
         self.assertEqual((block["runtime_size_after_trial"], block["runtime_size_at_end"]), (f"{W}x{H}",) * 2)
 
@@ -91,34 +91,44 @@ class SharedPictureTests(unittest.TestCase):
         run = self.run_bridge()
         self.send_marked(run, 2)
         self.finished(run)
-        self.assertEqual([(one["call"], one["value"]) if one["call"] == "sync" else one["call"] for one in run.calls(*CALLS)],
-                         ["HideOverlay", *[("sync", SYNC_START_WRITE), ("sync", SYNC_END_WRITE), "SetOverlayTexture"] * TRIAL,
-                          ("sync", SYNC_START_WRITE), ("sync", SYNC_END_WRITE), "SetOverlayTexture", "ShowOverlay",
-                          ("sync", SYNC_START_WRITE), ("sync", SYNC_END_WRITE), "SetOverlayTexture",  # Up already: no show.
+        self.assertEqual([one["call"] for one in run.calls(*CALLS)],
+                         ["HideOverlay", *["map", "unmap", "SetOverlayTexture"] * TRIAL,
+                          "map", "unmap", "SetOverlayTexture", "ShowOverlay",
+                          "map", "unmap", "SetOverlayTexture",  # Up already: no show.
                           "HideOverlay", "ClearOverlayTexture", "DestroyOverlay",
                           *["UnrefResource", "gbm_bo_destroy"] * 3, "gbm_device_destroy"])
         self.assertEqual([one["ok"] for one in run.calls("UnrefResource")], [True] * 3)
         # Not before what the overlay's destruction has set off has settled.
         self.assertGreater(run.calls("UnrefResource")[0]["start_ns"] - run.calls("DestroyOverlay")[0]["end_ns"], 240 * MS)
 
-    def test_a_picture_is_written_between_the_buffers_begin_and_end_calls(self):
+    def test_a_picture_is_written_through_the_drivers_own_mapping_and_handed_back_before_it_is_named(self):
+        """What reached the buffer past the driver left old pictures in the wearer's view (session 5, E122)."""
         run = self.run_bridge()
-        for number in range(1, 5):
-            run.send(tile(number, time.monotonic_ns(), 950 * MS, mark=number)[:-1] + bytes([100 + number]))
-            run.wait("frame_presented", number)
+        self.send_marked(run, 4)
         self.finished(run)
-        marks = [(one["value"], one["first"], one["last"]) for one in run.calls("sync")][2 * TRIAL:]
-        self.assertEqual(marks, [(SYNC_START_WRITE, 0, 0), (SYNC_END_WRITE, 1, 101), (SYNC_START_WRITE, 0, 0),
-                                 (SYNC_END_WRITE, 2, 102), (SYNC_START_WRITE, 0, 0), (SYNC_END_WRITE, 3, 103),
-                                 (SYNC_START_WRITE, 1, 101), (SYNC_END_WRITE, 4, 104)])
+        self.assertEqual({one["value"] for one in run.calls("map")}, {WRITE})
+        self.assertEqual([one["first"] for one in run.calls("unmap")][TRIAL:], [1, 2, 3, 4])
+        self.assertEqual([one["first"] for one in self.given(run)], [1, 2, 3, 4])
 
-    def test_a_buffer_still_in_use_is_waited_for_a_few_milliseconds_and_never_longer(self):
-        run = self.run_bridge(FAKE_GBM_BUSY="1")
-        self.send_marked(run, 3)
+    def test_a_buffer_still_in_use_is_passed_over_for_the_next_one(self):
+        run = self.run_bridge(FAKE_GBM_BUSY=str(TRIAL + 2))  # A look for each picture: the second one's first look.
+        self.send_marked(run, 4)
         block = self.finished(run)["pictures"]
-        self.assertEqual((block["way"], block["shared"], block["busy"], block["sync_failures"]), ("shared", 3, TRIAL + 3, 0))
-        self.assertEqual({one["value"] for one in run.calls("sync")}, {SYNC_END_WRITE})  # The begin call would wait on.
-        self.assertEqual([one["first"] for one in self.given(run)], [1, 2, 3])
+        self.assertEqual((block["way"], block["shared"], block["busy"]), ("shared", 4, 1))
+        self.assertEqual([(one["first"], one["handle"]) for one in self.given(run)], [(1, 101), (2, 103), (3, 101), (4, 102)])
+
+    def test_when_no_buffer_gets_free_copies_take_over_and_the_one_shown_is_never_written(self):
+        run = self.run_bridge(FAKE_GBM_BUSY=f"{TRIAL + 2}+")
+        self.send_marked(run, 1)
+        run.send(tile(2, time.monotonic_ns(), 950 * MS, mark=2))
+        self.assertEqual(run.wait("pictures_copied")["reason"], "buffers_busy")
+        run.wait("frame_presented", 2)
+        block = self.finished(run)["pictures"]
+        self.assertEqual((block["way"], block["not_shared_reason"], block["shared"], block["copied"], block["busy"]),
+                         ("copied", "buffers_busy", 1, 1, 2))
+        looks = run.calls("busy")[-2:]
+        self.assertLess(looks[1]["start_ns"] - looks[0]["start_ns"], 40 * MS)  # It waits 4 ms for each.
+        self.assertEqual(len(run.calls("map")), TRIAL + 1)
 
     def test_a_panel_the_runtime_took_down_by_itself_is_shown_again_with_the_next_picture(self):
         run = self.run_bridge(FAKE_VR_HIDES_ITSELF_MS="100")
@@ -133,14 +143,15 @@ class SharedPictureTests(unittest.TestCase):
         for layout in (HUD_CONFIG, BOX_PANEL_CONFIG):
             row = layout.width_px * RGBA_BYTES
             pixels = bytes((x * 7 + x // row * 13) % 251 for x in range(row * layout.height_px))
-            for stride in (row, row + 256):
-                with self.subTest(layout=layout.layout_id, stride=stride):
-                    dump = f"{self.directory.name}/dump-{layout.width_px}-{stride}"
+            for stride, mapped in ((row, row), (row + 256, row + 256), (row + 256, row), (row, row + 64)):
+                with self.subTest(layout=layout.layout_id, stride=stride, mapped=mapped):
+                    dump = f"{self.directory.name}/dump-{layout.width_px}-{stride}-{mapped}"
                     named = strip
                     if layout is BOX_PANEL_CONFIG:
                         from tests.test_box_panel_bridge import strip_suite as named
                         named.Run.count = max(named.Run.count, 1000)  # Its own numbering: another log than the strip's.
-                    run = named.Run(self, **{**self.graphics, "FAKE_GBM_STRIDE": str(stride), "FAKE_VR_RAW_DUMP": dump})
+                    run = named.Run(self, **{**self.graphics, "FAKE_GBM_STRIDE": str(stride),
+                                               "FAKE_GBM_MAP_STRIDE": str(mapped), "FAKE_VR_RAW_DUMP": dump})
                     now = time.monotonic_ns()
                     run.send(observed_frame_packet(1, now, now + 950 * MS, layout.width_px, layout.height_px, pixels))
                     run.wait("frame_presented")
@@ -196,6 +207,9 @@ class SharedPictureTests(unittest.TestCase):
                  "buffer_not_made": {"FAKE_GBM_FAIL": "gbm_bo_create"},
                  "buffer_not_shared": {"FAKE_GBM_FAIL": "gbm_bo_get_fd"},
                  "buffer_too_small": {"FAKE_GBM_STRIDE": str(W * RGBA_BYTES - 4)},
+                 "buffer_not_mapped": {"FAKE_GBM_FAIL": "gbm_bo_map"},
+                 "buffer_not_mapped ": {"FAKE_GBM_MAP_STRIDE": str(W * RGBA_BYTES - 4)},
+                 "buffers_busy": {"FAKE_GBM_BUSY": "3+"},
                  "runtime_did_not_import": {"FAKE_VR_ImportDmabuf_FAIL": "3"},
                  "runtime_did_not_keep": {"FAKE_VR_RefResource_FAIL": "2"},
                  "not_asked_for": {"SIGHTCIRCUIT_PICTURES": None},
@@ -238,6 +252,7 @@ class SharedPictureTests(unittest.TestCase):
     def test_when_shared_pictures_stop_working_in_a_run_copies_take_over_at_once_and_a_line_says_so(self):
         for reason, fake, shared in (
                 ("SetOverlayTexture:VROverlayError_RequestFailed", {"FAKE_VR_SetOverlayTexture_FAIL": str(TRIAL + 2)}, 1),
+                ("buffer_not_mapped", {"FAKE_GBM_FAIL": "gbm_bo_map", "FAKE_GBM_MAPS": str(TRIAL + 1)}, 1),
                 ("image_failed", {"FAKE_VR_IMAGE_FAILS": str(TRIAL + 2)}, 2)):
             with self.subTest(reason=reason):
                 run = self.run_bridge(**fake)
@@ -298,12 +313,6 @@ class SharedPictureTests(unittest.TestCase):
                          (0, "stopped", True, ["closed"]))
         calls = [one["call"] for one in fake_vrclient.calls(log)]
         self.assertEqual((calls.count("ShowOverlay"), calls.count("UnrefResource"), calls.count("gbm_bo_destroy")), (0, 3, 3))
-
-    def test_buffers_whose_begin_and_end_calls_fail_are_still_written_and_counted(self):
-        run = self.run_bridge(FAKE_GBM_SYNC_FAILS="1")
-        self.send_marked(run, 2)
-        self.assertEqual(self.finished(run)["pictures"]["sync_failures"], TRIAL + 2)
-        self.assertEqual([one["first"] for one in self.given(run)], [1, 2])
 
 
 def suite_on_shared_pictures():

@@ -107,9 +107,9 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
     const auto began = monotonic_ns();
     bool given = false;
     if (pictures.ready()) {
-        const auto texture = pictures.write(rgba);
-        const auto error = api->SetOverlayTexture(handle,&texture);
-        if (error == vr::VROverlayError_None) {
+        vr::Texture_t texture{};
+        if (!pictures.write(rgba,texture)) copies_from_now(std::string(pictures.reason));
+        else if (const auto error = api->SetOverlayTexture(handle,&texture); error == vr::VROverlayError_None) {
             given = true;
             ++picture_counts.shared;
             last_picture.assign(bytes,bytes+size);
@@ -141,7 +141,8 @@ void Overlay::try_pictures() {
     if (!pictures.ready()) return;
     const std::vector<std::uint8_t> clear(std::size_t(picture_width)*picture_height*contract::kRgbaBytes, 0);
     for (unsigned at = 0; at < 2*SharedPictures::kCount; ++at) {
-        const auto texture = pictures.write(clear.data());
+        vr::Texture_t texture{};
+        if (!pictures.write(clear.data(),texture)) { stop_sharing(std::string(pictures.reason)); return; }
         const auto error = api->SetOverlayTexture(handle,&texture);
         if (error != vr::VROverlayError_None) {
             stop_sharing(std::string("SetOverlayTexture:")+api->GetOverlayErrorNameFromEnum(error));

@@ -784,16 +784,18 @@ before anything is shown, and hands them to the runtime once:
 1. `libgbm.so.1`, a part of the system's graphics driver, is loaded, not
    linked, and makes three linear buffers (`AB24`: R, G, B, A in memory) on the
    first render node in `/dev/dri` that opens.
-2. Each is mapped, and given to the runtime as a dma-buf
+2. Each is given to the runtime as a dma-buf
    (`IVRIPCResourceManagerClient::ImportDmabuf`) with the layout "linear", and
    the runtime is asked to keep it (`RefResource`). A runtime that names the
    layouts it takes (`GetDmabufModifiers`) and not this one gets copies.
-3. A picture is written into the buffer written longest ago, between the
-   buffer's own begin and end calls (`DMA_BUF_IOCTL_SYNC`), and
-   `SetOverlayTexture` names that buffer (`TextureType_SharedTextureHandle`).
-   The begin call would wait for whoever still reads the buffer, without a
-   bound, so the bridge looks first, for 4 ms at most, and then writes all the
-   same without that call (`busy` counts these).
+3. A picture is written into the buffer written longest ago, through the
+   graphics driver's own mapping (`gbm_bo_map` for writing, `gbm_bo_unmap`;
+   item L44), and `SetOverlayTexture` names that buffer
+   (`TextureType_SharedTextureHandle`). The mapping would wait for whoever
+   still reads the buffer, without a bound, so the bridge looks first, for 4 ms
+   at most, and passes over a buffer still in use to the next (`busy` counts
+   these), but never to the one named last. If none is free, copies take over
+   (`buffers_busy`).
 4. Before the `ready` line each buffer is named twice with a picture that is
    clear all over, while the overlay is hidden, and 100 ms are left for the
    runtime to say that it cannot read one. The header names that event for
@@ -819,8 +821,7 @@ comes at all when the driver hangs. Without the request the reason is
 `not_asked_for`. The final report's `pictures` block says which way
 was in use at the end (`way`), why not the shared one (`not_shared_reason`), how many went
 each way (`shared`, `copied`), how many needed no handing over
-(`unchanged_not_sent`), how many writes the begin or end call did not take
-(`sync_failures`), what handing one over took (`call_mean_ms`,
+(`unchanged_not_sent`), what handing one over took (`call_mean_ms`,
 `call_max_ms`), what making the buffers took (`making_ms`), and what size the
 runtime says the overlay's picture has (`runtime_size_after_trial`,
 `runtime_size_at_end`: readings, judged by nothing). **In a camera run the
@@ -832,7 +833,15 @@ synthetic steps, five pictures a second, keep their own bounds alone.
 On the Frame it has run once, for 100 seconds ([E122](../evidence/e122.md)): 1,222
 pictures named, none refused, no buffer busy, no `VREvent_ImageFailed`, the
 runtime's size of the overlay's picture 0x0, and old boxes in the wearer's view.
-Why is not known. The tests drive the real binary against
+Why is not proven. Until item L44 the bridge wrote each picture into the dma-buf's
+own mapping, between that buffer's begin and end calls (`DMA_BUF_IOCTL_SYNC`).
+Another program for the Frame, Frametop, describes the same three linear
+buffers, imported once and named in turn, as its cure for the flicker of
+`SetOverlayRaw`, and writes them through `gbm_bo_map` and `gbm_bo_unmap`
+([its panel](https://github.com/Frametop/frametop/blob/main/screens/overlaypanel.h),
+read in excerpts only). That was the one difference found in how the bytes
+reach the buffer, and it is now gone; whether it was the cause the
+headset has to say. The tests drive the real binary against
 a pretend driver and a pretend runtime (`tests/test_shared_pictures.py`), which
 read each buffer when it is named: they show the calls and the bytes, and could
 not show this.

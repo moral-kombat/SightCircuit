@@ -1,13 +1,13 @@
 // A pretend libgbm and render node for the overlay bridge's tests (tools/overlay_bridge_pictures.cpp), put in front of the
 // real ones with LD_PRELOAD. Its buffers are plain memory files, which can be shared, mapped and read like the
-// graphics driver's. No device is opened. Besides the six gbm functions it answers, for this purpose alone:
+// graphics driver's. No device is opened. A mapping is a copy that
+// reaches the buffer when it is unmapped, as a driver may do it. Besides the eight gbm functions it answers, for this purpose alone:
 //   opendir and open  of /dev/dri: a directory of the test's own ($FAKE_GBM_NODES), so no real node is ever touched
 //   dlopen            of libgbm.so.1: this library itself, or nothing with FAKE_GBM_ABSENT
-//   ioctl             of DMA_BUF_IOCTL_SYNC: logged to $FAKE_VR_LOG with the buffer's first and last byte at that moment,
-//                     and refused with FAKE_GBM_SYNC_FAILS
-//   poll              of a buffer: ready at once, or with FAKE_GBM_BUSY never
-// FAKE_GBM_STRIDE is a row's bytes (default: the width's); FAKE_GBM_FAIL names one function that then fails.
-#include <cerrno>
+//   poll              of a buffer: ready at once, or not at all for the looks numbered in FAKE_GBM_BUSY ("8,9", "1+": from
+//                     the first on)
+// FAKE_GBM_STRIDE is a row's bytes (default: the width's), FAKE_GBM_MAP_STRIDE those of a mapping (default: the same);
+// FAKE_GBM_FAIL names one function that then fails, FAKE_GBM_MAPS how many mappings there are before it does.
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -17,17 +17,15 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <linux/ioctl.h>  // Older kernel headers leave it to the user of the next.
-#include <linux/dma-buf.h>
 #include <string>
 #include <sys/mman.h>
-#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <vector>
 
 #define PUBLIC extern "C" __attribute__((visibility("default")))
 namespace {
-struct Buffer { int fd; std::uint32_t stride; };
+struct Buffer { int fd; std::uint32_t stride, height; };
 bool fails(const char* name) { const char* one = std::getenv("FAKE_GBM_FAIL"); return one && !std::strcmp(one, name); }
 template <class F> F next(const char* name) { return reinterpret_cast<F>(::dlsym(RTLD_NEXT, name)); }
 void logged(const char* call, unsigned long long value, const std::string& extra = "") {
@@ -50,6 +48,7 @@ std::string moved(const char* path) {
     return std::strncmp(path, "/dev/dri", 8) || !nodes ? std::string(path) : nodes + std::string(path + 8);
 }
 int device;
+struct Mapping { std::vector<unsigned char> bytes; std::uint32_t stride; };
 } // namespace
 
 PUBLIC void* gbm_create_device(int fd) { return fd < 0 || fails("gbm_create_device") ? nullptr : &device; }
@@ -62,11 +61,32 @@ PUBLIC void* gbm_bo_create(void*, std::uint32_t width, std::uint32_t height, std
     const int fd = ::memfd_create("fake-gbm", MFD_CLOEXEC);
     if (fd < 0 || ::ftruncate(fd, off_t(stride) * height)) return nullptr;
     logged("gbm_bo_create", stride, ",\"format\":" + std::to_string(format) + ",\"flags\":" + std::to_string(flags));
-    return new Buffer{fd, stride};
+    return new Buffer{fd, stride, height};
 }
 PUBLIC void gbm_bo_destroy(void* bo) { auto* one = static_cast<Buffer*>(bo); ::close(one->fd); delete one; logged("gbm_bo_destroy", 0); }
 PUBLIC int gbm_bo_get_fd(void* bo) { return fails("gbm_bo_get_fd") ? -1 : ::fcntl(static_cast<Buffer*>(bo)->fd, F_DUPFD_CLOEXEC, 0); }
 PUBLIC std::uint32_t gbm_bo_get_stride(void* bo) { return static_cast<Buffer*>(bo)->stride; }
+PUBLIC void* gbm_bo_map(void* bo, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t height, std::uint32_t flags,
+                        std::uint32_t* stride, void** mapping) {
+    static long maps = 0;
+    const char* most = std::getenv("FAKE_GBM_MAPS");
+    if (fails("gbm_bo_map") && ++maps > (most ? std::atol(most) : 0)) return nullptr;
+    const char* wanted = std::getenv("FAKE_GBM_MAP_STRIDE");
+    *stride = wanted ? std::uint32_t(std::strtoul(wanted, nullptr, 10)) : static_cast<Buffer*>(bo)->stride;
+    auto* one = new Mapping{std::vector<unsigned char>(std::size_t(*stride) * height, 0xEE), *stride};
+    logged("map", flags);
+    *mapping = one;
+    return one->bytes.data();
+}
+PUBLIC void gbm_bo_unmap(void* bo, void* mapping) {
+    auto* one = static_cast<Mapping*>(mapping);
+    auto* buffer = static_cast<Buffer*>(bo);
+    const std::size_t row = one->stride < buffer->stride ? one->stride : buffer->stride;
+    for (std::uint32_t y = 0; y < buffer->height; ++y)
+        if (::pwrite(buffer->fd, one->bytes.data() + std::size_t(y) * one->stride, row, off_t(y) * buffer->stride) != ssize_t(row)) std::abort();
+    logged("unmap", 0, ",\"first\":" + std::to_string(one->bytes.front()));
+    delete one;
+}
 
 PUBLIC void* dlopen(const char* name, int flags) {
     if (name && !std::strcmp(name, "libgbm.so.1")) {
@@ -85,27 +105,15 @@ PUBLIC int open(const char* path, int flags, ...) {
     va_end(rest);
     return next<int (*)(const char*, int, ...)>("open")(moved(path).c_str(), flags, mode);
 }
-PUBLIC int ioctl(int fd, unsigned long request, ...) {
-    va_list rest;
-    va_start(rest, request);
-    void* argument = va_arg(rest, void*);
-    va_end(rest);
-    if (request == DMA_BUF_IOCTL_SYNC) {
-        struct stat file{};
-        unsigned char ends[2] = {};
-        if (::fstat(fd, &file) || ::pread(fd, ends, 1, 0) != 1 || ::pread(fd, ends + 1, 1, file.st_size - 1) != 1) return -1;
-        logged("sync", static_cast<dma_buf_sync*>(argument)->flags,
-               ",\"first\":" + std::to_string(ends[0]) + ",\"last\":" + std::to_string(ends[1]));
-        if (std::getenv("FAKE_GBM_SYNC_FAILS")) { errno = ENOTTY; return -1; }
-        return 0;
-    }
-    return next<int (*)(int, unsigned long, ...)>("ioctl")(fd, request, argument);
-}
 // The C library declares that poll only writes to its list, so the compiler takes this reading of it for a mistake.
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
 PUBLIC int poll(pollfd* fds, nfds_t count, int timeout) {
     if (count == 1 && is_buffer(fds->fd)) {
-        const bool busy = std::getenv("FAKE_GBM_BUSY") != nullptr;
+        static long looks = 0;
+        const char* which = std::getenv("FAKE_GBM_BUSY");
+        const std::string all = std::string(",") + (which ? which : "") + ",";
+        ++looks;
+        const bool busy = all.find("+") != std::string::npos ? looks >= std::atol(which) : all.find("," + std::to_string(looks) + ",") != std::string::npos;
         logged("busy", busy);
         fds->revents = busy ? 0 : POLLOUT;
         if (busy) ::usleep(useconds_t(timeout) * 1000);

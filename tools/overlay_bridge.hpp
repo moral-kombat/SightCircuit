@@ -133,9 +133,9 @@ public:
     // Makes and imports every buffer, or none: false with the step that failed in reason (never throws).
     bool open(std::uint32_t width, std::uint32_t height) noexcept;
     bool ready() const noexcept { return is_ready; }
-    // Writes the picture into the buffer written longest ago and returns what SetOverlayTexture is to be given. Waits a
-    // few milliseconds at most for whoever still reads that buffer, and writes it then all the same.
-    vr::Texture_t write(const void* rgba) noexcept;
+    // Writes the picture into a buffer that nobody reads and fills in what SetOverlayTexture is to be given; false, with
+    // the step that failed in reason, when none became free within a few milliseconds or the driver does not map it.
+    bool write(const void* rgba, vr::Texture_t& texture) noexcept;
     // No picture goes this way any more, and why. The buffers stay until close(): the runtime may still show one.
     void stop(const std::string& why) { is_ready = false; reason = why; }
     bool held() const noexcept { return device != nullptr; }
@@ -143,14 +143,14 @@ public:
     void close() noexcept;
     std::string reason;             // Why the buffers are not there; empty when they are.
     std::uint32_t stride = 0;       // A row's bytes in the buffers.
-    unsigned sync_failures = 0;     // Writes the buffer's own begin or end call did not take.
-    unsigned busy = 0;              // Writes into a buffer that was still in use after the wait.
+    unsigned busy = 0;              // Buffers passed over because they were still in use after the wait.
 private:
     struct Buffer {
-        void* object = nullptr; int fd = -1; void* mapped = nullptr; std::size_t size = 0;
+        void* object = nullptr; int fd = -1;
         vr::SharedTextureHandle_t shared = INVALID_SHARED_TEXTURE_HANDLE;
     };
     bool make(Buffer& buffer);
+    Buffer* free_buffer() noexcept;
     Buffer buffers[kCount];
     void* device = nullptr; int node = -1;
     std::uint32_t width = 0, height = 0;
