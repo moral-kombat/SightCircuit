@@ -169,7 +169,7 @@ applies to the ledger too. Calibration expiry can shorten the deadline further.
 The bridge enforces its side of this in two modes only, `--validate-stdin`
 and the real-output [`--fixed-hud`](overlay.md#fixed-hud-mode-work-order-item-l7-2026-11-16)
 (work-order item L7, 2026-11-16, checked against a fake runtime; on the Frame in
-attended sessions, [E108](../evidence/e108.md) to [E121](../evidence/e121.md)).
+attended sessions, [E108](../evidence/e108.md) to [E122](../evidence/e122.md)).
 There it takes the tile down itself within one 20 ms input poll of the
 deadline and writes `frame_expired` with the time the hide returned. In
 `--fixed-hud` every frame is an [observed frame](overlay.md#the-observed-frame-opcode-6)

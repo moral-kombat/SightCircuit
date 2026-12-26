@@ -100,16 +100,16 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
     const std::size_t size = std::size_t(w)*h*contract::kRgbaBytes;
     // A shared picture that is up already (has_image: not withdrawn since) is not given again; its deadline is the
     // stream's. Copies go as they always have.
-    if (pictures.ready() && has_image && last_picture.size()==size && !std::memcmp(last_picture.data(),bytes,size)) {
+    if (pictures.ready() && !pictures.show_each && has_image && last_picture.size()==size && !std::memcmp(last_picture.data(),bytes,size)) {
         ++picture_counts.unchanged;
         return;
     }
     const auto began = monotonic_ns();
     bool given = false;
     if (pictures.ready()) {
-        const auto texture = pictures.write(rgba);
-        const auto error = api->SetOverlayTexture(handle,&texture);
-        if (error == vr::VROverlayError_None) {
+        vr::Texture_t texture{};
+        if (!pictures.write(rgba,texture)) copies_from_now(std::string(pictures.reason));
+        else if (const auto error = api->SetOverlayTexture(handle,&texture); error == vr::VROverlayError_None) {
             given = true;
             ++picture_counts.shared;
             last_picture.assign(bytes,bytes+size);
@@ -141,7 +141,8 @@ void Overlay::try_pictures() {
     if (!pictures.ready()) return;
     const std::vector<std::uint8_t> clear(std::size_t(picture_width)*picture_height*contract::kRgbaBytes, 0);
     for (unsigned at = 0; at < 2*SharedPictures::kCount; ++at) {
-        const auto texture = pictures.write(clear.data());
+        vr::Texture_t texture{};
+        if (!pictures.write(clear.data(),texture)) { stop_sharing(std::string(pictures.reason)); return; }
         const auto error = api->SetOverlayTexture(handle,&texture);
         if (error != vr::VROverlayError_None) {
             stop_sharing(std::string("SetOverlayTexture:")+api->GetOverlayErrorNameFromEnum(error));
@@ -166,7 +167,7 @@ void Overlay::present() {
     has_image = true;
     // Over a picture that is up, answered and read to be up just now, a shared picture needs no show: naming the texture
     // was all. (A show for each would be a call and an event for each, up to thirty times a second.)
-    if (pictures.ready() && config.visible && outstanding.empty() && known_visible && read_visible() && outstanding.empty())
+    if (pictures.ready() && !pictures.show_each && config.visible && outstanding.empty() && known_visible && read_visible() && outstanding.empty())
         return;
     visibility();
 }

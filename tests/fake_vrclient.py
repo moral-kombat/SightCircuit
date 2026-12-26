@@ -65,7 +65,7 @@ def runtime(directory):
 
 def graphics(directory):
     """The pretend graphics driver of ``tests/fixtures/fake_gbm.cpp``, built under ``directory``: the environment
-    additions with which the bridge finds it, and a runtime that takes its buffers."""
+    additions with which the bridge finds it and is asked to use it, and a runtime that takes its buffers."""
     directory = Path(directory)
     nodes, library = directory / "dri", directory / "fake_gbm.so"
     nodes.mkdir(exist_ok=True)
@@ -73,7 +73,8 @@ def graphics(directory):
     (nodes / "card0").touch()
     subprocess.run(["g++", "-std=c++17", "-O1", "-shared", "-fPIC", "-Wall", "-Werror", str(GRAPHICS_SOURCE), "-ldl",
                     "-o", str(library)], check=True, capture_output=True, timeout=120)
-    return {"LD_PRELOAD": str(library), "FAKE_GBM_NODES": str(nodes), "FAKE_VR_SHARED": "1"}
+    return {"LD_PRELOAD": str(library), "FAKE_GBM_NODES": str(nodes), "FAKE_VR_SHARED": "1",
+            "SIGHTCIRCUIT_PICTURES": "shared"}
 
 
 def calls(log):

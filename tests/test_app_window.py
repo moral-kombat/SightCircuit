@@ -134,17 +134,17 @@ class WordTests(unittest.TestCase):
             with self.subTest(expected=expected, options=options):
                 self.assertEqual(words.cause_of(report(*arguments, **options)), expected)
 
-    def test_a_run_kept_short_by_the_old_way_of_the_pictures_does_not_say_as_set(self):
+    def test_a_run_kept_short_because_its_pictures_were_copied_does_not_say_as_set(self):
         for way, given, on, early in (("copied", 1800, 100, True), ("copied", 100, 97, False), ("shared", 1800, 100, False),
                                       (None, 1800, 100, False), ("copied", 600, 595, False)):  # Copies near its end only.
             with self.subTest(way=way, given=given):
                 finished = kept_short_report(way, given)
                 said = words.ending(finished, on)
                 self.assertEqual((said.title, said.planned), ("DONE", True))
-                self.assertIs(said.happened.startswith("The boxes stopped early after 100 seconds: SteamVR took them "
-                                                       "only the old way, and such a run is kept short.\n"), early)
+                self.assertIs(said.happened.startswith("The boxes stopped by themselves after 100 seconds: "
+                                                       "for now a run is kept this short.\n"), early)
                 self.assertIs("as set." in said.happened, not early)
-                self.assertEqual(said.advice, "Tell the Frame manager." if early else "")
+                self.assertEqual(said.advice, "")
         finished["bridge"] = {"final_report": None}  # Nothing there says how: the plain words.
         self.assertIn("as set.", words.ending(finished, 100).happened)
 
@@ -458,7 +458,7 @@ class Pages(window_tests.WindowTests):
         return window
 
     def test_the_last_page_names_the_time_a_run_kept_short_really_took(self):
-        for way, words_of_it in (("copied", "The boxes stopped early after 100 seconds: SteamVR took them only the old way"),
+        for way, words_of_it in (("copied", "The boxes stopped by themselves after 100 seconds: for now a run is kept this short."),
                                  ("shared", "The boxes stopped by themselves after 10 minutes, as set.")):
             with self.subTest(way=way):
                 window = self.ended(kept_short_report(way, 600), seconds=100)

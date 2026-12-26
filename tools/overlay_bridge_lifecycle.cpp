@@ -73,8 +73,8 @@ void Overlay::init(bool background_only, Json::Value& report) {
     check(api->CreateOverlay(key.c_str(), "SightCircuit replay", &handle), "CreateOverlay");
     check(api->SetOverlayInputMethod(handle, vr::VROverlayInputMethod_None), "SetOverlayInputMethod");
     check(api->SetOverlayTextureColorSpace(handle, vr::ColorSpace_Gamma), "SetOverlayTextureColorSpace");
-    // Before anything is shown: the pictures' buffers, of the size this run is pinned to. Without them it goes on with
-    // copies (SetOverlayRaw), and the report says so and why.
+    // Before anything is shown: the pictures' buffers, of the size this run is pinned to, if they are asked for. Without
+    // them the pictures go as copies (SetOverlayRaw), and the report says so and why.
     if (picture_width && picture_height) {
         const auto began = monotonic_ns();
         pictures.open(picture_width, picture_height);

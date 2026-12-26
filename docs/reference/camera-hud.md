@@ -9,7 +9,8 @@ the joint between the left-camera frame source
 
 **Status: checked in the cloud; used on the Frame in attended sessions
 ([E109](../evidence/e109.md), [E118](../evidence/e118.md),
-[E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md)), not accepted.** The [`camera_hud` command](#the-command-l9)
+[E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md),
+[E122](../evidence/e122.md)), not accepted.** The [`camera_hud` command](#the-command-l9)
 (L9) constructs the stage; it opens no gate, and real output is refused unless a
 [one-run scope record](#the-one-run-scope-record) verifies (L10). Everything below
 is checked against the camera stand-in, the validation bridge and, for the

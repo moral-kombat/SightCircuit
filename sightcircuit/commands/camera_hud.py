@@ -165,7 +165,8 @@ from sightcircuit.hud.box_glide import SOFT
 from sightcircuit.hud.boxes import Alignment, parse_alignment
 from sightcircuit.hud.camera import ORIENTATIONS
 from sightcircuit.hud.camera_stage import CAMERA_INPUT_REFUSAL, CameraHudStage
-from sightcircuit.hud.contract import BRIDGE_READY_WAIT_SECONDS, FIXED_LAYOUTS, HUD_CONFIG, fixed_layout
+from sightcircuit.hud.contract import (BRIDGE_READY_WAIT_SECONDS, COPIED_PICTURES_SECONDS, FIXED_LAYOUTS, HUD_CONFIG,
+                                       fixed_layout)
 from sightcircuit.observed_frames import FIXED_HUD_REFUSAL, LAYOUT_REFUSAL, ObservedFrameClient
 from sightcircuit.overlay import DEFAULT_BRIDGE
 from sightcircuit.runtime import coredump, guard, headset, manifest, scope, sensors, window_worker
@@ -696,7 +697,8 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
     # The strip's client names no layout, so its bridge is launched exactly as it always was.
     client = ObservedFrameClient(bridge, validation_only=validation_only, env=client_env, scope=run_scope,
                                  max_output_seconds=None if validation_only else output_bound(run_scope),
-                                 layout=None if layout is HUD_CONFIG else layout)
+                                 layout=None if layout is HUD_CONFIG else layout,
+                                 copied_seconds=COPIED_PICTURES_SECONDS)  # Up to thirty pictures a second, for long.
     refusal = model = None
     try:
         camera_helper.helper_path(helper)

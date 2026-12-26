@@ -124,7 +124,8 @@ struct ExpiryRecord {
 // 10,050 pictures and came back when the compositor was replaced. So a few buffers of the panel's size are made once
 // (linear, through libgbm, which is loaded and not linked), imported once (ImportDmabuf) and written in turn, and
 // SetOverlayTexture names the one just written. The next one written is the one named longest ago: nothing says that the
-// runtime has done with it, but it has been named two others since.
+// runtime has done with it, but it has been named two others since. On the Frame the wearer saw old pictures this way
+// (E122), so it is used only when asked for (open()).
 class SharedPictures {
 public:
     static constexpr unsigned kCount = 3;
@@ -132,9 +133,9 @@ public:
     // Makes and imports every buffer, or none: false with the step that failed in reason (never throws).
     bool open(std::uint32_t width, std::uint32_t height) noexcept;
     bool ready() const noexcept { return is_ready; }
-    // Writes the picture into the buffer written longest ago and returns what SetOverlayTexture is to be given. Waits a
-    // few milliseconds at most for whoever still reads that buffer, and writes it then all the same.
-    vr::Texture_t write(const void* rgba) noexcept;
+    // Writes the picture into a buffer that no fence marks as read and fills in what SetOverlayTexture is to be given; false, with
+    // the step that failed in reason, when none became free within a few milliseconds or the driver does not map it.
+    bool write(const void* rgba, vr::Texture_t& texture) noexcept;
     // No picture goes this way any more, and why. The buffers stay until close(): the runtime may still show one.
     void stop(const std::string& why) { is_ready = false; reason = why; }
     bool held() const noexcept { return device != nullptr; }
@@ -142,14 +143,16 @@ public:
     void close() noexcept;
     std::string reason;             // Why the buffers are not there; empty when they are.
     std::uint32_t stride = 0;       // A row's bytes in the buffers.
-    unsigned sync_failures = 0;     // Writes the buffer's own begin or end call did not take.
-    unsigned busy = 0;              // Writes into a buffer that was still in use after the wait.
+    const char* asked = nullptr;    // "shared" or "shared-shown", the way asked for; null when neither was.
+    bool show_each = false;         // Asked for: every picture is named and shown, also one that is up already.
+    unsigned busy = 0;              // Buffers passed over because they were still in use after the wait.
 private:
     struct Buffer {
-        void* object = nullptr; int fd = -1; void* mapped = nullptr; std::size_t size = 0;
+        void* object = nullptr; int fd = -1;
         vr::SharedTextureHandle_t shared = INVALID_SHARED_TEXTURE_HANDLE;
     };
     bool make(Buffer& buffer);
+    Buffer* free_buffer() noexcept;
     Buffer buffers[kCount];
     void* device = nullptr; int node = -1;
     std::uint32_t width = 0, height = 0;

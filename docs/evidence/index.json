@@ -847,6 +847,13 @@
       "file": "e121.md",
       "kind": "device_report",
       "reconstructed": false
+    },
+    {
+      "id": "E122",
+      "title": "Session 5, the app ran 100 seconds twice on Frame: with box pictures in shared buffers the wearer saw old boxes stay in front of them, with copies they followed and cleared as in the past, and nothing crashed",
+      "file": "e122.md",
+      "kind": "device_report",
+      "reconstructed": false
     }
   ]
 }
