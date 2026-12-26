@@ -197,7 +197,8 @@ class SharedPictureTests(unittest.TestCase):
                  "buffer_too_small": {"FAKE_GBM_STRIDE": str(W * RGBA_BYTES - 4)},
                  "runtime_did_not_import": {"FAKE_VR_ImportDmabuf_FAIL": "3"},
                  "runtime_did_not_keep": {"FAKE_VR_RefResource_FAIL": "2"},
-                 "asked_for_copies": {"SIGHTCIRCUIT_PICTURES": "copies"},
+                 "not_asked_for": {"SIGHTCIRCUIT_PICTURES": None},
+                 "not_asked_for ": {"SIGHTCIRCUIT_PICTURES": "copies"},
                  "SetOverlayTexture:VROverlayError_RequestFailed": {"FAKE_VR_SetOverlayTexture_FAIL": "4"},
                  "image_failed": {"FAKE_VR_IMAGE_FAILS": "5"}}
         for reason, fake in cases.items():
@@ -214,6 +215,18 @@ class SharedPictureTests(unittest.TestCase):
                 made = len(run.calls("gbm_bo_create"))
                 taken = [one for one in run.calls("ImportDmabuf") if one["ok"]]
                 self.assertEqual((len(run.calls("gbm_bo_destroy")), len(run.calls("UnrefResource"))), (made, len(taken)))
+
+    def test_unless_asked_for_nothing_is_made_or_named_and_every_picture_is_copied_and_shown(self):
+        """The app's standard since session 5 (E122): all the calls are those of the runs before item L42."""
+        run = self.run_bridge(SIGHTCIRCUIT_PICTURES="")
+        for number, mark in enumerate((1, 1, 2), 1):  # Also one that is up already.
+            run.send(tile(number, time.monotonic_ns(), 950 * MS, mark=mark))
+            run.wait("frame_presented", number)
+        block = self.finished(run)["pictures"]
+        self.assertEqual((block["way"], block["not_shared_reason"], block["shared_buffers"], block["copied"],
+                          block["unchanged_not_sent"]), ("copied", "not_asked_for", 0, 3, 0))
+        self.assertEqual([one["call"] for one in run.calls(*CALLS, *BUFFER_CALLS)],
+                         ["HideOverlay", *["SetOverlayRaw", "ShowOverlay"] * 3, "HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
 
     def test_a_runtime_that_does_not_say_which_layouts_it_takes_is_asked_by_the_import(self):
         run = self.run_bridge(FAKE_VR_SHARED="noanswer")

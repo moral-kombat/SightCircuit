@@ -161,7 +161,7 @@ deadline passes. It exists for the
 [camera display work order](../live-capture.md#camera-display-work-order-adopted-2026-11-16);
 it is checked against a fake runtime in tests, has shown boxes on the Frame in
 attended sessions since 2026-11-28 ([E108](../evidence/e108.md) to
-[E121](../evidence/e121.md)), nothing of it accepted, and no gate changes.
+[E122](../evidence/e122.md)), nothing of it accepted, and no gate changes.
 
 | Rule | In `--fixed-hud` |
 | --- | --- |
@@ -760,6 +760,14 @@ any runtime; in the cloud every request ends missing.
 
 ## Shared pictures (work-order item L42, 2026-12-25)
 
+**Off unless asked for, since item L43.** In session 5 the Frame's runtime took
+these buffers and answered every call without an error, and the wearer saw old
+boxes stay in front of them, where copies followed and cleared
+([E122](../evidence/e122.md)). So every picture goes as a copy
+(`SetOverlayRaw`, then `ShowOverlay`), as before item L42, and nothing below is
+made or tried, unless `SIGHTCIRCUIT_PICTURES=shared` is in the environment of
+the command. What follows describes that way.
+
 `SetOverlayRaw` gives the runtime a copy of every picture. Public reports of
 other programs describe overlays updated so as flickering
 ([openvr #772](https://github.com/ValveSoftware/openvr/issues/772)), one of
@@ -770,7 +778,7 @@ headset, Windows). In session 4 the wearer saw the app's boxes flicker, and
 in another run the memory free on the headset fell; neither is shown to be the
 copies' doing ([E121](../evidence/e121.md)).
 
-So in real output the bridge makes three buffers of the panel's size once,
+So in real output the bridge, when asked, makes three buffers of the panel's size once,
 before anything is shown, and hands them to the runtime once:
 
 1. `libgbm.so.1`, a part of the system's graphics driver, is loaded, not
@@ -807,9 +815,8 @@ reason. It may say so once for each: within two seconds of the change that ends
 nothing. A copy that is refused ends the run by name, as before, and so does one
 that the runtime could not read, after those two seconds. No answer of
 the runtime's says that a picture is empty, upside down or in wrong colours, or
-comes at all when the driver hangs: for that `SIGHTCIRCUIT_PICTURES=copies` in
-the environment of the command asks for copies from the start (reason
-`asked_for_copies`). The final report's `pictures` block says which way
+comes at all when the driver hangs. Without the request the reason is
+`not_asked_for`. The final report's `pictures` block says which way
 was in use at the end (`way`), why not the shared one (`not_shared_reason`), how many went
 each way (`shared`, `copied`), how many needed no handing over
 (`unchanged_not_sent`), how many writes the begin or end call did not take
@@ -820,10 +827,13 @@ runtime says the overlay's picture has (`runtime_size_after_trial`,
 real output 100 seconds after the pictures began to go as copies at the latest**
 (`COPIED_PICTURES_SECONDS`), as at the run's own bound.
 
-Nothing of this has run on a Frame: whether its driver and its runtime take
-such buffers, which way up and in what colours they show them, and whether the flicker and the
-loss of memory end with them are open. The tests drive the real binary against
-a pretend driver and a pretend runtime (`tests/test_shared_pictures.py`).
+On the Frame it has run once, for 100 seconds ([E122](../evidence/e122.md)): 1,222
+pictures named, none refused, no buffer busy, no `VREvent_ImageFailed`, the
+runtime's size of the overlay's picture 0x0, and old boxes in the wearer's view.
+Why is not known. The tests drive the real binary against
+a pretend driver and a pretend runtime (`tests/test_shared_pictures.py`), which
+read each buffer when it is named: they show the calls and the bytes, and could
+not show this.
 
 ## Source layout
 

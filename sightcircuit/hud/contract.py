@@ -107,9 +107,10 @@ BRIDGE_READY_MARGIN_SECONDS = 2
 BRIDGE_READY_WAIT_SECONDS = BRIDGE_CONNECT_BUDGET_SECONDS + BRIDGE_READY_MARGIN_SECONDS
 
 # How a bridge in real output says it hands its pictures over: buffers the runtime was given once, or a copy of each
-# (``SetOverlayRaw``). Sessions 3 and 4 ran 100 seconds with copies; the longer run of session 4 ended after some eight
-# minutes with the compositor's crash, for which the copies are a suspected cause, not a proven one. So a run ends 100
-# seconds after its pictures began to go as copies at the latest, as at any bound of its own.
+# (``SetOverlayRaw``). Copies are the standard since session 5, where the wearer saw old pictures with the buffers (E122).
+# Sessions 3 and 4 ran 100 seconds with copies; the longer run of session 4 ended after some eight minutes with the
+# compositor's crash, for which the copies are a suspected cause, not a proven one. So a run ends 100 seconds after its
+# pictures began to go as copies at the latest, as at any bound of its own.
 SHARED, COPIED = "shared", "copied"
 COPIED_PICTURES_SECONDS = 100.0
 

@@ -124,7 +124,8 @@ struct ExpiryRecord {
 // 10,050 pictures and came back when the compositor was replaced. So a few buffers of the panel's size are made once
 // (linear, through libgbm, which is loaded and not linked), imported once (ImportDmabuf) and written in turn, and
 // SetOverlayTexture names the one just written. The next one written is the one named longest ago: nothing says that the
-// runtime has done with it, but it has been named two others since.
+// runtime has done with it, but it has been named two others since. On the Frame the wearer saw old pictures this way
+// (E122), so it is used only when asked for (open()).
 class SharedPictures {
 public:
     static constexpr unsigned kCount = 3;
