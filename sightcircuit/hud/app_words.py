@@ -230,7 +230,7 @@ STILL_THERE = "You said the boxes are still in your view: take the headset off a
 OVERRAN = ("The boxes went on past their limit, so the app stopped them.", TRY_AGAIN)
 NO_FRAME = ("The time was over before the boxes came on.", TRY_AGAIN)
 COMING_ON_SECONDS = 20
-KEPT_SHORT = ("for now a run is kept this short.", "Tell the Frame manager.")
+KEPT_SHORT = ("for now a run is kept this short.", "")
 CHANGED = "You said the room looks different."
 CHANGED_ADVICE = "Tell the Frame manager now what changed."
 
@@ -279,7 +279,7 @@ def ending(report, seconds=None):
     ended_by = window.get("ended_by") if window.get("ended_by") in ("stop_button", "window_closed") else reason
     slow = status == "cancelled" and ended_by == "stop_button" != reason  # Stop had to be said twice (SIGTERM).
     if status == "completed" and shown and kept_short(report, seconds):
-        happened, advice = f"The boxes stopped early{after}: {KEPT_SHORT[0]}", KEPT_SHORT[1]
+        happened, advice = f"The boxes stopped by themselves{after}: {KEPT_SHORT[0]}", KEPT_SHORT[1]
     elif status == "completed" and shown:
         happened = f"The boxes stopped by themselves{after}, as set."
     elif status == "presence_ended":

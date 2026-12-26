@@ -1488,7 +1488,9 @@ after the record's check, so a run whose watch that watcher cannot hold ends
 `presence_watch_not_armed` with nothing launched and its record spent.
 
 Staged by the Frame manager after the owner's approval, with the same view
-as L-D4 (B4's solve), here for a run of at most ten minutes:
+as L-D4 (B4's solve), here for a run of at most ten minutes, which it can last
+only with shared pictures; with copies, the standard for now, write 100 in
+place of 600 in both, so that the notice names the time the run takes:
 
 ```bash
 REGION=0.07,0.33,0.93,0.97

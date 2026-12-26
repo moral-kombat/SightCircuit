@@ -823,9 +823,11 @@ each way (`shared`, `copied`), how many needed no handing over
 (`sync_failures`), what handing one over took (`call_mean_ms`,
 `call_max_ms`), what making the buffers took (`making_ms`), and what size the
 runtime says the overlay's picture has (`runtime_size_after_trial`,
-`runtime_size_at_end`: readings, judged by nothing). **The Python client ends
-real output 100 seconds after the pictures began to go as copies at the latest**
-(`COPIED_PICTURES_SECONDS`), as at the run's own bound.
+`runtime_size_at_end`: readings, judged by nothing). **In a camera run the
+Python client ends real output 100 seconds after the bridge said that the
+pictures go as copies at the latest** (`COPIED_PICTURES_SECONDS`, from the
+`ready` line or the `pictures_copied` line), as at the run's own bound. The
+synthetic steps, five pictures a second, keep their own bounds alone.
 
 On the Frame it has run once, for 100 seconds ([E122](../evidence/e122.md)): 1,222
 pictures named, none refused, no buffer busy, no `VREvent_ImageFailed`, the

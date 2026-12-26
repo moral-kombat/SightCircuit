@@ -141,10 +141,10 @@ class WordTests(unittest.TestCase):
                 finished = kept_short_report(way, given)
                 said = words.ending(finished, on)
                 self.assertEqual((said.title, said.planned), ("DONE", True))
-                self.assertIs(said.happened.startswith("The boxes stopped early after 100 seconds: for now a "
-                                                       "run is kept this short.\n"), early)
+                self.assertIs(said.happened.startswith("The boxes stopped by themselves after 100 seconds: "
+                                                       "for now a run is kept this short.\n"), early)
                 self.assertIs("as set." in said.happened, not early)
-                self.assertEqual(said.advice, "Tell the Frame manager." if early else "")
+                self.assertEqual(said.advice, "")
         finished["bridge"] = {"final_report": None}  # Nothing there says how: the plain words.
         self.assertIn("as set.", words.ending(finished, 100).happened)
 
@@ -458,7 +458,7 @@ class Pages(window_tests.WindowTests):
         return window
 
     def test_the_last_page_names_the_time_a_run_kept_short_really_took(self):
-        for way, words_of_it in (("copied", "The boxes stopped early after 100 seconds: for now a run is kept this short."),
+        for way, words_of_it in (("copied", "The boxes stopped by themselves after 100 seconds: for now a run is kept this short."),
                                  ("shared", "The boxes stopped by themselves after 10 minutes, as set.")):
             with self.subTest(way=way):
                 window = self.ended(kept_short_report(way, 600), seconds=100)

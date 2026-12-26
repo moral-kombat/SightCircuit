@@ -18,6 +18,7 @@ import unittest
 from unittest import mock
 
 from sightcircuit import observed_frames
+from sightcircuit.commands import camera_hud
 from sightcircuit.hud.contract import BOX_PANEL_CONFIG, HUD_CONFIG, RGBA_BYTES
 from sightcircuit.overlay import DEFAULT_BRIDGE, observed_frame_packet
 from tests import fake_vrclient, test_fixed_hud_runtime as strip
@@ -366,15 +367,16 @@ class SharedRuntimeTests(shared_suite.FixedHudRuntimeTests):
 class CopiesBoundTests(unittest.TestCase):
     """The Python side: what the ready line says of the pictures, and the shorter bound of a run with copies."""
 
-    def client(self, seconds):
+    def client(self, seconds, copied=100):
         client = object.__new__(observed_frames.ObservedFrameClient)
         client.condition = threading.Condition()
         client._validation_only, client._layout, client.line_counts = False, None, {}
         client.pictures, client._output_deadline = None, None if seconds is None else time.monotonic() + seconds
+        client.copied_seconds = copied
         return client
 
-    def left(self, seconds, **said):
-        client = self.client(seconds)
+    def left(self, seconds, copied=100, **said):
+        client = self.client(seconds, copied)
         client._line({"event": "ready", "observed_frames_supported": True, "frame_expiry_supported": True,
                       "fixed_hud": True, **said})
         return client.pictures, client._output_deadline and round(client._output_deadline - time.monotonic())
@@ -385,6 +387,16 @@ class CopiesBoundTests(unittest.TestCase):
         self.assertEqual(self.left(1800), ("copied", 100))  # A bridge that does not say.
         self.assertEqual(self.left(20, pictures="copied"), ("copied", 20))
         self.assertEqual(self.left(None, pictures="copied"), ("copied", None))
+        self.assertEqual(self.left(130, copied=None, pictures="copied"), ("copied", 130))  # A synthetic step's client.
+
+    def test_only_the_camera_runs_client_is_given_that_bound(self):
+        made = []
+        with mock.patch.object(camera_hud, "ObservedFrameClient", side_effect=lambda *_, **said: made.append(said) or 1 / 0):
+            for run in (lambda: camera_hud.run_synthetic_rows(8, bridge="x", validation_only=True),
+                        lambda: camera_hud.run_camera({"max_seconds": 8, "fps": 5, "max_frames": 40}, bridge="x", helper="x", validation_only=True)):
+                with self.assertRaises(ZeroDivisionError):
+                    run()
+        self.assertEqual([said.get("copied_seconds") for said in made], [None, 100])
 
     def test_a_run_whose_pictures_become_copies_has_a_hundred_seconds_left_from_then(self):
         client = self.client(1800)
@@ -404,9 +416,9 @@ class CopiesBoundTests(unittest.TestCase):
         writer.start()
         time.sleep(0.1)
         self.assertTrue(writer.is_alive() and not sent)
-        with mock.patch.object(observed_frames, "COPIED_PICTURES_SECONDS", 0.2):
-            client._line({"event": "pictures_copied"})
-            writer.join(timeout=5)
+        client.copied_seconds = 0.2
+        client._line({"event": "pictures_copied"})
+        writer.join(timeout=5)
         self.assertFalse(writer.is_alive())
         self.assertEqual((client.output_bound_reached, len(sent)), (True, 2))  # The hide, then the stop.
 
