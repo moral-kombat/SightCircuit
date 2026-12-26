@@ -393,7 +393,8 @@ class CopiesBoundTests(unittest.TestCase):
         made = []
         with mock.patch.object(camera_hud, "ObservedFrameClient", side_effect=lambda *_, **said: made.append(said) or 1 / 0):
             for run in (lambda: camera_hud.run_synthetic_rows(8, bridge="x", validation_only=True),
-                        lambda: camera_hud.run_camera({"max_seconds": 8, "fps": 5, "max_frames": 40}, bridge="x", helper="x", validation_only=True)):
+                        lambda: camera_hud.run_camera({"max_seconds": 8, "fps": 5, "max_frames": 40}, bridge="x", helper="x",
+                                                      validation_only=True)):
                 with self.assertRaises(ZeroDivisionError):
                     run()
         self.assertEqual([said.get("copied_seconds") for said in made], [None, 100])
