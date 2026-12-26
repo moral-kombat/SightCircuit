@@ -143,6 +143,7 @@ public:
     void close() noexcept;
     std::string reason;             // Why the buffers are not there; empty when they are.
     std::uint32_t stride = 0;       // A row's bytes in the buffers.
+    bool show_each = false;         // Asked for: every picture is named and shown, also one that is up already.
     unsigned busy = 0;              // Buffers passed over because they were still in use after the wait.
 private:
     struct Buffer {

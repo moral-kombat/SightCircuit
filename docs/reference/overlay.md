@@ -844,7 +844,10 @@ read in excerpts only). Whether that difference is the cause is not
 known, and there is a reason to doubt it: by the independent review's reading of the public driver
 sources both ways reach the same memory on this kind of graphics chip. Other
 differences are left: a runtime that keeps what it once read of a buffer, or
-reads it again only at a show, would look the same to the wearer. The tests drive the real binary against
+reads it again only at a show, would look the same to the wearer. For the second
+`SIGHTCIRCUIT_PICTURES=shared-shown` asks for the same buffers with every picture
+named and followed by a `ShowOverlay`, as copies are (`shown_each` in the
+report). The tests drive the real binary against
 a pretend driver and a pretend runtime (`tests/test_shared_pictures.py`), which
 read each buffer when it is named: they show the calls and the bytes, and could
 not show this.

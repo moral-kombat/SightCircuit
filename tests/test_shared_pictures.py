@@ -244,6 +244,19 @@ class SharedPictureTests(unittest.TestCase):
         self.assertEqual([one["call"] for one in run.calls(*CALLS, *BUFFER_CALLS)],
                          ["HideOverlay", *["SetOverlayRaw", "ShowOverlay"] * 3, "HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
 
+    def test_asked_to_every_shared_picture_is_named_and_shown_like_a_copy(self):
+        for asked, named, shown in (("shared", 2, 1), ("shared-shown", 3, 3)):
+            with self.subTest(asked):
+                run = self.run_bridge(SIGHTCIRCUIT_PICTURES=asked)
+                self.assertEqual(run.wait("ready")["pictures"], "shared")
+                for number, mark in enumerate((1, 1, 2), 1):  # The second is up already.
+                    run.send(tile(number, time.monotonic_ns(), 950 * MS, mark=mark))
+                    run.wait("frame_presented", number)
+                block = self.finished(run)["pictures"]
+                self.assertEqual((block["way"], block["shared"], block["unchanged_not_sent"], block["shown_each"]),
+                                 ("shared", named, 3 - named, asked == "shared-shown"))
+                self.assertEqual((len(self.given(run)), len(run.calls("ShowOverlay"))), (named, shown))
+
     def test_a_runtime_that_does_not_say_which_layouts_it_takes_is_asked_by_the_import(self):
         run = self.run_bridge(FAKE_VR_SHARED="noanswer")
         self.assertEqual(run.wait("ready")["pictures"], "shared")

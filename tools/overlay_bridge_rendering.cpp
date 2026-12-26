@@ -100,7 +100,7 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
     const std::size_t size = std::size_t(w)*h*contract::kRgbaBytes;
     // A shared picture that is up already (has_image: not withdrawn since) is not given again; its deadline is the
     // stream's. Copies go as they always have.
-    if (pictures.ready() && has_image && last_picture.size()==size && !std::memcmp(last_picture.data(),bytes,size)) {
+    if (pictures.ready() && !pictures.show_each && has_image && last_picture.size()==size && !std::memcmp(last_picture.data(),bytes,size)) {
         ++picture_counts.unchanged;
         return;
     }
@@ -167,7 +167,7 @@ void Overlay::present() {
     has_image = true;
     // Over a picture that is up, answered and read to be up just now, a shared picture needs no show: naming the texture
     // was all. (A show for each would be a call and an event for each, up to thirty times a second.)
-    if (pictures.ready() && config.visible && outstanding.empty() && known_visible && read_visible() && outstanding.empty())
+    if (pictures.ready() && !pictures.show_each && config.visible && outstanding.empty() && known_visible && read_visible() && outstanding.empty())
         return;
     visibility();
 }

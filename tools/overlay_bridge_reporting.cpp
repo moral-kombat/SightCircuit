@@ -122,7 +122,7 @@ void describe_pictures(Json::Value& report, const Overlay& overlay) {
     block["not_shared_reason"]=overlay.pictures.reason.empty() ? Json::Value() : Json::Value(overlay.pictures.reason);
     block["shared"]=Json::UInt64(counts.shared); block["copied"]=Json::UInt64(counts.copied);
     block["unchanged_not_sent"]=Json::UInt64(counts.unchanged);
-    block["busy"]=overlay.pictures.busy;
+    block["busy"]=overlay.pictures.busy; block["shown_each"]=overlay.pictures.ready() && overlay.pictures.show_each;
     const auto said=[](const std::string& text) { return text.empty() ? Json::Value() : Json::Value(text); };
     block["runtime_size_after_trial"]=said(counts.size_after_trial); block["runtime_size_at_end"]=said(counts.size_at_end);
     block["making_ms"]=double(counts.made_ns)/1e6;
