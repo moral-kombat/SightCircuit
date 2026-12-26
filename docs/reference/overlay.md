@@ -765,8 +765,8 @@ these buffers and answered every call without an error, and the wearer saw old
 boxes stay in front of them, where copies followed and cleared
 ([E122](../evidence/e122.md)). So every picture goes as a copy
 (`SetOverlayRaw`, then `ShowOverlay`), as before item L42, and nothing below is
-made or tried, unless `SIGHTCIRCUIT_PICTURES=shared` is in the environment of
-the command. What follows describes that way.
+made or tried, unless `SIGHTCIRCUIT_PICTURES` in the environment of the
+command is `shared` or `shared-shown`. What follows describes that way.
 
 `SetOverlayRaw` gives the runtime a copy of every picture. Public reports of
 other programs describe overlays updated so as flickering
@@ -807,7 +807,7 @@ before anything is shown, and hands them to the runtime once:
 With shared buffers a picture equal to the one that is up is not handed over
 again; its frame is presented all the same, with its own deadline. And a
 picture over one that is up, by the runtime's own answer just then, is not
-followed by a `ShowOverlay`. Copies go exactly as they did before. The deadlines, the hide, the
+followed by a `ShowOverlay` (with `shared-shown` both are done for every picture). Copies go exactly as they did before. The deadlines, the hide, the
 acknowledgements and the retirement are the same for both ways.
 
 If any of this fails, the run goes on with copies, and the `ready` line says so:
@@ -846,8 +846,8 @@ sources both ways reach the same memory on this kind of graphics chip. Other
 differences are left: a runtime that keeps what it once read of a buffer, or
 reads it again only at a show, would look the same to the wearer. For the second
 `SIGHTCIRCUIT_PICTURES=shared-shown` asks for the same buffers with every picture
-named and followed by a `ShowOverlay`, as copies are (`shown_each` in the
-report). The tests drive the real binary against
+named and followed by a `ShowOverlay`, as copies are (the report's
+`asked` names the way asked for, also after a change to copies). The tests drive the real binary against
 a pretend driver and a pretend runtime (`tests/test_shared_pictures.py`), which
 read each buffer when it is named: they show the calls and the bytes, and could
 not show this.

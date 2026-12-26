@@ -4,9 +4,9 @@
 // runtime then does with it is its own affair. libgbm is part of the system's graphics driver; it is loaded when it
 // is there and never linked, so the bridge builds and runs without it (with copies, as before). Nothing here shows
 // or hides anything, and no buffer's contents ever leave the process but to the runtime.
-// Only SIGHTCIRCUIT_PICTURES=shared in the environment asks for this way; without it the pictures go as copies. On the
+// Only SIGHTCIRCUIT_PICTURES=shared or shared-shown in the environment asks for this way; else the pictures go as copies. On the
 // Frame the runtime took the buffers and every call, and the wearer saw old boxes stand still in front of them (E122),
-// which no answer of the runtime's said. "shared-shown" asks for the same with every picture named and shown, as copies
+// which no answer of the runtime's said. "shared-shown" is the same with every picture named and shown, as copies
 // are: for a runtime that reads a buffer again only at a show.
 #include "overlay_bridge.hpp"
 #include <cstdlib>
@@ -104,9 +104,11 @@ bool SharedPictures::open(std::uint32_t w, std::uint32_t h) noexcept {
         reason.clear();
         width = w; height = h;
         const auto failed = [&](const char* why) { close(); reason = why; return false; };
-        const char* asked = std::getenv("SIGHTCIRCUIT_PICTURES");
+        const char* wanted = std::getenv("SIGHTCIRCUIT_PICTURES");
+        asked = nullptr;
+        for (const char* way : {"shared", "shared-shown"}) if (wanted && !std::strcmp(wanted, way)) asked = way;
         show_each = asked && !std::strcmp(asked, "shared-shown");
-        if (!asked || (std::strcmp(asked, "shared") && !show_each)) return failed("not_asked_for");
+        if (!asked) return failed("not_asked_for");
         auto* manager = vr::VRIPCResourceManager();
         if (!manager) return failed("runtime_lacks_the_interface");
         void* library = ::dlopen("libgbm.so.1", RTLD_NOW | RTLD_LOCAL);
@@ -132,7 +134,7 @@ bool SharedPictures::open(std::uint32_t w, std::uint32_t h) noexcept {
     }
 }
 SharedPictures::Buffer* SharedPictures::free_buffer() noexcept {
-    // The one named longest ago, or the one after it; never the one named last, which the runtime shows now.
+    // The one named longest ago, or the one after it; never the one named last.
     for (unsigned at = 0; at + 1 < kCount; ++at) {
         auto& buffer = buffers[(next + at) % kCount];
         if (free_to_write(buffer.fd)) { next = (next + at + 1) % kCount; return &buffer; }

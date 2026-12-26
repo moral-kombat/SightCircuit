@@ -240,7 +240,7 @@ class SharedPictureTests(unittest.TestCase):
             run.wait("frame_presented", number)
         block = self.finished(run)["pictures"]
         self.assertEqual((block["way"], block["not_shared_reason"], block["shared_buffers"], block["copied"],
-                          block["unchanged_not_sent"]), ("copied", "not_asked_for", 0, 3, 0))
+                          block["unchanged_not_sent"], block["asked"]), ("copied", "not_asked_for", 0, 3, 0, None))
         self.assertEqual([one["call"] for one in run.calls(*CALLS, *BUFFER_CALLS)],
                          ["HideOverlay", *["SetOverlayRaw", "ShowOverlay"] * 3, "HideOverlay", "ClearOverlayTexture", "DestroyOverlay"])
 
@@ -253,8 +253,8 @@ class SharedPictureTests(unittest.TestCase):
                     run.send(tile(number, time.monotonic_ns(), 950 * MS, mark=mark))
                     run.wait("frame_presented", number)
                 block = self.finished(run)["pictures"]
-                self.assertEqual((block["way"], block["shared"], block["unchanged_not_sent"], block["shown_each"]),
-                                 ("shared", named, 3 - named, asked == "shared-shown"))
+                self.assertEqual((block["way"], block["shared"], block["unchanged_not_sent"], block["asked"]),
+                                 ("shared", named, 3 - named, asked))
                 self.assertEqual((len(self.given(run)), len(run.calls("ShowOverlay"))), (named, shown))
 
     def test_a_runtime_that_does_not_say_which_layouts_it_takes_is_asked_by_the_import(self):
