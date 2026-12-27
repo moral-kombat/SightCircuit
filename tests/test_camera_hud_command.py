@@ -345,7 +345,7 @@ class ArgumentTests(unittest.TestCase):
     def test_argument_refusals(self):
         cases = (
             ((), "one of the arguments --validate --synthetic-rows --synthetic-boxes --synthetic-targets "
-                 "--synthetic-picture --solve-alignment --camera is required"),
+                 "--synthetic-picture --solve-alignment --camera --app is required"),
             (("--synthetic-rows", "--synthetic-boxes", *self.DEVICE), "not allowed with"),
             (("--synthetic-boxes", "--camera", *self.DEVICE), "not allowed with"),
             (("--synthetic-boxes", *self.DEVICE[1:]), "--allow-hud-output is required"),
@@ -496,7 +496,8 @@ class ArgumentTests(unittest.TestCase):
                               "--solve-alignment", "--dwell-seconds", "--camera", "--allow-hud-output",
                               "--allow-camera-input",
                               "--scope-record", "--manifest", "--seconds", "--step", "--directions", "--names-only",
-                              "--orientation", "--target-label", "--cue", "--key-marks", "--mark-labels", "--report"},
+                              "--orientation", "--target-label", "--cue", "--key-marks", "--mark-labels", "--report",
+                              "--app", "--runs", "--pictures", "--longest"},
                              options)
         # L-D2's record does not name a picture, so the mode shows the one documented picture and takes no other.
         self.assertNotIn("--image-id", options)

@@ -342,3 +342,62 @@ def again_words(refusal):
     if refusal in AGAIN_REFUSED:
         return AGAIN_REFUSED[refusal]
     return " ".join(problem(refusal))
+
+
+# ---- the launch screen (work-order item L45) ------------------------------------------------------------------------
+# The owner's decision of 2026-12-27: their press on Start approves the run, and these two lines, in full on the page
+# with Start, stand in place of the notices' pages. They are ``camera.confirmation.LAUNCH_NOTICE`` and change only with
+# the owner's approval.
+LAUNCH_SLOGAN = "SEE IT.  NAME IT."
+TITLE_READY, TITLE_NICE, TITLE_KNOWS = "GET READY", "NICE RUN", "IT KNOWS"
+PRESS_START, PLAY_AGAIN, QUIT, NOT_NORMAL, BACK = "PRESS START", "YES, PLAY AGAIN", "YES, QUIT", "NO", "BACK"
+READY_STEPS = ("CHECKED", "CAMERA", "BOXES")  # As the run comes up: lit what is done, half lit what is under way.
+END_QUESTION = f"{GONE}\nDoes the room look normal?"
+AFTER_CRASH = "SteamVR stopped during the last run. Press Stop at once if the view changes."
+OPEN_RUN = "OPEN"
+MOVES = (("SNAPPY", 0.5), ("SMOOTH", 1.0), ("DREAMY", 2.0))  # ``--glide``: how many times the usual softness.
+TIMES = (100, 300, 600, 1800)  # Seconds; the last is the open run, the longest that step LIVE allows.
+# In the app that the wearer opens and starts themselves nobody else has to: what the pages say to do, in its own words.
+_OPEN_IT_AGAIN = "Press Close, then open the app again."
+OWN_START = {"Ask the Frame manager to open the app again.": _OPEN_IT_AGAIN, TRY_AGAIN: "Press Close, then open the app again for another try.", OPEN_AGAIN: _OPEN_IT_AGAIN,
+             ASK_AGAIN: _OPEN_IT_AGAIN, "To start again, ask the Frame manager.": _OPEN_IT_AGAIN,
+             "If it does not come back by itself within a minute, tell the Frame manager. To start later, ask the Frame "
+             "manager to open the app again.": "If it does not come back by itself within a minute, tell the Frame manager."}
+START_REFUSED = {"steamvr_restarted": "SteamVR has restarted since the app opened. Close the app and open it again.",
+                 "steamvr_not_read": "The app could not check SteamVR. Close the app and open it again.",
+                 "headset_throttled": "The headset is hot. Rest it off your head until it has cooled.",
+                 "next_run_not_prepared": "The app could not get the run ready. Try Start once more; if it stays so, tell "
+                                          "the Frame manager.",
+                 "report_place_taken": "That was too quick for the app. Press Start once more.",
+                 "scope_record_path_invalid": "That was too quick for the app. Press Start once more."}
+
+
+def time_choices(longest):
+    """The launch screen's times up to ``longest`` seconds, as ``(large, small, seconds)``."""
+    named = {100: ("100 SEC", "quick look"), 300: ("5 MIN", ""), 600: ("10 MIN", ""),
+             1800: (OPEN_RUN, "30 min at most")}
+    return tuple((*named[seconds], seconds) for seconds in TIMES if seconds <= longest)
+
+
+def start_refused(name):
+    """Why Start did nothing, in a sentence or two."""
+    return START_REFUSED.get(name) or own_start(" ".join(problem(name)))
+
+
+def own_start(text):
+    """``text`` with what it asks of the Frame manager put as what the wearer can do."""
+    for asked, own in OWN_START.items():
+        text = text.replace(asked, own)
+    return text
+
+
+def seen_longest(report, most=5):
+    """``(how many different things were named, [(name, seconds), ...])``, the longest shown first."""
+    labels = report.get("labels") if isinstance(report, dict) and isinstance(report.get("labels"), dict) else {}
+    seconds = {}
+    for row in labels.get("rows") or ():
+        shown = row.get("display_seconds") if isinstance(row, dict) else None
+        if isinstance(shown, (int, float)) and type(row.get("label")) is str and shown > 0:
+            seconds[canonical(row["label"])] = seconds.get(canonical(row["label"]), 0) + shown
+    ranked = sorted(seconds.items(), key=lambda item: (-item[1], item[0]))
+    return len(ranked), ranked[:most]

@@ -618,15 +618,9 @@ def create_window(config, **options):
     return base.create_window(config, view=view, **options)
 
 
-def run_app(first, following=None, *, size=None, **options):
-    """Show the app until it is closed. ``first`` is the first run's ``Config``; ``following()`` gives the next one's
-    once Start again was pressed. Each run's report goes to its own ``Config.after``; the last one's is returned.
-    ``options`` go to ``create_window``.
-
-    One frame holds the pages of every run, so the window stays where the wearer put it.
-    """
+def new_frame(app, size=None, smallest=base.MIN_SIZE):
+    """The app's one window, which holds its pages in turn, so that it stays where the wearer put it."""
     from PySide6 import QtCore, QtWidgets
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
     class Frame(QtWidgets.QWidget):
         page = None
@@ -653,9 +647,23 @@ def run_app(first, following=None, *, size=None, **options):
 
     frame = Frame()
     frame.setWindowTitle("SightCircuit")
-    frame.setMinimumSize(*base.MIN_SIZE)
+    frame.setMinimumSize(*smallest)
     frame.resize(*(size or (1280, 800)))
     QtWidgets.QVBoxLayout(frame).setContentsMargins(0, 0, 0, 0)
+    return frame
+
+
+def run_app(first, following=None, *, size=None, **options):
+    """Show the app until it is closed. ``first`` is the first run's ``Config``; ``following()`` gives the next one's
+    once Start again was pressed. Each run's report goes to its own ``Config.after``; the last one's is returned.
+    ``options`` go to ``create_window``.
+
+    One frame holds the pages of every run, so the window stays where the wearer put it.
+    """
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+    frame = new_frame(app, size)
     frame.hold(create_window(first, size=size, **options))
     with base.signals_noted(lambda: frame.page):
         frame.show()

@@ -342,14 +342,22 @@ class WriterTests(ScopeCase):
                     self.assertNotIn("Traceback", shown)
         self.assertEqual(self.ledger(), [])
 
-    def test_nothing_but_the_staging_tool_calls_the_writer(self):
-        callers = []
+    def test_nothing_but_the_staging_tool_and_the_apps_start_calls_the_writer(self):
+        """Since item L45 the wearer's press on Start in the app approves its one run (the owner's decision of
+        2026-12-27): ``runtime/app_start.py`` writes that record, and the app's command alone uses it."""
+        callers, starters = [], []
         for path in sorted([*(ROOT / "sightcircuit").rglob("*.py"), *(ROOT / "scripts").glob("*.py")]):
-            names = {node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", None)
-                     for node in ast.walk(ast.parse(path.read_text(), str(path)))}
+            nodes = list(ast.walk(ast.parse(path.read_text(), str(path))))
+            names = {node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", None) for node in nodes}
+            imported = {name for node in nodes if isinstance(node, (ast.Import, ast.ImportFrom))
+                        for name in (getattr(node, "module", None) or "", *(alias.name for alias in node.names))}
             if "write_record" in names:
                 callers.append(path.relative_to(ROOT).as_posix())
-        self.assertEqual(callers, ["scripts/stage_scope_record.py"])  # The definition itself is in scope.py.
+            if "app_start" in names or any(name.split(".")[-1] == "app_start" for name in imported):
+                starters.append(path.relative_to(ROOT).as_posix())
+        # The definition itself is in scope.py.
+        self.assertEqual(callers, ["scripts/stage_scope_record.py", "sightcircuit/runtime/app_start.py"])
+        self.assertEqual(starters, ["sightcircuit/commands/camera_hud.py"])
 
     def test_the_scope_reads_no_environment_and_no_terminal(self):
         for name in ("sightcircuit/runtime/scope.py", "sightcircuit/gates.py"):

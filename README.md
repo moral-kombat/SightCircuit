@@ -158,7 +158,10 @@ free use on 2026-12-25, for almost eight minutes, until SteamVR crashed
 ([E121](docs/evidence/e121.md)). Another way of handing over the box pictures, meant to
 end their flicker, left old boxes in view on 2026-12-26 UTC
 ([E122](docs/evidence/e122.md)), so the app uses the way before it again; next, more runs of 100
-seconds with it, and after that runs that last until the wearer stops them.
+seconds with it, and after that runs that last until the wearer stops them. An icon
+that opens the app on a [launch screen](docs/guides/camera-hud.md#the-app-from-its-icon),
+where the wearer's press on Start approves the run, is built in the cloud and has not
+run on a headset.
 [Current work and acceptance](docs/live-capture.md) has the steps, their pass
 marks and what is approved now; [capabilities and evidence](docs/status.md) has
 the full record, including what failed.

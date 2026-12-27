@@ -419,7 +419,8 @@ to one approval. It is a procedural control against mistakes, not a
 cryptographic one. Nothing is signed. Anyone who can run the writer on the
 Frame can write a record, and anyone who can edit files there can forge one
 or delete the ledger. The owner's approval, given in the Frame manager's
-session, is the authority. The record makes the ordinary mistakes fail
+session or, in [the app from its icon](#the-app-from-its-icon), by their press
+on Start, is the authority. The record makes the ordinary mistakes fail
 closed: the wrong commit, a rebuilt binary, a second run, a run after the
 sitting, the wrong source, a longer run, another program, and since schema
 version 2 (work-order item B5, 2026-11-25) another layout, another region or
@@ -452,16 +453,18 @@ operator commands are unchanged.
 | `run_id` | 32 random hexadecimal characters; single-use through the ledger |
 | `created_utc`, `deadline_utc` | absolute UTC times; the deadline is at most 240 minutes after creation, and the whole run must fit before it |
 | `max_seconds` | the run's duration bound, at most the step's: 120 s for L-D3 and B4, 180 s for L-D2, 40 s for L-D4, 100 s for L-D5 (30 s and 90 s until the owner's decision of 2026-11-29; L-D5's 100 s needs camera export v3) and 1800 s for LIVE (work-order item L32, the owner's answer of 2026-12-22, "Yes, up to 30 minutes"; it needs camera export v4). A record written with a lower `max_seconds` bounds its run at that: a LIVE record of 600 serves runs of up to ten minutes and refuses a longer one (`scope_duration_over_record`) |
-| `approval` | a reference to the owner's approval: an identifier of at most 64 characters, never free text |
+| `approval` | a reference to the owner's approval: an identifier of at most 64 characters, never free text. In a record that the app wrote at a press on Start it is `app-start-STAMP` |
 | `statement` | the fixed sentence that the record is a procedural control, opens no gate and is not an approval |
 
-**The writer.** `scope.write_record` creates a record, and only
-`scripts/stage_scope_record.py` calls it (a test pins that). The tool is for
+**The writers.** `scope.write_record` creates a record, and two callers use it:
+`scripts/stage_scope_record.py` and, since work-order item L45,
+`runtime/app_start.py`, for step LIVE alone, when the wearer presses Start in
+[the app from its icon](#the-app-from-its-icon). The staging tool is for
 the Frame manager, when staging a step the owner approved. It lives in
 `scripts/` as a standalone file and is deliberately not one of the active
 operator commands: it has no body in `sightcircuit/commands/`, no console
 entry point, and no command imports it, so nothing an operator starts a run
-with can create a record. The checkpoint manifest pins it in the `camera_hud`
+with can create a record, but for that press in the app. The checkpoint manifest pins it in the `camera_hud`
 group. It reads the revision, the manifest digest and the layout's
 digest from the checkout, requires the manifest to carry the `camera_hud`
 group and to verify at that moment (so never a dirty tree or another build),
@@ -899,7 +902,7 @@ the HUD contract's constants.
 
 `sightcircuit/commands/camera_hud.py` is the fifteenth command; the
 [camera HUD guide](../guides/camera-hud.md) owns the operator procedure. It
-is the only code that builds a `RunScope`, and it has seven modes.
+is the only code that builds a `RunScope`, and it has eight modes.
 
 **`--validate`** runs `run_camera` on the helper's fake backend with a
 scripted detector and the validation bridge, once for the strip from the
@@ -1566,6 +1569,76 @@ the terminal an old watcher is found only when the watch is armed, after the
 record's check: the run ends `presence_watch_not_armed` with nothing
 launched and its record spent.
 
+<a id="the-app-from-its-icon"></a>
+**`--app`** (work-order item L45, on the owner's decision of 2026-12-27) is
+the eighth mode and what the app's icon opens
+([guide](../guides/camera-hud.md#the-app-from-its-icon)): a launch screen
+(`hud/app_launch.py`, drawn by `hud/app_retro.py`) and behind it any number of
+ordinary `--camera --step LIVE` runs on the box panel, one after the other.
+Opening it writes no record and launches nothing.
+
+```bash
+.venv-replay/bin/python scripts/camera_hud.py --app \
+  --manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --region 0.07,0.33,0.93,0.97 --rotation 90 \
+  --alignment=1.093121,0.874402,0.012310,-0.031077,0
+```
+
+| Option | What it is |
+| --- | --- |
+| `--manifest PATH`, `--region`, `--rotation`, `--alignment` | required; the manifest and the view of every run |
+| `--pictures copies`, `shared` or `shared-shown` | the way asked of the bridge (`SIGHTCIRCUIT_PICTURES` of the run's worker); copies unless given |
+| `--longest SECONDS` | the longest time offered, 100 to 1800; at most, and unless given, 100 with copies and 1800 with either shared way |
+| `--runs DIR` | where the runs' records and reports are kept, made if missing; `artifacts/camera-hud/app` unless given |
+| `--layout`, `--detector` | the box panel's layout and `yolox-nano` unless given; the strip is refused |
+
+Any other option of a run is a usage error: the launch screen asks for the
+seconds, `--one-colour` and `--glide` (0.5, 1 or 2), and the app sets the rest.
+`--runs`, `--pictures` and `--longest` without `--app` are usage errors too.
+
+*The press on Start* first asks the headset's readings (`AppLaunch.refusal`):
+`steamvr_restarted` and `headset_throttled` refuse it, `steamvr_not_read` only
+after a run, a missing charger never. Then, on a thread, `approved_run` checks
+the run's own command line, writes its record (`app_start.record`), asks what
+that record would be answered (`RunScope.check`, which spends nothing) and
+checks the pinned helper and watcher as `--window` does. Only then does the
+run's worker start, which verifies and spends the record as it does a staged
+one. Whatever is in the way brings the launch screen back with a sentence
+(`app_words.start_refused`); a record already written then stays unspent and
+runs out.
+
+*The record* is like a staged one in every field: step `LIVE`, one run, the
+chosen seconds as its `max_seconds`, the presence watch required, and valid
+for the run's minutes, rounded up, and five more. Its `approval` is
+`app-start-STAMP`, where `STAMP` is the press's time in UTC, as in
+`20261227T190501Z`.
+
+| File | What it holds |
+| --- | --- |
+| `artifacts/camera-hud/app/run-STAMP-record.json` | the run's one-run scope record |
+| `artifacts/camera-hud/app/run-STAMP.json` | the run's report, the same as any `LIVE` run's by window; saved when the question after the run is answered, and not printed |
+| `artifacts/camera-hud/app/app.log`, `app.log.1` | what the app wrote to its terminal, had it one: this start's and the one before (`scripts/start_app.sh`) |
+| `artifacts/camera-hud/app-settings` | the icon's settings, `KEY=VALUE` lines that are read and never run (`scripts/install_app_icon.sh`) |
+
+*The pages.* The two lines of `confirmation.LAUNCH_NOTICE` stand under Start
+in place of the export and the box notice. A run that ended as planned
+(`completed`, `presence_ended`, or `cancelled` by Stop), whose boxes came on
+and are confirmed gone, is followed by one page; its answer is the watch's in
+the report's `window` block, with `watch_seconds` 0. Every other end keeps
+`hud/app_window.py`'s pages and the watch. When the newest report in the runs'
+directory says that SteamVR's compositor or server did not outlive its run
+(`compositor_same` or `server_same` false), the launch screen says so. The
+command's exit code is the highest of its runs', so 1 after a Stop.
+
+*The icon.* `scripts/install_app_icon.sh` writes the settings, the icon
+(`icons/hicolor/scalable/apps/sightcircuit.svg`) and the menu entry
+(`applications/sightcircuit.desktop`), the last two under `XDG_DATA_HOME`, else
+`~/.local/share`; each carries the mark `X-SightCircuit=1`, and a file without
+it is neither replaced nor removed. The entry runs `scripts/start_app.sh`,
+which checks the settings, lets one app run at a time (a lock in
+`XDG_RUNTIME_DIR`, else `artifacts/camera-hud/app.lock`) and becomes the
+command above.
+
 **The target label's intervals.** With `--target-label` the stage keeps that
 label's display intervals in a budget of their own (128) and every other
 label shares the rest (128), so other labels flickering cannot drop one of
@@ -1683,6 +1756,11 @@ scope's deadline rule at the check and at the grant in
 minutes were made on the stand-ins. None of this is a bridge, a helper or a
 headset over 30 minutes on a Frame: the longest LIVE run there lasted 7 min
 54 s ([E121](../evidence/e121.md)).
+
+The app from its icon (item L45): the record of a press on Start
+(`tests/test_app_start.py`), the launch screen and the pages around a run
+(`tests/test_app_launch.py`), and the icon's two scripts
+(`tests/test_app_icon.py`). All of it on stand-ins, nothing on a Frame.
 
 The gliding boxes (item L36): the rules themselves on times and boxes made up
 for each (`tests/test_box_glide.py`, all but the picture's movement without

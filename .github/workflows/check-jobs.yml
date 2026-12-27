@@ -287,7 +287,7 @@ jobs:
             tests/test_box_check.py tests/test_box_check_command.py \
             tests/test_hud_camera_boxes.py tests/test_box_panel_bridge.py \
             tests/test_camera_hud_stage_panel.py tests/test_synthetic_picture.py tests/test_display_window.py \
-            tests/test_app_window.py tests/test_app_look.py \
+            tests/test_app_window.py tests/test_app_look.py tests/test_app_launch.py tests/test_app_start.py \
             tests/test_paired_window.py tests/test_synthetic_targets.py tests/test_camera_hud_long_run.py
       - name: Upload the replay suite's module times (also when the suite failed or went over budget)
         if: always()

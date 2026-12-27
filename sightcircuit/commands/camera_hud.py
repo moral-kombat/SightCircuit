@@ -1,6 +1,6 @@
 """The camera HUD: object names from the left SDK camera on the fixed HUD tile, bounded and gated.
 
-The fifteenth command (work-order item L9). Seven modes, exactly one per run:
+The fifteenth command (work-order item L9). Eight modes, exactly one per run:
 
 ``--validate`` runs the whole path with nothing real in it: the camera
 helper's fake build as the producer (refused unless ``--describe`` says
@@ -97,6 +97,16 @@ With ``--next-record`` (one more one-run record for each further run, staged
 beforehand like the first) its last page can offer Start again; ``AppRuns``
 says when, and no record is spent before its own run's Start.
 
+``--app`` (work-order item L45) is what the app's icon opens: a launch screen
+(``hud/app_launch.py``) with the choices of a run and Start, and behind it any
+number of ordinary ``--camera --step LIVE`` runs, one after the other. By the
+owner's decision of 2026-12-27 the wearer's press on Start approves the one
+run it starts: ``AppLaunch.prepare`` then writes that run's own scope record
+(``runtime/app_start.py``, the only use of it) and makes every check that a run
+by window makes before its window opens. Nothing is written or launched before
+the press, and the run's worker verifies and spends the record as it does the
+Frame manager's.
+
 The informed start (``camera/confirmation.py``). A device mode prints its
 notices on the terminal, the helper's export notice and the display notice
 for ``--camera``, and requires the operator's exact typed ``yes`` on an
@@ -132,13 +142,15 @@ Nothing here has run on the Frame. A device run is a step with its own
 approval, staged by the Frame manager; see ``docs/guides/camera-hud.md``.
 """
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import functools
 import hashlib
 import json
 import math
 import contextlib
 import os
 from pathlib import Path
+import re
 import signal
 import stat
 import subprocess
@@ -159,7 +171,7 @@ from sightcircuit.detection import (DEFAULT_DETECTOR, DETECTORS, POC_THRESHOLD, 
                                     sure_scores)
 from sightcircuit.errors import SightCircuitError
 from sightcircuit.frame import Detection, DetectionResult
-from sightcircuit.hud import (alignment_solver, camera_stage, display_guide, still_panel, synthetic_boxes,
+from sightcircuit.hud import (alignment_solver, app_words, camera_stage, display_guide, still_panel, synthetic_boxes,
                               synthetic_picture, synthetic_rows, synthetic_targets)
 from sightcircuit.hud.box_glide import SOFT
 from sightcircuit.hud.boxes import Alignment, parse_alignment
@@ -167,9 +179,10 @@ from sightcircuit.hud.camera import ORIENTATIONS
 from sightcircuit.hud.camera_stage import CAMERA_INPUT_REFUSAL, CameraHudStage
 from sightcircuit.hud.contract import (BRIDGE_READY_WAIT_SECONDS, COPIED_PICTURES_SECONDS, FIXED_LAYOUTS, HUD_CONFIG,
                                        fixed_layout)
+from sightcircuit.labels import canonical
 from sightcircuit.observed_frames import FIXED_HUD_REFUSAL, LAYOUT_REFUSAL, ObservedFrameClient
 from sightcircuit.overlay import DEFAULT_BRIDGE
-from sightcircuit.runtime import coredump, guard, headset, manifest, scope, sensors, window_worker
+from sightcircuit.runtime import app_start, coredump, guard, headset, manifest, scope, sensors, window_worker
 from sightcircuit.sources import camera_helper
 from sightcircuit.sources.camera_helper import CameraHelperSource
 
@@ -1272,7 +1285,7 @@ def window_worker_main(descriptor, stdin=None, stdout=None):
         else:
             parser = build_parser()
             args = parser.parse_args([str(item) for item in spec["argv"]])
-            if args.window or args.validate or args.solve_alignment is not None:
+            if args.window or args.app or args.validate or args.solve_alignment is not None:
                 raise ValueError("not a device run")
             prepared = prepare(parser, args)
             display_guide.flow_for(prepared)
@@ -1920,6 +1933,202 @@ def run_app_window(parser, args, raw, flow, prepared, hold):
     return runs.exit_code
 
 
+APP_RUNS = "artifacts/camera-hud/app"  # Where the app keeps its runs' records and reports, unless ``--runs`` says.
+# How the bridge is asked to hand its pictures over (``SIGHTCIRCUIT_PICTURES``), and how long a run may then be.
+APP_PICTURES = {"copies": int(COPIED_PICTURES_SECONDS), "shared": step_seconds(LIVE_STEP),
+                "shared-shown": step_seconds(LIVE_STEP)}
+# What ``--app`` takes. Everything else of a run is the launch screen's to ask or the app's to set.
+APP_ARGUMENTS = ("app", "manifest", "region", "rotation", "alignment", "layout", "runs", "pictures", "longest", "detector")
+START_NOT_PREPARED = "next_run_not_prepared"  # Start could not go on, for a reason that has no name of its own.
+RUN_REPORT = re.compile(r"run-\d{8}T\d{6}Z\.json")  # As ``app_start.stamp`` names them; a record's name differs.
+MAX_SAVED_REPORT_BYTES = 1 << 20  # More than any report saved here (``MAX_REPORT_BYTES``, indented).
+MAX_REPORTS_TRIED = 20  # For the newest that can be read.
+
+
+def terminal_note(text):
+    """``text`` on stderr if anyone is there: an app opened by its icon may have no terminal."""
+    with contextlib.suppress(OSError, ValueError):
+        print(text, file=sys.stderr)
+
+
+def start_error(message):
+    """``parser.error`` for a run that is prepared behind the launch screen: no usage text and no exit, but the
+    refusal's name, as the checks put it after ``what:``, for the page."""
+    named = re.match(r"[^:]+: ((?:[a-z0-9]+_)+[a-z0-9]+)\b", message)
+    raise SightCircuitError(named[1] if named else START_NOT_PREPARED, message)
+
+
+def newest_run_report(directory):
+    """The newest run report the app saved in ``directory``, or None. What cannot be read, or is not a camera run's
+    report, is passed over."""
+    try:
+        names = sorted((name for name in os.listdir(directory) if RUN_REPORT.fullmatch(name)), reverse=True)
+    except OSError:
+        return None
+    for name in names[:MAX_REPORTS_TRIED]:
+        path = Path(directory) / name
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            with path.open("rb") as source:
+                data = source.read(MAX_SAVED_REPORT_BYTES + 1)
+            report = json.loads(data) if len(data) <= MAX_SAVED_REPORT_BYTES else None
+        except (OSError, ValueError, RecursionError):
+            continue
+        if isinstance(report, dict) and report.get("report_kind") == camera_stage.REPORT_KIND:
+            return report
+    return None
+
+
+def after_crash(report):
+    """What the launch screen says when SteamVR's compositor or server did not outlive the run of ``report``."""
+    window = report.get("window") if isinstance(report, dict) else None
+    seen = window.get("headset") if isinstance(window, dict) else None
+    ended = isinstance(seen, dict) and False in [seen.get(f"{name}_same") for name in headset.MUST_STAY]
+    return app_words.AFTER_CRASH if ended else ""
+
+
+class AppLaunch:
+    """What the app's launch screen shows and what its Start does (``--app``, work-order item L45).
+
+    The screen (``hud/app_launch.py``) reads ``rows`` (each ``(name, key, choices, default)`` with choices
+    ``(large, small, value)``), ``model``, ``knows`` and ``note``, asks ``refusal`` about a reading of the headset
+    (``read``), and calls ``prepare`` once for each press on Start. That press is the approval of the one run it
+    starts (the owner's decision of 2026-12-27), so ``prepare`` alone writes a scope record: one a press, for exactly
+    the run whose window configuration it returns. Nothing else here writes, and nothing here launches a run.
+    """
+
+    def __init__(self, parser, args):
+        self.args, self.pictures = args, args.pictures or "copies"
+        others = [name for name, value in vars(args).items()
+                  if name not in APP_ARGUMENTS and value != parser.get_default(name)]
+        if others:
+            named = ", ".join("--directions or --names-only" if name == "directions" else f"--{name.replace('_', '-')}"
+                              for name in others)
+            parser.error(f"--app takes no {named}: the launch screen asks for what a run needs, and the app sets the rest")
+        missing = [f"--{name}" for name in ("manifest", "region", "rotation", "alignment") if getattr(args, name) is None]
+        if missing:
+            parser.error(f"--app needs {', '.join(missing)}")
+        self.manifest = Path(os.path.abspath(args.manifest.expanduser()))
+        if not self.manifest.is_file():
+            parser.error(f"--manifest: {self.manifest} is not a file")
+        self.layout = camera_stage.box_layout() if args.layout is None else fixed_layout(args.layout)
+        if self.layout is HUD_CONFIG:
+            parser.error("--app draws boxes: --layout must be the box panel's")
+        most = APP_PICTURES[self.pictures]
+        self.longest = most if args.longest is None else args.longest
+        if not app_words.TIMES[0] <= self.longest <= most:
+            parser.error(f"--longest must be {app_words.TIMES[0]}..{most} with --pictures {self.pictures}")
+        times = app_words.time_choices(self.longest)
+        self.rows = (
+            ("TIME", "seconds", times, 0 if self.pictures == "copies" else len(times) - 1),
+            ("COLOURS", "one_colour", (("CYAN + WHITE", "sure and not sure", False), ("ALL CYAN", "one colour", True)), 0),
+            ("MOVES", "glide", tuple((name, "", times_as_soft) for name, times_as_soft in app_words.MOVES), 1))
+        self.detector = detector_of(LIVE_STEP, args.detector)
+        self.model = self.detector.upper()
+        self.knows = tuple(dict.fromkeys(canonical(name) for name in class_names(self.detector)))
+        usual = {key: choices[default][2] for _, key, choices, default in self.rows}
+        prepare(parser, parser.parse_args(self.run_arguments(usual, "none", "none")))  # The view's own rules, once now.
+        self.runs = Path(os.path.abspath(pinned(APP_RUNS) if args.runs is None else args.runs.expanduser()))
+        try:
+            self.runs.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            parser.error(f"--runs: {self.runs} cannot be made ({type(error).__name__})")
+        if not os.access(self.runs, os.W_OK | os.X_OK):
+            parser.error(f"--runs: {self.runs} cannot be written to")
+        self.note = after_crash(newest_run_report(self.runs))
+        self.sampler, self.first = sensors.SensorSampler(), None
+        self.ended, self.exit_code = 0, 0  # Runs that have ended, and the highest of their exit codes.
+
+    def run_arguments(self, choice, record, report):
+        """The command line of the run that ``choice`` asks for: an ordinary LIVE run's."""
+        return ["--camera", "--allow-camera-input", "--allow-hud-output", "--scope-record", str(record), "--manifest",
+                str(self.manifest), "--step", LIVE_STEP, "--seconds", str(choice["seconds"]), "--layout",
+                self.layout.layout_id, "--region", self.args.region, "--rotation", str(self.args.rotation), "--alignment",
+                self.args.alignment, "--detector", self.detector, "--glide", str(choice["glide"]),
+                *(["--one-colour"] if choice["one_colour"] else []), "--report", str(report)]
+
+    def read(self):
+        """A reading of the headset; the first is what later ones are judged against."""
+        reading = headset.read(sampler=self.sampler)
+        self.first = self.first or reading
+        return reading
+
+    def refusal(self, reading):
+        """Why Start may not go on now, by name, or None. SteamVR restarted since the app opened and a headset that
+        slows itself always refuse; SteamVR's processes that cannot be read, only after a run. A missing charger never
+        does: the owner uses the app on battery."""
+        if not self.ended:
+            self.first = headset.baseline(self.first, reading)
+        refusal = headset.again_refusal(self.first, reading)
+        if refusal == "steamvr_not_read" and not self.ended:
+            return "headset_throttled" if reading is not None and reading.get("throttled") is True else None
+        return None if refusal == "charger_off" else refusal
+
+    def prepare(self, choice):
+        """Start was pressed, which approves this one run: ``(its window's configuration, None)``, or ``(None, name)``
+        with nothing launched. Takes seconds (the record's check hashes every pinned file), so the page calls it on a
+        thread."""
+        try:
+            return self.approved_run(choice), None
+        except (Exception, SystemExit) as error:  # Never a traceback in the wearer's face.
+            name = error.reason if isinstance(error, SightCircuitError) else START_NOT_PREPARED
+            terminal_note(f"Start refused ({name}): {type(error).__name__}: {error}")
+            return None, name
+
+    def approved_run(self, choice):
+        """The run of this press: its arguments checked, then its record written, then everything ``--window`` checks
+        before a LIVE window opens (``pinned_preflight``). Raises for whatever is in the way."""
+        for _, key, choices, _ in self.rows:
+            if choice[key] not in [value for _, _, value in choices]:
+                raise SightCircuitError(START_NOT_PREPARED, f"{key} {choice[key]!r} is not on the launch screen")
+        named = app_start.stamp()
+        report = self.runs / f"run-{named}.json"
+        if report_path_refusal(report) is not None:
+            raise SightCircuitError("report_place_taken", report_path_refusal(report))
+        parser = build_parser()
+        parser.error = start_error
+        raw = self.run_arguments(choice, self.runs / f"run-{named}-record.json", report)
+        args = parser.parse_args(raw)
+        prepared = prepare(parser, args)
+        record = app_start.record(
+            self.runs, named=named, seconds=choice["seconds"], manifest=self.manifest, layout=self.layout,
+            region=regions.parse_region(self.args.region), rotation=self.args.rotation,
+            alignment=parse_alignment(self.args.alignment).report())
+        if Path(record) != args.scope_record:
+            raise SightCircuitError(START_NOT_PREPARED, f"the record is at {record}, not at {args.scope_record}")
+        refusal = prepared.make_scope().check()
+        if refusal is not None:
+            raise SightCircuitError(refusal, "the run's own check of its record")
+        pinned_preflight(parser, args, prepared, pinned(manifest.CAMERA_HELPER), None, "the camera run")
+        config = window_config(
+            prepared, display_guide.FLOW_LIVE, worker_arguments(raw, display_guide.FLOW_LIVE),
+            env={"SIGHTCIRCUIT_PICTURES": self.pictures}, read_headset=self.read,
+            after=functools.partial(self.after, report), again=self.again, one_colour=prepared.one_colour)
+        # The owner approved these two lines, on the page with Start, in place of the notices' pages.
+        return replace(config, notices=("\n".join(confirmation.LAUNCH_NOTICE),))
+
+    def after(self, path, report):
+        """Save the ended run's report at ``path``, without printing it; whether it was saved."""
+        self.ended += 1
+        self.note = after_crash(report)
+        saved = save_report(path, report)
+        self.exit_code = max(self.exit_code, report["command"]["exit_code"])
+        return saved
+
+    def again(self, reading, _whole=True):
+        """Why no further start may follow now, by name, or None: its own press will approve it and write its record."""
+        return self.refusal(reading)
+
+
+def run_launched_app(parser, args):
+    """``--app``: the launch screen and its runs until the app is closed; the highest exit code of the runs."""
+    launch = AppLaunch(parser, args)
+    from sightcircuit.hud import app_launch
+    app_launch.run_launched(launch)
+    return launch.exit_code
+
+
 def camera_report_kept(report, companion):
     """After a paired window: a camera report that could not be written is not lost. It goes to the terminal
     (stderr, after a line saying why; stdout stays the display report) and the command's exit code is at least 1."""
@@ -1948,15 +2157,21 @@ def write_report(path, report):
     return str(target)
 
 
+def save_report(path, report):
+    """Save the report, which says itself that the operator's action saved it; whether it was."""
+    report["command"]["report_saved_by_operator"] = True
+    try:
+        write_report(path, report)
+    except (OSError, ValueError) as error:
+        report["command"].update(report_saved_by_operator=False, exit_code=1)
+        terminal_note(f"Report not written: {error}")
+    return report["command"]["report_saved_by_operator"]
+
+
 def emit(args, report, save):
     """Save the report where the operator named, if this run's report is to be saved, and print it; the exit code."""
     if args.report is not None and save:  # The operator's explicit action to save the report; the file says so.
-        report["command"]["report_saved_by_operator"] = True
-        try:
-            write_report(args.report, report)
-        except (OSError, ValueError) as error:
-            report["command"].update(report_saved_by_operator=False, exit_code=1)
-            print(f"Report not written: {error}", file=sys.stderr)
+        save_report(args.report, report)
     print(json.dumps(report, indent=2))
     return report["command"]["exit_code"]
 
@@ -2000,6 +2215,18 @@ def build_parser():
     modes.add_argument("--camera", action="store_true",
                        help="Device steps L-D4, L-D5 and LIVE: names from the left camera on the fixed HUD, at most "
                             "the step's bound (40, 100 and 1800 s)")
+    modes.add_argument("--app", action="store_true",
+                       help=f"What the app's icon opens: a launch screen whose Start approves and starts one --camera "
+                            f"--step {LIVE_STEP} run at a time; needs --manifest, --region, --rotation and --alignment, "
+                            "and takes --layout, --detector, --runs, --pictures and --longest")
+    parser.add_argument("--runs", type=Path, metavar="DIR",
+                        help=f"--app: where its runs' records and reports are kept (default {APP_RUNS} in the checkout; "
+                             "made if missing)")
+    parser.add_argument("--pictures", choices=tuple(APP_PICTURES),
+                        help="--app: how the boxes' pictures are handed to SteamVR (default copies)")
+    parser.add_argument("--longest", type=int, metavar="SECONDS",
+                        help=f"--app: the longest run the launch screen offers, from {app_words.TIMES[0]} (default and most: "
+                             f"{APP_PICTURES['copies']} with copies, {APP_PICTURES['shared']} with shared pictures)")
     parser.add_argument("--allow-hud-output", action="store_true",
                         help="Opt in to real HUD output; required by both device modes and permits nothing by itself")
     parser.add_argument("--allow-camera-input", action="store_true",
@@ -2433,12 +2660,7 @@ def window_helper_check(parser, args, prepared, flow, camera):
         return None
     previous = {number: signal.signal(number, guard.stop_on_signal) for number in PRE_WINDOW_SIGNALS}
     try:
-        watcher_pin = None
-        if pin is None:
-            pin, watcher_pin = paired_pins(parser, args.manifest, args.scope_record, what)
-        pinned_helper_preflight(parser, helper, pin, what)
-        if watcher_pin is not None:
-            pinned_watcher_preflight(parser, pinned(manifest.PRESENCE_WATCHER), watcher_pin, prepared.seconds, what)
+        pinned_preflight(parser, args, prepared, helper, pin, what)
     except guard.CANCELLATION as error:
         report = refused_before_start(prepared.mode, "signal", prepared.blocks, prepared.kind)
         report.update(status="cancelled")
@@ -2448,6 +2670,17 @@ def window_helper_check(parser, args, prepared, flow, camera):
         for number, handler in previous.items():
             signal.signal(number, handler)
     return None
+
+
+def pinned_preflight(parser, args, prepared, helper, pin, what):
+    """The checks of ``window_helper_check`` themselves, on any thread: the pinned helper and, for a camera run
+    (``pin`` None: both pins are then the manifest's), the pinned presence watcher. ``parser.error`` otherwise."""
+    watcher_pin = None
+    if pin is None:
+        pin, watcher_pin = paired_pins(parser, args.manifest, args.scope_record, what)
+    pinned_helper_preflight(parser, helper, pin, what)
+    if watcher_pin is not None:
+        pinned_watcher_preflight(parser, pinned(manifest.PRESENCE_WATCHER), watcher_pin, prepared.seconds, what)
 
 
 def pinned_helper_preflight(parser, helper, pinned_sha256, what):
@@ -2539,6 +2772,10 @@ def main(argv=None):
         return window_worker_main(worker.parse_args(raw[1:]).window_worker_fd)
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.app:
+        return run_launched_app(parser, args)
+    if args.runs is not None or args.pictures is not None or args.longest is not None:
+        parser.error("--runs, --pictures and --longest belong to --app")
     window_only = args.hold_start is not None or args.watch_seconds is not None
     if window_only and not args.window:
         parser.error("--hold-start and --watch-seconds belong to --window")
