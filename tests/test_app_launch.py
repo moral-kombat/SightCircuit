@@ -245,6 +245,46 @@ class LaunchPageTests(unittest.TestCase):
         self.later(page)
         self.assertEqual((page.state, page.config), (app_launch.CHOOSE, None))
 
+    def test_quick_presses_on_cancel_start_nothing_and_cancel_lies_on_no_other_button(self):
+        from PySide6 import QtCore
+        page = self.page(Launch(answer=lambda choice: (object(), None)))
+        self.later(page)
+        self.click(page.start)
+        spot = page.cancel.geometry().center()
+        glass = page.cancel.geometry().adjusted(*(round(side * page.cancel.room * page.cancel.scale) for side in (1, 1, -1, -1)))
+        app_tests.tap(page, spot)
+        self.assertEqual(page.state, app_launch.CHOOSE)
+        for widget in page.made:
+            if widget.isVisible():
+                self.assertFalse(widget.geometry().intersects(glass), widget.text())
+        for place in (spot, page.start.geometry().center()):  # On Start too the wait begins anew with each of them.
+            for at in range(12):
+                self.now += 0.35
+                page.tick()
+                app_tests.tap(page, QtCore.QPoint(place), second=at % 2 == 0)
+            self.assertEqual((page.state, len(page.launch.asked), page.config), (app_launch.CHOOSE, 1, None))
+        self.later(page)
+        app_tests.tap(page, page.start.geometry().center())
+        self.made(page)
+        self.assertEqual(len(page.launch.asked), 2)
+
+    def test_the_second_of_two_quick_presses_on_start_is_not_a_cancel(self):
+        page = self.page(Launch(answer=lambda choice: (object(), None)))
+        self.later(page)
+        spot = page.start.geometry().center()
+        app_tests.tap(page, spot)
+        app_tests.tap(page, spot, second=True)
+        self.assertEqual((page.state, len(page.launch.asked)), (app_launch.READY, 1))
+
+    def test_cancel_holds_when_the_run_was_ready_to_begin(self):
+        page = self.page(Launch(answer=lambda choice: (object(), None)))
+        self.later(page)
+        self.click(page.start)
+        self.made(page)
+        self.assertIsNotNone(page.config)
+        self.click(page.cancel)
+        self.assertEqual((page.state, page.config), (app_launch.CHOOSE, None))
+
     def test_quit_leaves(self):
         page = self.page()
         self.click(page.quit)
@@ -492,8 +532,26 @@ class LaunchedRunTests(app_tests.Pages):
                 self.assertEqual(window.score.size(), window.size())
                 window.hide()
 
+    def test_where_cancel_was_the_run_has_its_stop(self):
+        """Cancel came just too late, and is pressed again."""
+        launch_page, _ = app_launch.parts()
+        for size in ((1280, 800), (960, 600), (1920, 1080), (1600, 900)):
+            with self.subTest(size=size):
+                page = launch_page(Launch(), clock=lambda: 0.0)
+                page.timer.stop()
+                page.resize(*size)
+                page.place()
+                spot = page.cancel.geometry().center()
+                page.deleteLater()
+                window, worker = self.launched()
+                window.resize(*size)
+                self.advance(window.guard_seconds() * 1000 + 50)
+                self.app.processEvents()
+                app_tests.tap(window, spot)
+                self.assertEqual(worker.stopped, 1)
+                window.hide()
+
     def test_presses_that_keep_coming_after_stop_answer_nothing(self):
-        from PySide6 import QtCore, QtTest
         window, worker = self.shown()
         self.press(display_window.TEXT_STOP)
         worker.on_event(("report", self.good()))
@@ -501,7 +559,8 @@ class LaunchedRunTests(app_tests.Pages):
         for at in range(20):  # On an answer, and beside it; each within the wait.
             self.advance(2_000)
             self.assertFalse(any(one.isEnabled() for one in window.score.made))
-            QtTest.QTest.mouseClick(window.score.made[0] if at % 2 else window.score, QtCore.Qt.MouseButton.LeftButton)
+            app_tests.tap(window.score, window.score.made[0].geometry().center() if at % 2 else window.score.rect().center(),
+                          second=at % 4 > 1)
         self.assertEqual((window.final, window.phase), (None, "watch"))
         self.advance(2_500)
         self.assertTrue(all(one.isEnabled() for one in window.score.made))
@@ -658,7 +717,7 @@ class WholeAppTests(window_tests.WindowTests):
         app_launch.run_launched(launch, worker_factory=window_tests.FakeWorker)
 
     def test_presses_on_one_spot_from_stop_on_never_start_a_second_run(self):
-        from PySide6 import QtCore, QtTest
+        from PySide6 import QtCore
         for spot in ((500, 660), (800, 600)):
             for every in (0.35, 0.8):
                 with self.subTest(spot=spot, every=every):
@@ -679,15 +738,35 @@ class WholeAppTests(window_tests.WindowTests):
                             page.worker.on_event(("display", "first_frame", time.monotonic_ns()))
                         elif launch.asked and now - told.get("pressed", now - 1) >= every and not hasattr(page, "press_start"):
                             told["pressed"] = now
-                            point = QtCore.QPoint(*spot)
-                            target = page.childAt(point) or page
-                            QtTest.QTest.mouseClick(target, QtCore.Qt.MouseButton.LeftButton,
-                                                    pos=target.mapFrom(page, point))
+                            told["second"] = every < 0.4 and not told.get("second")
+                            app_tests.tap(page, QtCore.QPoint(*spot), second=told["second"])
                             if page.stop_ns is not None and not page.report_seen:
                                 page.worker.on_event(("report", app_tests.report("cancelled", "stop_button")))
                     self.app_run(launch, drive)
                     self.assertEqual((len(launch.asked), len(window_tests.FakeWorker.made)), (1, 1))
                     self.assertEqual([one["window"]["watch"]["answer"] for one in saved], [None])
+
+    def test_the_window_closed_just_as_the_run_was_ready_starts_nothing(self):
+        launch = Launch(answer=lambda choice: (self.config(flows.FLOW_LIVE, plan_seconds=100, notices=("one page",)), None))
+        page_class, view = app_launch.parts()
+
+        class Late(page_class):
+            def tick(self):
+                super().tick()
+                if self.config is not None:
+                    self.close_requested = True  # Handled after this tick, before the app looks.
+        window_tests.FakeWorker.made = []
+
+        def drive(page):
+            if hasattr(page, "press_start"):
+                page.start.click()
+            elif page.worker is not None and not page.report_seen:  # It must not come to this; then it ends at once.
+                page.worker.on_event(("report", app_tests.report("completed", "output_bound", clean=False)))
+            else:
+                page.leave = True
+        with mock.patch.object(app_launch, "parts", lambda: (Late, view)):
+            self.app_run(launch, drive)
+        self.assertEqual((len(launch.asked), window_tests.FakeWorker.made), (1, []))
 
     def test_a_signal_between_two_pages_ends_the_page_that_comes(self):
         for where in ("run", "launch screen"):

@@ -1984,13 +1984,23 @@ def last_run_note(directory):
     except OSError:
         return ""
     for name in named[:MAX_STARTS_TRIED]:
-        report = saved_run_report(Path(directory) / f"{name}.json")
-        if report is not None:
-            return after_crash(report)
-        record, _ = scope.read_record(Path(directory) / f"{name}-record.json")
-        if record is not None and scope.spent(record.get("run_id")):
-            return app_words.AFTER_LOST
+        path = Path(directory) / f"{name}.json"
+        note = start_note(path, saved_run_report(path))
+        if note is not None:
+            return note
     return ""
+
+
+def start_note(path, report):
+    """What the launch screen says about the start whose report belongs at ``path``, or None when that start spent
+    nothing. A report without its record beside it speaks for itself."""
+    said = after_crash(report)
+    record, _ = scope.read_record(path.with_name(f"{path.stem}-record.json"))
+    if said or (record is None and report is not None):
+        return said
+    if record is None or not scope.spent(record.get("run_id")):
+        return None
+    return app_words.AFTER_LOST if report is None else ""
 
 
 def after_crash(report):
@@ -2125,7 +2135,8 @@ class AppLaunch:
         """Save the ended run's report at ``path``; whether it was saved. It is printed only when it was not, on stderr
         (the icon's log), so that it is not lost."""
         self.ended += 1
-        self.note = after_crash(report)
+        note = start_note(path, report)
+        self.note = self.note if note is None else note  # A start that spent nothing leaves what the run before it left.
         saved = save_report(path, report)
         if not saved:
             terminal_note(json.dumps(report, indent=2))

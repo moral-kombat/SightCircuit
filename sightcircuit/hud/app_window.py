@@ -506,7 +506,7 @@ def view(Window, PointerButton):
 
         def eventFilter(self, _watched, event):
             """The two answers' own presses: a button that is not live yet keeps them from the window."""
-            if event.type() == QtCore.QEvent.Type.MouseButtonPress:
+            if event.type() in (QtCore.QEvent.Type.MouseButtonPress, QtCore.QEvent.Type.MouseButtonDblClick):
                 self.pressed_early()
             return False
 

@@ -226,6 +226,8 @@ class ScreenTests(LaunchCase):
         self.assertEqual((self.files(), self.ledger()), before)  # It only looks.
         started(14, spent=True).write_text(json.dumps(self.ended(same=(False, True))))
         self.assertEqual(self.launch().note, words.AFTER_CRASH)
+        started(16, spent=False).write_text(json.dumps(self.ended(same=(None, None))))  # Ended by a signal before the launch.
+        self.assertEqual(self.launch().note, words.AFTER_CRASH)
         (self.runs / "run-20261226T000015Z-record.json").write_text('{"run_id": "../../../m"}')  # No run id: no run.
         self.assertEqual(self.launch().note, words.AFTER_CRASH)
 
@@ -336,8 +338,13 @@ class StartTests(LaunchCase):
 
     def test_the_note_follows_the_runs_of_this_app(self):
         launch = self.launch()
-        for same, note in (((False, True), words.AFTER_CRASH), ((True, True), "")):
+        for same, spent, note in (((False, True), True, words.AFTER_CRASH), ((None, None), False, words.AFTER_CRASH),
+                                  ((True, True), True, "")):
             config, _, _ = self.start(launch)
+            if spent:  # The second one ended before anything was launched, and hides nothing.
+                record = max(self.runs.glob("run-*-record.json"))
+                run = self.run_scope(record, seconds=100, hud_config=BOX_PANEL_CONFIG, **VIEW)
+                self.assertIs(run.permit(scope.HUD_OUTPUT, object()), True)
             config.after(self.ended(same=same))
             self.assertEqual(launch.note, note)
 

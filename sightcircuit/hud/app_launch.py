@@ -172,8 +172,10 @@ def parts():
             super().mousePressEvent(event)
 
         def eventFilter(self, watched, event):
-            """The dead buttons' own presses, which they keep from the page."""
-            if event.type() == QtCore.QEvent.Type.MouseButtonPress and not watched.isEnabled():
+            """The dead buttons' own presses, which they keep from the page. The second of two quick ones is a double
+            click to Qt."""
+            if (event.type() in (QtCore.QEvent.Type.MouseButtonPress, QtCore.QEvent.Type.MouseButtonDblClick)
+                    and not watched.isEnabled()):
                 self.pressed_early()
             return False
 
@@ -222,7 +224,8 @@ def parts():
             self.quit = self.button((948, 624, 162, 68), words.LEAVE, colour=look.MAGENTA, size=22, lit=20,
                                     press=self.press_quit)
             self.back = self.button((490, 706, 300, 62), words.BACK, press=lambda: self.turn(CHOOSE))
-            self.cancel = self.button((490, 640, 300, 68), words.CANCEL, colour=look.MAGENTA, lit=28, press=self.press_cancel)
+            # Beside Start, not on it, so that no press on the one is a press on the other; and where the run's Stop is.
+            self.cancel = self.button((60, 624, 270, 68), words.CANCEL, colour=look.MAGENTA, lit=28, press=self.press_cancel)
             self.look_at_headset()
             self.turn(CHOOSE)
             self.timer = QtCore.QTimer(self)
@@ -265,6 +268,7 @@ def parts():
         def press_cancel(self):
             """Back to the choices. What this press on Start was making is not used: its record runs out unspent."""
             self.attempt += 1
+            self.config = None  # Also when it was ready, and the run about to begin.
             self.turn(CHOOSE)
 
         def press_quit(self):
@@ -542,7 +546,7 @@ def run_launched(launch, *, size=None, **options):
         frame.show()
         while True:
             shown_until(lambda: page.leave or page.config is not None)
-            if page.leave or page.config is None:
+            if page.leave or page.close_requested or page.config is None:
                 break
             chosen = page.chosen
             window = base.create_window(page.config, view=view, size=(frame.width(), frame.height()), **options)

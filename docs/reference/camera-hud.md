@@ -1641,7 +1641,8 @@ the run earlier (`app_words.kept_short`). Every other end keeps
 the runs' directory that left a report or a spent record: SteamVR's compositor
 or server did not outlive the run (`compositor_same` or `server_same` false in
 its report), or its record was spent (`scope.spent`) and there is no report.
-A start that spent nothing is passed over.
+A start that spent nothing (cancelled, refused, or ended by a signal before the
+launch) is passed over, whether or not it left a report.
 
 *The exit code* is the highest of its runs' (0, 1 or 128 and a signal's
 number), so 1 after a Stop; 2 when the app could not open or go on, or for
