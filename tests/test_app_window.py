@@ -50,6 +50,19 @@ def reading(**changes):
     return {**SAME, **changes, "processes": processes}
 
 
+def tap(page, spot, second=False):
+    """A press at ``spot`` of ``page``, as the window system brings it: on whatever is there, live or not. ``second``:
+    the later of two quick ones, which Qt delivers as a double click and never as a press."""
+    from PySide6 import QtCore, QtGui, QtWidgets
+    target, kinds, button = page.childAt(spot) or page, QtCore.QEvent.Type, QtCore.Qt.MouseButton
+    at = QtCore.QPointF(target.mapFrom(page, spot))
+    for kind, held in ((kinds.MouseButtonDblClick if second else kinds.MouseButtonPress, button.LeftButton),
+                       (kinds.MouseButtonRelease, button.NoButton)):
+        QtWidgets.QApplication.sendEvent(target, QtGui.QMouseEvent(
+            kind, at, QtCore.QPointF(target.mapToGlobal(at.toPoint())), button.LeftButton, held,
+            QtCore.Qt.KeyboardModifier.NoModifier))
+
+
 def report(status, reason, *, launched=True, clean=True, refusal=None, scope=None, source=None, rows=(), window=None):
     """A finished report as the app reads it; ``window`` as the window's own block has the run's end."""
     return {"report_kind": "camera_hud_stage", "status": status, "reason": reason, "window": window,
@@ -668,8 +681,7 @@ class PageTests(Pages):
                 window.hide()
 
     def test_presses_that_keep_coming_where_stop_was_never_answer_whether_the_boxes_are_gone(self):
-        from PySide6 import QtCore, QtTest
-        left = QtCore.Qt.MouseButton.LeftButton
+        from PySide6 import QtCore
         for size in (*window_tests.SIZES, (640, 480)):
             with self.subTest(size=size):
                 window, worker = self.running(size=size)
@@ -678,10 +690,12 @@ class PageTests(Pages):
                 worker.on_event(("report", report("error", "overlay_bridge_failed", clean=False)))
                 self.advance(50)
                 self.app.processEvents()
-                for _ in range(20):  # Twice a second, for ten seconds: meant for Stop.
-                    target = window.childAt(corner) or window
-                    QtTest.QTest.mouseClick(target, left, pos=target.mapFrom(window, corner))
-                    self.advance(500)
+                answer = window.buttons[display_window.TEXT_PANEL_GONE]
+                middle = answer.mapTo(window, answer.rect().center())
+                for spot in (corner, middle):  # Beside the answers, and on one of them.
+                    for at in range(20):  # Twice a second, for ten seconds: meant for Stop.
+                        tap(window, spot, second=at > 0)
+                        self.advance(500)
                 self.assertEqual((window.phase, window.panel_gone), ("panel", None))
                 self.assertEqual(window.line.text(), "You can answer in 3 s")
                 self.advance(3_000)

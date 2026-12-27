@@ -506,7 +506,7 @@ def view(Window, PointerButton):
 
         def eventFilter(self, _watched, event):
             """The two answers' own presses: a button that is not live yet keeps them from the window."""
-            if event.type() == QtCore.QEvent.Type.MouseButtonPress:
+            if event.type() in (QtCore.QEvent.Type.MouseButtonPress, QtCore.QEvent.Type.MouseButtonDblClick):
                 self.pressed_early()
             return False
 
@@ -618,15 +618,9 @@ def create_window(config, **options):
     return base.create_window(config, view=view, **options)
 
 
-def run_app(first, following=None, *, size=None, **options):
-    """Show the app until it is closed. ``first`` is the first run's ``Config``; ``following()`` gives the next one's
-    once Start again was pressed. Each run's report goes to its own ``Config.after``; the last one's is returned.
-    ``options`` go to ``create_window``.
-
-    One frame holds the pages of every run, so the window stays where the wearer put it.
-    """
+def new_frame(app, size=None, smallest=base.MIN_SIZE):
+    """The app's one window, which holds its pages in turn, so that it stays where the wearer put it."""
     from PySide6 import QtCore, QtWidgets
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
     class Frame(QtWidgets.QWidget):
         page = None
@@ -653,9 +647,30 @@ def run_app(first, following=None, *, size=None, **options):
 
     frame = Frame()
     frame.setWindowTitle("SightCircuit")
-    frame.setMinimumSize(*base.MIN_SIZE)
+    frame.setMinimumSize(*smallest)
     frame.resize(*(size or (1280, 800)))
     QtWidgets.QVBoxLayout(frame).setContentsMargins(0, 0, 0, 0)
+    return frame
+
+
+def carry_signal(old, new):
+    """A signal that came while ``new`` took ``old``'s place in the frame, and that ``old`` never took up, ends ``new``.
+    So does the end of the desktop, which is told once."""
+    if old.signals_seen < old.signal_count:
+        new.signal_number, new.signal_count = old.signal_number, new.signal_count + 1
+
+
+def run_app(first, following=None, *, size=None, **options):
+    """Show the app until it is closed. ``first`` is the first run's ``Config``; ``following()`` gives the next one's
+    once Start again was pressed. Each run's report goes to its own ``Config.after``; the last one's is returned.
+    ``options`` go to ``create_window``.
+
+    One frame holds the pages of every run, so the window stays where the wearer put it.
+    """
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+    frame = new_frame(app, size)
     frame.hold(create_window(first, size=size, **options))
     with base.signals_noted(lambda: frame.page):
         frame.show()
@@ -670,8 +685,7 @@ def run_app(first, following=None, *, size=None, **options):
             if following_config is None:
                 break
             frame.hold(create_window(following_config, size=(frame.width(), frame.height()), **options))
-            if page.signals_seen < page.signal_count:  # A signal that came between the two pages ends the new one.
-                frame.page.signal_number, frame.page.signal_count = page.signal_number, frame.page.signal_count + 1
+            carry_signal(page, frame.page)
     report = frame.page.final
     frame.page.timer.stop()
     frame.hide()

@@ -86,6 +86,11 @@ SYNTHETIC_PICTURE_NOTICE = (
     "if you named --report. The approval record is marked as used (run id, step, time and process id; no camera data). Stop with Ctrl-C at any passthrough change, any green "
     "input, or when the wearer asks. Typing yes starts this one run; it is not an approval and creates no scope "
     "record.")
+# The app's launch screen (work-order item L45): these two lines, on the page with Start, in place of the export notice's
+# and the box notice's pages. The owner read both on a drawing of the page and approved them with it on 2026-12-27
+# ("Yes"); ``tests/test_app_launch.py`` pins them, so a change is a change the owner is asked about.
+LAUNCH_NOTICE = ("To stop: press Stop, or take the headset off for ten seconds.",
+                 "The camera is on while boxes are on. No pictures are saved.")
 SYNTHETIC_NOTICE = (
     "camera_hud --synthetic-rows: shows a counter row on a small tile at the edge of the view in the headset, "
     "for the bounds shown below. In any scheduled pause the tile must go blank within about a second. "

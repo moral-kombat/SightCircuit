@@ -18,7 +18,9 @@ they are **not the acceptance procedure since B6**.
 **This guide is a procedure, not an approval.** Nothing in it authorises a
 device run. Each step needs the owner's explicit approval, staged by the Frame
 manager, which confirms in its own session. A re-run after any failure is a
-new approval with a new record.
+new approval with a new record. One exception, the owner's decision of
+2026-12-27: in [the app from its icon](#the-app-from-its-icon) the wearer's
+press on Start approves the one run it starts.
 
 **What has run on the Frame.** The first-light shortcut of
 2026-11-28, outside the acceptance order and counting toward no row
@@ -55,7 +57,9 @@ runtime and feeding camera frames to a display are gated uses
 one record for one run of one step. The record is a procedural control
 against mistakes, not a cryptographic one; the owner's approval in the Frame
 manager's session is the authority. No flag, environment variable,
-configuration value or typed answer opens a gate or creates a record.
+configuration value or typed answer opens a gate or creates a record. In
+[the app from its icon](#the-app-from-its-icon) the authority is the wearer's
+press on Start, and the app writes that one run's record at the press.
 
 ## The modes
 
@@ -68,6 +72,7 @@ configuration value or typed answer opens a gate or creates a record.
 | `--synthetic-picture` | Step L-D2's canary on the box panel: the letterboxed public seed picture (always `darknet-horses`, the one the L-D2 record serves; verified by its SHA-256 before it is decoded) five times a second, a megabyte per update, each with its one-second deadline; stops allowed, none by default. Opaque over the middle of the view: the wearer sits. This command opens no camera, loads no detector and holds no presence watch; by window ([part 2](#the-headset-window-part-2-a-camera-run-beside-the-display)) a camera run without display runs beside it | source `synthetic`, step L-D2, naming the panel |
 | `--solve-alignment` | Offline: the alignment from a `--synthetic-targets` report and the `camera_guide --script targets` report made beside it. Launches nothing | none |
 | `--camera` | Steps L-D4, L-D5 and [LIVE](#step-live-the-running-program): the left camera through the stage (detector, rows or boxes, one observed frame per result, in LIVE several while the boxes glide), at most the step's bound (40 s, 100 s and 1800 s) and within it the record's own, with the [presence watch](#the-presence-watch) held for the whole run | source `arcturus_camera_left`, step L-D4, L-D5 or LIVE, presence watch required |
+| `--app` | What the app's icon opens ([the app from its icon](#the-app-from-its-icon)): a launch screen, and `--camera --step LIVE` runs on the box panel, one for each press on Start | none staged: the press on Start writes the run's own, step LIVE, presence watch required |
 
 A device mode has no option to name another bridge, helper, watcher, camera
 or source, and none that turns the presence watch off. It launches only the
@@ -225,8 +230,9 @@ and each run command there is given with the staging command it needs).
   --out artifacts/camera-hud/scope-L-D3.json
 ```
 
-`stage_scope_record.py` is not an operator command and `camera_hud` cannot
-write a record. The record is bound to the commit, the manifest's digest, a
+`stage_scope_record.py` is not an operator command, and `camera_hud` writes
+no record but the one of a press on Start in
+[the app from its icon](#the-app-from-its-icon). The record is bound to the commit, the manifest's digest, a
 single-use run id, an absolute UTC deadline (the whole run must end before
 it), a duration bound (at most 120 s for L-D3 and B4, 40 s for L-D4 and 100 s for L-D5 since the owner's decision of 2026-11-29, 180 s for L-D2, 1800 s for LIVE; `--max-seconds` writes a lower one, which then bounds the run),
 the source, the step, and since its schema version 2 exactly what the run
@@ -318,6 +324,8 @@ the picture's notice for `--synthetic-picture`. Every display notice says
 that the approval record is marked as used: the scope's ledger entry for the
 run, which holds the run id, the step, the time and the process id, and no
 camera data. A pipe, a flag or any other answer starts nothing.
+[The app from its icon](#the-app-from-its-icon) shows two lines under its
+Start in place of these notices.
 
 The typed `yes` starts this one run. It is not an approval, it creates no
 record and it opens nothing. If the record does not verify the run is
@@ -337,7 +345,9 @@ that does not require the presence watch with
 
 ## The passthrough watch
 
-Owner decision 7 applies to every step here. The wearer watches passthrough
+Owner decision 7 applies to every step here; only in
+[the app from its icon](#the-app-from-its-icon) one question takes the place
+of the timed watch after a run that ended as planned. The wearer watches passthrough
 during the run and for 10 seconds after it, and for 30 seconds after the
 first run of each displayed step (the scope row of 2026-11-28; in the
 [headset window](#the-headset-window-item-l20-part-1) the Frame manager passes
@@ -1407,7 +1417,9 @@ finds, until the wearer presses Stop or takes the headset off. It is the
 same run as L-D4 and L-D5 in every other respect: one run under one scope
 record, the same two notices read in full before Start, the same presence
 watch held for the whole run, the same gates, all closed, and the same
-passthrough watch afterwards. What differs:
+passthrough watch afterwards. (Opened [from its icon](#the-app-from-its-icon)
+the app has another start and another end; this section is `LIVE` with a
+staged record.) What differs:
 
 - **Its bound.** The step allows at most 1800 s (30 minutes). Every run
   still has a finite bound of its own: the record's `max_seconds`, written
@@ -1718,6 +1730,142 @@ is the one `--watch-seconds` sets (10 s, or 30 s on a first run). Whether the wi
 each other's way in the headset, whether the wearer can press the buttons
 while holding the bottle, and how the window reads at the Frame's scale are
 not known from the cloud.
+
+### The app from its icon
+
+Work-order item L45, on the owner's decision of 2026-12-27
+([scope](../poc-scope.md#architecture-decisions-2026-11-07), row "The app's
+launch screen"). The wearer opens SightCircuit from the headset's application
+menu, chooses and presses Start: that press is the approval of the one run it
+starts. Nothing is staged and nobody else has to be there. The runs are those
+of [step LIVE](#step-live-the-running-program): every gate stays closed, each
+run has a one-run record of its own, which the app writes at the press and the
+run spends, the presence watch is held, and no picture is saved. It is built
+in the cloud and **has not run on a Frame**.
+
+**Install it.** Installing on the headset, like building and updating, needs
+the owner's click in the Frame manager's session. The programs are built from
+this checkout, the manifest is written and verifies
+([the operator's rebuild](#the-operators-rebuild)), and then, as the headset's
+own user and not as root:
+
+```bash
+REGION=0.07,0.33,0.93,0.97
+ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
+.venv-replay/bin/python scripts/checkpoint_manifest.py \
+  --verify artifacts/camera-hud/checkpoint-manifest.json &&
+bash scripts/install_app_icon.sh \
+  --region "$REGION" --rotation 90 --alignment "$ALIGNMENT"
+```
+
+The numbers are the worked example's; use the wearer's own, those of the last
+session. They and the two settings below stay until the script is run again,
+which replaces them:
+
+- `--pictures copies`, `shared` or `shared-shown`: how the boxes' pictures go
+  to SteamVR ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)).
+  Without it they go as copies, the standard.
+- `--longest SECONDS`: the longest run the launch screen offers. With copies
+  that is 100 seconds, and the script refuses more. With shared pictures it is 1800
+  unless a smaller number is given, for example 600 for ten minutes at most.
+
+The script starts nothing and needs no network. It writes the settings
+(`artifacts/camera-hud/app-settings`), the icon and the menu entry, which is
+"SightCircuit" under Utilities, and leaves a file that is not its own alone.
+After an update of the checkout the manifest has to be written anew, else
+every Start is refused; the icon has to be installed again only if the
+checkout has moved or a setting changes.
+
+**Remove it.** This takes away the same three files; the runs' reports stay:
+
+```bash
+bash scripts/install_app_icon.sh --remove
+```
+
+**Start it by hand**, exactly as the icon does, in a terminal on the
+headset's desktop:
+
+```bash
+bash scripts/start_app.sh
+```
+
+**The launch screen.** The last choices stay from run to run until the app is
+closed.
+
+| Choice | What it does |
+| --- | --- |
+| TIME: 100 SEC, 5 MIN, 10 MIN, OPEN | How long the run lasts if nothing ends it earlier. OPEN is until the wearer stops it, 30 minutes at most. While the pictures go as copies only 100 SEC is there; with shared pictures the longest one offered is chosen when the app opens |
+| COLOURS: CYAN + WHITE, ALL CYAN | Cyan for a name the model is sure of and white for one it is not, or every box in cyan ([sure and unsure boxes](../reference/box-panel.md#sure-and-unsure-boxes)) |
+| MOVES: SNAPPY (quick), SMOOTH (usual), DREAMY (soft, trails behind) | How softly the boxes glide: `--glide` 0.5, 1 and 2. The softer, the further they trail behind |
+| NAMES: 80 THINGS | The recognition model, `yolox-nano`, and on a press the list of the 80 things it knows. Anything else gets no box, or the name of something like it |
+
+At the top stand the charger and the battery. Under PRESS START stand two
+lines: "To stop: press Stop, or take the headset off for ten seconds." and
+"The camera is on while boxes are on. No pictures are saved." There is no
+question before Start and no page to read. QUIT, beside Start, closes the app.
+Start can be pressed 0.6 seconds after the page appears, and a press before
+that starts the wait anew, so that a press meant for the page before does not
+start a run. A missing charger does not hold Start back. The app does not look
+for the Arcturus application: if it was open, close it and wait five minutes
+first (rule 5 of the [rules of a session](../live-capture.md#the-running-program-2026-12-22)).
+
+**The run.** After Start comes "GET READY" with three steps, lit when done and
+half lit while under way. While the first says CHECKING, the approval is
+written and the app's files are checked. Nothing has been launched yet, and
+CANCEL leads back to the choices. When it says CHECKED, the run has been
+launched: CAMERA is under way, and Stop is there in place of CANCEL, with the
+line on when to press it. With the camera's first picture the page gives way to
+the run's page as [above](#the-apps-window), with the time and Stop, the
+largest button. The run ends at Stop, when the headset comes off, or
+when its time is over. **Press Stop at once if the room turns green, grey or
+black, or freezes.**
+
+**After a run** that ended in one of these three ways, with its boxes
+confirmed gone, one page has the time, how many kinds of things were named,
+which were seen the longest, and "The boxes are gone from your view. Does the
+room look normal?" The time of a run that ended at its limit is that limit. A
+run that ended after 100 seconds because its pictures went as copies, though it
+was given longer, says "For now a run is kept this short." There is no timed
+look around. The answers do not lie where Stop was. They come on after a short
+wait, twice as long after the wearer's Stop, and a press before that starts the
+wait anew, so that a press meant for Stop answers nothing.
+
+| Answer | What follows |
+| --- | --- |
+| YES, PLAY AGAIN | The launch screen again. The next run is approved by its own press on Start. When none may follow now (the headset is hot, or SteamVR has restarted) the last page says why |
+| YES, QUIT | The app closes |
+| NO | The last page, which says to tell the Frame manager now what changed. It offers no further run |
+
+After any other end (a fault, or boxes not confirmed gone) the pages are the
+ones of [the app's window](#the-apps-window): the question whether the boxes
+are gone, where it is needed, the look around with its count, and what
+happened.
+
+**When it says something.** The launch screen says it above the choices, in
+amber. Why Start did nothing stays for ten seconds, or for as long as it holds;
+then a note about the last run, if there is one, is back. What stops the app
+from opening comes as a dialog or a notification on the desktop.
+
+| It says | What to do |
+| --- | --- |
+| "SteamVR stopped during the last run. Press Stop at once if the view changes." | Tell the Frame manager when you can. Start works; if it happens again, stop using the app and tell the Frame manager |
+| "The last run ended without a report. Press Stop at once if the view changes." | The same: something ended the app together with that run |
+| "SteamVR has restarted since the app opened. Press Quit and open the app again." or "The app could not check SteamVR. ..." | Press QUIT and open the app again |
+| "The headset is hot. Rest it off your head until it has cooled." | Rest it, then press Start again |
+| "That was too quick for the app. Press Start once more." or "The app could not get the run ready. ..." | Press Start once more; if the second stays, tell the Frame manager |
+| "The app's files are not the ones that were checked. Ask the Frame manager to check the app." | The checkout, a program or the manifest has changed. The Frame manager writes a new manifest, on the owner's click |
+| "SightCircuit is already open." | Look for its window; only one can be open |
+| "The app's settings are missing. ..." or "The app's settings cannot be used ..." | The Frame manager installs the icon again |
+| "The app's programs are not installed. ..." or "The record of the checked programs is missing. ..." | The Frame manager sets up the checkout again, or writes the manifest |
+| "The app cannot write its files, so it did not start." or "The app could not open. Ask the Frame manager to look at its log." | The Frame manager looks at the newest log (below) |
+
+A refused or cancelled Start has shown nothing and turned no camera on. The next press
+makes a record of its own, and the earlier one's is never used again. The
+files the app keeps, for the Frame manager, are in `artifacts/camera-hud/app/`:
+each run's record and report, and the app's own output in
+`app-TIME-PROCESS.log`, the last two of them. A report that could not be saved
+stands in that log
+([reference](../reference/camera-hud.md#the-app-from-its-icon)).
 
 ## The headset window, part 2: a camera run beside the display
 

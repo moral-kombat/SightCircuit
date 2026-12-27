@@ -657,15 +657,7 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
             elif text == TEXT_CANCEL:
                 self.finish_unstarted(guidance.DECLINED, flows.ENDED_CANCEL)
             elif text == TEXT_START:
-                self.started_ns = now
-                self.show_phase(PHASE_RUN)
-                try:
-                    self.worker = worker_factory(config.spec, self.events.put)
-                    self.worker.start()
-                except (OSError, ValueError, RuntimeError):  # Nothing was launched: a named end, the report kept.
-                    self.worker, self.ended_by = None, flows.ENDED_RUN
-                    self.report_seen, self.watch_state = True, guidance.WATCH_NOT_STARTED
-                    self.finish_run(reason=flows.WORKER_NOT_LAUNCHED)
+                self.start_run(now)
             elif text in (TEXT_PANEL_GONE, TEXT_PANEL_SHOWN):
                 self.panel_gone = flows.YES if text == TEXT_PANEL_GONE else flows.NO
                 self.after_run()
@@ -700,6 +692,18 @@ def create_window(config, *, worker_factory=None, clock=time.monotonic_ns, size=
                 self.finish_run()
             elif text == TEXT_CLOSE:
                 self.hide()
+
+        def start_run(self, now):
+            """Launch the run: what Start does, here or on the app's launch screen."""
+            self.started_ns = now
+            self.show_phase(PHASE_RUN)
+            try:
+                self.worker = worker_factory(config.spec, self.events.put)
+                self.worker.start()
+            except (OSError, ValueError, RuntimeError):  # Nothing was launched: a named end, the report kept.
+                self.worker, self.ended_by = None, flows.ENDED_RUN
+                self.report_seen, self.watch_state = True, guidance.WATCH_NOT_STARTED
+                self.finish_run(reason=flows.WORKER_NOT_LAUNCHED)
 
         def press_answer(self, question, answer):
             widget = self.answer_buttons[(question, answer)]
