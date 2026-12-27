@@ -653,6 +653,13 @@ def new_frame(app, size=None, smallest=base.MIN_SIZE):
     return frame
 
 
+def carry_signal(old, new):
+    """A signal that came while ``new`` took ``old``'s place in the frame, and that ``old`` never took up, ends ``new``.
+    So does the end of the desktop, which is told once."""
+    if old.signals_seen < old.signal_count:
+        new.signal_number, new.signal_count = old.signal_number, new.signal_count + 1
+
+
 def run_app(first, following=None, *, size=None, **options):
     """Show the app until it is closed. ``first`` is the first run's ``Config``; ``following()`` gives the next one's
     once Start again was pressed. Each run's report goes to its own ``Config.after``; the last one's is returned.
@@ -678,8 +685,7 @@ def run_app(first, following=None, *, size=None, **options):
             if following_config is None:
                 break
             frame.hold(create_window(following_config, size=(frame.width(), frame.height()), **options))
-            if page.signals_seen < page.signal_count:  # A signal that came between the two pages ends the new one.
-                frame.page.signal_number, frame.page.signal_count = page.signal_number, frame.page.signal_count + 1
+            carry_signal(page, frame.page)
     report = frame.page.final
     frame.page.timer.stop()
     frame.hide()

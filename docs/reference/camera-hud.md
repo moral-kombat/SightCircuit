@@ -1575,7 +1575,9 @@ the eighth mode and what the app's icon opens
 ([guide](../guides/camera-hud.md#the-app-from-its-icon)): a launch screen
 (`hud/app_launch.py`, drawn by `hud/app_retro.py`) and behind it any number of
 ordinary `--camera --step LIVE` runs on the box panel, one after the other.
-Opening it writes no record and launches nothing.
+Opening it writes no record and launches nothing. One app is open at a time in
+a checkout, by the icon or by this command: it holds a lock on
+`artifacts/camera-hud/app.lock` for as long as it is open.
 
 ```bash
 .venv-replay/bin/python scripts/camera_hud.py --app \
@@ -1601,11 +1603,14 @@ seconds, `--one-colour` and `--glide` (0.5, 1 or 2), and the app sets the rest.
 after a run, a missing charger never. Then, on a thread, `approved_run` checks
 the run's own command line, writes its record (`app_start.record`), asks what
 that record would be answered (`RunScope.check`, which spends nothing) and
-checks the pinned helper and watcher as `--window` does. Only then does the
-run's worker start, which verifies and spends the record as it does a staged
-one. Whatever is in the way brings the launch screen back with a sentence
-(`app_words.start_refused`); a record already written then stays unspent and
-runs out.
+checks the pinned helper and watcher as `--window` does. While that goes on the
+page has Cancel, which leaves what was made unused. Only then does the
+run's worker start, with Stop on the page; the worker verifies and spends the
+record as it does a staged one. Whatever is in the way brings the launch screen back with a sentence
+(`app_words.start_refused`), for `SAID_SECONDS` (10 s) or as long as the
+refusal holds; a record already written then stays unspent and runs out. Start
+is dead for `START_GUARD` (0.6 s) after its page appears, and a press while it
+is dead starts that wait anew.
 
 *The record* is like a staged one in every field: step `LIVE`, one run, the
 chosen seconds as its `max_seconds`, the presence watch required, and valid
@@ -1616,28 +1621,41 @@ for the run's minutes, rounded up, and five more. Its `approval` is
 | File | What it holds |
 | --- | --- |
 | `artifacts/camera-hud/app/run-STAMP-record.json` | the run's one-run scope record |
-| `artifacts/camera-hud/app/run-STAMP.json` | the run's report, the same as any `LIVE` run's by window; saved when the question after the run is answered, and not printed |
-| `artifacts/camera-hud/app/app.log`, `app.log.1` | what the app wrote to its terminal, had it one: this start's and the one before (`scripts/start_app.sh`) |
+| `artifacts/camera-hud/app/run-STAMP.json` | the run's report, the same as any `LIVE` run's by window; saved when the question after the run is answered. It is printed, on stderr, only if it could not be saved |
+| `artifacts/camera-hud/app/app-TIME-PID.log` | what the app wrote to its terminal, had it one, so also a report that could not be saved: a log for each start by `scripts/start_app.sh`, named by its UTC time and that script's process number; the last two are kept, and any whose start still runs |
+| `artifacts/camera-hud/app.lock` | empty; its lock says that the app is open |
 | `artifacts/camera-hud/app-settings` | the icon's settings, `KEY=VALUE` lines that are read and never run (`scripts/install_app_icon.sh`) |
 
 *The pages.* The two lines of `confirmation.LAUNCH_NOTICE` stand under Start
 in place of the export and the box notice. A run that ended as planned
 (`completed`, `presence_ended`, or `cancelled` by Stop), whose boxes came on
 and are confirmed gone, is followed by one page; its answer is the watch's in
-the report's `window` block, with `watch_seconds` 0. Every other end keeps
-`hud/app_window.py`'s pages and the watch. When the newest report in the runs'
-directory says that SteamVR's compositor or server did not outlive its run
-(`compositor_same` or `server_same` false), the launch screen says so. The
-command's exit code is the highest of its runs', so 1 after a Stop.
+the report's `window` block, with `watch_seconds` 0. Its answers do not lie
+where Stop was; their wait is the usual one, `AFTER_STOP` (2) times that after
+the wearer's Stop, and begins anew at every press while they are dead. Its time
+is the run's limit for a run that reached it, and it says so when copies ended
+the run earlier (`app_words.kept_short`). Every other end keeps
+`hud/app_window.py`'s pages and the watch.
+
+*The note about the last run* (`last_run_note`) comes from the newest start in
+the runs' directory that left a report or a spent record: SteamVR's compositor
+or server did not outlive the run (`compositor_same` or `server_same` false in
+its report), or its record was spent (`scope.spent`) and there is no report.
+A start that spent nothing is passed over.
+
+*The exit code* is the highest of its runs' (0, 1 or 128 and a signal's
+number), so 1 after a Stop; 2 when the app could not open or go on, or for
+wrong arguments; 3 when another one is open.
 
 *The icon.* `scripts/install_app_icon.sh` writes the settings, the icon
 (`icons/hicolor/scalable/apps/sightcircuit.svg`) and the menu entry
 (`applications/sightcircuit.desktop`), the last two under `XDG_DATA_HOME`, else
 `~/.local/share`; each carries the mark `X-SightCircuit=1`, and a file without
 it is neither replaced nor removed. The entry runs `scripts/start_app.sh`,
-which checks the settings, lets one app run at a time (a lock in
-`XDG_RUNTIME_DIR`, else `artifacts/camera-hud/app.lock`) and becomes the
-command above.
+which checks the settings and runs the command above. It stays beside the app
+until that has ended, passes SIGTERM, SIGINT and SIGHUP on to it, and returns
+its exit code; for 2 and 3, and for what is missing before the app can start,
+it says one sentence in a dialog or a notification.
 
 **The target label's intervals.** With `--target-label` the stage keeps that
 label's display intervals in a budget of their own (128) and every other

@@ -10,6 +10,8 @@ import io
 import json
 import os
 import signal
+import subprocess
+import sys
 import threading
 import unittest
 from unittest import mock
@@ -96,6 +98,9 @@ class LaunchCase(hud_tests.DeviceModeCase):
     def setUp(self):
         super().setUp()
         self.runs, self.now, self.second = self.out / "runs", reading(), 0
+        display = mock.patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"})
+        display.start()
+        self.addCleanup(display.stop)
         for target, name, value in ((headset, "read", lambda **_: self.now), (app_start, "stamp", self.stamp)):
             patcher = mock.patch.object(target, name, side_effect=value)
             patcher.start()
@@ -106,7 +111,8 @@ class LaunchCase(hud_tests.DeviceModeCase):
         return f"20261227T0800{self.second:02d}Z"
 
     def arguments(self, *extra, without=()):
-        named = {"--manifest": self.path, "--region": REGION, "--rotation": 90, "--alignment": ALIGNMENT, "--runs": self.runs}
+        named = {"--manifest": self.path, "--region": REGION, "--rotation": 90, "--alignment": ALIGNMENT,
+                 "--runs": self.runs}
         return ["--app", *(str(item) for name, value in named.items() if name not in without for item in (name, value)),
                 *map(str, extra)]
 
@@ -158,7 +164,8 @@ class ScreenTests(LaunchCase):
         launch = self.launch()
         self.assertEqual(launch.rows[1:], (
             ("COLOURS", "one_colour", (("CYAN + WHITE", "sure and not sure", False), ("ALL CYAN", "one colour", True)), 0),
-            ("MOVES", "glide", (("SNAPPY", "", 0.5), ("SMOOTH", "", 1.0), ("DREAMY", "", 2.0)), 1)))
+            ("MOVES", "glide", words.MOVES, 1)))
+        self.assertEqual([value for _, _, value in words.MOVES], [0.5, 1.0, 2.0])
         self.assertEqual((launch.model, len(launch.knows), launch.knows[:2]), ("YOLOX-NANO", 80, ("person", "bicycle")))
         other = self.launch("--detector", "mobilenet-ssd")
         self.assertEqual(other.model, "MOBILENET-SSD")
@@ -195,6 +202,33 @@ class ScreenTests(LaunchCase):
         saved(19, {"report_kind": "camera_hud_stage", "window": None})  # The newest run says nothing: nothing is said.
         self.assertEqual(self.launch().note, "")
 
+    def test_the_screen_says_when_the_last_run_left_no_report(self):
+        self.runs.mkdir()
+
+        def started(second, spent):
+            path = app_start.record(self.runs, named=f"20261226T0000{second:02d}Z", seconds=100, manifest=self.path,
+                                    layout=BOX_PANEL_CONFIG, **VIEW)
+            if spent:
+                run = self.run_scope(path, seconds=100, hud_config=BOX_PANEL_CONFIG, **VIEW)
+                self.assertIs(run.permit(scope.HUD_OUTPUT, object()), True)
+            return self.runs / path.name.replace("-record", "")
+        started(10, spent=True).write_text(json.dumps(self.ended()))
+        self.assertEqual(self.launch().note, "")
+        started(11, spent=False)  # Cancelled before anything was launched.
+        self.assertEqual(self.launch().note, "")
+        lost = started(12, spent=True)
+        started(13, spent=False)
+        before = (self.files(), self.ledger())
+        self.assertEqual(self.launch().note, words.AFTER_LOST)
+        lost.write_text('{"report_kind": "camera_hud_st')  # The power went while it was written.
+        self.assertEqual(self.launch().note, words.AFTER_LOST)
+        lost.unlink()
+        self.assertEqual((self.files(), self.ledger()), before)  # It only looks.
+        started(14, spent=True).write_text(json.dumps(self.ended(same=(False, True))))
+        self.assertEqual(self.launch().note, words.AFTER_CRASH)
+        (self.runs / "run-20261226T000015Z-record.json").write_text('{"run_id": "../../../m"}')  # No run id: no run.
+        self.assertEqual(self.launch().note, words.AFTER_CRASH)
+
     def test_what_a_run_needs_is_asked_on_the_screen_or_set_by_the_app_and_never_taken_as_an_option(self):
         for extra, said in (
                 (("--scope-record", "r.json"), "--app takes no --scope-record"),
@@ -209,7 +243,8 @@ class ScreenTests(LaunchCase):
                 (("--longest", 99), "--longest must be"),
                 (("--longest", 1801, "--pictures", "shared"), "--longest must be 100..1800 with --pictures shared"),
                 (("--layout", "fixed-edge-hud-v1"), "--layout must be the box panel's"),
-                (("--region", "0,0,2,1"), "--region: "), (("--region", "all"), "--region: "), (("--rotation", 45), "invalid choice"),
+                (("--region", "0,0,2,1"), "--region: "), (("--region", "all"), "--region: "),
+                (("--rotation", 45), "invalid choice"),
                 (("--alignment", "1,1,0,0"), "--alignment needs five numbers"),
                 (("--manifest", self.out / "none.json"), "is not a file"),
                 (("--runs", self.path), "cannot be made")):
@@ -245,7 +280,8 @@ class StartTests(LaunchCase):
                          ("LIVE", 300, "app-start-20261227T080001Z", True))
         # What the screen shows and calls.
         self.assertEqual(config.notices, ("\n".join(confirmation.LAUNCH_NOTICE),))
-        self.assertEqual((config.flow, config.plan_seconds, config.one_colour, config.ready, config.hold_start, config.companion),
+        self.assertEqual((config.flow, config.plan_seconds, config.one_colour, config.ready, config.hold_start,
+                          config.companion),
                          (camera_hud.display_guide.FLOW_LIVE, 300, True, None, None, None))
         self.assertEqual(config.worker_env, {"SIGHTCIRCUIT_PICTURES": "shared"})
         self.assertIsNone(config.again(config.read_headset()))
@@ -253,7 +289,8 @@ class StartTests(LaunchCase):
         parser = camera_hud.build_parser()
         args = parser.parse_args(config.spec["argv"])
         self.assertEqual((args.camera, args.step, args.seconds, args.glide, args.one_colour, args.detector, args.region,
-                          args.rotation, args.alignment, args.scope_record, args.manifest, args.report, args.window, args.app),
+                          args.rotation, args.alignment, args.scope_record, args.manifest, args.report, args.window,
+                          args.app),
                          (True, "LIVE", 300, 2.0, True, "yolox-nano", REGION, 90, ALIGNMENT, record_path, self.path, None,
                           False, False))
         run = camera_hud.prepare(parser, args)
@@ -275,7 +312,8 @@ class StartTests(LaunchCase):
             with contextlib.redirect_stdout(out):
                 self.assertIs(config.after(self.ended(exit_code)), True)
             self.assertEqual(out.getvalue(), "")  # An app opened by its icon has nobody to print to.
-        self.assertEqual(self.files(), [f"run-20261227T08000{number}Z{part}.json" for number in (1, 2) for part in ("-record", "")])
+        self.assertEqual(self.files(), [f"run-20261227T08000{number}Z{part}.json"
+                                        for number in (1, 2) for part in ("-record", "")])
         records = [json.loads((self.runs / f"run-20261227T08000{number}Z-record.json").read_text()) for number in (1, 2)]
         self.assertNotEqual(records[0]["run_id"], records[1]["run_id"])
         self.assertNotEqual(configs[0].spec, configs[1].spec)
@@ -292,7 +330,9 @@ class StartTests(LaunchCase):
         with contextlib.redirect_stderr(err):
             self.assertIs(config.after(report), False)
         self.assertEqual((report["command"], launch.exit_code), ({"exit_code": 1, "report_saved_by_operator": False}, 1))
-        self.assertIn("Report not written", err.getvalue())
+        said, _, kept = err.getvalue().partition("\n")
+        self.assertIn("Report not written", said)
+        self.assertEqual(json.loads(kept), report)  # Not lost: the icon's log has it.
 
     def test_the_note_follows_the_runs_of_this_app(self):
         launch = self.launch()
@@ -385,14 +425,74 @@ class MainTests(LaunchCase):
     """``camera_hud --app``."""
 
     def test_the_exit_code_is_the_highest_of_the_runs(self):
-        for codes in ((), (0,), (0, 1), (3, 0)):
+        # A code that is no run's own (2 and 3 are the app's) counts as 1.
+        for codes, highest in (((), 0), ((0,), 0), ((0, 1), 1), ((130, 0), 130), ((3, 0), 1), ((2,), 1)):
             def app(launch, codes=codes):
                 for code in codes:
                     self.assertIs(self.start(launch)[0].after(self.ended(code)), True)
             with self.subTest(codes=codes), \
                     mock.patch("sightcircuit.hud.app_launch.run_launched", side_effect=app) as opened:
-                self.assertEqual(camera_hud.main(self.arguments()), max(codes, default=0))
+                self.assertEqual(camera_hud.main(self.arguments()), highest)
                 self.assertIsInstance(opened.call_args.args[0], camera_hud.AppLaunch)
+
+    def opened(self, app=None, **environment):
+        """``main`` with the page replaced by ``app``: ``(exit code, stdout, stderr)``."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sightcircuit.hud.app_launch.run_launched", side_effect=app), \
+                mock.patch.dict(os.environ, environment), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = camera_hud.main(self.arguments())
+        return code, out.getvalue(), err.getvalue()
+
+    def test_one_app_at_a_time_and_no_process_it_starts_keeps_the_lock(self):
+        started, second = [], []
+
+        def app(_launch):
+            started.append(subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE, close_fds=False))
+            second.append(self.opened(lambda _: self.fail("a second app opened")))
+        self.assertEqual(self.opened(app), (0, "", ""))
+        try:
+            self.assertEqual(second, [(camera_hud.APP_ALREADY_OPEN, "", "SightCircuit is already open.\n")])
+            self.assertIsNone(started[0].poll())  # Still there, and the lock is free again.
+            self.assertEqual(self.opened(), (0, "", ""))
+        finally:
+            started[0].communicate(b"\n")
+
+    def test_the_lock_is_of_the_checkout_and_goes_with_a_killed_app(self):
+        lock = self.root / camera_hud.APP_LOCK
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        holder = subprocess.Popen([sys.executable, "-c", "import fcntl, sys\nf = open(sys.argv[1], 'a')\n"
+                                   "fcntl.flock(f, fcntl.LOCK_EX)\nprint('held', flush=True)\ninput()", str(lock)],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.addCleanup(holder.stdin.close)
+        self.addCleanup(holder.stdout.close)
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        self.assertEqual(holder.stdout.readline(), b"held\n")
+        self.assertEqual(self.opened()[0], 3)
+        self.assertEqual(self.files(), [])
+        holder.kill()
+        holder.wait()
+        self.assertEqual(self.opened()[0], 0)
+
+    def test_a_lock_file_that_cannot_be_used_is_a_refusal(self):
+        (self.root / camera_hud.APP_LOCK).mkdir(parents=True)
+        code, printed, shown = self.opened(lambda _: self.fail("the app opened"))
+        self.assertEqual((code, printed, shown.count("\n")), (camera_hud.APP_NOT_OPENED, "", 1), shown)
+        self.assertIn("app.lock cannot be locked", shown)
+
+    def test_a_page_that_cannot_open_is_one_line_and_exit_code_two(self):
+        for said, app, around in (("there is no display", None, mock.patch.dict(
+                                       os.environ, {"DISPLAY": "", "WAYLAND_DISPLAY": "", "QT_QPA_PLATFORM": ""})),
+                                  ("ImportError: No module", ImportError("No module named 'PySide6'"),
+                                   contextlib.nullcontext()),
+                                  ("RuntimeError: two lines", RuntimeError("two\nlines"), contextlib.nullcontext())):
+            with self.subTest(said=said), around:
+                code, printed, shown = self.opened(app)
+                self.assertEqual((code, printed, shown.count("\n")), (2, "", 1), shown)
+                self.assertIn(said, shown)
+                self.assertNotIn("Traceback", shown)
+        self.assertEqual(self.opened(), (0, "", ""))  # Nothing kept the lock.
 
     def test_the_runs_own_process_never_opens_the_app(self):
         out = io.StringIO()

@@ -351,25 +351,31 @@ def again_words(refusal):
 LAUNCH_SLOGAN = "SEE IT.  NAME IT."
 TITLE_READY, TITLE_NICE, TITLE_KNOWS = "GET READY", "NICE RUN", "IT KNOWS"
 PRESS_START, PLAY_AGAIN, QUIT, NOT_NORMAL, BACK = "PRESS START", "YES, PLAY AGAIN", "YES, QUIT", "NO", "BACK"
+CHECKING = "CHECKING"  # The first of the steps while it is under way.
 READY_STEPS = ("CHECKED", "CAMERA", "BOXES")  # As the run comes up: lit what is done, half lit what is under way.
+CANCEL, LEAVE, KINDS = "CANCEL", "QUIT", "KINDS OF THINGS"
 END_QUESTION = f"{GONE}\nDoes the room look normal?"
 AFTER_CRASH = "SteamVR stopped during the last run. Press Stop at once if the view changes."
+AFTER_LOST = "The last run ended without a report. Press Stop at once if the view changes."
 OPEN_RUN = "OPEN"
-MOVES = (("SNAPPY", 0.5), ("SMOOTH", 1.0), ("DREAMY", 2.0))  # ``--glide``: how many times the usual softness.
+# How the boxes glide, as ``(large, small, value)``: ``--glide``, how many times the usual softness.
+MOVES = (("SNAPPY", "quick", 0.5), ("SMOOTH", "usual", 1.0), ("DREAMY", "soft, trails behind", 2.0))
 TIMES = (100, 300, 600, 1800)  # Seconds; the last is the open run, the longest that step LIVE allows.
 # In the app that the wearer opens and starts themselves nobody else has to: what the pages say to do, in its own words.
 _OPEN_IT_AGAIN = "Press Close, then open the app again."
-OWN_START = {"Ask the Frame manager to open the app again.": _OPEN_IT_AGAIN, TRY_AGAIN: "Press Close, then open the app again for another try.", OPEN_AGAIN: _OPEN_IT_AGAIN,
+OWN_START = {AGAIN_REFUSED["steamvr_restarted"]: "SteamVR has restarted since the app opened. " + _OPEN_IT_AGAIN,
+             "Ask the Frame manager to open the app again.": _OPEN_IT_AGAIN, TRY_AGAIN: "Press Close, then open the app again for another try.", OPEN_AGAIN: _OPEN_IT_AGAIN,
              ASK_AGAIN: _OPEN_IT_AGAIN, "To start again, ask the Frame manager.": _OPEN_IT_AGAIN,
              "If it does not come back by itself within a minute, tell the Frame manager. To start later, ask the Frame "
              "manager to open the app again.": "If it does not come back by itself within a minute, tell the Frame manager."}
-START_REFUSED = {"steamvr_restarted": "SteamVR has restarted since the app opened. Close the app and open it again.",
-                 "steamvr_not_read": "The app could not check SteamVR. Close the app and open it again.",
+# Why a press on Start did nothing, on the launch screen, which has its own Quit and whose next press makes a new approval.
+_ONCE_MORE = "Press Start once more; if it stays so, tell the Frame manager."
+_TOO_QUICK = "That was too quick for the app. Press Start once more."
+START_REFUSED = {"steamvr_restarted": "SteamVR has restarted since the app opened. Press Quit and open the app again.",
+                 "steamvr_not_read": "The app could not check SteamVR. Press Quit and open the app again.",
                  "headset_throttled": "The headset is hot. Rest it off your head until it has cooled.",
-                 "next_run_not_prepared": "The app could not get the run ready. Try Start once more; if it stays so, tell "
-                                          "the Frame manager.",
-                 "report_place_taken": "That was too quick for the app. Press Start once more.",
-                 "scope_record_path_invalid": "That was too quick for the app. Press Start once more."}
+                 "report_place_taken": _TOO_QUICK, "scope_record_path_invalid": _TOO_QUICK}
+NOT_READY = f"The app could not get the run ready. {_ONCE_MORE}"
 
 
 def time_choices(longest):
@@ -380,8 +386,12 @@ def time_choices(longest):
 
 
 def start_refused(name):
-    """Why Start did nothing, in a sentence or two."""
-    return START_REFUSED.get(name) or own_start(" ".join(problem(name)))
+    """Why Start did nothing, in a sentence or two: what is wrong with the app's files or its watcher by its own name;
+    anything else as what it is to the wearer, a run that could not be made ready."""
+    if name in START_REFUSED:
+        return START_REFUSED[name]
+    happened, advice = problem(name)
+    return f"{happened} {advice}" if advice == CHECK_AGAIN else NOT_READY
 
 
 def own_start(text):

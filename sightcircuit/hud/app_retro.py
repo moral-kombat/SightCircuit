@@ -19,7 +19,7 @@ from . import app_look as look
 
 WIDE, HIGH = 1280, 800
 HALO = "#2f7dff"  # The light around cyan, and the glass of what is chosen.
-SMALLEST = 18  # Type, on the canvas.
+SMALLEST = 20  # Type, on the canvas.
 
 
 def fitted(wide, high):
@@ -27,6 +27,11 @@ def fitted(wide, high):
     scale = min(wide / WIDE, high / HIGH)
     return scale, (wide - WIDE * scale) / 2, (high - HIGH * scale) / 2
 
+
+def whole(wide, high):
+    """``(left, top, right, bottom)`` of the whole window on the canvas: the sky and the floor go to its edges."""
+    scale, left, top = fitted(wide, high)
+    return -left / scale, -top / scale, WIDE + left / scale, HIGH + top / scale
 
 def painters(QtCore, QtGui):
     """The drawing functions for this Qt; each takes a painter whose canvas is ``WIDE`` by ``HIGH``."""
@@ -54,8 +59,9 @@ def painters(QtCore, QtGui):
         painter.setPen(QtGui.QPen(tint(colour, 255 * min(1.0, strength)), width, *Round))
         painter.drawPath(path)
 
-    def tube(painter, text, middle, top, high, colour, widest=None):
-        """``text`` in the look's tube letters, ``high`` tall about ``middle``, smaller where ``widest`` asks for it."""
+    def tube(painter, text, middle, top, high, colour, widest=None, halo=1.0):
+        """``text`` in the look's tube letters, ``high`` tall about ``middle``, smaller where ``widest`` asks for it, its
+        light as strong as ``halo``."""
         wide, letters = look.placed(text)
         cell = high / look.GRID_HIGH
         if widest is not None and wide * cell > widest:
@@ -67,15 +73,19 @@ def painters(QtCore, QtGui):
                 path.moveTo(points[0])
                 for point in points[1:] or [points[0] + Point(0.01, 0)]:
                     path.lineTo(point)
-        glow(painter, path, colour, cell * 0.95)
+        glow(painter, path, colour, cell * 0.95, halo)
         painter.setPen(QtGui.QPen(tint(look.TEXT, 240), cell * 0.4, *Round))
         painter.drawPath(path)
 
-    def words(painter, area, text, size, colour, *, bold=False, apart=0.0, left=False, right=False, wrap=False):
+    def words(painter, area, text, size, colour, *, bold=False, apart=0.0, left=False, right=False, wrap=False,
+              fit=False):
+        """``text`` in ``area``; ``wrap`` breaks its lines there, ``fit`` sets it smaller until it is no wider."""
         font = QtGui.QFont(painter.font())
         font.setPixelSize(max(SMALLEST, size))
         font.setBold(bold)
         font.setLetterSpacing(QtGui.QFont.SpacingType.AbsoluteSpacing, apart)
+        while fit and font.pixelSize() > 12 and QtGui.QFontMetricsF(font).horizontalAdvance(text) > area[2] - 2:
+            font.setPixelSize(font.pixelSize() - 1)
         font.setStyleStrategy(QtGui.QFont.StyleStrategy.NoSubpixelAntialias)
         painter.setFont(font)
         painter.setPen(QtGui.QColor(colour))
@@ -111,22 +121,25 @@ def painters(QtCore, QtGui):
             painter.fillRect(Area(0, at, WIDE, tall), slope((0, 0), (WIDE, 0), (0, tint(look.NIGHT, 0)), (edge, dark),
                                                             (1 - edge, dark), (1, tint(look.NIGHT, 0))))
 
-    def ground(painter, horizon, sun=None, strength=1.0):
-        """The sky with its stars, the striped ``sun`` (its middle's height and its radius), and the floor's grid."""
-        painter.fillRect(Area(0, 0, WIDE, horizon), slope((0, 0), (0, horizon), (0, "#05040d"), (0.55, "#130a2c"),
-                                                          (1, "#3a1258")))
+    def ground(painter, horizon, sun=None, strength=1.0, page=(0, 0, WIDE, HIGH)):
+        """The sky with its stars, the striped ``sun`` (its middle's height and its radius), and the floor's grid, over
+        all of ``page`` (``whole``)."""
+        left, top, right, bottom = page
+        sky, floor = Area(left, top, right - left, horizon - top), Area(left, horizon, right - left, bottom - horizon)
+        painter.fillRect(sky, slope((0, top), (0, horizon), (0, "#05040d"), (0.55, "#130a2c"), (1, "#3a1258")))
         stars = random.Random(5)  # The same sky every time.
         painter.setPen(Qt.PenStyle.NoPen)
         for _ in range(80):
             painter.setBrush(tint(look.TEXT, stars.randint(40, 170)))
             size = stars.choice((0.8, 1.1, 1.5))
-            painter.drawEllipse(Point(stars.random() * WIDE, stars.random() * horizon * 0.8), size, size)
+            painter.drawEllipse(Point(left + stars.random() * (right - left),
+                                      top + stars.random() * (horizon - top) * 0.8), size, size)
         if sun is not None:
             middle, radius = sun
             around = QtGui.QRadialGradient(Point(WIDE / 2, middle), radius * 1.75)
             for where, colour, part in ((0, "#ff4fd0", 95), (0.57, "#c03cff", 55), (1, "#c03cff", 0)):
                 around.setColorAt(where, tint(colour, part * strength))
-            painter.fillRect(Area(0, 0, WIDE, horizon), QtGui.QBrush(around))
+            painter.fillRect(sky, QtGui.QBrush(around))
             disc, cuts = QtGui.QPainterPath(), QtGui.QPainterPath()
             disc.addEllipse(Point(WIDE / 2, middle), radius, radius)
             at, gap, band = middle, 5.0, radius * 0.17
@@ -134,25 +147,24 @@ def painters(QtCore, QtGui):
                 cuts.addRect(Area(WIDE / 2 - radius, at + band, 2 * radius, gap))
                 at, band, gap = at + band + gap, band * 0.86, gap * 1.28
             painter.save()
-            painter.setClipRect(Area(0, 0, WIDE, horizon), Qt.ClipOperation.IntersectClip)
+            painter.setClipRect(sky, Qt.ClipOperation.IntersectClip)
             painter.fillPath(disc.subtracted(cuts), slope(
                 (0, middle - radius), (0, middle + radius), (0, tint("#ffb3ec", 255 * strength)),
                 (0.45, tint("#ff5fd2", 255 * strength)), (1, tint("#7a35ff", 255 * strength))))
             painter.restore()
-        painter.fillRect(Area(0, horizon, WIDE, HIGH - horizon), slope((0, horizon), (0, HIGH), (0, "#1c0a35"),
-                                                                       (1, look.NIGHT)))
+        painter.fillRect(floor, slope((0, horizon), (0, bottom), (0, "#1c0a35"), (1, look.NIGHT)))
         painter.save()
-        painter.setClipRect(Area(0, horizon, WIDE, HIGH - horizon), Qt.ClipOperation.IntersectClip)
+        painter.setClipRect(floor, Qt.ClipOperation.IntersectClip)
         painter.setPen(QtGui.QPen(tint(look.MAGENTA, 70 * strength), 1.4))
-        painter.drawLines([QtCore.QLineF(WIDE / 2 + step * 34, horizon, WIDE / 2 + step * 250, HIGH)
-                           for step in range(-26, 27)])
+        painter.drawLines([QtCore.QLineF(WIDE / 2 + step * 34, horizon, WIDE / 2 + step * 250, bottom)
+                           for step in range(-40, 41)])
         for step in range(1, 16):
-            at = horizon + (HIGH - horizon) * (step / 15) ** 2.3
+            at = horizon + (bottom - horizon) * (step / 15) ** 2.3
             painter.setPen(QtGui.QPen(tint(look.MAGENTA, (40 + 6 * step) * strength), 1.4))
-            painter.drawLine(Point(0, at), Point(WIDE, at))
+            painter.drawLine(Point(left, at), Point(right, at))
         painter.restore()
-        edge = QtGui.QPainterPath(Point(0, horizon))
-        edge.lineTo(WIDE, horizon)
+        edge = QtGui.QPainterPath(Point(left, horizon))
+        edge.lineTo(right, horizon)
         glow(painter, edge, look.MAGENTA, 2, 0.8 * strength)
 
     return SimpleNamespace(tint=tint, glow=glow, tube=tube, words=words, glass=glass, shade=shade, ground=ground)

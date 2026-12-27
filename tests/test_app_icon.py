@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -22,16 +23,30 @@ MANIFEST = "artifacts/camera-hud/checkpoint-manifest.json"
 STARTED = ["scripts/camera_hud.py", "--app", "--manifest", MANIFEST, "--region", REGION, "--rotation", ROTATION,
            f"--alignment={ALIGNMENT}"]
 MARK = "X-SightCircuit=1"
-# Records what it was started with; with HOLD in the environment it then stays until that file is gone.
+# Records what it was started with. With HOLD in the environment it stays until that file is gone, and like the app it
+# notes a signal and ends in its own time, when the file goes. Its exit code is CODE's; KILLED is a signal it dies of.
 PYTHON = f"""#!{sys.executable} -IS
-import json, os, sys, time
+import json, os, signal, sys, time
 from pathlib import Path
+hold, noted = os.environ.get("HOLD"), Path(os.environ["RECORD"] + ".signals")
+def note(number, frame):
+    with noted.open("a") as file:
+        file.write(signal.Signals(number).name + "\\n")
+untouched = signal.getsignal(signal.SIGINT) is signal.default_int_handler
+if hold:
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, note)
 Path(os.environ["RECORD"]).write_text(json.dumps({{"arguments": sys.argv[1:], "folder": os.getcwd(),
-                                                  "locale": os.environ.get("LC_ALL")}}))
+                                                  "locale": os.environ.get("LC_ALL"), "interruptible": untouched}}))
 print("the app's output", flush=True)
 print("the app's errors", file=sys.stderr, flush=True)
-while os.environ.get("HOLD") and os.path.exists(os.environ["HOLD"]):
+while hold and os.path.exists(hold):
     time.sleep(0.02)
+if hold:
+    print("the app's last words", flush=True)
+if os.environ.get("KILLED"):
+    os.kill(os.getpid(), int(os.environ["KILLED"]))
+sys.exit(int(os.environ.get("CODE", "0")))
 """
 
 
@@ -50,22 +65,22 @@ class IconHarness(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name).resolve()
         self.checkout = self.folder / self.CHECKOUT
-        self.home, self.runtime, self.programs = (self.folder / name for name in ("home", "runtime", "programs"))
-        for path in (self.checkout / "scripts", self.home, self.runtime, self.programs):
+        self.home, self.programs = self.folder / "home", self.folder / "programs"
+        for path in (self.checkout / "scripts", self.home, self.programs):
             path.mkdir(parents=True)
         for name in ("install_app_icon.sh", "start_app.sh"):
             shutil.copy(ROOT / "scripts" / name, self.checkout / "scripts" / name)
         (self.checkout / "scripts/camera_hud.py").write_text("raise SystemExit('never run here')\n")
         executable(self.checkout / ".venv-replay/bin/python", PYTHON)
         self.files = self.checkout / "artifacts/camera-hud"
-        self.settings, self.log = self.files / "app-settings", self.files / "app/app.log"
+        self.settings, self.logs = self.files / "app-settings", self.files / "app"
         self.share = self.home / ".local/share"
         self.record, self.said = self.folder / "record.json", self.folder / "said"
         # The tests may run as root, on a machine with or without a desktop: neither may matter.
         executable(self.programs / "id", "#!/bin/sh\necho ${FAKE_UID:-1000}\n")
         executable(self.programs / "kdialog", '#!/bin/sh\nprintf "%s\\n" "$@" >"$SAID"\n')
         self.environment = {"PATH": f"{self.programs}:/usr/bin:/bin", "HOME": str(self.home),
-                            "XDG_RUNTIME_DIR": str(self.runtime), "RECORD": str(self.record), "SAID": str(self.said)}
+                            "RECORD": str(self.record), "SAID": str(self.said)}
 
     @property
     def icon(self):
@@ -136,7 +151,7 @@ class InstallTests(IconHarness):
         self.assertIn("#2af0ff", text)
 
     def test_a_second_install_replaces_the_first(self):
-        self.installed("--longest", "600")
+        self.installed("--longest", "100")
         done = self.install("--region=0,0,1,1", "--rotation=0", "--alignment=1,1,0,0,0")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.settings.read_text(), f"{MARK}\nREGION=0,0,1,1\nROTATION=0\nALIGNMENT=1,1,0,0,0\n")
@@ -194,7 +209,7 @@ class InstallTests(IconHarness):
             "--alignment": ("1,1,0,0", "9,1,0,0,0", "0.1,1,0,0,0", "1,1,1.5,0,0", "1,1,0,-1.01,0", "1,1,0,0,45",
                             "1,1,0,0,inf", "1,1,0,0,0'", "1,1,0,0,0&", "1,1,0,0,\n0"),
             "--pictures": ("", "Shared", "shared,copies", "shared\nLONGEST=300", "shown"),
-            "--longest": ("0", "99", "1801", "0600", "600.5", "-600", "1e3", "600|id", "99999999999999999999"),
+            "--longest": ("600", "101", "0", "99", "1801", "0600", "600.5", "-600", "1e3", "600|id", "99999999999999999999"),
         }
         for option, values in bad.items():
             for value in values:
@@ -205,6 +220,16 @@ class InstallTests(IconHarness):
                     self.assertTrue(done.stderr)
                     self.assertEqual([path for path in self.folder.rglob("*") if path.is_file()
                                       and ("sightcircuit" in path.name or "app-settings" in path.name)], [])
+
+    def test_a_long_run_needs_shared_pictures(self):
+        for pictures, longest, taken in (("copies", "100", True), (None, "100", True), ("shared", "1800", True),
+                                         ("shared-shown", "101", True), ("copies", "101", False), (None, "600", False)):
+            chosen = ("--pictures", pictures) if pictures else ()
+            for extra in ((*chosen, "--longest", longest), ("--longest", longest, *chosen)):
+                with self.subTest(extra=extra):
+                    done = self.install(*VALUES, *extra)
+                    self.assertEqual(done.returncode, 0 if taken else 1, done.stderr)
+                    self.assertEqual("LONGEST" in done.stderr, not taken)
 
     def test_wrong_usage_is_refused(self):
         for arguments in ((), VALUES[:4], (*VALUES, "--other", "1"), (*VALUES, "--remove"), (*VALUES, "--longest"),
@@ -245,51 +270,108 @@ class OddPathTests(IconHarness):
 
 
 class StartTests(IconHarness):
+    def written(self):
+        """The logs, oldest first."""
+        return sorted(self.logs.glob("*")) if self.logs.exists() else []
+
+    def until(self, reached, what):
+        deadline = time.monotonic() + 20
+        while not reached():
+            self.assertLess(time.monotonic(), deadline, what)
+            time.sleep(0.02)
+
+    def running(self, **environment):
+        """A start whose app stays until ``self.hold`` is gone; returned once the app is up, with its log."""
+        self.hold = self.folder / "hold"
+        self.hold.touch()
+        self.record.unlink(missing_ok=True)
+        before = set(self.written())
+        started = subprocess.Popen(["bash", str(self.checkout / "scripts/start_app.sh")], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                                   env={**self.environment, "HOLD": str(self.hold), **environment})
+        self.addCleanup(started.stderr.close)
+        self.addCleanup(started.wait, 20)
+        self.addCleanup(self.hold.unlink, missing_ok=True)
+        self.until(lambda: any("errors" in log.read_text() for log in set(self.written()) - before),
+                   "the app never came up")
+        (log,) = set(self.written()) - before
+        return started, log
+
     def test_the_app_gets_its_settings(self):
-        for extra in ((), ("--pictures", "shared"), ("--pictures", "copies", "--longest", "1800")):
+        for extra in ((), ("--pictures", "shared"), ("--pictures", "copies", "--longest", "100"),
+                      ("--pictures", "shared-shown", "--longest", "1800")):
             with self.subTest(extra=extra):
                 self.installed(*extra)
                 done = self.start(LC_ALL="C")
                 self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
                 self.assertEqual(json.loads(self.record.read_text()),
-                                 {"arguments": [*STARTED, *extra], "folder": str(self.checkout), "locale": "C"})
+                                 {"arguments": [*STARTED, *extra], "folder": str(self.checkout), "locale": "C",
+                                  "interruptible": True})
         self.assertFalse(self.said.exists())
 
-    def test_the_output_goes_to_a_private_log_and_one_older_is_kept(self):
+    def test_each_start_has_a_private_log_and_the_last_two_are_kept(self):
         self.installed()
-        self.assertEqual(self.start().returncode, 0)
-        self.assertEqual(self.log.read_text(), "the app's output\nthe app's errors\n")
-        self.assertEqual(stat.S_IMODE(self.log.stat().st_mode), 0o600)
-        for text in ("second", "third"):
-            self.log.write_text(text)
+        self.logs.mkdir()
+        beside = self.logs / "run-20261227T000000Z-report.json"
+        beside.write_text("the app's own file")
+        seen = []
+        for count in range(1, 5):
             self.assertEqual(self.start().returncode, 0)
-        self.assertEqual(sorted(path.name for path in self.log.parent.iterdir()), ["app.log", "app.log.1"])
-        self.assertEqual(self.log.with_name("app.log.1").read_text(), "third")
+            logs = [path for path in self.written() if path != beside]
+            self.assertEqual(len(logs), min(count, 2))
+            self.assertEqual(logs[:-1], seen[-1:])
+            seen.append(logs[-1])
+            self.assertRegex(logs[-1].name, r"^app-\d{8}T\d{6}\.\d{9}Z-\d+\.log$")
+            self.assertEqual(logs[-1].read_text(), "the app's output\nthe app's errors\n")
+            self.assertEqual(stat.S_IMODE(logs[-1].stat().st_mode), 0o600)
+        self.assertTrue(beside.is_file())
 
-    def test_one_app_at_a_time(self):
+    def test_the_apps_exit_code_is_the_scripts(self):
         self.installed()
-        hold = self.folder / "hold"
-        for name, environment in (("runtime directory", {}), ("no runtime directory", {"XDG_RUNTIME_DIR": ""})):
-            with self.subTest(name):
-                hold.touch()
-                first = subprocess.Popen(["bash", str(self.checkout / "scripts/start_app.sh")],
-                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                         env={**self.environment, **environment, "HOLD": str(hold)})
-                try:
-                    deadline = time.monotonic() + 20
-                    while "errors" not in (self.log.read_text() if self.log.exists() else ""):
-                        self.assertLess(time.monotonic(), deadline, "the first start never came up")
-                        time.sleep(0.02)
-                    self.record.unlink()
-                    self.refused_start("SightCircuit is already open.", **environment)
-                    self.assertIn("the app's output", self.log.read_text(), "the running app's log was moved")
-                finally:
-                    hold.unlink(missing_ok=True)
-                    first.wait(timeout=20)
-                self.assertEqual(first.returncode, 0)
-                self.assertEqual(self.start(**environment).returncode, 0, "the lock outlived the app")
-                self.record.unlink()
-                self.log.unlink()
+        for environment, code, words in (({"CODE": "1"}, 1, None), ({"CODE": "130"}, 130, None),
+                                         ({"CODE": "127"}, 127, None), ({"KILLED": "9"}, 137, None),
+                                         ({"CODE": "2"}, 2, "The app could not open. Ask the Frame manager to look at "
+                                                            "its log."),
+                                         ({"CODE": "3"}, 3, "SightCircuit is already open.")):
+            with self.subTest(environment=environment):
+                self.said.unlink(missing_ok=True)
+                done = self.start(**environment)
+                self.assertEqual(done.returncode, code, done.stderr)
+                self.assertEqual(done.stderr, f"SightCircuit: {words}\n" if words else "")
+                self.assertEqual(self.said.read_text().splitlines() if self.said.exists() else None,
+                                 ["--title", "SightCircuit", "--sorry", words] if words else None)
+
+    def test_signals_are_passed_on_and_the_app_is_waited_for(self):
+        self.installed()
+        noted = Path(f"{self.record}.signals")
+        for code in ("0", "143", "2"):
+            with self.subTest(code=code):
+                noted.unlink(missing_ok=True)
+                started, log = self.running(CODE=code)
+                sent = []
+                for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+                    started.send_signal(number)
+                    sent.append(number.name)
+                    self.until(lambda: noted.exists() and noted.read_text().split() == sent, f"{number.name} was lost")
+                with self.assertRaises(subprocess.TimeoutExpired, msg="it did not wait for the app"):
+                    started.wait(timeout=0.3)
+                self.hold.unlink()
+                self.assertEqual(started.wait(timeout=20), int(code))
+                self.assertEqual(noted.read_text().split(), sent)
+                self.assertTrue(log.read_text().endswith("the app's last words\n"))
+
+    def test_other_starts_leave_a_running_apps_log_alone(self):
+        self.installed()
+        started, log = self.running()
+        for code in ("3", "2", "2", "2", "3"):  # Already open, and starts that fail before they could tell.
+            self.assertEqual(self.start(CODE=code).returncode, int(code))
+        logs = self.written()
+        self.assertEqual((logs[0], len(logs)), (log, 3))  # Its own, and the last two.
+        self.assertEqual(log.read_text(), "the app's output\nthe app's errors\n")
+        self.hold.unlink()
+        self.assertEqual(started.wait(timeout=20), 0)
+        self.assertTrue(log.read_text().endswith("the app's last words\n"), "it no longer wrote to its log")
+        self.assertIn(log, self.written())
 
     def test_what_is_missing_is_said(self):
         self.refused_start("settings are missing")
@@ -300,7 +382,7 @@ class StartTests(IconHarness):
         self.refused_start("record of the checked programs is missing")
         (self.checkout / ".venv-replay/bin/python").unlink()
         self.refused_start("programs are not installed")
-        self.assertFalse(self.log.exists())
+        self.assertEqual(self.written(), [])
 
     def test_without_a_dialog_a_notification_and_without_both_the_error_output(self):
         executable(self.programs / "kdialog", "#!/bin/sh\nexit 1\n")  # As without a display.

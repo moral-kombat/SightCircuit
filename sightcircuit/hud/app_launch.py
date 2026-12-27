@@ -10,7 +10,8 @@ press on Start is the approval of the run it starts. So:
    (``camera.confirmation.LAUNCH_NOTICE``) stand under Start in full.
    Nothing is launched and no record is written before that press.
 2. **Get ready, and the run** (``LaunchedWindow``). While the run comes up the
-   page shows what is done and what is under way, and never more than that. Stop is there from the first moment. Then the app's own run page.
+   page shows what is done and what is under way, and never more than that. Stop is there as
+   soon as anything has been launched; before that, Cancel. Then the app's own run page.
 3. **After a run that went as it should**: its time, what was named the
    longest, and one question, whose answer also says what comes next. Any
    other end keeps the app's earlier pages, which say what happened.
@@ -36,9 +37,14 @@ from . import display_guide as flows
 from . import display_window as base
 
 SMALLEST_WINDOW = (960, 600)
-START_GUARD = 0.6  # Start is dead this long after its page appears: a second press on Play again is not a press on Start.
+# A press that was meant for the page before must never answer or start anything. So nothing that can be pressed on the
+# page after a run lies where Stop was; and there, as with Start, every press that comes while the buttons are still dead
+# makes their wait begin anew.
+START_GUARD = 0.6  # Start is dead this long after its page appears.
+AFTER_STOP = 2.0  # After the wearer's Stop the answers' wait is this many times the usual one.
 LOOK_SECONDS = 5.0
-ROOM = 14  # Around a button, for its light, on the canvas.
+ROOM, TUBE_ROOM = 14, 20  # Around a button, for its light, on the canvas.
+SAID_SECONDS = 10.0  # How long the page says why Start did nothing.
 ROWS_FROM, ROW_STEP, ROW_HIGH, ROW_LEFT, ROW_WIDE = 332, 68, 56, 360, 750
 NAME_LEFT = 150
 CHOOSE, KNOWS, READY = "choose", "knows", "ready"
@@ -51,26 +57,27 @@ def parts():
     Smooth = QtGui.QPainter.RenderHint.Antialiasing
 
     def canvas(painter, widget):
-        """``painter`` on ``widget`` set to the canvas."""
+        """``painter`` on ``widget`` set to the canvas; the whole widget there (``app_retro.whole``)."""
         painter.setRenderHint(Smooth)
         scale, left, top = retro.fitted(widget.width(), widget.height())
         painter.fillRect(widget.rect(), QtGui.QColor(look.NIGHT))
         painter.translate(left, top)
         painter.scale(scale, scale)
+        return retro.whole(widget.width(), widget.height())
 
     def strip(painter, name, items):
         """The strip along the top: the app's name on a page that has not got it large, and the readings."""
-        art.words(painter, (40, 16, 500, 30), name, 18, look.SOFT, bold=True, apart=3, left=True)
+        art.words(painter, (40, 16, 500, 30), name, 20, look.SOFT, bold=True, apart=3, left=True)
         right = retro.WIDE - 40
         for text, warn in reversed(items):
-            art.words(painter, (right - 320, 16, 320, 30), text, 18, look.AMBER if warn else look.SOFT, bold=True, apart=2,
+            art.words(painter, (right - 320, 16, 320, 30), text, 20, look.AMBER if warn else look.SOFT, bold=True, apart=2,
                       right=True)
             right -= QtGui.QFontMetricsF(painter.font()).horizontalAdvance(text) + 30
 
-    def ready(painter, lit, kind, line_at=536):
+    def ready(painter, page, lit, kind, line_at=None):
         """What stands behind the run as it comes up: ``lit`` of ``READY_STEPS`` have happened, the next is
-        under way. The line on when to press Stop stands at ``line_at``, over Stop."""
-        art.ground(painter, 520, (430, 230), 0.55)
+        under way. Where there is a Stop, the line on when to press it stands over it, at ``line_at``."""
+        art.ground(painter, 520, (430, 230), 0.55, page)
         strip(painter, words.APP_NAME, ((kind, False),))
         art.shade(painter, 150, 230, edge=0.1, soft=60, below=True)
         art.tube(painter, words.TITLE_READY, retro.WIDE / 2, 168, 92, look.CYAN)
@@ -80,8 +87,11 @@ def parts():
             on, area = index <= lit, (left + index * (wide + gap), 340, wide, 58)
             art.glass(painter, area, look.CYAN if on else look.UNLIT, lit=110 if index < lit else 30 if on else 0,
                       strength=1 if on else 0.3)
-            art.words(painter, area, text, 21, look.TEXT if on else look.SOFT, bold=True, apart=2)
-        art.shade(painter, line_at - 2, 44, edge=0.12)
+            art.words(painter, area, words.CHECKING if index == lit == 0 else text, 21, look.TEXT if on else look.SOFT,
+                      bold=True, apart=2)
+        if line_at is None:
+            return
+        art.shade(painter, line_at + 4, 32, edge=0.12, soft=10, below=True)
         art.words(painter, (0, line_at, retro.WIDE, 40), words.RUNNING, 24, look.TEXT, bold=True)
 
     class Button(QtWidgets.QAbstractButton):
@@ -90,7 +100,7 @@ def parts():
         def __init__(self, page, area, text, small="", *, colour=look.CYAN, size=24, tube=False, lit=45, name=None):
             super().__init__(page)
             self.area, self.small, self.colour, self.size_, self.tube = area, small, colour, size, tube
-            self.lit = lit  # None: a choice, lit when it is the one chosen.
+            self.lit, self.room = lit, TUBE_ROOM if tube else ROOM  # ``lit`` None: a choice, lit when it is the one chosen.
             self.setText(text)
             self.setAccessibleName(name or " ".join(filter(None, (text, small))))
             self.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
@@ -105,31 +115,36 @@ def parts():
         def place(self, scale, left, top):
             x, y, wide, high = self.area
             self.scale = scale
-            self.setGeometry(round(left + (x - ROOM) * scale), round(top + (y - ROOM) * scale),
-                             round((wide + 2 * ROOM) * scale), round((high + 2 * ROOM) * scale))
+            self.setGeometry(round(left + (x - self.room) * scale), round(top + (y - self.room) * scale),
+                             round((wide + 2 * self.room) * scale), round((high + 2 * self.room) * scale))
 
         def hitButton(self, point):
-            return self.rect().adjusted(*(round(side * ROOM * self.scale) for side in (1, 1, -1, -1))).contains(point)
+            return self.rect().adjusted(*(round(side * self.room * self.scale) for side in (1, 1, -1, -1))).contains(point)
 
         def paintEvent(self, _event):
             with QtGui.QPainter(self) as painter:
                 painter.setRenderHint(Smooth)
                 painter.scale(self.scale, self.scale)
-                wide, high = self.area[2:]
-                chosen = self.lit is not None or self.isChecked()
-                lit = (self.lit if self.lit is not None else 95 if chosen else 0) + (45 if self.underMouse() else 0)
-                art.glass(painter, (ROOM, ROOM, wide, high), self.colour if chosen else look.UNLIT, lit=lit,
+                room, (wide, high) = self.room, self.area[2:]
+                live = self.isEnabled()  # A button that cannot be pressed yet is not lit, as everywhere in the app.
+                chosen = live and (self.lit is not None or self.isChecked())
+                lit = 0 if not chosen else 95 if self.lit is None else self.lit
+                if live and self.isDown():
+                    lit += 80
+                elif live and self.underMouse():
+                    lit += 40
+                art.glass(painter, (room, room, wide, high), self.colour if chosen else look.UNLIT, lit=lit,
                           width=3.4 if self.tube else 2.4 if chosen else 1.6, strength=1.0 if chosen else 0.35)
                 if self.tube:
-                    art.tube(painter, self.text(), ROOM + wide / 2, ROOM + (high - self.size_) / 2, self.size_, self.colour,
-                             wide - 60)
+                    art.tube(painter, self.text(), room + wide / 2, room + (high - self.size_) / 2, self.size_,
+                             self.colour if live else look.UNLIT, wide - 60, 0.45)
                     return
-                ink = look.TEXT if chosen else look.SOFT
-                split = high * 0.6 if self.small else high
-                art.words(painter, (ROOM, ROOM + (3 if self.small else 0), wide, split), self.text(), self.size_, ink, bold=True,
-                          apart=1)
+                ink = look.TEXT if chosen else look.SOFT if live else look.UNLIT
+                split = high * 0.58 if self.small else high
+                art.words(painter, (room, room + (2 if self.small else 0), wide, split), self.text(), self.size_, ink,
+                          bold=True, apart=1)
                 if self.small:
-                    art.words(painter, (ROOM, ROOM + split - 2, wide, high - split), self.small, 18, ink)
+                    art.words(painter, (room, room + split - 3, wide, high - split), self.small, 20, ink)
 
     class Page(QtWidgets.QWidget):
         """A page drawn on the canvas, with buttons on it."""
@@ -141,6 +156,7 @@ def parts():
         def button(self, *arguments, press, **options):
             widget = Button(self, *arguments, **options)
             widget.clicked.connect(lambda _=False: press())
+            widget.installEventFilter(self)
             self.made.append(widget)
             return widget
 
@@ -148,25 +164,38 @@ def parts():
             super().resizeEvent(event)
             self.place()
 
+        def pressed_early(self):
+            """A press while the page's buttons are still dead, wherever it was."""
+
+        def mousePressEvent(self, event):
+            self.pressed_early()
+            super().mousePressEvent(event)
+
+        def eventFilter(self, watched, event):
+            """The dead buttons' own presses, which they keep from the page."""
+            if event.type() == QtCore.QEvent.Type.MouseButtonPress and not watched.isEnabled():
+                self.pressed_early()
+            return False
+
         def place(self):
             for widget in self.made:
                 widget.place(*retro.fitted(self.width(), self.height()))
 
         def paintEvent(self, _event):
             with QtGui.QPainter(self) as painter:
-                canvas(painter, self)
-                self.draw(painter)
+                self.draw(painter, canvas(painter, self))
 
     class LaunchPage(Page):
         """The launch screen. ``config`` is set once the approved run is made; ``leave`` when the app is to close."""
 
-        def __init__(self, launch, chosen=None, said="", clock=time.monotonic):
+        def __init__(self, launch, chosen=None, clock=time.monotonic):
             super().__init__()
             self.launch, self.clock, self.chosen = launch, clock, dict(chosen or {})
             self.final = self.config = None  # ``final`` as the frame asks a run's page: this one can always be closed.
             self.leave = self.close_requested = False
             self.signal_number, self.signal_count, self.signals_seen = None, 0, 0
-            self.state, self.said, self.shown_at, self.made_by = CHOOSE, said or launch.note, clock(), None
+            self.state, self.said, self.shown_at, self.made_by = CHOOSE, launch.note, clock(), None
+            self.refused, self.refused_at, self.attempt = None, 0.0, 0
             self.arrived = queue.Queue()
             self.reader = headset.Reader(launch.read)
             self.choices = {}
@@ -190,7 +219,10 @@ def parts():
                                            press=lambda: self.turn(KNOWS))
             self.start = self.button((ROW_LEFT, 612, 560, 92), words.PRESS_START, colour=look.MAGENTA, size=42, tube=True,
                                      lit=50, press=self.press_start)
+            self.quit = self.button((948, 624, 162, 68), words.LEAVE, colour=look.MAGENTA, size=22, lit=20,
+                                    press=self.press_quit)
             self.back = self.button((490, 706, 300, 62), words.BACK, press=lambda: self.turn(CHOOSE))
+            self.cancel = self.button((490, 640, 300, 68), words.CANCEL, colour=look.MAGENTA, lit=28, press=self.press_cancel)
             self.look_at_headset()
             self.turn(CHOOSE)
             self.timer = QtCore.QTimer(self)
@@ -200,8 +232,13 @@ def parts():
         def turn(self, state):
             self.state, self.shown_at = state, self.clock()
             for widget in self.made:
-                widget.setVisible(state != READY and (widget is self.back) == (state == KNOWS))
+                widget.setVisible(state == {self.back: KNOWS, self.cancel: READY}.get(widget, CHOOSE))
+            self.start.setEnabled(False)  # Until ``START_GUARD`` is over (``tick``).
             self.update()
+
+        def pressed_early(self):
+            if self.state == CHOOSE and not self.start.isEnabled():
+                self.shown_at = self.clock()
 
         def choose(self, key, value):
             self.chosen[key] = value
@@ -216,45 +253,69 @@ def parts():
                 return
             refusal = self.launch.refusal(self.look_at_headset())
             if refusal is not None:
-                self.said = words.start_refused(refusal)
-                self.update()
+                self.say_refused(refusal)
                 return
+            self.refused, self.said = None, self.launch.note
             self.turn(READY)
-            self.made_by = threading.Thread(target=self.make, args=(dict(self.chosen),), name="app-start", daemon=True)
+            self.attempt += 1
+            self.made_by = threading.Thread(target=self.make, args=(self.attempt, dict(self.chosen)), name="app-start",
+                                            daemon=True)
             self.made_by.start()
 
-        def make(self, choice):
+        def press_cancel(self):
+            """Back to the choices. What this press on Start was making is not used: its record runs out unspent."""
+            self.attempt += 1
+            self.turn(CHOOSE)
+
+        def press_quit(self):
+            self.leave = True
+
+        def say_refused(self, name):
+            self.refused, self.refused_at, self.said = name, self.clock(), words.start_refused(name)
+            self.update()
+
+        def make(self, attempt, choice):
             try:
-                self.arrived.put(self.launch.prepare(choice))
+                made = self.launch.prepare(choice)
             except Exception:  # The command names what it can; whatever else went wrong, the page comes back.
-                self.arrived.put((None, "next_run_not_prepared"))
+                made = None, "next_run_not_prepared"
+            self.arrived.put((attempt, *made))
 
         def tick(self):
             if self.signals_seen < self.signal_count or self.close_requested:
                 self.leave = True  # Nothing was launched; a record that was written stays unspent and runs out.
+            if self.leave:
                 return
-            if self.state == READY and self.config is None:
+            now = self.clock()
+            self.start.setEnabled(now - self.shown_at >= START_GUARD)
+            while self.config is None:
                 try:
-                    config, refusal = self.arrived.get_nowait()
+                    attempt, config, refusal = self.arrived.get_nowait()
                 except queue.Empty:
-                    return
+                    break
+                if attempt != self.attempt or self.state != READY:
+                    continue  # Cancelled.
                 if refusal is None:
                     self.config = config
                 else:
-                    self.said = words.start_refused(refusal)
                     self.turn(CHOOSE)
-            elif self.state == CHOOSE and self.clock() - self.looked_at >= LOOK_SECONDS:
+                    self.say_refused(refusal)
+            if self.state == CHOOSE and now - self.looked_at >= LOOK_SECONDS:
                 before = self.reading
                 if words.strip_items(self.look_at_headset()) != words.strip_items(before):
                     self.update()
+                if (self.refused is not None and now - self.refused_at >= SAID_SECONDS
+                        and self.launch.refusal(self.reading) != self.refused):
+                    self.refused, self.said = None, self.launch.note  # It no longer holds; what the last run left does.
+                    self.update()
 
-        def draw(self, painter):
+        def draw(self, painter, page):
             if self.state == READY:
-                ready(painter, 0, kind_of(self.chosen.get("seconds")))
+                ready(painter, page, 0, kind_of(self.chosen.get("seconds")))
                 return
             items = words.strip_items(self.reading)[0]
             if self.state == KNOWS:
-                art.ground(painter, 150)
+                art.ground(painter, 150, page=page)
                 strip(painter, words.APP_NAME, items)
                 art.tube(painter, words.TITLE_KNOWS, retro.WIDE / 2, 52, 50, look.CYAN)
                 art.glass(painter, (50, 128, 1180, 562), look.CYAN, strength=0.6, cut=22)
@@ -267,52 +328,62 @@ def parts():
                 art.words(painter, (50, 646, 1180, 34), "Anything else gets no box, or the name of something like it.", 20,
                           look.SOFT)
                 return
-            art.ground(painter, 306, (228, 182))
+            art.ground(painter, 306, (228, 182), page=page)
             strip(painter, "", items)
-            art.shade(painter, 160, 144, soft=48)
+            art.shade(painter, 160, 145, soft=48)
+            art.shade(painter, 326, 268, edge=0.09, soft=12, below=True)
             art.tube(painter, words.APP_NAME, retro.WIDE / 2, 164, 76, look.CYAN, 900)
-            art.words(painter, (120, 262, retro.WIDE - 240, 36), self.said or words.LAUNCH_SLOGAN, 21 if self.said else 19,
-                      look.AMBER if self.said else look.TEXT, bold=True, apart=0 if self.said else 5)
+            if self.said:
+                art.words(painter, (120, 250, retro.WIDE - 240, 54), self.said, 21, look.AMBER, bold=True, wrap=True)
+            else:
+                art.words(painter, (120, 262, retro.WIDE - 240, 36), words.LAUNCH_SLOGAN, 20, look.TEXT, bold=True, apart=5)
             for index, name in enumerate((*(row[0] for row in self.launch.rows), "NAMES")):
                 art.words(painter, (NAME_LEFT, ROWS_FROM + index * ROW_STEP, 200, ROW_HIGH), name, 22, look.MAGENTA, bold=True,
                           apart=4, left=True)
-            art.shade(painter, 718, 64)
+            art.shade(painter, 720, 66, soft=8)
             for index, line in enumerate(LAUNCH_NOTICE):
-                art.words(painter, (0, 718 + 30 * index, retro.WIDE, 32), line, 20, look.TEXT)
+                art.words(painter, (0, 718 + 34 * index, retro.WIDE, 34), line, 24, look.TEXT)
 
     class ScorePage(Page):
         """After a run that went as it should: its time, what it named, and the one question."""
 
-        def __init__(self, parent, seconds, report, items, answered):
+        def __init__(self, parent, seconds, report, items, answered, early, short=""):
             super().__init__()
             self.setParent(parent)
             self.seconds, self.items = seconds, items
             self.count, self.longest = words.seen_longest(report)
-            for area, text, colour, size, answer in (((200, 604, 430, 92), words.PLAY_AGAIN, look.CYAN, 28, words.PLAY_AGAIN),
-                                                     ((650, 604, 200, 92), words.QUIT, look.MAGENTA, 24, words.QUIT),
-                                                     ((870, 604, 210, 92), words.NOT_NORMAL, look.MAGENTA, 24, words.NOT_NORMAL)):
+            self.early = early  # Called for a press while the answers are still dead.
+            self.short = short  # Why the run was no longer than it was, or nothing.
+            for area, text, colour, size in (((200, 474, 430, 84), words.PLAY_AGAIN, look.CYAN, 28),
+                                             ((650, 474, 200, 84), words.QUIT, look.MAGENTA, 24),
+                                             ((870, 474, 210, 84), words.NOT_NORMAL, look.MAGENTA, 24)):
                 self.button(area, text, colour=colour, size=size, lit=70 if colour == look.CYAN else 28,
-                            press=lambda a=answer: answered(a)).setEnabled(False)
+                            press=lambda a=text: answered(a)).setEnabled(False)
 
-        def draw(self, painter):
-            art.ground(painter, 330, (250, 168), 0.8)
+        def pressed_early(self):
+            if not self.made[0].isEnabled():
+                self.early()
+
+        def draw(self, painter, page):
+            art.ground(painter, 300, (196, 150), 0.8, page)
             strip(painter, words.APP_NAME, self.items)
-            art.shade(painter, 112, 82, soft=36, below=True)
-            art.tube(painter, words.TITLE_NICE, retro.WIDE / 2, 112, 80, look.MAGENTA)
-            art.glass(painter, (200, 244, 880, 320), look.CYAN, width=2.4, cut=26, strength=0.8)
+            art.shade(painter, 72, 70, soft=30, below=True)
+            art.tube(painter, words.TITLE_NICE, retro.WIDE / 2, 70, 70, look.MAGENTA)
+            art.glass(painter, (200, 170, 880, 284), look.CYAN, width=2.4, cut=26, strength=0.8)
             for index, (name, text) in enumerate((("TIME", words.clock_words(self.seconds or 0)),
-                                                  ("THINGS NAMED", str(self.count)))):
-                art.words(painter, (225 + index * 240, 264, 240, 28), name, 18, look.MAGENTA, bold=True, apart=2)
-                art.tube(painter, text, 345 + index * 240, 306, 56, look.CYAN, 200)
-            art.words(painter, (225, 410, 480, 130), words.END_QUESTION, 24, look.TEXT, wrap=True)
-            art.words(painter, (735, 264, 320, 28), "SEEN THE LONGEST", 18, look.MAGENTA, bold=True, apart=2, left=True)
+                                                  (words.KINDS, str(self.count)))):
+                art.words(painter, (215 + index * 250, 184, 250, 28), name, 20, look.MAGENTA, bold=True, apart=1)
+                art.tube(painter, text, 340 + index * 250, 224, 50, look.CYAN, 200)
+            art.words(painter, (225, 300, 480, 146), "\n".join(filter(None, (self.short, words.END_QUESTION))),
+                      24, look.TEXT, wrap=True)
+            art.words(painter, (735, 184, 330, 28), "SEEN THE LONGEST", 20, look.MAGENTA, bold=True, apart=1, left=True)
             for index, (name, seconds) in enumerate(self.longest):
-                top = 302 + index * 48
+                top = 216 + index * 45
                 art.words(painter, (735, top, 40, 40), f"{index + 1}.", 21, look.SOFT, bold=True, left=True)
-                art.words(painter, (775, top, 200, 40), name.upper(), 22, look.TEXT, bold=True, apart=1, left=True)
-                art.words(painter, (955, top, 100, 40), words.clock_words(seconds), 23, look.CYAN, bold=True, right=True)
+                art.words(painter, (775, top, 200, 40), name.upper(), 22, look.TEXT, bold=True, apart=1, left=True, fit=True)
+                art.words(painter, (965, top, 95, 40), words.clock_words(seconds), 23, look.CYAN, bold=True, right=True)
             if not self.longest:
-                art.words(painter, (735, 302, 320, 40), words.NOTHING_NAMED, 20, look.TEXT, left=True)
+                art.words(painter, (735, 216, 330, 40), words.NOTHING_NAMED, 20, look.TEXT, left=True)
 
     def kind_of(seconds):
         """The strip's word for the run's length."""
@@ -347,11 +418,11 @@ def parts():
                     super().paintEvent(event)
                     return
                 with QtGui.QPainter(self) as painter:
-                    canvas(painter, self)
+                    page = canvas(painter, self)
                     scale, _, top = retro.fitted(self.width(), self.height())
                     stop = self.buttons[base.TEXT_STOP]
                     line_at = (stop.mapTo(self, stop.rect().topLeft()).y() - top) / scale - 52
-                    ready(painter, 1, kind_of(self.config.plan_seconds), line_at)
+                    ready(painter, page, 1, kind_of(self.config.plan_seconds), line_at)
 
             def show_running(self):
                 self.size_page(self.unit())
@@ -390,13 +461,30 @@ def parts():
                 self.watch_started_ns = self.page_ns = self.clock()
                 self.offer()
                 items = words.strip_items(self.note_reading(self.read_headset()))[0]
-                self.score = ScorePage(self, self.boxes_on(), self.report, items, self.answered)
+                short = (f"{words.KEPT_SHORT[0][0].upper()}{words.KEPT_SHORT[0][1:]}"
+                         if words.kept_short(self.report, self.since_first()) else "")
+                self.score = ScorePage(self, self.boxes_on(), self.report, items, self.answered, self.pressed_early, short)
                 self.score.setGeometry(self.rect())
                 self.score.place()
                 self.score.show()
                 self.score.raise_()
 
+            def guard_seconds(self):
+                """The answers' wait: longer after Stop, whose presses may still be coming."""
+                return super().guard_seconds() * (AFTER_STOP if self.score is not None and self.stop_ns is not None else 1)
+
+            def pressed_early(self):
+                super().pressed_early()
+                if self.score is not None and self.final is None:
+                    self.page_ns = self.clock()
+
             def boxes_on(self):
+                """How long the boxes were on; for a run that ended at its own limit that limit, as the last page says."""
+                if self.report.get("status") == "completed" and not words.kept_short(self.report, self.since_first()):
+                    return self.config.plan_seconds
+                return self.since_first()
+
+            def since_first(self):
                 return max(0, (self.boxes_off_ns or self.clock()) - self.first_presented_ns) / 1e9
 
             def resizeEvent(self, event):
@@ -457,19 +545,20 @@ def run_launched(launch, *, size=None, **options):
             if page.leave or page.config is None:
                 break
             chosen = page.chosen
-            if page.signals_seen < page.signal_count or page.close_requested:
-                break
             window = base.create_window(page.config, view=view, size=(frame.width(), frame.height()), **options)
-            window.launch_now()
             frame.hold(window)
+            app_window.carry_signal(page, window)
+            if window.signals_seen == window.signal_count:  # Else its next tick ends it, with nothing launched.
+                window.launch_now()
             while window.final is None or (window.isVisibleTo(frame) and frame.isVisible()
                                            and not window.leave and not window.again):
                 app.processEvents()
                 time.sleep(base.TICK_MS / 1000 / 5)
-            if window.leave or not window.again or not frame.isVisible() or window.signals_seen < window.signal_count:
+            if window.leave or not window.again or not frame.isVisible():
                 break
             page = LaunchPage(launch, chosen)
             frame.hold(page)
+            app_window.carry_signal(window, page)
     frame.page.timer.stop()
     frame.hide()
     frame.deleteLater()

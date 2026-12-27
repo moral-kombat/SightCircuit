@@ -158,6 +158,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 
 if not __package__:  # Run as a file: import the package beside this one.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -1940,9 +1941,12 @@ APP_PICTURES = {"copies": int(COPIED_PICTURES_SECONDS), "shared": step_seconds(L
 # What ``--app`` takes. Everything else of a run is the launch screen's to ask or the app's to set.
 APP_ARGUMENTS = ("app", "manifest", "region", "rotation", "alignment", "layout", "runs", "pictures", "longest", "detector")
 START_NOT_PREPARED = "next_run_not_prepared"  # Start could not go on, for a reason that has no name of its own.
-RUN_REPORT = re.compile(r"run-\d{8}T\d{6}Z\.json")  # As ``app_start.stamp`` names them; a record's name differs.
+RUN_FILE = re.compile(r"(run-\d{8}T\d{6}Z)(?:-record)?\.json")  # A start's record or report (``app_start.stamp``).
 MAX_SAVED_REPORT_BYTES = 1 << 20  # More than any report saved here (``MAX_REPORT_BYTES``, indented).
-MAX_REPORTS_TRIED = 20  # For the newest that can be read.
+MAX_STARTS_TRIED = 20  # For the newest that says something.
+APP_LOCK = "artifacts/camera-hud/app.lock"  # Held while the app is open: one app at a time in a checkout.
+# ``--app``'s own exit codes. No run ends with either: a run's is 0, 1 or 128 + a signal's number (``AppLaunch.after``).
+APP_NOT_OPENED, APP_ALREADY_OPEN = 2, 3  # 2 is also argparse's, for arguments that are wrong.
 
 
 def terminal_note(text):
@@ -1958,26 +1962,35 @@ def start_error(message):
     raise SightCircuitError(named[1] if named else START_NOT_PREPARED, message)
 
 
-def newest_run_report(directory):
-    """The newest run report the app saved in ``directory``, or None. What cannot be read, or is not a camera run's
-    report, is passed over."""
+def saved_run_report(path):
+    """The camera run's report at ``path``, or None when there is none, it cannot be read, or it is something else."""
     try:
-        names = sorted((name for name in os.listdir(directory) if RUN_REPORT.fullmatch(name)), reverse=True)
-    except OSError:
+        if path.is_symlink() or not path.is_file():
+            return None
+        with path.open("rb") as source:
+            data = source.read(MAX_SAVED_REPORT_BYTES + 1)
+        report = json.loads(data) if len(data) <= MAX_SAVED_REPORT_BYTES else None
+    except (OSError, ValueError, RecursionError):
         return None
-    for name in names[:MAX_REPORTS_TRIED]:
-        path = Path(directory) / name
-        try:
-            if path.is_symlink() or not path.is_file():
-                continue
-            with path.open("rb") as source:
-                data = source.read(MAX_SAVED_REPORT_BYTES + 1)
-            report = json.loads(data) if len(data) <= MAX_SAVED_REPORT_BYTES else None
-        except (OSError, ValueError, RecursionError):
-            continue
-        if isinstance(report, dict) and report.get("report_kind") == camera_stage.REPORT_KIND:
-            return report
-    return None
+    return report if isinstance(report, dict) and report.get("report_kind") == camera_stage.REPORT_KIND else None
+
+
+def last_run_note(directory):
+    """What the launch screen says about the newest run in ``directory``, by its files there: that SteamVR stopped, as
+    its report says, or that it left no report, which is so when its record was spent: whatever ended it took the app
+    too. A start that spent nothing (cancelled before the launch, refused) is passed over."""
+    try:
+        named = sorted({found[1] for found in map(RUN_FILE.fullmatch, os.listdir(directory)) if found}, reverse=True)
+    except OSError:
+        return ""
+    for name in named[:MAX_STARTS_TRIED]:
+        report = saved_run_report(Path(directory) / f"{name}.json")
+        if report is not None:
+            return after_crash(report)
+        record, _ = scope.read_record(Path(directory) / f"{name}-record.json")
+        if record is not None and scope.spent(record.get("run_id")):
+            return app_words.AFTER_LOST
+    return ""
 
 
 def after_crash(report):
@@ -2023,7 +2036,7 @@ class AppLaunch:
         self.rows = (
             ("TIME", "seconds", times, 0 if self.pictures == "copies" else len(times) - 1),
             ("COLOURS", "one_colour", (("CYAN + WHITE", "sure and not sure", False), ("ALL CYAN", "one colour", True)), 0),
-            ("MOVES", "glide", tuple((name, "", times_as_soft) for name, times_as_soft in app_words.MOVES), 1))
+            ("MOVES", "glide", app_words.MOVES, 1))
         self.detector = detector_of(LIVE_STEP, args.detector)
         self.model = self.detector.upper()
         self.knows = tuple(dict.fromkeys(canonical(name) for name in class_names(self.detector)))
@@ -2036,7 +2049,7 @@ class AppLaunch:
             parser.error(f"--runs: {self.runs} cannot be made ({type(error).__name__})")
         if not os.access(self.runs, os.W_OK | os.X_OK):
             parser.error(f"--runs: {self.runs} cannot be written to")
-        self.note = after_crash(newest_run_report(self.runs))
+        self.note = last_run_note(self.runs)
         self.sampler, self.first = sensors.SensorSampler(), None
         self.ended, self.exit_code = 0, 0  # Runs that have ended, and the highest of their exit codes.
 
@@ -2109,11 +2122,15 @@ class AppLaunch:
         return replace(config, notices=("\n".join(confirmation.LAUNCH_NOTICE),))
 
     def after(self, path, report):
-        """Save the ended run's report at ``path``, without printing it; whether it was saved."""
+        """Save the ended run's report at ``path``; whether it was saved. It is printed only when it was not, on stderr
+        (the icon's log), so that it is not lost."""
         self.ended += 1
         self.note = after_crash(report)
         saved = save_report(path, report)
-        self.exit_code = max(self.exit_code, report["command"]["exit_code"])
+        if not saved:
+            terminal_note(json.dumps(report, indent=2))
+        code = report["command"]["exit_code"]
+        self.exit_code = max(self.exit_code, code if code == 0 or code > 128 else 1)
         return saved
 
     def again(self, reading, _whole=True):
@@ -2121,12 +2138,48 @@ class AppLaunch:
         return self.refusal(reading)
 
 
+def app_lock():
+    """The descriptor whose lock says that this checkout's app is open. ``BlockingIOError`` when another holds it. No
+    process started from here inherits it, so it is gone with the app, however the app ends."""
+    import fcntl
+    path = pinned(APP_LOCK)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
 def run_launched_app(parser, args):
-    """``--app``: the launch screen and its runs until the app is closed; the highest exit code of the runs."""
-    launch = AppLaunch(parser, args)
-    from sightcircuit.hud import app_launch
-    app_launch.run_launched(launch)
-    return launch.exit_code
+    """``--app``: the launch screen and its runs until the app is closed; the highest exit code of the runs, or one of
+    the app's own (``APP_NOT_OPENED``, ``APP_ALREADY_OPEN``) after a line on stderr."""
+    try:
+        lock = app_lock()  # Before anything is read: what the last run left is not to be judged while one is on.
+    except BlockingIOError:
+        terminal_note("SightCircuit is already open.")
+        return APP_ALREADY_OPEN
+    except OSError as error:
+        terminal_note(f"The app did not open: {pinned(APP_LOCK)} cannot be locked ({error})")
+        return APP_NOT_OPENED
+    try:
+        launch = AppLaunch(parser, args)
+        # Without a display Qt ends the process itself, with no error to catch.
+        if sys.platform.startswith("linux") and not any(map(os.environ.get, ("DISPLAY", "WAYLAND_DISPLAY",
+                                                                             "QT_QPA_PLATFORM"))):
+            raise RuntimeError("there is no display to open it on")
+        from sightcircuit.hud import app_launch
+        app_launch.run_launched(launch)
+        return launch.exit_code
+    except Exception as error:
+        place = traceback.extract_tb(error.__traceback__)[-1]
+        terminal_note(f"The app could not open or go on: {type(error).__name__}: {' '.join(str(error).split())} "
+                      f"({Path(place.filename).name}:{place.lineno})")
+        return APP_NOT_OPENED
+    finally:
+        os.close(lock)
 
 
 def camera_report_kept(report, companion):

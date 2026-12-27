@@ -1766,7 +1766,7 @@ which replaces them:
   to SteamVR ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)).
   Without it they go as copies, the standard.
 - `--longest SECONDS`: the longest run the launch screen offers. With copies
-  that is 100 seconds and cannot be more. With shared pictures it is 1800
+  that is 100 seconds, and the script refuses more. With shared pictures it is 1800
   unless a smaller number is given, for example 600 for ten minutes at most.
 
 The script starts nothing and needs no network. It writes the settings
@@ -1796,32 +1796,43 @@ closed.
 | --- | --- |
 | TIME: 100 SEC, 5 MIN, 10 MIN, OPEN | How long the run lasts if nothing ends it earlier. OPEN is until the wearer stops it, 30 minutes at most. While the pictures go as copies only 100 SEC is there; with shared pictures the longest one offered is chosen when the app opens |
 | COLOURS: CYAN + WHITE, ALL CYAN | Cyan for a name the model is sure of and white for one it is not, or every box in cyan ([sure and unsure boxes](../reference/box-panel.md#sure-and-unsure-boxes)) |
-| MOVES: SNAPPY, SMOOTH, DREAMY | How softly the boxes glide: `--glide` 0.5, 1 and 2. The softer, the further they trail behind |
+| MOVES: SNAPPY (quick), SMOOTH (usual), DREAMY (soft, trails behind) | How softly the boxes glide: `--glide` 0.5, 1 and 2. The softer, the further they trail behind |
 | NAMES: 80 THINGS | The recognition model, `yolox-nano`, and on a press the list of the 80 things it knows. Anything else gets no box, or the name of something like it |
 
 At the top stand the charger and the battery. Under PRESS START stand two
 lines: "To stop: press Stop, or take the headset off for ten seconds." and
 "The camera is on while boxes are on. No pictures are saved." There is no
-question before Start and no page to read. Start can be pressed 0.6 seconds
-after the page appears, so that a double press on the page before does not
+question before Start and no page to read. QUIT, beside Start, closes the app.
+Start can be pressed 0.6 seconds after the page appears, and a press before
+that starts the wait anew, so that a press meant for the page before does not
 start a run. A missing charger does not hold Start back. The app does not look
 for the Arcturus application: if it was open, close it and wait five minutes
 first (rule 5 of the [rules of a session](../live-capture.md#the-running-program-2026-12-22)).
 
-**The run.** "GET READY" shows what is done (checked, camera on, boxes on).
-Then comes the run's page as [above](#the-apps-window), with the time and
-Stop, the largest button. The run ends at Stop, when the headset comes off, or
+**The run.** After Start comes "GET READY" with three steps, lit when done and
+half lit while under way. While the first says CHECKING, the approval is
+written and the app's files are checked. Nothing has been launched yet, and
+CANCEL leads back to the choices. When it says CHECKED, the run has been
+launched: CAMERA is under way, and Stop is there in place of CANCEL, with the
+line on when to press it. With the camera's first picture the page gives way to
+the run's page as [above](#the-apps-window), with the time and Stop, the
+largest button. The run ends at Stop, when the headset comes off, or
 when its time is over. **Press Stop at once if the room turns green, grey or
 black, or freezes.**
 
 **After a run** that ended in one of these three ways, with its boxes
-confirmed gone, one page has the time, how many things were named and which
-the longest, and "The boxes are gone from your view. Does the room look
-normal?" There is no timed look around.
+confirmed gone, one page has the time, how many kinds of things were named,
+which were seen the longest, and "The boxes are gone from your view. Does the
+room look normal?" The time of a run that ended at its limit is that limit. A
+run that ended after 100 seconds because its pictures went as copies, though it
+was given longer, says "For now a run is kept this short." There is no timed
+look around. The answers do not lie where Stop was. They come on after a short
+wait, twice as long after the wearer's Stop, and a press before that starts the
+wait anew, so that a press meant for Stop answers nothing.
 
 | Answer | What follows |
 | --- | --- |
-| YES, PLAY AGAIN | The launch screen again. The next run is approved by its own press on Start |
+| YES, PLAY AGAIN | The launch screen again. The next run is approved by its own press on Start. When none may follow now (the headset is hot, or SteamVR has restarted) the last page says why |
 | YES, QUIT | The app closes |
 | NO | The last page, which says to tell the Frame manager now what changed. It offers no further run |
 
@@ -1831,23 +1842,29 @@ are gone, where it is needed, the look around with its count, and what
 happened.
 
 **When it says something.** The launch screen says it above the choices, in
-amber; what stops the app from opening comes as a dialog or a notification on
-the desktop.
+amber. Why Start did nothing stays for ten seconds, or for as long as it holds;
+then a note about the last run, if there is one, is back. What stops the app
+from opening comes as a dialog or a notification on the desktop.
 
 | It says | What to do |
 | --- | --- |
 | "SteamVR stopped during the last run. Press Stop at once if the view changes." | Tell the Frame manager when you can. Start works; if it happens again, stop using the app and tell the Frame manager |
-| "SteamVR has restarted since the app opened. Close the app and open it again." or "The app could not check SteamVR. ..." | Close the app and open it again |
+| "The last run ended without a report. Press Stop at once if the view changes." | The same: something ended the app together with that run |
+| "SteamVR has restarted since the app opened. Press Quit and open the app again." or "The app could not check SteamVR. ..." | Press QUIT and open the app again |
 | "The headset is hot. Rest it off your head until it has cooled." | Rest it, then press Start again |
+| "That was too quick for the app. Press Start once more." or "The app could not get the run ready. ..." | Press Start once more; if the second stays, tell the Frame manager |
 | "The app's files are not the ones that were checked. Ask the Frame manager to check the app." | The checkout, a program or the manifest has changed. The Frame manager writes a new manifest, on the owner's click |
 | "SightCircuit is already open." | Look for its window; only one can be open |
 | "The app's settings are missing. ..." or "The app's settings cannot be used ..." | The Frame manager installs the icon again |
 | "The app's programs are not installed. ..." or "The record of the checked programs is missing. ..." | The Frame manager sets up the checkout again, or writes the manifest |
+| "The app cannot write its files, so it did not start." or "The app could not open. Ask the Frame manager to look at its log." | The Frame manager looks at the newest log (below) |
 
-A refused Start has shown nothing and turned no camera on. The next press
-makes a record of its own, and the refused one's is never used again. The
+A refused or cancelled Start has shown nothing and turned no camera on. The next press
+makes a record of its own, and the earlier one's is never used again. The
 files the app keeps, for the Frame manager, are in `artifacts/camera-hud/app/`:
-each run's record and report, and the app's own output in `app.log`
+each run's record and report, and the app's own output in
+`app-TIME-PROCESS.log`, the last two of them. A report that could not be saved
+stands in that log
 ([reference](../reference/camera-hud.md#the-app-from-its-icon)).
 
 ## The headset window, part 2: a camera run beside the display

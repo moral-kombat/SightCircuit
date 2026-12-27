@@ -7,7 +7,7 @@
 # Each carries X-SightCircuit=1; a file at one of these places without it is never replaced or removed.
 #
 #   install_app_icon.sh --region X0,Y0,X1,Y1 --rotation N --alignment SX,SY,OX,OY,TURN
-#                       [--pictures copies|shared|shared-shown] [--longest SECONDS (100 to 1800)]
+#                       [--pictures copies|shared|shared-shown] [--longest SECONDS]   (100 to 1800; over 100 only with shared pictures)
 #   install_app_icon.sh --remove
 set -euo pipefail
 export LC_ALL=C.UTF-8

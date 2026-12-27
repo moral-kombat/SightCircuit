@@ -466,6 +466,13 @@ def _consume(root, record):
     return None
 
 
+def spent(run_id):
+    """Whether this checkout's ledger holds ``run_id``: the run its record was written for went as far as spending it.
+    Found by looking only."""
+    return (type(run_id) is str and RUN_ID.fullmatch(run_id) is not None
+            and os.path.lexists(Path(ROOT) / LEDGER / f"{run_id}.json"))
+
+
 def _consume_would_refuse(root, record):
     """What ``_consume`` would answer for ``record`` now, found by looking only: nothing is created or written.
 

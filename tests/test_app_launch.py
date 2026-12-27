@@ -9,6 +9,7 @@ from pathlib import Path
 import threading
 import time
 import unittest
+from unittest import mock
 
 from sightcircuit.camera import confirmation
 from sightcircuit.camera import guide as guidance
@@ -32,7 +33,7 @@ class Launch:
         times = words.time_choices(longest)
         self.rows = (("TIME", "seconds", times, len(times) - 1),
                      ("COLOURS", "one_colour", (("CYAN + WHITE", "sure and not sure", False), ("ALL CYAN", "one colour", True)), 0),
-                     ("MOVES", "glide", tuple((name, "", value) for name, value in words.MOVES), 1))
+                     ("MOVES", "glide", words.MOVES, 1))
         self.model, self.knows, self.note = "YOLOX-NANO", tuple(class_names("yolox-nano")), note
         self.answer, self.asked, self.refused, self.now = answer, [], None, dict(app_tests.SAME)
 
@@ -70,8 +71,12 @@ class WordTests(unittest.TestCase):
             with self.subTest(text=text):
                 for asked in ("for a new approval", "who can open the app", "to open the app again", "To start again, ask"):
                     self.assertNotIn(asked, own)
-        for name in (*words.PROBLEMS, *words.START_REFUSED, "made_up"):
-            self.assertTrue(words.start_refused(name).endswith("."), name)
+        for name in (*words.PROBLEMS, *words.START_REFUSED, "scope_record_expired", "made_up"):
+            said = words.start_refused(name)
+            self.assertTrue(said.endswith("."), name)
+            self.assertNotIn("Press Close", said)  # The launch screen has no Close: its button is Quit.
+        self.assertEqual({words.start_refused(name) for name in ("scope_record_expired", "scope_run_id_used", "made_up")},
+                         {words.NOT_READY})  # The next press makes a new approval.
 
     def test_the_pages_hold_no_image_no_camera_no_detector_no_gate_and_write_no_record(self):
         for path in ("sightcircuit/hud/app_launch.py", "sightcircuit/hud/app_retro.py"):
@@ -113,6 +118,28 @@ class LaunchPageTests(unittest.TestCase):
         QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton)
         self.app.processEvents()
 
+    def later(self, page, seconds=1.0):
+        """``seconds`` on, with what the page does by its clock."""
+        self.now += seconds
+        page.tick()
+
+    def picture(self, page):
+        """The page as it is drawn, as rows of ``(red, green, blue)`` by its own pixels."""
+        self.app.processEvents()
+        return page.grab().toImage()
+
+    def inked(self, picture, area, colour, near=40):
+        """How many pixels of ``area`` (on the canvas) are all but ``colour``."""
+        scale, left, top = app_retro.fitted(picture.width(), picture.height())
+        x, y, wide, high = area
+        wanted = [int(colour[at:at + 2], 16) for at in (1, 3, 5)]
+        found = 0
+        for column in range(int(left + x * scale), int(left + (x + wide) * scale)):
+            for row in range(int(top + y * scale), int(top + (y + high) * scale)):
+                seen = picture.pixelColor(column, row)
+                found += max(abs(one - other) for one, other in zip((seen.red(), seen.green(), seen.blue()), wanted)) < near
+        return found
+
     def made(self, page):
         page.made_by.join(5)
         page.tick()
@@ -133,7 +160,7 @@ class LaunchPageTests(unittest.TestCase):
         for key, value in (("seconds", 300), ("one_colour", True), ("glide", 2.0)):
             self.click(page.choices[(key, value)])
             self.assertEqual([one.isChecked() for (name, _), one in page.choices.items() if name == key].count(True), 1)
-        self.now += 1
+        self.later(page)
         self.click(page.start)
         self.assertEqual((page.state, page.start.isVisible()), (app_launch.READY, False))
         page.press_start()  # A second press that was on its way.
@@ -143,21 +170,28 @@ class LaunchPageTests(unittest.TestCase):
 
     def test_a_press_that_was_meant_for_the_page_before_does_not_start(self):
         page = self.page()
-        self.now += app_launch.START_GUARD / 2
-        self.click(page.start)
-        self.assertEqual((page.state, page.launch.asked), (app_launch.CHOOSE, []))
+        for _ in range(8):  # Presses that keep coming, each before the wait is over: it begins anew every time.
+            self.later(page, app_launch.START_GUARD * 0.8)
+            self.assertFalse(page.start.isEnabled())
+            self.click(page.start)
+        self.later(page, app_launch.START_GUARD * 0.8)
+        self.click(page)  # Beside it too.
+        self.later(page, app_launch.START_GUARD * 0.8)
+        self.assertEqual((page.state, page.launch.asked, page.start.isEnabled()), (app_launch.CHOOSE, [], False))
+        self.later(page, app_launch.START_GUARD * 0.3)
+        self.assertTrue(page.start.isEnabled())
 
     def test_a_refused_start_comes_back_to_the_choices_and_says_why(self):
         launch = Launch()
         page = self.page(launch)
         self.click(page.choices[("seconds", 600)])
-        self.now += 1
+        self.later(page)
         self.click(page.start)
         self.made(page)
         self.assertEqual((page.state, page.config, page.chosen["seconds"]), (app_launch.CHOOSE, None, 600))
         self.assertEqual(page.said, "The app's files are not the ones that were checked. Ask the Frame manager to check the app.")
         launch.refused = "headset_throttled"
-        self.now += 1
+        self.later(page)
         self.click(page.start)
         self.assertEqual((page.state, page.said, len(launch.asked)),
                          (app_launch.CHOOSE, words.START_REFUSED["headset_throttled"], 1))
@@ -165,11 +199,56 @@ class LaunchPageTests(unittest.TestCase):
         def breaks(_choice):
             raise RuntimeError("anything")
         launch.refused, launch.answer = None, breaks
-        self.now += 1
+        self.later(page)
         self.click(page.start)
         self.made(page)
         self.assertEqual((page.state, page.config), (app_launch.CHOOSE, None))
         self.assertTrue(page.said)
+
+    def test_why_start_did_nothing_makes_way_for_what_the_last_run_left_once_it_no_longer_holds(self):
+        launch = Launch(note=words.AFTER_CRASH)
+        page = self.page(launch)
+        launch.refused = "headset_throttled"
+        self.later(page)
+        self.click(page.start)
+        self.later(page, 30)
+        self.assertEqual(page.said, words.START_REFUSED["headset_throttled"])  # It is hot still.
+        launch.refused = None
+        self.later(page, 6)
+        self.assertEqual(page.said, words.AFTER_CRASH)
+
+    def test_cancel_goes_back_and_what_was_made_meanwhile_starts_nothing(self):
+        held, configs = threading.Event(), []
+
+        def slow(choice):
+            held.wait(5)
+            configs.append(object())
+            return configs[-1], None
+        page = self.page(Launch(answer=slow))
+        self.later(page)
+        self.click(page.start)
+        self.assertEqual([one.text() for one in page.made if one.isVisible()], ["CANCEL"])
+        self.click(page.cancel)
+        self.assertEqual(page.state, app_launch.CHOOSE)
+        first = page.made_by
+        self.later(page)
+        self.click(page.start)  # Another press, while the first one's run is still being made.
+        held.set()
+        first.join(5)
+        self.made(page)
+        self.assertEqual((page.leave, page.config is configs[-1] or page.config in configs, len(page.launch.asked)), (False, True, 2))
+        page = self.page(Launch(answer=lambda choice: (object(), None)))
+        self.later(page)
+        self.click(page.start)
+        self.click(page.cancel)
+        page.made_by.join(5)
+        self.later(page)
+        self.assertEqual((page.state, page.config), (app_launch.CHOOSE, None))
+
+    def test_quit_leaves(self):
+        page = self.page()
+        self.click(page.quit)
+        self.assertTrue(page.leave)
 
     def test_a_crash_in_the_last_run_is_said_before_the_next_start(self):
         self.assertEqual(self.page(Launch(note=words.AFTER_CRASH)).said, words.AFTER_CRASH)
@@ -186,7 +265,7 @@ class LaunchPageTests(unittest.TestCase):
     def test_closing_or_a_signal_leaves_at_any_time_and_nothing_starts(self):
         for how in ("close", "signal"):
             page = self.page(Launch(answer=lambda choice: (object(), None)))
-            self.now += 1
+            self.later(page)
             self.click(page.start)
             page.made_by.join(5)
             if how == "close":
@@ -207,7 +286,7 @@ class LaunchPageTests(unittest.TestCase):
                     shown = [widget for widget in page.made if widget.isVisible()]
                     glass = []
                     for widget in shown:
-                        side = round(app_launch.ROOM * widget.scale)
+                        side = round(widget.room * widget.scale)
                         area = widget.geometry().adjusted(side, side, -side, -side)
                         self.assertTrue(page.rect().contains(area), widget.text())
                         self.assertGreaterEqual(area.height(), 40 * widget.scale)
@@ -227,26 +306,95 @@ class LaunchPageTests(unittest.TestCase):
             if widget.tube:
                 continue
             font = QtGui.QFont(widget.font())
-            for text, size, bold, apart in ((widget.text(), widget.size_, True, 1), (widget.small, 18, False, 0)):
+            for text, size, bold, apart in ((widget.text(), widget.size_, True, 1), (widget.small, 20, False, 0)):
                 font.setPixelSize(size)
                 font.setBold(bold)
                 wide = QtGui.QFontMetricsF(font).horizontalAdvance(text) + apart * len(text)
                 self.assertLess(wide, widget.area[2] - 12, text)
-        for ink, ground in ((look.TEXT, look.over(app_retro.HALO, look.GLASS, 140)), (look.SOFT, look.GLASS),
-                            (look.MAGENTA, "#1c0a35"), (look.AMBER, look.NIGHT), (look.TEXT, look.over(look.MAGENTA, look.GLASS, 73))):
-            self.assertGreaterEqual(look.contrast(ink, ground), 4.5, (ink, ground))
+        for ink, ground in ((look.TEXT, look.over(app_retro.HALO, look.GLASS, 95 + 40)), (look.SOFT, look.GLASS),
+                            (look.MAGENTA, look.NIGHT), (look.AMBER, look.NIGHT), (look.CYAN, look.GLASS),
+                            (look.TEXT, look.over(look.MAGENTA, look.GLASS, 28 + 40))):
+            self.assertGreaterEqual(look.contrast(ink, ground), 7, (ink, ground))
+        self.assertGreaterEqual(look.contrast(look.UNLIT, look.GLASS), 4.5)  # A button that cannot be pressed yet.
 
-    def test_nothing_on_the_pages_is_green(self):
+    def test_every_reason_for_no_start_fits_the_page(self):
+        from PySide6 import QtCore, QtGui
+        font = QtGui.QFont(self.page().font())
+        font.setPixelSize(21)
+        font.setBold(True)
+        for name in (*words.PROBLEMS, *words.START_REFUSED, "made_up"):
+            for text in (words.start_refused(name), words.AFTER_CRASH):
+                area = QtGui.QFontMetricsF(font).boundingRect(QtCore.QRectF(0, 0, 1040, 1000),
+                                                              int(QtCore.Qt.TextFlag.TextWordWrap.value), text)
+                self.assertLessEqual((area.width() <= 1040, area.height() <= 54), (True, True), (name, text))
+                self.assertGreater(54, area.height() - 1, text)
+
+    def test_what_has_to_be_read_is_drawn(self):
+        page = self.page(Launch(note=words.AFTER_CRASH))
+        picture = self.picture(page)
+        for line in range(2):  # The two approved lines, whole: their first and their last words too.
+            for left in (290, 640, 880):
+                self.assertGreater(self.inked(picture, (left, 718 + 34 * line, 100, 34), look.TEXT), 60, (line, left))
+        self.assertGreater(self.inked(picture, (240, 250, 800, 54), look.AMBER), 500)
+        self.assertEqual(self.inked(self.picture(self.page()), (240, 250, 800, 54), look.AMBER), 0)
+        for row in range(4):
+            self.assertGreater(self.inked(picture, (150, 332 + 68 * row, 160, 56), look.MAGENTA, 60), 60, row)
+        launch = Launch()
+        launch.now["charger_online"] = False
+        self.assertGreater(self.inked(self.picture(self.page(launch)), (900, 10, 340, 44), look.AMBER), 60)
+        self.assertEqual(self.inked(picture, (900, 10, 340, 44), look.AMBER), 0)
+        page.turn(app_launch.KNOWS)
+        picture = self.picture(page)
+        for index, name in enumerate(page.launch.knows):
+            column, row = divmod(index, 16)
+            self.assertGreater(self.inked(picture, (86 + column * 228, 142 + row * 30.6, 226, 30), look.TEXT, 90), 8, name)
+
+    def test_the_choice_made_is_the_lit_one_and_start_is_not_lit_while_it_is_dead(self):
+        page = self.page()
+
+        def lit(widget):
+            x, y, wide, _ = widget.area
+            return self.inked(self.picture(page), (x + 8, y + 8, wide / 6, 8), look.over(app_retro.HALO, look.GLASS, 95), 60)
+        cyan, white = page.choices[("one_colour", True)], page.choices[("one_colour", False)]
+        self.assertGreater(lit(white), 200)
+        self.assertEqual(lit(cyan), 0)
+        self.click(cyan)
+        page.setFocus()
+        self.assertGreater(lit(cyan) + self.inked(self.picture(page), (750, 408, 60, 8), look.over(app_retro.HALO, look.GLASS, 135),
+                                                  60), 100)
+        self.assertEqual(lit(white), 0)
+        area = (400, 634, 480, 48)
+        dead = self.inked(self.picture(page), area, look.MAGENTA, 60)
+        self.later(page)
+        self.assertGreater(self.inked(self.picture(page), area, look.MAGENTA, 60), dead + 300)
+
+    def test_the_page_that_gets_ready_names_no_stop_and_says_that_it_checks(self):
+        page = self.page(Launch(answer=lambda choice: (object(), None)))
+        self.later(page)
+        self.click(page.start)
+        picture = self.picture(page)
+        self.assertEqual(self.inked(picture, (200, 536, 880, 60), look.TEXT), 0)  # There is no Stop on it to press.
+        self.assertGreater(self.inked(picture, (330, 350, 140, 40), look.TEXT), 100)
+        self.assertEqual(self.inked(picture, (560, 350, 160, 40), look.TEXT), 0)  # The camera is not yet under way.
+        with mock.patch.object(words, "CHECKING", words.READY_STEPS[0]):
+            self.assertNotEqual(self.picture(page), picture)  # It does not say that anything was checked yet.
+
+    def test_nothing_on_the_pages_is_green_and_nothing_red(self):
         page = self.page(Launch(note=words.AFTER_CRASH))
         for state in (app_launch.CHOOSE, app_launch.KNOWS, app_launch.READY):
             page.turn(state)
-            self.app.processEvents()
-            picture = page.grab().toImage()
-            for x in range(0, picture.width(), 7):
-                for y in range(0, picture.height(), 7):
-                    colour = picture.pixelColor(x, y)
-                    red, green, blue = colour.red(), colour.green(), colour.blue()
-                    self.assertFalse(green > 60 and green > 1.15 * max(red, blue), (state, x, y, (red, green, blue)))
+            for live in (False, True):
+                if live:
+                    self.later(page)
+                self.no_green_and_no_red(self.picture(page), state)
+
+    def no_green_and_no_red(self, picture, page):
+        for x in range(0, picture.width(), 5):
+            for y in range(0, picture.height(), 5):
+                colour = picture.pixelColor(x, y)
+                red, green, blue = colour.red(), colour.green(), colour.blue()
+                self.assertFalse(green > 60 and green > 1.15 * max(red, blue), (page, x, y, (red, green, blue)))
+                self.assertFalse(red > 110 and red > 2 * max(green, blue), (page, x, y, (red, green, blue)))
 
 
 @unittest.skipUnless(QT, "Needs PySide6, NumPy and OpenCV")
@@ -285,13 +433,14 @@ class LaunchedRunTests(app_tests.Pages):
         return window
 
     def answer(self, window, text):
-        self.advance(1_300)
+        self.advance(window.guard_seconds() * 1000 + 100)
         widget = next(one for one in window.score.made if one.text() == text)
         self.assertTrue(widget.isEnabled())
         widget.click()
         self.app.processEvents()
 
     ROWS = (("tvmonitor", 9.0), ("cat", 21.0))
+    picture, inked, no_green_and_no_red = (LaunchPageTests.picture, LaunchPageTests.inked, LaunchPageTests.no_green_and_no_red)
 
     def good(self, reason="stop_button"):
         return app_tests.report("cancelled" if reason == "stop_button" else "completed", reason, rows=self.ROWS)
@@ -321,6 +470,75 @@ class LaunchedRunTests(app_tests.Pages):
                 self.assertEqual((window.score.count, window.score.longest), (2, [("cat", 21.0), ("tv", 9.0)]))
                 self.assertFalse(any(widget.isEnabled() for widget in window.score.made))  # Stop was just there.
                 window.hide()
+
+    def test_no_answer_lies_where_stop_was_at_any_size_and_the_page_follows_the_windows(self):
+        for size in ((1280, 800), (960, 600), (1920, 1080), (900, 1200), (1600, 900)):
+            with self.subTest(size=size):
+                window, worker = self.launched()
+                window.resize(*size)
+                worker.on_event(("display", "first_frame", self.now))
+                self.advance(3_000)
+                self.app.processEvents()
+                stop = window.buttons[display_window.TEXT_STOP]
+                was = stop.rect().translated(stop.mapTo(window, stop.rect().topLeft()))
+                worker.on_event(("report", self.good("output_bound")))
+                self.advance(50)
+                self.app.processEvents()
+                for widget in window.score.made:
+                    side = round(widget.room * widget.scale)
+                    self.assertFalse(widget.geometry().adjusted(side, side, -side, -side).intersects(was), widget.text())
+                window.resize(1000, 700)
+                self.app.processEvents()
+                self.assertEqual(window.score.size(), window.size())
+                window.hide()
+
+    def test_presses_that_keep_coming_after_stop_answer_nothing(self):
+        from PySide6 import QtCore, QtTest
+        window, worker = self.shown()
+        self.press(display_window.TEXT_STOP)
+        worker.on_event(("report", self.good()))
+        self.advance(50)
+        for at in range(20):  # On an answer, and beside it; each within the wait.
+            self.advance(2_000)
+            self.assertFalse(any(one.isEnabled() for one in window.score.made))
+            QtTest.QTest.mouseClick(window.score.made[0] if at % 2 else window.score, QtCore.Qt.MouseButton.LeftButton)
+        self.assertEqual((window.final, window.phase), (None, "watch"))
+        self.advance(2_500)
+        self.assertTrue(all(one.isEnabled() for one in window.score.made))
+
+    def test_what_the_page_after_a_run_says_is_drawn(self):
+        window = self.finished_by(self.good())
+        self.advance(3_000)
+        picture = self.picture(window)
+        self.assertGreater(self.inked(picture, (225, 340, 480, 70), look.TEXT), 800)  # The question.
+        self.assertGreater(self.inked(picture, (775, 216, 180, 90), look.TEXT), 200)  # What was named,
+        self.assertGreater(self.inked(picture, (965, 216, 95, 90), look.CYAN), 100)  # and how long.
+        self.no_green_and_no_red(picture, "score")
+
+    def test_the_time_is_the_runs_own(self):
+        ended = {**self.good("output_bound"), "config": {"seconds": 100}}
+        window, worker = self.shown(seconds=99, plan_seconds=100)
+        self.advance(5_000)  # The boxes went at its limit; its report took four seconds more.
+        worker.on_event(("report", ended))
+        self.advance(50)
+        self.assertEqual((window.score.seconds, window.score.short), (100, ""))
+        window.hide()
+        window, worker = self.shown(seconds=100, plan_seconds=1800)
+        worker.on_event(("report", app_tests.kept_short_report("copied", 1800)))
+        self.advance(50)
+        self.assertEqual((round(window.score.seconds), window.score.short), (100, "For now a run is kept this short."))
+
+    def test_every_name_the_model_knows_fits_its_place(self):
+        from PySide6 import QtGui
+        window = self.finished_by(app_tests.report("completed", "output_bound", rows=(("baseball glove", 4.0),)))
+        picture = self.picture(window)
+        self.assertGreater(self.inked(picture, (775, 216, 185, 40), look.TEXT), 150)
+        self.assertEqual(self.inked(picture, (974, 216, 14, 40), look.TEXT), 0)  # Not cut: it ends before its place does.
+        font = QtGui.QFont(window.font())
+        font.setPixelSize(16)
+        font.setBold(True)
+        for name in class_names("yolox-nano"):
+            self.assertLess(QtGui.QFontMetricsF(font).horizontalAdvance(name.upper()) + len(name), 198, name)
 
     def test_yes_and_again_saves_the_report_and_asks_for_the_launch_screen(self):
         window = self.finished_by(self.good())
@@ -422,6 +640,92 @@ class WholeAppTests(window_tests.WindowTests):
         app_launch.run_launched(launch, worker_factory=window_tests.FakeWorker)
         self.assertEqual([choice["seconds"] for choice, _ in launch.asked], [600, 600])
         self.assertEqual((len(saved), len(pages), len(window_tests.FakeWorker.made)), (2, 3, 2))
+
+
+    def app_run(self, launch, drive):
+        """``run_launched`` with ``drive(page)`` called every 20 ms for the page that is up."""
+        from PySide6 import QtCore, QtWidgets
+
+        def step():
+            page = next((one.page for one in QtWidgets.QApplication.topLevelWidgets()
+                         if one.isVisible() and getattr(one, "page", None)), None)
+            if page is not None:
+                drive(page)
+        timer = QtCore.QTimer()
+        timer.timeout.connect(step)
+        timer.start(20)
+        self.addCleanup(timer.stop)
+        app_launch.run_launched(launch, worker_factory=window_tests.FakeWorker)
+
+    def test_presses_on_one_spot_from_stop_on_never_start_a_second_run(self):
+        from PySide6 import QtCore, QtTest
+        for spot in ((500, 660), (800, 600)):
+            for every in (0.35, 0.8):
+                with self.subTest(spot=spot, every=every):
+                    window_tests.FakeWorker.made, saved, told = [], [], {}
+                    launch = Launch(answer=lambda choice: (self.config(
+                        flows.FLOW_LIVE, plan_seconds=choice["seconds"], notices=("one page",), guard_seconds=0.2,
+                        read_headset=lambda: dict(app_tests.SAME), again=app_tests.allowed,
+                        after=lambda report: saved.append(report) or True), None))
+
+                    def drive(page):
+                        now = time.monotonic()
+                        began = told.setdefault("began", now)
+                        if now - began > 4:
+                            page.close_requested = True
+                        elif hasattr(page, "press_start") and not launch.asked:
+                            page.start.click()
+                        elif getattr(page, "worker", None) is not None and page.first_presented_ns is None:
+                            page.worker.on_event(("display", "first_frame", time.monotonic_ns()))
+                        elif launch.asked and now - told.get("pressed", now - 1) >= every and not hasattr(page, "press_start"):
+                            told["pressed"] = now
+                            point = QtCore.QPoint(*spot)
+                            target = page.childAt(point) or page
+                            QtTest.QTest.mouseClick(target, QtCore.Qt.MouseButton.LeftButton,
+                                                    pos=target.mapFrom(page, point))
+                            if page.stop_ns is not None and not page.report_seen:
+                                page.worker.on_event(("report", app_tests.report("cancelled", "stop_button")))
+                    self.app_run(launch, drive)
+                    self.assertEqual((len(launch.asked), len(window_tests.FakeWorker.made)), (1, 1))
+                    self.assertEqual([one["window"]["watch"]["answer"] for one in saved], [None])
+
+    def test_a_signal_between_two_pages_ends_the_page_that_comes(self):
+        for where in ("run", "launch screen"):
+            with self.subTest(where=where):
+                window_tests.FakeWorker.made, saved, told = [], [], {"n": 0}
+                launch = Launch(answer=lambda choice: (self.config(
+                    flows.FLOW_LIVE, plan_seconds=100, notices=("one page",), guard_seconds=0.05,
+                    read_headset=lambda: dict(app_tests.SAME), again=app_tests.allowed,
+                    after=lambda report: saved.append(report) or True), None))
+                hold = []
+
+                def drive(page):
+                    if hasattr(page, "press_start"):
+                        page.start.click()
+                    elif page.score is not None and page.final is None:
+                        page.score.made[0].click()
+                    elif page.worker is not None and page.first_presented_ns is None:
+                        page.worker.on_event(("display", "first_frame", time.monotonic_ns()))
+                        page.worker.on_event(("report", app_tests.report("completed", "output_bound")))
+                real = app_launch.app_window.new_frame
+
+                def new_frame(*arguments):
+                    frame = real(*arguments)
+                    held = frame.hold
+
+                    def holding(page):
+                        told["n"] += 1
+                        if told["n"] == (2 if where == "run" else 3):  # On the page that is just being replaced.
+                            frame.page.signal_number, frame.page.signal_count = 15, frame.page.signal_count + 1
+                        held(page)
+                    frame.hold = holding
+                    hold.append(frame)
+                    return frame
+                with mock.patch.object(app_launch.app_window, "new_frame", new_frame):
+                    began = time.monotonic()
+                    self.app_run(launch, drive)
+                self.assertLess(time.monotonic() - began, 10)
+                self.assertEqual((len(launch.asked), len(window_tests.FakeWorker.made)), (1, 0 if where == "run" else 1))
 
 
 # The borrowed helpers' own tests run in their own modules.
