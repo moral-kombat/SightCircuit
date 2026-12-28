@@ -238,6 +238,9 @@ CHANGED_ADVICE = "Tell the Frame manager now what changed."
 # What the app watches by itself during a run from its icon, and ends the run for (``runtime.run_guard``).
 STOPPED_EARLY = {"display_error": "The headset reported a display problem, so the app stopped the run.",
                  "memory": "The headset's free memory fell too far, so the app stopped the run."}
+# The same two, when the run was already at its own end.
+NOTICED_LATE = {"display_error": "At the very end the headset reported a display problem.",
+                "memory": "At the very end the headset's free memory had fallen far."}
 REST = "If you like, rest the headset for a few minutes."
 
 
@@ -286,7 +289,7 @@ def ending(report, seconds=None):
     ended_by = ended_by if ended_by in ("stop_button", "window_closed", *STOPPED_EARLY) else reason
     # Stop had to be said twice (SIGTERM).
     slow = status == "cancelled" and ended_by in ("stop_button", *STOPPED_EARLY) and ended_by != reason
-    if ended_by in STOPPED_EARLY and status in ("completed", "presence_ended", "cancelled"):
+    if ended_by in STOPPED_EARLY and status == "cancelled":
         happened, advice = STOPPED_EARLY[ended_by], REST
         if not shown and clean:
             happened += " No boxes were shown."

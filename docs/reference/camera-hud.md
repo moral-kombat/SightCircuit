@@ -1659,9 +1659,13 @@ of these runs has one key more than the other windows', `run_guard`:
 | --- | --- |
 | `display_watched` | whether the journal was followed to the run's end, or to the line; false with no `journalctl`, without the right to read the system's journal, or when it ended by itself |
 | `memory_watched` | whether every reading of the memory was there |
-| `ended_run` | `display_error`, `memory`, or null when neither ended the run |
+| `noticed` | `display_error`, `memory`, or null when neither came |
 | `after_seconds` | the seconds from the run's start to that, or null |
+| `ended_run` | the same as `noticed` when it ended the run; null also when the run was at its own end already |
 
+When the run had just come to its own end (its limit, or the headset off), the
+worker's report says so and stands: `ended_by` is `run`, the ordinary page
+follows, and one line on it names what was noticed (`app_words.NOTICED_LATE`).
 A watch that cannot be held ends no run.
 
 *The note about the last run* (`last_run_note`) comes from the newest start in

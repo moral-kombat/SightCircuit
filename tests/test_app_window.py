@@ -92,7 +92,7 @@ class WordTests(unittest.TestCase):
                     words.WATCH_AFTER_PRESENCE_END,
                     words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED, words.CONFIRM, words.NOTHING_NAMED, words.GONE,
                     words.NOT_GONE, words.STILL_THERE, *words.KEPT_SHORT, words.CHANGED, words.CHANGED_ADVICE,
-                    *words.STOPPED_EARLY.values(), words.STOPPED_QUESTION, *words.UNKNOWN)
+                    *words.STOPPED_EARLY.values(), *words.NOTICED_LATE.values(), words.STOPPED_QUESTION, *words.UNKNOWN)
 
     def test_no_sentence_holds_a_program_an_option_a_reason_or_a_step(self):
         for sentence in self.sentences():
@@ -251,11 +251,9 @@ class WordTests(unittest.TestCase):
                 "ended_by": name, "first_presented_ns": shown, "watch": {"state": "held", "answer": "unchanged"}}), 99)
         self.assertEqual(tuple(words.STOPPED_EARLY), flows.ENDED_GUARD)
         for name, why in words.STOPPED_EARLY.items():
-            for status, reason in (("cancelled", name), ("completed", "output_bound"), ("presence_ended", "standby")):
-                with self.subTest(name=name, status=status):
-                    ending = said(name, reason, status)
-                    self.assertEqual((ending.title, ending.happened, ending.advice, ending.planned),
-                                     ("DONE", f"{why}\n{words.GONE}", words.REST, True))
+            ending = said(name)
+            self.assertEqual((ending.title, ending.happened, ending.advice, ending.planned),
+                             ("DONE", f"{why}\n{words.GONE}", words.REST, True))
             self.assertEqual(said(name, shown=None).happened, f"{why} No boxes were shown.")
             unconfirmed, slow = said(name, clean=False), said(name, "signal")
             self.assertEqual((unconfirmed.title, unconfirmed.happened, unconfirmed.planned),

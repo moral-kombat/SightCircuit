@@ -24,7 +24,7 @@ import threading
 from . import guard, supervision
 
 ENDS = (DISPLAY_ERROR, MEMORY) = ("display_error", "memory")  # What ended the run, in the report.
-KEYS = ("display_watched", "memory_watched", "ended_run", "after_seconds")
+KEYS = ("display_watched", "memory_watched", "noticed", "after_seconds", "ended_run")
 FOLLOW = ("journalctl", "-k", "-f", "-n", "0", "-o", "cat")  # From now on: no line from before the run.
 FOLLOWER = ("import sys; sys.path.insert(0, sys.argv[1]); "
             "from sightcircuit.runtime.run_guard import exec_follower; exec_follower(sys.argv[2:])")
@@ -116,8 +116,8 @@ class RunGuard:
 
     def __init__(self, root="/"):
         self.root = root
-        self.journal = self.started_ns = self.looked_ns = self.memory = self.ended = self.after_seconds = None
-        self.memory_watched = False
+        self.journal = self.started_ns = self.looked_ns = self.memory = self.noticed = self.after_seconds = None
+        self.memory_watched, self.in_time = False, True
 
     def start(self, now_ns):
         self.started_ns = self.looked_ns = now_ns
@@ -128,17 +128,21 @@ class RunGuard:
 
     def look(self, now_ns):
         """Why the run is to end now (``ENDS``), or None. The first reason stays."""
-        if self.ended is None:
+        if self.noticed is None:
             if self.journal.error:
-                self.ended = DISPLAY_ERROR
+                self.noticed = DISPLAY_ERROR
             elif self.memory_watched and (now_ns - self.looked_ns) / 1e9 >= MEMORY_SECONDS:
                 self.looked_ns, memory = now_ns, memory_available(self.root)
                 self.memory_watched = memory is not None
                 if self.memory_watched and self.memory - memory > MEMORY_FALL:
-                    self.ended = MEMORY
-            if self.ended is not None:
+                    self.noticed = MEMORY
+            if self.noticed is not None:
                 self.after_seconds = round((now_ns - self.started_ns) / 1e9, 1)
-        return self.ended
+        return self.noticed
+
+    def too_late(self):
+        """The run was at its end already when something was noticed: that did not end it."""
+        self.in_time = False
 
     def stop(self):
         """The run is over, or it has not begun: nothing is stopped then, and ``start`` still watches."""
@@ -149,4 +153,5 @@ class RunGuard:
         """``KEYS`` for the report's window block; None when no run was started."""
         if self.started_ns is None:
             return None
-        return dict(zip(KEYS, (self.journal.followed, self.memory_watched, self.ended, self.after_seconds)))
+        return dict(zip(KEYS, (self.journal.followed, self.memory_watched, self.noticed, self.after_seconds,
+                               self.noticed if self.in_time else None)))

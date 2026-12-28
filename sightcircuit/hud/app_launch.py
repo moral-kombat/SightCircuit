@@ -426,8 +426,14 @@ def parts():
                 super().tick_run(now)
                 watched = self.config.run_guard
                 if watched is not None and self.stop_ns is None and not self.report_seen and watched.look(now):
-                    self.ended_by = watched.ended
+                    self.ended_by = watched.noticed
                     self.request_stop(now)
+
+            def after_reports(self):
+                if self.ended_by in flows.ENDED_GUARD and (self.report or {}).get("status") in ("completed", "presence_ended"):
+                    self.ended_by = flows.ENDED_RUN  # It had come to its own end while something was noticed.
+                    self.config.run_guard.too_late()
+                super().after_reports()
 
             def block(self, ended_by):
                 made = super().block(ended_by)
@@ -497,6 +503,8 @@ def parts():
                 items = words.strip_items(self.note_reading(self.read_headset()))[0]
                 short = (f"{words.KEPT_SHORT[0][0].upper()}{words.KEPT_SHORT[0][1:]}"
                          if words.kept_short(self.report, self.since_first()) else "")
+                if self.config.run_guard is not None and self.config.run_guard.noticed:  # Said only where it did not end the run.
+                    short = words.NOTICED_LATE[self.config.run_guard.noticed]
                 self.score = ScorePage(self, self.boxes_on(), self.report, items, self.answered, self.pressed_early, short,
                                        words.STOPPED_EARLY.get(self.ended_by))
                 self.score.setGeometry(self.rect())

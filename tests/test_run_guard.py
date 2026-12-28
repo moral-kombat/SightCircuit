@@ -122,7 +122,7 @@ class RunGuardTests(unittest.TestCase):
         self.assertEqual(guard.look(199 * S), "display_error")
         self.journal.memory(10 ** 9)
         self.assertEqual(guard.look(250 * S), "display_error")  # The first reason and its time stay.
-        self.assertEqual(guard.report(), {"display_watched": True, "memory_watched": True, "ended_run": "display_error",
+        self.assertEqual(guard.report(), {"display_watched": True, "memory_watched": True, "noticed": "display_error", "ended_run": "display_error",
                                           "after_seconds": 99.0})
         self.assertTrue(until(lambda: not self.journal.running() and not threads()))
         self.ended(guard)
@@ -135,7 +135,7 @@ class RunGuardTests(unittest.TestCase):
         self.assertIsNone(guard.look(101 * S))
         self.assertEqual(guard.report()["display_watched"], True)
         self.ended(guard)
-        self.assertEqual(guard.report(), {"display_watched": True, "memory_watched": True, "ended_run": None,
+        self.assertEqual(guard.report(), {"display_watched": True, "memory_watched": True, "noticed": None, "ended_run": None,
                                           "after_seconds": None})
 
     def test_a_line_that_comes_in_two_parts_is_one(self):
@@ -151,7 +151,7 @@ class RunGuardTests(unittest.TestCase):
                 self.assertTrue(until(lambda: not guard.journal.followed))
                 self.assertIsNone(guard.look(110 * S))
                 self.ended(guard)
-                self.assertEqual(guard.report(), {"display_watched": False, "memory_watched": True, "ended_run": None,
+                self.assertEqual(guard.report(), {"display_watched": False, "memory_watched": True, "noticed": None, "ended_run": None,
                                                   "after_seconds": None})
                 self.journal.memory(10 ** 9)
                 self.assertEqual(guard.look(120 * S), "memory")  # The other watch goes on.
@@ -195,7 +195,7 @@ class RunGuardTests(unittest.TestCase):
             self.journal.memory(5 * 10 ** 9 - round(fallen * 10 ** 9))
             with self.subTest(second=second):
                 self.assertEqual(guard.look(round(second * S)), ended)
-        self.assertEqual(guard.report(), {"display_watched": True, "memory_watched": True, "ended_run": "memory",
+        self.assertEqual(guard.report(), {"display_watched": True, "memory_watched": True, "noticed": "memory", "ended_run": "memory",
                                           "after_seconds": 23.5})
         self.ended(guard)
 

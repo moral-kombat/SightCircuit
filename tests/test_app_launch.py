@@ -690,6 +690,24 @@ class LaunchedRunTests(app_tests.Pages):
                 self.assertAlmostEqual(said["after_seconds"], 34.5 if name == "display_error" else 37, delta=3)
                 window.hide()
 
+    def test_what_is_noticed_when_the_run_has_ended_by_itself_did_not_end_it(self):
+        """The run's limit, or the headset off, came first: the worker's report says so, and the page and the report too."""
+        for name in flows.ENDED_GUARD:
+            for final in (self.good("output_bound"), app_tests.report("presence_ended", "standby", rows=self.ROWS)):
+                with self.subTest(name=name, status=final["status"]):
+                    window, worker = self.guarded()
+                    self.goes_wrong(name)
+                    worker.on_event(("report", final))
+                    self.advance(50)
+                    self.assertEqual((window.score.stopped, window.score.short), (None, words.NOTICED_LATE[name]))
+                    self.answer(window, words.QUIT)
+                    block = self.saved[-1]["window"]
+                    said = block[flows.RUN_GUARD]
+                    self.assertEqual((self.saved[-1]["status"], self.saved[-1]["reason"], block["ended_by"], said["noticed"],
+                                      said["ended_run"]), (final["status"], final["reason"], "run", name, None))
+                    self.assertGreater(said["after_seconds"], 20)
+                    window.hide()
+
     def test_without_cause_the_run_goes_on_and_ends_as_ever(self):
         window, worker = self.guarded()
         self.journal.say("i915 0000:00:02.0: vblank timeout\n")
@@ -703,7 +721,8 @@ class LaunchedRunTests(app_tests.Pages):
         self.assertIsNone(window.score.stopped)
         self.answer(window, words.QUIT)
         self.assertEqual(self.saved[0]["window"][flows.RUN_GUARD],
-                         {"display_watched": True, "memory_watched": True, "ended_run": None, "after_seconds": None})
+                         {"display_watched": True, "memory_watched": True, "noticed": None, "after_seconds": None,
+                          "ended_run": None})
 
     def test_a_journal_that_nobody_can_follow_costs_the_run_nothing_and_the_report_says_so(self):
         for script in (None, guard_tests.ENDS):

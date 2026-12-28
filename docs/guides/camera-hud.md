@@ -1853,7 +1853,8 @@ EARLY, has the same three answers, and says "The headset reported a display
 problem, so the app stopped the run." or "The headset's free memory fell too
 far, so the app stopped the run.", and then: "The camera and the boxes are
 off. If you like, rest the headset for a few minutes. Does the room look
-normal?" The app asks for nothing new before Start. Where the journal cannot
+normal?" When the run had just come to its own end, the ordinary page stands,
+with one line more on what the headset reported. The app asks for nothing new before Start. Where the journal cannot
 be followed the run goes on, and its report says that it was not watched
 ([reference](../reference/camera-hud.md#the-app-from-its-icon)). **Press Stop
 yourself all the same when the room changes**: the app does not see the room.
