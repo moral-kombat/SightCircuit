@@ -345,7 +345,7 @@ class ArgumentTests(unittest.TestCase):
     def test_argument_refusals(self):
         cases = (
             ((), "one of the arguments --validate --synthetic-rows --synthetic-boxes --synthetic-targets "
-                 "--synthetic-picture --solve-alignment --camera is required"),
+                 "--synthetic-picture --solve-alignment --camera --app is required"),
             (("--synthetic-rows", "--synthetic-boxes", *self.DEVICE), "not allowed with"),
             (("--synthetic-boxes", "--camera", *self.DEVICE), "not allowed with"),
             (("--synthetic-boxes", *self.DEVICE[1:]), "--allow-hud-output is required"),
@@ -496,7 +496,8 @@ class ArgumentTests(unittest.TestCase):
                               "--solve-alignment", "--dwell-seconds", "--camera", "--allow-hud-output",
                               "--allow-camera-input",
                               "--scope-record", "--manifest", "--seconds", "--step", "--directions", "--names-only",
-                              "--orientation", "--target-label", "--cue", "--key-marks", "--mark-labels", "--report"},
+                              "--orientation", "--target-label", "--cue", "--key-marks", "--mark-labels", "--report",
+                              "--app", "--runs", "--pictures", "--longest"},
                              options)
         # L-D2's record does not name a picture, so the mode shows the one documented picture and takes no other.
         self.assertNotIn("--image-id", options)
@@ -656,11 +657,14 @@ class GuideAndTemplateTests(unittest.TestCase):
                          (manifest.CAMERA_HELPER, manifest.PRESENCE_WATCHER))  # The pinned files, at their paths.
         text = " ".join(self.GUIDE.read_text().split())
         for sentence in ("This guide is a procedure, not an approval.",
-                         # What has run on the headset, and that none of it is accepted (up to E120).
-                         "Camera boxes have been shown in the headset on three days: first light on 28 November 2026 "
-                         "([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)), and "
-                         "sessions 2 and 3 on 24 December 2026 ([E119](../evidence/e119.md), [E120](../evidence/e120.md)).",
-                         "the longest 4 min 53 s ([E119](../evidence/e119.md), [E120](../evidence/e120.md)). None of it is accepted.",
+                         # What has run on the headset, and that none of it is accepted (up to E122).
+                         "Camera boxes have been shown in the headset on five days: first light on 28 November 2026 "
+                         "([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)), "
+                         "sessions 2 and 3 on 24 December 2026 ([E119](../evidence/e119.md), [E120](../evidence/e120.md)), "
+                         "session 4 on 25 December ([E121](../evidence/e121.md)) and session 5 on 26 December ([E122](../evidence/e122.md)).",
+                         "the longest 7 min 54 s ([E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md), "
+                         "[E122](../evidence/e122.md)). "
+                         "None of it is accepted.",
                          "not a cryptographic one", "No screen showing the Frame's desktop, the replay window or the "
                          "SteamVR mirror may be in the cameras' view", "no software path in this checkout touches it",
                          "white service LED", "its seconds count from then", "G2 recovery ready",

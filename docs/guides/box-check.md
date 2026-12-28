@@ -10,8 +10,8 @@ and shows nothing in the headset. It saves no picture and has no option to.
 - **This guide is a procedure, not an approval.** The mirror shows the owner's room. So every check on the
   headset needs the owner's click for it, in the Frame manager's session. A click for the app's run alone is
   not enough. Keeping a picture would need yet another one.
-- **It has never looked at the mirror on the headset.** Only its search for the mirror, the first command
-  below, has run there, in session 3 ([E120](../evidence/e120.md)). Everything else here comes from the
+- **It has not measured anything on the headset yet.** In session 4 it ran beside the app for 60 seconds and
+  got one picture ([E121](../evidence/e121.md)). Why is not known. Everything else here comes from the
   cloud.
 
 [How it measures, and the report](../reference/mirror.md#checking-the-apps-boxes) · [The app, step
@@ -60,7 +60,7 @@ Expect `status: discovery_only` and one candidate, so far `/dev/video99`. Then, 
 | Option | Meaning |
 | --- | --- |
 | `--seconds` | 1 to 60; 30 if left out |
-| `--alignment` | The five numbers that the app's run was started with. Those above are the ones of sessions 2 and 3. Without them it names no better ones; the rest is the same |
+| `--alignment` | The five numbers that the app's run was started with. Those above are the ones of sessions 2 to 5. Without them it names no better ones; the rest is the same |
 | `--detector` | The recognizer that looks for the things: `yolox-nano` if left out. It need not be the app's |
 
 While it looks, the wearer keeps the head still for a few seconds. Then they look around at an easy pace,
@@ -111,8 +111,9 @@ whether it can be relied on. Act only on a number that is known and at least twi
 - **The picture is one eye's.** The panel hangs 0.75 m ahead. Beside a far thing one eye sees a box up to
   about 2.4 degrees to one side, and the other eye as much to the other side, however well it is placed.
   Which eye the mirror shows is not known, so the sideways number cannot be used as it is.
-- **The mirror has never been read while the camera and the app were running.** Whether that slows the app
-  or changes the view is not known.
+- **The mirror has been read only once while the camera and the app were running,** in session 4, and it
+  gave one picture in 60 seconds ([E121](../evidence/e121.md)). Whether the check slows the app or changes
+  the view is not known.
 - **It does not see all of the panel.** The picture covers about 83 by 53 degrees, the panel 62 by 62. About
   5 degrees at the panel's top and at its bottom are missing.
 - **It cannot tell that a side of a box is missing.** It knows our boxes by their four sides. A box without

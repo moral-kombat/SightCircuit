@@ -243,8 +243,9 @@ an earlier scan with both recognizers (medians, [E120](../evidence/e120.md),
 [E103](../evidence/e103.md)). The sleeping is probably not the whole reason. It does not concern
 `mobilenet-ssd`, and yet a whole look at a picture with that one took 70 to 78 ms in session 2
 ([E119](../evidence/e119.md)), where it had taken 44 to 47 in the camera checks before
-([E113](../evidence/e113.md) to [E115](../evidence/e115.md)). How long a call takes now has not been
-measured on the headset.
+([E113](../evidence/e113.md) to [E115](../evidence/e115.md)). Since the threads wait busily again, a
+call took 57 and 67 ms in session 4 (medians, [E121](../evidence/e121.md)). The camera service was
+another version by then too.
 
 ## Candidate models
 

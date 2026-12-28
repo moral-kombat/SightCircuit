@@ -50,6 +50,19 @@ def reading(**changes):
     return {**SAME, **changes, "processes": processes}
 
 
+def tap(page, spot, second=False):
+    """A press at ``spot`` of ``page``, as the window system brings it: on whatever is there, live or not. ``second``:
+    the later of two quick ones, which Qt delivers as a double click and never as a press."""
+    from PySide6 import QtCore, QtGui, QtWidgets
+    target, kinds, button = page.childAt(spot) or page, QtCore.QEvent.Type, QtCore.Qt.MouseButton
+    at = QtCore.QPointF(target.mapFrom(page, spot))
+    for kind, held in ((kinds.MouseButtonDblClick if second else kinds.MouseButtonPress, button.LeftButton),
+                       (kinds.MouseButtonRelease, button.NoButton)):
+        QtWidgets.QApplication.sendEvent(target, QtGui.QMouseEvent(
+            kind, at, QtCore.QPointF(target.mapToGlobal(at.toPoint())), button.LeftButton, held,
+            QtCore.Qt.KeyboardModifier.NoModifier))
+
+
 def report(status, reason, *, launched=True, clean=True, refusal=None, scope=None, source=None, rows=(), window=None):
     """A finished report as the app reads it; ``window`` as the window's own block has the run's end."""
     return {"report_kind": "camera_hud_stage", "status": status, "reason": reason, "window": window,
@@ -57,6 +70,13 @@ def report(status, reason, *, launched=True, clean=True, refusal=None, scope=Non
             "cleanup": {"ok": clean, "bridge_ok": clean}, "scope_record": {"consumed": launched, "refusal": scope},
             "source": None if source is None else {"reason": source},
             "labels": {"rows": [{"label": label, "display_seconds": seconds} for label, seconds in rows]}}
+
+
+def kept_short_report(way, given):
+    """The report of a run given ``given`` seconds that ended by itself, its pictures handed over in the ``way``."""
+    finished = report("completed", "output_bound")
+    finished["config"], finished["bridge"]["final_report"] = {"seconds": given}, {"pictures": {"way": way}}
+    return finished
 
 
 class WordTests(unittest.TestCase):
@@ -71,7 +91,7 @@ class WordTests(unittest.TestCase):
                     words.WATCH_BOXES_STILL_THERE, words.WATCH_COUNTING_STILL_THERE, words.WATCH_PAUSED,
                     words.WATCH_AFTER_PRESENCE_END,
                     words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED, words.CONFIRM, words.NOTHING_NAMED, words.GONE,
-                    words.NOT_GONE, words.STILL_THERE, words.CHANGED, words.CHANGED_ADVICE, *words.UNKNOWN)
+                    words.NOT_GONE, words.STILL_THERE, *words.KEPT_SHORT, words.CHANGED, words.CHANGED_ADVICE, *words.UNKNOWN)
 
     def test_no_sentence_holds_a_program_an_option_a_reason_or_a_step(self):
         for sentence in self.sentences():
@@ -126,6 +146,20 @@ class WordTests(unittest.TestCase):
                 ("fixed_hud_output_not_approved", ("refused", "fixed_hud_output_not_approved"), {"scope": "scope_revoked"})):
             with self.subTest(expected=expected, options=options):
                 self.assertEqual(words.cause_of(report(*arguments, **options)), expected)
+
+    def test_a_run_kept_short_because_its_pictures_were_copied_does_not_say_as_set(self):
+        for way, given, on, early in (("copied", 1800, 100, True), ("copied", 100, 97, False), ("shared", 1800, 100, False),
+                                      (None, 1800, 100, False), ("copied", 600, 595, False)):  # Copies near its end only.
+            with self.subTest(way=way, given=given):
+                finished = kept_short_report(way, given)
+                said = words.ending(finished, on)
+                self.assertEqual((said.title, said.planned), ("DONE", True))
+                self.assertIs(said.happened.startswith("The boxes stopped by themselves after 100 seconds: "
+                                                       "for now a run is kept this short.\n"), early)
+                self.assertIs("as set." in said.happened, not early)
+                self.assertEqual(said.advice, "")
+        finished["bridge"] = {"final_report": None}  # Nothing there says how: the plain words.
+        self.assertIn("as set.", words.ending(finished, 100).happened)
 
     def test_each_end_says_what_happened_and_claims_the_boxes_gone_only_when_confirmed(self):
         for arguments, options, title, begins, planned in (
@@ -436,6 +470,13 @@ class Pages(window_tests.WindowTests):
         self.assertEqual(window.phase, "result")
         return window
 
+    def test_the_last_page_names_the_time_a_run_kept_short_really_took(self):
+        for way, words_of_it in (("copied", "The boxes stopped by themselves after 100 seconds: for now a run is kept this short."),
+                                 ("shared", "The boxes stopped by themselves after 10 minutes, as set.")):
+            with self.subTest(way=way):
+                window = self.ended(kept_short_report(way, 600), seconds=100)
+                self.assertTrue(window.ending.happened.startswith(words_of_it), window.ending.happened)
+
     def let_the_reading_arrive(self, window):
         """A run's reading is taken on a thread of its own: go on until the one under way is there."""
         until = time.monotonic() + 20
@@ -640,8 +681,7 @@ class PageTests(Pages):
                 window.hide()
 
     def test_presses_that_keep_coming_where_stop_was_never_answer_whether_the_boxes_are_gone(self):
-        from PySide6 import QtCore, QtTest
-        left = QtCore.Qt.MouseButton.LeftButton
+        from PySide6 import QtCore
         for size in (*window_tests.SIZES, (640, 480)):
             with self.subTest(size=size):
                 window, worker = self.running(size=size)
@@ -650,10 +690,12 @@ class PageTests(Pages):
                 worker.on_event(("report", report("error", "overlay_bridge_failed", clean=False)))
                 self.advance(50)
                 self.app.processEvents()
-                for _ in range(20):  # Twice a second, for ten seconds: meant for Stop.
-                    target = window.childAt(corner) or window
-                    QtTest.QTest.mouseClick(target, left, pos=target.mapFrom(window, corner))
-                    self.advance(500)
+                answer = window.buttons[display_window.TEXT_PANEL_GONE]
+                middle = answer.mapTo(window, answer.rect().center())
+                for spot in (corner, middle):  # Beside the answers, and on one of them.
+                    for at in range(20):  # Twice a second, for ten seconds: meant for Stop.
+                        tap(window, spot, second=at > 0)
+                        self.advance(500)
                 self.assertEqual((window.phase, window.panel_gone), ("panel", None))
                 self.assertEqual(window.line.text(), "You can answer in 3 s")
                 self.advance(3_000)

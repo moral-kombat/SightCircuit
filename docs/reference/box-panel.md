@@ -16,10 +16,10 @@ From the detector to the view:
    look](#the-apps-look), many times a second, while [the boxes glide](#how-the-apps-boxes-move).
 3. The [overlay bridge](#the-bridge-and-the-panel) hands it to SteamVR.
 
-**Where it stands.** The headset has shown the panel in [eighteen
-runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, twelve of them with the camera.
-In the last one the boxes glided. No final alignment has been chosen, and boxes in [two
-colours](#sure-and-unsure-boxes) have not been seen there yet.
+**Where it stands.** The headset has shown the panel in [twenty-two
+runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, sixteen of them with the camera.
+In the last five the boxes glided, in the last four in [two colours](#sure-and-unsure-boxes). No final alignment has
+been chosen.
 
 **Nothing on this page approves a run.** Every gate is closed. [Current work](../live-capture.md#current-work-order)
 says what is stopped and what comes next.
@@ -230,15 +230,15 @@ camera SDK's calibration; a test holds that the module imports nothing that has 
 [off to the side](../live-capture.md#risks) when its object is nearer or farther than the one they were judged on.
 
 So far they have been set by hand, for the region `0.19,0.33,0.83,0.97` turned 90 degrees
-([E109](../evidence/e109.md), [E118](../evidence/e118.md), [E119](../evidence/e119.md), [E120](../evidence/e120.md)).
-The wearer judged the first three sets:
+([E109](../evidence/e109.md), [E118](../evidence/e118.md), [E119](../evidence/e119.md) to
+[E122](../evidence/e122.md)). The wearer judged the first three sets:
 
 - `1,1,0,0,0`: the box overlapped the bottle but sat too high.
 - `1,1,0,0.05,0` was right straight ahead. Toward the edges, boxes sat too near the centre.
 - `1.1,1.1,0,0.055,0` was still on the object straight ahead, and right upward. At the sides, boxes went too far out.
-- `1.05,1.1,0,0.055,0` was used in sessions 2 and 3. Where the boxes sat with it is not known: in session 2 the wearer
-  was asked and did not answer, and in session 3 the [box check](mirror.md#checking-the-apps-boxes), which was to say
-  so, did not run.
+- `1.05,1.1,0,0.055,0` was used in sessions 2 to 5. Where the boxes sat with it is not known: in session 2 the wearer
+  was asked and did not answer, and the [box check](mirror.md#checking-the-apps-boxes) got only one picture in session
+  4 ([E121](../evidence/e121.md)).
 
 [What comes next](../live-capture.md#what-comes-next) has the numbers the next session starts with. Two other ways to
 find them have been tested in the cloud only: [matching](#finding-the-alignment-by-matching), and the [box
@@ -305,7 +305,8 @@ an earlier plate.
 In step `LIVE` the boxes are drawn like [the app's window](../guides/camera-hud.md#the-apps-window): cyan or white
 frames, and names in capitals. Every other step keeps the plain look above. The headset has shown this look since 24
 December, first with open sides ([E119](../evidence/e119.md)) and then with all four ([E120](../evidence/e120.md)),
-but not the white yet. The wearer was asked whether the names can be read there and did not answer.
+and white boxes too since 25 December ([E121](../evidence/e121.md)). The wearer was asked whether the names can be
+read there and did not answer.
 
 | Part | In the app's look |
 | --- | --- |
@@ -360,7 +361,9 @@ the wearer saw no difference ([E119](../evidence/e119.md)).
 **On the headset** the boxes glided for 100 seconds in session 3. Names came up 54 times there, one of them for less
 than 0.3 seconds, and the wearer clicked "Smooth" for how the boxes moved ([E120](../evidence/e120.md)). After the
 session they typed: "The gliding was better but it could also be a little more pronounced". So since #212 a box also
-sets off and settles gently. That has not been seen in the headset yet.
+sets off and settles gently. After that the wearer typed: "Glide seems okay, but they do flicker and seem a little bit
+jittery" ([E121](../evidence/e121.md)). Since #216 a box therefore rests while its thing does, and in session 5 the
+wearer clicked that boxes on still things stood still ([E122](../evidence/e122.md)).
 
 | Rule | How it works |
 | --- | --- |
@@ -368,6 +371,7 @@ sets off and settles gently. That has not been seen in the headset yet.
 | It stays through a few misses | As long as 0.3 of belief is left: through three misses at 8 results a second, two at 5. At the latest it goes at the first result whose picture was taken more than half a second after the last picture with its thing. With stand-ins the box was gone 0.6 to 0.7 seconds after that last picture |
 | One thing, one box, one name | What is found where a thing already is, is that thing, whatever its name in that result. The name changes when another was found twice within about half a second and has 2.5 times the belief |
 | Small corrections come a little at a time | A side that is off by about what the detector shakes by (1.5 pixels and 3 % of the box) moves three tenths of the way to its new place. One off by four and a half times as much, or more, moves 85 % of the way |
+| A box rests while its thing does | If all its sides, evened out over some looks, are off by less than half of what the detector shakes by, the box does not move. So it can stand off its thing by that much: 2.6 pixels a side for a box of 120, 5.3 for one of 300. A thing that moves by itself slower than about 30 pixels a second is trailed by a few pixels more |
 | Everything moves with the picture | How far the camera's picture moved since the last result says how far the head turned. Every box moves by it, also one that the detector missed. It then goes on, slower and slower, until the next result: a third of the speed is left 0.17 seconds after the picture was taken |
 | Nothing jumps, and nothing darts | What a result changes is not drawn at once. A box goes to its new place as if a spring drew it: it sets off gently, settles gently, and takes its speed along from one result to the next |
 
@@ -470,7 +474,8 @@ not.** Cyan means sure, not certain: on photographs 1 in 100 of `yolox-nano`'s c
 100 of its white ones ([the numbers](detection.md#what-a-score-is-worth)).
 
 The owner chose the colours after session 3. There an unsure box was meant to look fainter instead, and the wearer saw
-no difference ([E120](../evidence/e120.md)). The headset has not shown the two colours yet.
+no difference ([E120](../evidence/e120.md)). In session 4 the wearer clicked "Yes", the two colours tell sure from
+unsure ([E121](../evidence/e121.md)).
 
 | Rule | How it works |
 | --- | --- |
@@ -525,9 +530,11 @@ counts as `invalid`. None of these counts says that a person saw a box.
 `--fixed-hud --layout head-fixed-box-panel-v1` makes the bridge show the panel; `--fixed-hud` alone is the strip. The
 layout is chosen at launch and never changes in a run.
 
-The bridge places the panel once, from the numbers compiled in. No packet can move it. It takes pictures of exactly 512
-× 512 and hands their bytes to SteamVR unchanged. The [overlay reference](overlay.md#the-two-layouts) has the rest,
-which is the same for both layouts: packets, expiry, refusals and report lines.
+The bridge places the panel once, from the numbers compiled in. No packet can move it. It takes pictures of exactly
+512 × 512 and hands their bytes to SteamVR unchanged, [as copies unless asked
+otherwise](overlay.md#shared-pictures-work-order-item-l42-2026-12-25). The [overlay
+reference](overlay.md#the-two-layouts) has the rest, which is the same for both layouts: packets, expiry, refusals and
+report lines.
 
 No line and no report holds a pixel, a count of drawn pixels or a digest of a picture. `config_digest` is a digest of
 the geometry's fields.
@@ -572,7 +579,9 @@ strip's. With its header and prefix it is 1,048,620 bytes on the pipe, or 5.2 MB
 **On the headset**, one run with gliding boxes made 2,458 updates in 100 seconds, and none was refused. SteamVR's
 compositor used 1.4 MB more memory after it than before, its server the same ([E120](../evidence/e120.md)). In session
 2 it took about a millisecond from the write of a picture to the answer that it is up ([E119](../evidence/e119.md)).
-The cost in processor time and heat has not been measured. How SteamVR takes such a rate for half an hour [is not
+The cost in processor time and heat has not been measured. In session 4 a run made 10,050 updates in 7 min 54 s, none
+refused. Free memory fell by 0.9 GB in it, and SteamVR's compositor was killed at its end, neither shown to be the
+updates' doing ([E121](../evidence/e121.md)). How SteamVR takes such a rate for half an hour [is not
 known](../live-capture.md#risks).
 
 **In a cloud container**, writing one update took 1.5 ms, and `frame_presented` followed 1.6 ms after the start of the
@@ -737,9 +746,7 @@ millisecond](#one-megabyte-per-update). Still open there:
 
 - a final alignment, and matching with targets;
 - whether the names in the app's look can be read;
-- how [the boxes glide](#how-the-apps-boxes-move) since #212, and up to 30 updates a second for longer than 100
-  seconds;
-- whether [cyan and white](#sure-and-unsure-boxes) tell the wearer a sure box from an unsure one;
+- whether the boxes still flicker, and how SteamVR takes up to 30 updates a second for 10 minutes or more;
 - how the headset shows [a half-clear pixel](#sure-and-unsure-boxes), which a box has only while it comes or goes;
 - whether 0.75 m is comfortable;
 - whether 62 degrees are enough. The wearer missed the bottom line of boxes that reach the panel's lower edge

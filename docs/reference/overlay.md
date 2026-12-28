@@ -95,7 +95,7 @@ evidence.
 | `overlay_connect_failed:<symbol>` | All three attempts failed |
 | `IVROverlay_028_unavailable`, `IVRHeadsetView_001_unavailable` | The runtime does not offer this interface |
 | `headset_not_connected` | SteamVR reports no headset |
-| `<call>:<error>` | An OpenVR call failed, for example `SetOverlayRaw` |
+| `<call>:<error>` | An OpenVR call failed, for example `SetOverlayRaw` or `SetOverlayTexture` |
 
 `<symbol>` is OpenVR's `VRInitError` name. One small gap remains: a server that exits between the probe and step 2 can
 still be started by that connection.
@@ -191,8 +191,8 @@ Layouts and limits are defined once, in `sightcircuit/hud/contract.py`. The sett
 | `stdin_timeout` | No complete header within 10 s, or no complete payload within 3 s |
 | `stdin_read_failed`, `stdin_poll_failed` | The pipe could not be read |
 
-The timeouts do not bound an OpenVR call; the watchdog does. SteamVR can also report that a picture failed; the run then
-ends as `overlay_image_failed`.
+The timeouts do not bound an OpenVR call; the watchdog does. SteamVR can also report that a picture failed. With copies
+the run then ends as `overlay_image_failed`. With shared pictures it [goes on with copies](#when-copies-take-over).
 
 Four more names stand in the code as guards that no input can reach: `invalid_settings_size`, `invalid_frame_kind`,
 `calibration_deadline_before_show` and `monotonic_clock_failed`.
@@ -232,11 +232,11 @@ when it passes.
 | Observed frames (opcode 6) | Taken at the layout's exact size only |
 | Visibility requests and stop | Taken |
 
-The first line is `ready`. It has `frame_expiry_supported: true`, `observed_frames_supported: true` and
-`fixed_hud: true`. The first two are also true for `--validate-stdin`. `layout_id` appears only when `--layout` was given.
-Every `ready` line also has `validation_only`, `runtime_initialized` and `overlay_interface`.
-The first picture is announced once, with its `width` and `height`: as `frame_submitted`, or as `frame_validated` in
-validation.
+The first line is `ready`. It has `frame_expiry_supported: true`, `observed_frames_supported: true` and `fixed_hud:
+true`. The first two are also true for `--validate-stdin`. `layout_id` appears only when `--layout` was given. In real
+output `pictures` is `shared` or `copied` ([shared pictures](#shared-pictures-work-order-item-l42-2026-12-25)). Every
+`ready` line also has `validation_only`, `runtime_initialized` and `overlay_interface`. The first picture is announced
+once, with its `width` and `height`: as `frame_submitted`, or as `frame_validated` in validation.
 
 The final report's `fixed_hud` block says what the run was fixed to:
 
@@ -246,8 +246,8 @@ The final report's `fixed_hud` block says what the run was fixed to:
 - three refusals, always false: `settings_accepted`, `frames_without_deadline_accepted`,
   `frames_without_observation_accepted`
 
-**On the headset** the box panel has run in this mode (E108, E109, E110, E112, E116 to E120). The longest displayed run
-lasted 4 min 53 s (E119). None of it is accepted. No record shows a run with the edge strip.
+**On the headset** the box panel has run in this mode (E108, E109, E110, E112, E116 to E122). The longest displayed run
+lasted 7 min 54 s (E121). None of it is accepted. No record shows a run with the edge strip.
 
 <a id="fixed-layouts-work-order-item-b3-2026-11-24"></a>
 
@@ -272,9 +272,10 @@ A frame of the wrong size ends the run before any upload:
 Everything else is the same code for both layouts, which a test pins. A layout outside the settings ranges does not
 compile.
 
-**Pixels.** The bytes reach `SetOverlayRaw` unchanged: R, G, B, A, the top row first. The overlay's own opacity is 1.0,
-so the picture's alpha is the only transparency. On the headset the box panel was the right way up, not mirrored, and
-transparent where nothing was drawn (E108).
+**Pixels.** The bytes reach the overlay unchanged, as a copy or
+[shared](#shared-pictures-work-order-item-l42-2026-12-25): R, G, B, A, the top row first. The overlay's own opacity is
+1.0, so the picture's alpha is the only transparency. On the headset the box panel was the right way up, not mirrored,
+and transparent where nothing was drawn (E108).
 
 One panel is 6.4 times the strip's bytes. Handing it over takes about 1.6 ms on a cloud host; see
 [the megabyte](box-panel.md#the-megabyte-measured-in-the-cloud).
@@ -434,10 +435,10 @@ can still fail that rule.
 
 #### A late upload is taken down at once
 
-When `SetOverlayRaw` returns, the bridge reads two deadlines again before it shows anything: the new frame's, and that of
-the picture before it. A new frame that has expired meanwhile is withdrawn and counted in `frames_expired_in_upload`. If
-the picture before it was up, the new pixels can be seen from the end of the upload until that hide. That took about
-0.08 ms on the fake runtime; it has not been measured on the headset.
+When the picture's call (`SetOverlayRaw` or `SetOverlayTexture`) returns, the bridge reads two deadlines again before it
+shows anything: the new frame's, and that of the picture before it. A new frame that has expired meanwhile is withdrawn
+and counted in `frames_expired_in_upload`. If the picture before it was up, the new pixels can be seen from the end of
+the upload until that hide. That took about 0.08 ms on the fake runtime; it has not been measured on the headset.
 
 ### How a run ends
 
@@ -460,9 +461,9 @@ Every end except a watchdog stop runs the same retirement. It takes about a seco
 5. Wait 250 ms, then call `VR_Shutdown`.
 
 The pace is on purpose. SteamVR's compositor crashed about 100 ms after an end that did all of this within 43
-microseconds (E109). It has stayed up at every paced end recorded since (E110, E112, E116 to E120). OpenVR's header does
-not say how long the runtime may use a picture's buffer. So the length of the waits is our own choice, not a measured
-need.
+microseconds (E109). It has stayed up at every paced end recorded since (E110, E112, E116 to E122), except where it was
+killed during the run itself (E121). OpenVR's header does not say how long the runtime may use a picture's buffer. So
+the length of the waits is our own choice, not a measured need.
 
 A second signal does not shorten the waits. Nothing is uploaded or shown once the retirement has begun
 (`upload_after_retirement`, `show_or_hide_after_retirement`).
@@ -553,12 +554,78 @@ one to `visibility_events_missing`. That is expected: one good run had 33 (E112)
 
 ### Limits
 
-- The bridge has one thread, and OpenVR's calls block it. While `SetOverlayRaw` or `HideOverlay` runs, nothing else
-  happens. A picture can stay past its deadline for as long as the call takes.
+- The bridge has one thread, and OpenVR's calls block it. While `SetOverlayRaw`, `SetOverlayTexture` or `HideOverlay`
+  runs, nothing else happens. A picture can stay past its deadline for as long as the call takes.
 - Only the watchdog bounds that, after 5 s, and it ends the bridge without cleanup. **Whether SteamVR then removes the
   overlay of a dead program is not established on the headset.** The same holds for SIGSTOP and SIGKILL.
 - The records show an overrun (`observed_ns` and `hide_returned_ns` against `deadline_ns`). They do not prevent it. No
   real-time bound is claimed.
+
+<a id="shared-pictures-work-order-item-l42-2026-12-25"></a>
+
+## How the pictures reach SteamVR: copies or shared pictures
+
+**Copies are the standard.** Each picture goes to SteamVR with `SetOverlayRaw`, and `ShowOverlay` follows. Shared
+pictures are made and tried only when `SIGHTCIRCUIT_PICTURES` in the environment of the command is `shared` or
+`shared-shown`.
+
+**A camera run with copies ends after 100 seconds,** whatever longer limit it was given (`COPIED_PICTURES_SECONDS`). The
+Python client counts from the `ready` line or, if copies take over later, from the `pictures_copied` line. The synthetic
+steps keep their own limits. The reason is the crash of session 4: it came in a longer run with copies, and its cause is
+not known ([E121](../evidence/e121.md)).
+
+**Why there is a second way.** In session 4 the wearer saw the boxes flicker. Public reports describe overlays that
+flicker when they are updated with `SetOverlayRaw` ([openvr #772](https://github.com/ValveSoftware/openvr/issues/772),
+[d47 #1132](https://github.com/dseelinger/d47/issues/1132)). That the copies cause it on this headset has not been
+shown.
+
+**What the headset showed** in session 5 ([E122](../evidence/e122.md)): SteamVR took 1,222 shared pictures in 100
+seconds and answered every call without an error. The wearer saw old boxes stay in front of them. With copies, minutes
+later, the boxes followed and cleared. Why is not known. Since then the pictures are written in another way (item L44),
+as another program for the Frame does
+([Frametop](https://github.com/Frametop/frametop/blob/main/screens/overlaypanel.h), read in excerpts only). That is not
+known to be the cure, and the independent review doubts it: by its reading of the public driver sources, both ways reach
+the same memory. It has not run on the headset.
+
+### How shared pictures work
+
+1. The bridge loads `libgbm.so.1`, a part of the graphics driver. It makes three linear buffers (`AB24`: R, G, B, A in
+   memory) on the first render node in `/dev/dri` that opens.
+2. It gives each buffer to SteamVR once (`IVRIPCResourceManagerClient::ImportDmabuf`) and asks SteamVR to keep it
+   (`RefResource`). If SteamVR names the layouts it takes and linear is not among them, the bridge uses copies.
+3. It writes a picture into the buffer that was written longest ago, through the driver's own mapping (`gbm_bo_map`),
+   and names that buffer with `SetOverlayTexture`. It never writes into the buffer named last. It waits at most 4 ms for
+   a buffer that is still in use, then takes the next one (`busy` counts these). A reader that leaves no mark on the
+   buffer is not seen.
+4. Before the `ready` line it names each buffer twice with an empty picture, while the panel is hidden, and waits 100 ms
+   for SteamVR to object. Silence proves nothing: OpenVR's header names that event for copies and files only.
+5. At the end it lets the buffers go after the overlay is destroyed and before it disconnects.
+
+- A picture equal to the one that is up is not handed over again. Its frame counts as presented, with its own deadline.
+- With `shared`, `ShowOverlay` is called only when the panel is not already up. With `shared-shown` every picture is
+  named and shown, as copies are.
+- Deadlines, hides, answers and the end of a run are the same for every way.
+
+### When copies take over
+
+The run goes on with copies if any step above fails, if no buffer is free (`buffers_busy`), or if SteamVR refuses a
+shared picture or says that it could not read one (`VREvent_ImageFailed`). A `pictures_copied` line gives the reason. A
+copy that is refused ends the run by name. So does one that SteamVR could not read, except in the first two seconds
+after the change.
+
+The final report has a `pictures` block:
+
+| Field | Meaning |
+| --- | --- |
+| `asked`, `way` | The way asked for; the way in use at the end |
+| `not_shared_reason` | Why the pictures were not shared. `not_asked_for` in a normal run |
+| `shared`, `copied`, `unchanged_not_sent` | How many pictures went each way; how many did not need to |
+| `busy` | How often a buffer was still in use |
+| `call_mean_ms`, `call_max_ms`, `making_ms` | The time to hand one over; the time to make the buffers |
+| `runtime_size_after_trial`, `runtime_size_at_end` | The size of the picture by SteamVR's word. Read only, judged by nothing. In session 5 it was 0x0 |
+
+**The tests cannot show whether the wearer sees the right picture.** They use a pretend driver and a pretend SteamVR,
+and check the calls and the bytes.
 
 ## Offline parts
 
@@ -633,12 +700,13 @@ stream. `MarkerClient.request_visibility` sends them.
 
 ## Source layout
 
-The bridge is one program built from five units and a shared header in `tools/`:
+The bridge is one program built from six units and a shared header in `tools/`:
 
 | File | Holds |
 | --- | --- |
 | `overlay_bridge.cpp` | The entry point: arguments, then connect, run, cleanup, report |
 | `overlay_bridge_lifecycle.cpp` | Connecting, the watchdog's phases, the retirement |
+| `overlay_bridge_pictures.cpp` | The buffers shared with SteamVR: making, handing over, writing, letting go |
 | `overlay_bridge_rendering.cpp` | Settings and their limits, placement, upload, show and hide, the marker |
 | `overlay_bridge_reporting.cpp` | Every JSON line and report field |
 | `overlay_bridge_sensing.cpp` | The clock, reading packets, expiry, SteamVR's events, the view record |
@@ -667,5 +735,6 @@ are in the evidence records named above.
 | `tests/test_hud_contract.py` | Packet layouts and limits, in Python and in the header |
 | `tests/test_fixed_hud_runtime.py` | `--fixed-hud` with the edge strip: expiry, hides, ends, refusals, keepalive |
 | `tests/test_box_panel_bridge.py` | The same suite on the box panel, and the panel's own cases |
+| `tests/test_shared_pictures.py` | Copies as the standard, and shared pictures with a pretend graphics driver |
 | `tests/test_display_expiry.py` | The deadline on the validation bridge, and the Python gate |
 | `tests/test_visibility_cycle.py`, `tests/test_still_panel.py` | The cycle API and the still panel |

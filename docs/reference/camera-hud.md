@@ -7,15 +7,14 @@ This page explains the code that turns a camera frame into a box in the headset.
 To run anything, use the [guide](../guides/camera-hud.md). The program that draws is the [overlay bridge](overlay.md). How
 boxes are chosen, drawn and lined up with the view is on the [box panel page](box-panel.md).
 
-**Nothing on this page is an approval.** Every camera run and every displayed step needs the owner's click, and all of
-them are [stopped now](../live-capture.md#current-work-order).
+**Nothing on this page is an approval.** Every camera run and every displayed step needs the owner's click, or in the
+app from its icon their press on Start, and all of them are [stopped now](../live-capture.md#current-work-order).
 
-- **Reported from the headset:** [eighteen displayed runs](../evidence/capability-notes.md#displayed-runs-so-far) of
-  the box panel, with made-up boxes or camera boxes, the last seven in the app. In the last one the boxes
-  [glided](#gliding-boxes-step-live). The longest run lasted 4 min 53 s.
+- **Reported from the headset:** [twenty-two displayed runs](../evidence/capability-notes.md#displayed-runs-so-far) of
+  the box panel, with made-up boxes or camera boxes, the last eleven in the app. In the last five the boxes
+  [glided](#gliding-boxes-step-live). The longest run lasted 7 min 54 s.
 - **Checked in the cloud only:** the edge strip through this code, the pictures of steps L-D2 and B4, the alignment
-  solver, and from #212 the app's [two colours](box-panel.md#sure-and-unsure-boxes) and [gentler
-  gliding](box-panel.md#how-the-apps-boxes-move).
+  solver, and [the app from its icon](camera-hud-command.md#the-app-from-its-icon).
 
 | Part | File under `sightcircuit/` | What it does |
 | --- | --- | --- |
@@ -200,8 +199,9 @@ frame to box from 125 to 65 ms. With gliding boxes that is the time to the resul
 **On the headset** session 3 was the first run with the change. Half of the frames were looked at within 59 ms,
 against 107 ms in session 2's run at the same rate. But looking and finding took longer, 104 instead of 78 ms, now
 with the other recognizer. So the time from frame to box fell only from 193 to 179 ms (medians,
-[E120](../evidence/e120.md)). Since #212 the recognizer's [calls are shorter](detection.md#how-long-a-call-takes) in
-the cloud. On the headset that has not been measured.
+[E120](../evidence/e120.md)). In session 4, after #212, the recognizer's [calls were
+shorter](detection.md#how-long-a-call-takes), and the time from frame to box was 111 and 140 ms
+([E121](../evidence/e121.md)).
 
 ### The order of a run
 
@@ -360,6 +360,7 @@ ended the run. `PRESENCE_KEYS` in `hud/camera_stage.py` has all keys.
 | The targets and the picture | `tests/test_synthetic_targets.py`, `tests/test_synthetic_picture.py` |
 | The headset window, alone and with a camera run | `tests/test_display_window.py`, `tests/test_paired_window.py` |
 | The app's window and its look | `tests/test_app_window.py`, `tests/test_app_look.py` |
+| The app from its icon: the record, the launch screen, the icon's scripts | `tests/test_app_start.py`, `tests/test_app_launch.py`, `tests/test_app_icon.py` |
 
 The tests of displayed runs use the real bridge with a stand-in for SteamVR's library, `tests/fixtures/fake_vrclient.cpp`.
 **They say nothing about a headset.**
@@ -370,6 +371,7 @@ The tests of displayed runs use the real bridge with a stand-in for SteamVR's li
 - <a id="the-one-run-scope-record"></a>[The one-run record](one-run-record.md)
 - <a id="the-command-l9"></a>[The command](camera-hud-command.md)
 - <a id="the-apps-window"></a>[The app's window](camera-hud-command.md#the-apps-window)
+- <a id="the-app-from-its-icon"></a>[The app from its icon](camera-hud-command.md#the-app-from-its-icon)
 - <a id="the-report"></a>[The report](camera-hud-report.md)
 - <a id="timings-and-their-timebases"></a>[Timings and their timebases](camera-hud-report.md#timings-and-their-timebases)
 - <a id="what-was-on-display"></a>[What was on display](camera-hud-report.md#what-was-on-display)

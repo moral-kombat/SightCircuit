@@ -7,8 +7,9 @@ page](camera-hud.md).
 A one-run record is a small JSON file that ties one displayed run to one approval by the owner. The code calls it a scope
 record. `camera_hud` is the only command that uses one.
 
-**A record is not an approval, and it opens no gate.** The owner's click in the Frame manager's session is the authority.
-Every gate claim in the report stays false during a run under a record.
+**A record is not an approval, and it opens no gate.** The owner's click in the Frame manager's session is the
+authority, or, in [the app from its icon](../guides/camera-hud.md#the-app-from-its-icon), their press on Start. Every
+gate claim in the report stays false during a run under a record.
 
 **It guards against mistakes, not against intent.** Nothing is signed. Anyone who can run commands or edit files on the
 headset can write a record, forge one or delete the ledger.
@@ -31,7 +32,7 @@ headset can write a record, forge one or delete the ledger.
 | `run_id` | 32 random hexadecimal characters, used once |
 | `created_utc`, `deadline_utc` | At most 240 minutes apart. The whole run must end before the deadline |
 | `max_seconds` | The longest run it allows, at most the step's limit |
-| `approval` | An identifier of the owner's approval, at most 64 characters, never free text |
+| `approval` | An identifier of the owner's approval, at most 64 characters, never free text. In a record that the app wrote it is `app-start-STAMP` |
 | `statement` | A fixed sentence: the record opens no gate and is not an approval |
 
 A record over 4,096 bytes, with a key twice or with any other field is refused (`scope_record_invalid`).
@@ -58,9 +59,11 @@ A record over 4,096 bytes, with a key twice or with any other field is refused (
 
 ## How a record is written
 
-`scripts/stage_scope_record.py` writes it. The Frame manager runs it **on the headset, after an approval, and never from a
-cloud session.** It has no `sightcircuit-…` name of its own. The commands stand
-with [step `LIVE`](../guides/camera-hud.md#run-it) and with [each other step](../guides/camera-hud-steps.md).
+`scripts/stage_scope_record.py` writes it. The only other writer is `runtime/app_start.py`, for step `LIVE` alone, at a
+[press on Start in the app from its icon](camera-hud-command.md#the-app-from-its-icon). The Frame manager runs the
+script **on the headset, after an approval, and never from a cloud session.** The script has no `sightcircuit-…` name of
+its own. The commands stand with [step `LIVE`](../guides/camera-hud.md#run-it) and with [each other
+step](../guides/camera-hud-steps.md).
 
 It takes the commit and the digests of manifest and layout from the checkout. The manifest must verify at that moment, so
 a changed tree or another build is refused.

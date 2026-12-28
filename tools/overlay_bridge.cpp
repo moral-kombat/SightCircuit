@@ -1,6 +1,6 @@
 // Public OpenVR overlay bridge: the entry point. Argument parsing and the
-// connect, run, cleanup, report sequence live here; the lifecycle, rendering,
-// reporting and sensing units (overlay_bridge_*.cpp, declared in
+// connect, run, cleanup, report sequence live here; the lifecycle, pictures,
+// rendering, reporting and sensing units (overlay_bridge_*.cpp, declared in
 // overlay_bridge.hpp) hold the rest. Never requests a tracked-camera interface.
 #include "overlay_bridge.hpp"
 #include <csignal>
@@ -109,6 +109,8 @@ int main(int argc, char* argv[]) {
         // The placement is compiled in and applied once, at connect; the stream then refuses settings.
         overlay.config=hud_settings();
         if (layout) overlay.config=layout_settings(*layout);
+        const auto* shape=sightcircuit_overlay::layout_in_force(StreamMode::FixedHud);
+        overlay.picture_width=shape->width; overlay.picture_height=shape->height;
         describe_fixed_hud(report,*sightcircuit_overlay::layout_in_force(StreamMode::FixedHud),overlay.config);
     } else if (layout) describe_validation_layout(report,*layout);
     describe_connect(report,view_record,validate,background_only);
@@ -125,7 +127,8 @@ int main(int argc, char* argv[]) {
         if (marker && monotonic_ns()>=marker_deadline)
             throw std::runtime_error("calibration_deadline_before_marker");
         if (stopping) throw Stopped{};
-        emit_ready(mode,validate,marker,marker_deadline,layout);
+        emit_ready(mode,validate,marker,marker_deadline,layout,
+                   fixed_hud ? (overlay.pictures.ready() ? "shared" : "copied") : nullptr);
         if (marker) {
             auto pixels=calibration_marker(report["marker"],overlay.config);
             report["generated_marker_frames"]=1U;
@@ -158,6 +161,10 @@ int main(int argc, char* argv[]) {
         report["error"]=error.what(); exit_code=1;
     }
     record_run_end(report,overlay,marker,marker_deadline);
+    if (fixed_hud) {
+        if (overlay.pictures.ready()) overlay.picture_counts.size_at_end=overlay.runtime_size();
+        describe_pictures(report,overlay);
+    }
     bool watchdog_armed=true;
     try { watchdog(mode,"cleanup",kWatchdogCleanupSeconds); }
     catch (const std::exception&) { watchdog_armed=false; }

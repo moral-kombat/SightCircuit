@@ -16,6 +16,7 @@ Exactly one mode is given. Options are never abbreviated.
 | `--synthetic-targets` | One target box at a time, on the panel | `B4` |
 | `--synthetic-picture` | A public picture, opaque, on the panel | `L-D2` |
 | `--camera` | Names or boxes from the left camera | `L-D4`, `L-D5` or `LIVE` |
+| `--app` | A launch screen, and one `LIVE` run for each press on Start | `LIVE`, written by the app |
 
 `--window` is not a mode. It puts [the headset window](#the-headset-window) in front of a displayed run.
 
@@ -28,7 +29,8 @@ also needs `--allow-camera-input` and `--step`. **The two `--allow-…` options 
 1. **The options are checked.** `--report` must name a new `.json` file in an existing folder. No report is ever
    overwritten.
 2. **The start is confirmed:** by a typed `yes` at a terminal, or by Start in the window. This is not an approval and
-   makes no record. Refusals: `confirmation_requires_terminal`, `confirmation_unavailable`, `confirmation_declined`.
+   makes no record, except in [the app from its icon](#the-app-from-its-icon). Refusals:
+   `confirmation_requires_terminal`, `confirmation_unavailable`, `confirmation_declined`.
 3. **The cheap checks** are made while the record is unspent. If one fails, the run ends with `status` `error` and a name
    from the table below.
 4. **`prime`** runs, for `--camera`.
@@ -263,7 +265,10 @@ code 2: no window opens, nothing is shown, and **the record is unspent**.
 ### Signals to the window
 
 - One signal ends the run. The report is written without waiting for Close, and the exit code is 128 plus the signal.
-- A second signal while the display is coming down gives 143. A hang-up can count as one or two, so it gives 129 or 143.
+- If the connection to the desktop breaks, the window counts it once as SIGHUP. A run that is still going is stopped,
+  and the report is written with exit code 129. If the run had already ended, its own code stays.
+- A second signal while the display is coming down gives 143. A hang-up can count as one or two, so it gives 129 or
+  143.
 - Before Start the run is `cancelled`, `signal`, and the record is unspent.
 
 ### The `window` block
@@ -343,6 +348,64 @@ last page (`tracking_restarted`). Whether the view is normal is for the wearer t
 - A second press on the same spot must never undo the first. So Start stands lower than Stop.
 - "Are the boxes gone?" comes up where Stop was pressed. Its answers stay dead until nobody has pressed for 2.5 times the
   usual wait.
+
+<a id="the-app-from-its-icon"></a>
+
+## The app from its icon (`--app`)
+
+The [guide](../guides/camera-hud.md#the-app-from-its-icon) says how to install it and what the wearer sees. The launch
+screen is in `hud/app_launch.py`, drawn by `hud/app_retro.py`. The record is written in `runtime/app_start.py`.
+Nothing of it has run on a headset.
+
+```bash
+.venv-replay/bin/python scripts/camera_hud.py --app \
+  --manifest artifacts/camera-hud/checkpoint-manifest.json \
+  --region 0.07,0.33,0.93,0.97 --rotation 90 \
+  --alignment=1.093121,0.874402,0.012310,-0.031077,0
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--manifest`, `--region`, `--rotation`, `--alignment` | Required, the same for every run |
+| `--pictures copies`, `shared` or `shared-shown` | The [way of the pictures](overlay.md#shared-pictures-work-order-item-l42-2026-12-25), for the run's process. Copies unless given |
+| `--longest SECONDS` | The longest time on offer, 100 to 1,800. Unless given, and at most: 100 with copies, 1,800 with a shared way |
+| `--runs DIR` | Where records and reports go: `artifacts/camera-hud/app` unless given |
+| `--layout`, `--detector` | The box panel and `yolox-nano` unless given. The strip is refused |
+
+Any other option of a run is a usage error. So are `--runs`, `--pictures` and `--longest` without `--app`. Opening the
+app writes no record and launches nothing.
+
+**A press on Start** goes through these checks:
+
+1. The headset's readings. `steamvr_restarted` and `headset_throttled` refuse, `steamvr_not_read` only after a run, a
+   missing charger never.
+2. The run's own command line. Then the record is written, and `RunScope.check` says what it would be answered, which
+   spends nothing. Then the pinned helper and watcher are checked. Cancel leaves what was made unused.
+3. Only then does the run's process start. It verifies and spends the record as it does a staged one.
+
+A refusal brings the launch screen back with a sentence (`app_words.start_refused`). A record that was already written
+stays unspent and runs out.
+
+**The record** is like a staged one: step `LIVE`, one run, the chosen seconds, the presence watch required, valid for
+the run's minutes, rounded up, and five more. Its `approval` is `app-start-STAMP`, the time of the press in UTC.
+
+| File in `artifacts/camera-hud/` | What it holds |
+| --- | --- |
+| `app/run-STAMP-record.json` | The run's record |
+| `app/run-STAMP.json` | The run's report, saved when the question after the run is answered |
+| `app/app-TIME-PID.log` | What the app printed, also a report that could not be saved. The last two are kept, and any whose start still runs |
+| `app.lock` | Empty. Its lock says that the app is open |
+| `app-settings` | The icon's settings, read and never run |
+
+- **After a planned end** (`completed`, `presence_ended`, or `cancelled` by Stop), with the boxes confirmed gone, one
+  page takes the place of the watch. Its answer is the watch's in the `window` block, with `watch_seconds` 0.
+- **A note about the last run** stands on the launch screen if SteamVR's compositor or server did not outlive it, or
+  if its record was spent and there is no report.
+- **The exit code** is the highest of the runs' own, so 1 after a Stop. It is 2 if the app could not open or go on, or
+  for wrong arguments, and 3 if another one is open.
+- **The icon** (`scripts/install_app_icon.sh`) goes under `XDG_DATA_HOME`, else `~/.local/share`. Its files carry the
+  mark `X-SightCircuit=1`, and a file without it is neither replaced nor removed. `scripts/start_app.sh` checks the
+  settings, runs the command, passes signals on to it and returns its exit code.
 
 ## Known limits
 

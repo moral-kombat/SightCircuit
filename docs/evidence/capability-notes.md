@@ -7,7 +7,7 @@ differ, the record counts. All dates are in 2026. What happens next is in
 
 ## Displayed runs so far
 
-Eighteen runs have shown our box panel in the headset. All are device reports; none was checked
+Twenty-two runs have shown our box panel in the headset. All are device reports; none was checked
 from the cloud. None is accepted for an acceptance row.
 
 | Date | Shown | How it ended | SteamVR's compositor |
@@ -22,8 +22,10 @@ from the cloud. None is accepted for an acceptance row.
 | 22 December ([E118](e118.md)) | Camera boxes, four runs: 84, 84, 16 and 84 seconds | Three at their own limit, the third by the wearer's Stop | Kept running through all four |
 | 24 December ([E119](e119.md)) | Camera boxes in the app, six runs: 33, 100, 293, 58, 100 and 100 seconds | The first by taking the headset off, the third and fourth by the wearer's Stop, the others at their own limit | Kept running through all six |
 | 24 December ([E120](e120.md)) | Camera boxes in the app, now gliding, 100 seconds | At its own limit | Kept running |
+| 25 December ([E121](e121.md)) | Camera boxes in the app, now cyan and white, two runs: 100 and 474 seconds | The first at its own limit, the second because SteamVR was gone | Killed during the second, from what is not known; the view went blank |
+| 26 December ([E122](e122.md)) | Camera boxes in the app, twice 100 seconds. In the first, with shared pictures, old boxes stayed in view | At their own limit | Kept running through both |
 
-The camera was on in twelve of the eighteen. The longest run lasted 4 min 53 s.
+The camera was on in sixteen of the twenty-two. The longest run lasted 7 min 54 s.
 
 ## Bounded mirror recognition
 
@@ -41,8 +43,8 @@ The camera was on in twelve of the eighteen. The longest run lasted 4 min 53 s.
   The user saw the panel and its labels, with normal passthrough.
 - In [E81](e081.md) all 400 frames of a real-time run were submitted, and the panel kept changing
   to the end. Others report that such panels freeze after about 200 updates. One run on one
-  headset does not settle that. The box panel has since taken 2,458 updates in one run of 100
-  seconds, and none was refused ([E120](e120.md)). That does not settle it either.
+  headset does not settle that. The box panel has since taken 10,050 updates in one run, and none
+  was refused ([E121](e121.md)). That does not settle it either.
 - The replay's headset output was retired on 29 November. The bridge itself lives on in the box
   panel. Its later way of connecting ([E84](e084.md)) has worked in every displayed run above.
 

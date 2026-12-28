@@ -108,7 +108,18 @@ evidence records E111 to E117 they mean the list of [stable version
   did ([E119](evidence/e119.md)). A record that is [still
   unspent](guides/camera-hud.md#is-the-record-spent) is used again, on the owner's word.
 - **One click per session** (22 December). The owner approves a session once, at its start. The
-  Frame manager then goes through the runs in order and says what is next.
+  Frame manager then goes through the runs in order and says what is next. The app opened from its
+  icon is the exception, next.
+- **The app opened from its icon** (27 December). There the wearer's press on Start is the
+  approval of the one run it starts, of step `LIVE` only. The app writes that run's record at the
+  press. Two lines under Start stand in place of the two notices, and they change only with the
+  owner's approval. No question comes before Start. After a run that ended as planned with its
+  boxes confirmed gone, one question, whether the room looks normal, takes the place of the timed
+  watch. Everything else stays: the closed gates, one record a run, the limit of 30 minutes, the
+  presence watch, both stops, and no saved picture. `LIVE` opened in any other way, every other
+  step, and building, updating and installing on the headset, the icon included, still need the
+  owner's click. The owner also said that they want no unnecessary warnings or waits, and a retro
+  look of the 1980s.
 - **Clicks only** (6 December). Only a choice clicked in the Frame manager's dialog is the owner's
   word. After a typed message the Frame manager asks again with the choices. This does not limit the
   wearer's two stops. It was asked about the acceptance sitting; the coordinator keeps it for every
@@ -127,8 +138,9 @@ evidence records E111 to E117 they mean the list of [stable version
   worn and awake.
 - **Runs without a record** (6 December): not now. The coordinator asks again after the stable
   version is tagged.
-- **Starting a run** (19, 20 and 28 November). The wearer presses Start under the full notice, in a
-  window worked with the controller. At a terminal it is a typed yes. Neither is an approval.
+- **Starting a run** (19, 20 and 28 November). The wearer presses Start under the full notice, in
+  a window worked with the controller. At a terminal it is a typed yes. Neither is an approval,
+  except in the app opened from its icon, above.
 - **Camera checks that show nothing** (9 November) are outside the gate for live input: probes that
   read no picture, and recognition of at most 30 seconds that saves none. They still need the
   owner's approval.
@@ -162,16 +174,20 @@ evidence records E111 to E117 they mean the list of [stable version
   may go without it, and then it can go on to its time limit even with the headset off.
 - **The passthrough rule** (9, 16 and 24 November). Any change of the passthrough picture that the
   wearer sees during a run, or in the watch after it, stops the camera and every displayed step
-  until the owner reopens them. What the program draws does not count: a box or panel that appears,
-  moves or expires. After a planned removal the watch goes on once the headset is back on. The
-  [guide](guides/camera-hud.md#the-passthrough-watch) has the full rule.
+  until the owner reopens them. What the program draws does not count: a box or panel that
+  appears, moves or expires. After a planned removal the watch goes on once the headset is back
+  on. The [guide](guides/camera-hud.md#the-passthrough-watch) has the full rule. In the app opened
+  from its icon, the launch screen says so if SteamVR stopped during the last run, and a press on
+  Start after that starts a new run. That follows from the decision on that Start; it was not put
+  to the owner as a question of its own.
 - **One exception** (22 December): the headset's own tracking service crashes or is killed. That run
   is ended and not counted. The session goes on once the owner clicks that the view looks normal. A
   crash of SteamVR's compositor or server, and any other change of the view, still stops everything.
-- **The watch after a run** (28 November) lasts 10 seconds. After a camera probe that hung,
-  `watchdog_expired`, it lasts 30 seconds (1 December). It also lasts 30 seconds for a displayed step
-  that has had no clean run since 2 December, because the way the overlay bridge ends had just been
-  rebuilt then.
+- **The watch after a run** (28 November) lasts 10 seconds. The app opened from its icon asks one
+  question instead, after a run that ended as planned. After a camera probe that hung,
+  `watchdog_expired`, it lasts 30 seconds (1 December). It also lasts 30 seconds for a displayed
+  step that has had no clean run since 2 December, because the way the overlay bridge ends had
+  just been rebuilt then.
 - **The Arcturus application between steps** (6 December). If it was open, the camera is used only
   once it has been closed for five minutes and the owner says the view looks normal. It must not be
   running during a run. This was asked about the acceptance sitting; the coordinator keeps it for
@@ -262,7 +278,9 @@ work](live-capture.md#the-running-program-2026-12-22) says whose each rule is.
   [`box_check`](guides/box-check.md) reads it beside the app, for at most 60 seconds, and keeps
   numbers only. To run it on the headset takes the owner's click for that check, because the
   picture shows their room. For session 3 they gave it, "Yes, numbers only", and it did not come
-  to run ([E120](evidence/e120.md)). To keep a picture would take another click.
+  to run ([E120](evidence/e120.md)). For session 4 they gave it again; the check ran and got one
+  picture ([E121](evidence/e121.md)). The next check needs a new click. To keep a picture would
+  take another click.
 - **The SDK agreement** (8 November) is accepted, version 2026-11-08. Its text and two public
   headers are [in the repository](../third_party/arcturus-camera-sdk/README.md). The client library
   is never committed, fetched or linked in CI. Whoever builds against it gets their own copy from
@@ -378,9 +396,10 @@ cloud uses stay. Programs mean this decision when they print "docs/poc-scope.md,
 ## Not decided yet
 
 [Current work](live-capture.md#decisions-still-needed-from-the-owner) lists what waits for the
-owner: the runs of session 4, three questions about the app, the next Arcturus update and whether
-updates are held again, the detector's rule for a bottle, whether the run of 12 December
-([E116](evidence/e116.md)) meets row G9, when the stable version is taken up again, and more.
+owner: the runs of session 6, whether a small "on" mark may show in the headset, the next Arcturus
+update and whether updates are held again, the detector's rule for a bottle, whether the run of 12
+December ([E116](evidence/e116.md)) meets row G9, when the stable version is taken up again, and
+more.
 
 ## Suspended decisions
 

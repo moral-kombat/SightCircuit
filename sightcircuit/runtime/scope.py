@@ -63,7 +63,10 @@ literal ``False``; the two permission sites
 ``hud.camera_stage.camera_display_input_permitted``) hand it to their gate's
 ``require``. No flag, environment variable, configuration value or typed
 answer is read here, and none creates a record: ``write_record`` is called
-only by ``scripts/stage_scope_record.py``, which is not an operator command.
+only by ``scripts/stage_scope_record.py``, which is not an operator command,
+and since item L45 by ``runtime/app_start.py``, for step LIVE alone, when the
+wearer presses Start on the app's launch screen (the owner's decision of
+2026-12-27: that press is the approval of that one run).
 """
 from datetime import datetime, timedelta, timezone
 import copy
@@ -126,7 +129,8 @@ ALIGNMENT_FIELDS = ("scale_x", "scale_y", "offset_x", "offset_y", "turn")
 ALIGNMENT_SCALE_LIMITS = (0.25, 4.0)
 ALIGNMENT_OFFSET_LIMIT = 1.0
 STATEMENT = ("One-run scope record: a procedural control, not a cryptographic one. It opens no gate and is not "
-             "an approval; the owner's approval in the Frame manager's session is the authority.")
+             "an approval; the owner's approval, in the Frame manager's session or by their press on Start in the app, "
+             "is the authority.")
 
 
 # What the writer says for each refusal of ``view_value``.
@@ -462,6 +466,13 @@ def _consume(root, record):
     return None
 
 
+def spent(run_id):
+    """Whether this checkout's ledger holds ``run_id``: the run its record was written for went as far as spending it.
+    Found by looking only."""
+    return (type(run_id) is str and RUN_ID.fullmatch(run_id) is not None
+            and os.path.lexists(Path(ROOT) / LEDGER / f"{run_id}.json"))
+
+
 def _consume_would_refuse(root, record):
     """What ``_consume`` would answer for ``record`` now, found by looking only: nothing is created or written.
 
@@ -757,7 +768,8 @@ class RunScope:
 
 def write_record(path, *, step, approval, checkpoint_manifest, valid_minutes, hud_config, max_seconds=None,
                  region=None, rotation=None, alignment=None, presence_watch=None):
-    """Create a record for one approved step at a new ``path``; return it. The Frame manager's staging tool only.
+    """Create a record for one approved step at a new ``path``; return it. For the Frame manager's staging tool, and for
+    the app's own Start (``runtime/app_start.py``).
 
     Writing a record is not an approval and opens nothing: it records, for
     one run, the approval whose identifier is ``approval``. The source and

@@ -40,8 +40,8 @@ import threading
 import time
 
 from .gates import LIVE_HUD_OUTPUT
-from .hud.contract import (BRIDGE_READY_WAIT_SECONDS, FIXED_LAYOUTS, HUD_CONFIG, OPCODE_STOP, RGBA_BYTES,
-                           VISIBILITY_EVENT_BOUND_NS, config_digest)
+from .hud.contract import (BRIDGE_READY_WAIT_SECONDS, COPIED, FIXED_LAYOUTS, HUD_CONFIG,
+                           OPCODE_STOP, RGBA_BYTES, SHARED, VISIBILITY_EVENT_BOUND_NS, config_digest)
 from .overlay import (DEFAULT_BRIDGE, OverlayClient, bridge_closed_cleanly, observed_frame_packet, packet,
                       visibility_packet)
 from .runtime.manifest import BRIDGE as PINNED_BRIDGE
@@ -312,7 +312,7 @@ class ObservedFrameClient(OverlayClient):
     """
 
     def __init__(self, binary=DEFAULT_BRIDGE, *, validation_only=True, env=None, keepalive_seconds=KEEPALIVE_SECONDS,
-                 listener=None, scope=None, max_output_seconds=None, layout=None):
+                 listener=None, scope=None, max_output_seconds=None, layout=None, copied_seconds=None):
         if type(validation_only) is not bool:
             raise ValueError("observed_frame_client_mode_invalid")
         # The layout is one of the contract's own objects or nothing: a copy, an edited copy or a name is refused.
@@ -329,6 +329,9 @@ class ObservedFrameClient(OverlayClient):
         self.max_output_seconds = max_output_seconds
         self.output_bound_reached = False
         self._output_deadline = None  # ``time.monotonic()`` after which real output ends; set by ``start``.
+        # How the bridge hands its pictures to the runtime ("shared" or "copied", its ready line, or its line when that changed); None before, and in
+        # validation. From the first word of copies on, real output has at most ``copied_seconds`` left, if they are given.
+        self.pictures, self.copied_seconds = None, copied_seconds
         self.prerequisites = ()  # Callables the output site asks, each for a literal True, before it consumes.
         self.keepalive_seconds, self.listener = float(keepalive_seconds), listener
         self.scope = scope  # Read only by the two permission sites.
@@ -453,6 +456,14 @@ class ObservedFrameClient(OverlayClient):
 
     # -- what the bridge writes ----------------------------------------------------------------------------------
 
+    def _copies_from_now(self):
+        """Real output has at most ``copied_seconds`` left, if given; the writer, which may sleep until its bound, is told."""
+        with self.condition:
+            self.pictures = COPIED
+            if self._output_deadline is not None and self.copied_seconds is not None:
+                self._output_deadline = min(self._output_deadline, time.monotonic() + self.copied_seconds)
+            self.condition.notify_all()
+
     def _line(self, message):
         event = message.get("event")
         if isinstance(event, str) and len(event) <= 64:
@@ -465,6 +476,13 @@ class ObservedFrameClient(OverlayClient):
             # A bridge names its layout exactly when it was launched with one: the name asked for, or none.
             if message.get("layout_id") != (None if self._layout is None else self._layout.layout_id):
                 raise RuntimeError("overlay_bridge_layout_mismatch")
+            if not self.validation_only:
+                if message.get("pictures") == SHARED:
+                    self.pictures = SHARED
+                else:  # Copies, or not said.
+                    self._copies_from_now()
+        elif event == "pictures_copied":  # In the middle of a run.
+            self._copies_from_now()
         elif event in FIRST_FRAME_LINES and self.first_frame is None:
             self.frames_sent_before_first_frame_line = self.frames_sent
             self.first_frame = {"event": event, "width": message.get("width"), "height": message.get("height"),

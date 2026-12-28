@@ -12,6 +12,7 @@ This guide is a procedure, not an approval.
 - **Before a session:** [what is allowed now](#what-is-allowed-now), [prepare the build](#prepare-the-build).
 - **In a session:** [run it](#run-it), [the rules for every displayed run](#rules-for-every-displayed-run),
   [the report](#the-report).
+- **The app opened by the wearer:** [from its icon](#the-app-from-its-icon). It is not installed yet.
 - **The older steps with a script** are suspended. They have [a page of their own](camera-hud-steps.md).
 
 <a id="gate-statement"></a>
@@ -20,8 +21,9 @@ This guide is a procedure, not an approval.
 
 **Everything is stopped.** No camera run and no displayed step starts before the owner's click at the start of the
 next session. The click is given in the Frame manager's session, and a typed message is not that click. The click
-holds for that one session with the headset and for the runs its text names
-([the rules of a session](../live-capture.md#the-running-program-2026-12-22)).
+holds for that one session with the headset and for the runs its text names ([the rules of a
+session](../live-capture.md#the-running-program-2026-12-22)). One exception, by the owner's decision of 27 December:
+in [the app opened from its icon](#the-app-from-its-icon) the wearer's press on Start approves the one run it starts.
 
 - **Preparation may go on,** because it opens no camera and shows nothing: a pull, a build, the offline tests, a
   manifest, `--validate`. Each pull and each build on the headset needs the
@@ -34,22 +36,28 @@ holds for that one session with the headset and for the runs its text names
   old one is [still unspent](#is-the-record-spent) is that one used again, on the owner's word.
 
 **Every gate stays closed.** This command opens none, and the four gate claims in each report are `false`. No option,
-environment variable or typed answer opens a gate or makes a record. The record guards against mistakes. It is a
-control of procedure, not a cryptographic one. The authority is the owner's approval.
+environment variable or typed answer opens a gate or makes a record. Only the app opened from its icon writes a record
+itself, for the one run of each press on Start. The record guards against mistakes. It is a control of procedure, not
+a cryptographic one. The authority is the owner's approval.
 
-Camera boxes have been shown in the headset on three days: first light on 28 November 2026
-([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)), and sessions 2 and 3 on 24
-December 2026 ([E119](../evidence/e119.md), [E120](../evidence/e120.md)). The app, step `LIVE`, has made seven runs,
-the longest 4 min 53 s ([E119](../evidence/e119.md), [E120](../evidence/e120.md)). None of it is accepted.
+Camera boxes have been shown in the headset on five days: first light on 28 November 2026
+([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)), sessions 2 and 3 on 24
+December 2026 ([E119](../evidence/e119.md), [E120](../evidence/e120.md)), session 4 on 25 December
+([E121](../evidence/e121.md)) and session 5 on 26 December ([E122](../evidence/e122.md)). The app, step `LIVE`, has
+made eleven runs, the longest 7 min 54 s ([E119](../evidence/e119.md), [E120](../evidence/e120.md),
+[E121](../evidence/e121.md), [E122](../evidence/e122.md)). None of it is accepted.
 
-**Never seen on the headset:** [white boxes](#what-the-wearer-sees), the gentler gliding built after session 3, and a
-run of 10 minutes or more. A duration on this page was measured on the headset only if an evidence record is named
+**Never seen on the headset:** a run of 10 minutes or more, and [the app opened from its
+icon](#the-app-from-its-icon). A duration on this page was measured on the headset only if an evidence record is named
 beside it.
 
 ## The modes
 
 - **`--validate`** checks the programs with stand-ins. No camera opens and nothing is shown.
-- **`--camera --step LIVE`** shows camera boxes until the wearer stops them, for at most 1,800 seconds.
+- **`--camera --step LIVE`** shows camera boxes until the wearer stops them, for at most 1,800 seconds. [For now it
+  ends after 100](#set-the-time-limit).
+- **`--app`** is what the [app's icon](#the-app-from-its-icon) opens: a launch screen, and one `LIVE` run for each
+  press on Start.
 - The other modes belong to the [acceptance steps](camera-hud-steps.md#what-each-step-does).
 
 For a camera run:
@@ -66,9 +74,9 @@ For a camera run:
 - `--glide` belongs there too. It says how softly the boxes glide: 1.5 is softer than the usual 1, and 0.7 brisker. It
   takes 0.25 to 4. The softer, the further the boxes trail.
 - `--one-colour` belongs there as well. It draws every box in cyan. The app's first page then says so, as it does with
-  `--pictures-per-second 0`. A checkout from before #213, such as the one of session 4, still says "cyan is sure,
-  white is not": tell the wearer that this does not hold. Without either option, a box is [white when the recognizer
-  is not sure of its name](../reference/box-panel.md#sure-and-unsure-boxes).
+  `--pictures-per-second 0`. A checkout from before #213 still says "cyan is sure, white is not": tell the wearer that
+  this does not hold. Without either option, a box is [white when the recognizer is not sure of its
+  name](../reference/box-panel.md#sure-and-unsure-boxes).
 - `--detector` names the recognizer. Without it step `LIVE` uses `yolox-nano`, which knows 80 kinds of things, and the
   other steps `mobilenet-ssd`. The lowest score (`--threshold`) is 0.5.
 - Only the left camera is used, and only the three programs that the manifest lists are started. No option names
@@ -83,9 +91,8 @@ Nothing in this section shows anything in the headset, and only the camera check
 ### The operator's rebuild
 
 A helper built from an earlier revision must be rebuilt before its next use, unless nothing that it is built from has
-changed since. The same holds for the overlay bridge and the presence watcher. For session 4 none of them is rebuilt,
-because nothing that they are built from has changed since #204: leave out step 2. A new revision always needs a new
-manifest.
+changed since. The same holds for the overlay bridge and the presence watcher. For session 6 the overlay bridge is
+built anew: #216 and #217 changed what it is built from. A new revision always needs a new manifest.
 
 1. **Check out the approved revision,** with a clean tree.
 2. **Build the programs.** `DIR` is your own copy of the camera SDK, outside the checkout
@@ -190,8 +197,14 @@ Every run also ends by itself. Its limit stands in the record and in the command
 | 10 minutes | 600 | 600 | 60 |
 | 30 minutes, the longest | left out | 1800 | 60, and start within 30 minutes of staging |
 
+- **For now a run ends after 100 seconds, whatever its record allows.** That holds while the box pictures go to
+  SteamVR as copies, which is the standard. So write 100 in both places, so that the notice names the time the run
+  takes. Only [shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25) let a run last
+  longer. If the session's click names them, put `SIGHTCIRCUIT_PICTURES=shared` (or `shared-shown`) into the
+  environment of the command in step 2 of [Run it](#run-it). If the bridge falls back to copies, the 100 seconds count
+  from then.
 - **The first run of a build that draws or sends the boxes in a new way is one of 100 seconds** ([session rule
-  7](../live-capture.md#the-running-program-2026-12-22)). The build of session 4 is such a build. The program does not
+  7](../live-capture.md#the-running-program-2026-12-22)). The build of session 6 is such a build. The program does not
   enforce the rule.
 - **Read how much memory SteamVR's compositor and server use** before the session's click and every few minutes of a
   long run ([the plan](../live-capture.md#what-comes-next)). How SteamVR takes the many box pictures of a long run is
@@ -199,7 +212,7 @@ Every run also ends by itself. Its limit stands in the record and in the command
 - `--valid-minutes` must be longer than the run, and at most 240. The whole run must fit into that time.
 - **The numbers in the blocks are examples.** They are for a run of ten minutes: put the limit of your run, from this
   table, into `--max-seconds` and `--seconds`. The coordinator's page for the session names the region, the rotation
-  and the alignment. [Session 4 has other numbers](../live-capture.md#what-comes-next) than the blocks.
+  and the alignment. [Sessions 2 to 5 had other numbers](../live-capture.md#what-comes-next) than the blocks.
 - **The record and the run must name the same numbers.** They are compared only with each other: if both have the same
   wrong number, nothing refuses it.
 - **The recognizer stands only in the command,** not in the record. The app uses `yolox-nano` unless the command says
@@ -304,9 +317,10 @@ window reads there.
   after it. [Discard that run](#a-killed-tracking-service). The app offers "Start again" all the same, so the wearer
   waits until the owner has clicked that the view looks normal.
 - **A box is cyan when the recognizer is sure of its name, and white when it is not**
-  ([how](../reference/box-panel.md#sure-and-unsure-boxes)). The names are plain words in capitals, such as "TV". Where
-  two boxes overlap, the larger one's line turns magenta where it runs through the smaller one. Nothing the app draws
-  is green. The report keeps the detector's names.
+  ([how](../reference/box-panel.md#sure-and-unsure-boxes)). In session 4 the wearer could tell them apart, and saw the
+  boxes flicker ([E121](../evidence/e121.md)). The names are plain words in capitals, such as "TV". Where two boxes
+  overlap, the larger one's line turns magenta where it runs through the smaller one. Nothing the app draws is green.
+  The report keeps the detector's names.
 - **Cyan means sure, not certain.** On photographs seen as by a moving head, 1 in 100 of `yolox-nano`'s cyan boxes had
   a wrong name, and 18 in 100 of its white ones. When a box changes its colour, one colour melts into the other in a
   third of a second.
@@ -375,6 +389,8 @@ nothing, and tell the coordinator.
 - SteamVR notices 5 to 8 seconds after the headset comes off ([E101](../evidence/e101.md),
   [E106](../evidence/e106.md)). On 22 December a short lift ended nothing ([E118](../evidence/e118.md)).
 - A Stop in the last second can come out as `completed`, with `window.ended_by: stop_button`.
+- If the headset's desktop goes away, for example because SteamVR crashed, the window counts that as a hang-up: it
+  stops the run, asks nothing and saves its report. The exit code is 129 if that ended the run.
 - If the command itself is killed or crashes, there is no report. If only the window's display process dies, the window
   still saves one. Either way the overlay bridge takes the panel down by itself. If the bridge was killed too, only
   SteamVR can remove the panel, and [nobody has seen it do that](../live-capture.md#risks). Then the wearer takes the
@@ -402,6 +418,112 @@ The [acceptance steps](camera-hud-steps.md) have this window. A build from befor
 - The report is saved and printed only after Close.
 - The boxes are green, with plain names in small letters, such as "tv". A build from before #202 writes the detector's
   own names, such as `tvmonitor`.
+
+<a id="the-app-from-its-icon"></a>
+
+## The app from its icon
+
+The wearer opens SightCircuit from the headset's application menu, chooses, and presses Start. **That press is the
+approval of the one run it starts,** by the [owner's decision of 27 December](../poc-scope.md#approvals-and-sessions).
+Nothing is staged, and nobody else has to be there. The runs are those of [step
+`LIVE`](#step-live-the-running-program): the gates stay closed, each run has a one-run record of its own, the presence
+watch is held, and no picture is saved.
+
+**It is built and tested in the cloud, and has not run on a headset.**
+
+### Install the icon
+
+Installing needs the owner's click in the Frame manager's session, like building and updating. First the programs are
+built from this checkout, and the manifest is written and verified ([the rebuild](#the-operators-rebuild)). Then, as
+the headset's own user and not as root:
+
+```bash
+REGION=0.07,0.33,0.93,0.97
+ALIGNMENT=1.093121,0.874402,0.012310,-0.031077,0
+.venv-replay/bin/python scripts/checkpoint_manifest.py \
+  --verify artifacts/camera-hud/checkpoint-manifest.json &&
+bash scripts/install_app_icon.sh \
+  --region "$REGION" --rotation 90 --alignment "$ALIGNMENT"
+```
+
+The numbers are examples: take those of the last session. All settings stay until the script runs again, which
+replaces them.
+
+| Option | Meaning |
+| --- | --- |
+| `--pictures copies`, `shared` or `shared-shown` | How the box pictures go to SteamVR ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)). Without it, as copies |
+| `--longest SECONDS` | The longest run on offer. With copies 100, and the script refuses more. With shared pictures 1,800, or the smaller number you give |
+
+- The script starts nothing and needs no network. It writes the settings, the icon and the menu entry "SightCircuit"
+  under Utilities. It leaves a file that is not its own alone.
+- **After an update of the checkout write a new manifest.** Without it every Start is refused. The icon has to be
+  installed again only if the checkout has moved or a setting changes.
+- `bash scripts/install_app_icon.sh --remove` takes the three files away again. The runs' reports stay.
+- `bash scripts/start_app.sh`, typed in a terminal on the headset's desktop, opens the app exactly as the icon does.
+
+### The launch screen
+
+| Choice | What it does |
+| --- | --- |
+| TIME: 100 SEC, 5 MIN, 10 MIN, OPEN | How long the run lasts. OPEN is until the wearer stops it, 30 minutes at most. With copies only 100 SEC is there. With shared pictures the longest on offer is chosen when the app opens |
+| COLOURS: CYAN + WHITE, ALL CYAN | Cyan for a sure name and white for an unsure one, or [every box in cyan](../reference/box-panel.md#sure-and-unsure-boxes) |
+| MOVES: SNAPPY, SMOOTH, DREAMY | How softly the boxes glide: `--glide` 0.5, 1 and 2. The softer, the further they trail |
+| NAMES: 80 THINGS | The recognizer, `yolox-nano`. A press lists the 80 things it knows. Anything else gets no box, or the name of something like it |
+
+- The choices stay until the app is closed. The charger and the battery stand at the top.
+- Under Start stand two lines in place of the notices: "To stop: press Stop, or take the headset off for ten seconds."
+  and "The camera is on while boxes are on. No pictures are saved." No question comes before Start.
+- Start works 0.6 seconds after the page appears. A press before that starts the wait anew, so that a press meant for
+  the page before starts no run.
+- A missing charger does not hold Start back.
+- **The app does not look for the Arcturus application.** If it was open, close it and wait five minutes first
+  ([session rule 5](../live-capture.md#the-running-program-2026-12-22)).
+- QUIT closes the app. Only one can be open.
+
+### The run and the page after it
+
+1. **"GET READY"** shows three steps. While the first says CHECKING, nothing has been launched, and CANCEL leads back
+   to the choices. Once it says CHECKED, the run is launched, and Stop stands in place of CANCEL.
+2. **The run's page** comes with the camera's first picture: the time and a large Stop, as in [the app's
+   window](#the-apps-window). The run ends at Stop, when the headset comes off, or when its time is over. **Press Stop
+   at once if the room turns green, grey or black, or freezes.**
+3. **After a run that ended in one of these ways, with its boxes confirmed gone,** one page shows the time and what
+   was seen the longest, and asks "The boxes are gone from your view. Does the room look normal?" There is no timed
+   look around.
+
+   | Answer | What follows |
+   | --- | --- |
+   | YES, PLAY AGAIN | The launch screen again. The next run is approved by its own Start. If none may follow now, the last page says why |
+   | YES, QUIT | The app closes |
+   | NO | The last page. The wearer tells the Frame manager now what changed. No further run is offered |
+
+4. **After any other end** (a fault, or boxes not confirmed gone) the pages are those of [the app's
+   window](#the-apps-window), with the look around.
+
+The answers do not lie where Stop was and wait a moment, so that a press meant for Stop answers nothing.
+
+### When the app says something
+
+The launch screen shows it in amber above the choices. What stops the app from opening comes as a dialog or a
+notification on the desktop.
+
+| It says | What to do |
+| --- | --- |
+| "SteamVR stopped during the last run. Press Stop at once if the view changes." | Tell the Frame manager when you can. Start works; if it happens again, stop using the app and tell the Frame manager |
+| "The last run ended without a report. Press Stop at once if the view changes." | The same: something ended the app together with that run |
+| "SteamVR has restarted since the app opened. Press Quit and open the app again." or "The app could not check SteamVR. ..." | Press QUIT and open the app again |
+| "The headset is hot. Rest it off your head until it has cooled." | Rest it, then press Start again |
+| "That was too quick for the app. Press Start once more." or "The app could not get the run ready. ..." | Press Start once more; if the second stays, tell the Frame manager |
+| "The app's files are not the ones that were checked. Ask the Frame manager to check the app." | The checkout, a program or the manifest has changed. The Frame manager writes a new manifest, on the owner's click |
+| "SightCircuit is already open." | Look for its window; only one can be open |
+| "The app's settings are missing. ..." or "The app's settings cannot be used ..." | The Frame manager installs the icon again |
+| "The app's programs are not installed. ..." or "The record of the checked programs is missing. ..." | The Frame manager sets up the checkout again, or writes the manifest |
+| "The app cannot write its files, so it did not start." or "The app could not open. Ask the Frame manager to look at its log." | The Frame manager looks at the newest log (below) |
+
+A refused or cancelled Start has shown nothing and turned no camera on. The next press makes a record of its own. For
+the Frame manager, `artifacts/camera-hud/app/` holds each run's record and report, and the last two logs,
+`app-TIME-PROCESS.log`. A report that could not be saved stands in the log
+([reference](../reference/camera-hud-command.md#the-app-from-its-icon)).
 
 ## Rules for every displayed run
 
@@ -465,7 +587,9 @@ are not asked about the red LED: no software path in this checkout touches it.
 
 At a terminal the command waits for `yes`, typed exactly. A pipe, an option or any other answer starts nothing.
 
-Start, or the `yes`, starts this one run. It is not an approval, it creates no record and it opens nothing.
+Start, or the `yes`, starts this one run. It is not an approval, it creates no record and it opens nothing. [The app
+opened from its icon](#the-app-from-its-icon) is the exception: two lines under Start stand in place of the notices,
+and the press approves that one run and writes its record.
 
 <a id="the-headset-window-item-l20-part-1"></a>
 
@@ -562,7 +686,8 @@ example.
   is spent. Unless the session's click already allows making that run again, ask the owner about that too, in the
   dialog that asks whether the view looks normal.
 - It has happened four times around our sessions, never during a run ([E116](../evidence/e116.md),
-  [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in sessions 2 and 3. The cause is unknown.
+  [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in sessions 2, 3 and 5. Before session 4
+  the service crashed twice with nothing of ours running ([E121](../evidence/e121.md)). The cause is unknown.
 
 ### What a refusal means
 

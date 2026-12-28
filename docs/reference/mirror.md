@@ -146,9 +146,9 @@ normal passthrough ([E17](../evidence/e017.md)). In a later run the names and th
 use as the app's input, because it shows our own boxes too. For this check that is what is needed: the
 room and our boxes in one picture, taken at the same moment, as the wearer sees them.
 
-**It has never looked at the mirror on the headset.** Only its search for the mirror has run there, in
-session 3 ([E120](../evidence/e120.md)). [The guide](../guides/box-check.md) has the steps, the meaning
-of the plain sentences, and the limits.
+**It has not measured anything on the headset yet.** In session 4 it ran for 60 seconds beside the app
+and got one picture ([E121](../evidence/e121.md)). Why is not known. [The guide](../guides/box-check.md)
+has the steps, the meaning of the plain sentences, and the limits.
 
 - It reads the mirror for at most 60 seconds, read-only, like the other two commands. It shows nothing
   and saves no picture, and no option would.

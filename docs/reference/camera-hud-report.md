@@ -127,9 +127,13 @@ nearest-rank.
 | 22 December, four runs ([E118](../evidence/e118.md)) | 197 to 255 ms | 244 to 282 ms |
 | 24 December, six runs ([E119](../evidence/e119.md)) | 193 to 248 ms | 229 to 307 ms |
 | 24 December, session 3 ([E120](../evidence/e120.md)) | 179 ms | 252 ms |
+| 25 December, session 4, 100 seconds ([E121](../evidence/e121.md)) | 111 ms | 151 ms |
+| 25 December, session 4, free use ([E121](../evidence/e121.md)) | 140 ms | 204 ms |
+| 26 December, session 5, shared pictures ([E122](../evidence/e122.md)) | 110 ms | 148 ms |
+| 26 December, session 5, copies ([E122](../evidence/e122.md)) | 136 ms | 202 ms |
 
-The last one has gliding boxes, so it counts each result's first picture. All the others were made before #207, with a
-pipeline that [let each frame wait](camera-hud.md#each-frame-is-looked-at-when-it-arrives).
+Those since session 3 have gliding boxes, so they count each result's first picture. All the others were made before
+#207, with a pipeline that [let each frame wait](camera-hud.md#each-frame-is-looked-at-when-it-arrives).
 
 ## What was on display
 
