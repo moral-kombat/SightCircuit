@@ -1,106 +1,99 @@
-# Documentation plan and ownership
+<a id="documentation-plan-and-ownership"></a>
 
-SightCircuit documentation is written for a contributor joining the project for
-the first time. Start at the [documentation index](README.md). It separates
-learning, development, device operation, technical reference, and history.
+# How this documentation is kept
 
-The overhaul changes how information is explained and found. It does not change
-the POC, implementation priorities, acceptance evidence, or device permissions.
-The [current work page](live-capture.md) remains the work-order authority.
+For everyone who changes a page: which page owns which fact, how to write, and what to run afterwards.
 
-## Authoritative homes
+<a id="authoritative-homes"></a>
 
-| Topic | Home | Maintenance rule |
-| --- | --- | --- |
-| Project purpose and entry points | [Root README](../README.md) | Briefly describe the goal, current maturity, and where to start. Its current account is generated: edit `current_account` in `status-data.json`, then regenerate. |
-| Navigation and terminology | [Index](README.md), [glossary](glossary.md) | Group by reader task; introduce terms before IDs. |
-| Verified capabilities | [Generated status](status.md) | Edit reviewed `status-data.json`, then regenerate; registering a device report, reopening or stopping a step, or a change of gate state updates `current_account` in `docs/status-data.json` in the same pull request. |
-| Observations and provenance | [Evidence records and catalog](evidence/README.md) | Preserve IDs and history; the coordinator registers new evidence. |
-| Current work, blockers, and gates | [Current work and acceptance](live-capture.md) | Update completion and next actions here, rather than in several handoffs. An implementation pull request writes its own row as it will read once merged, with what is next for the item; what is learned only after the merge goes into the [completion notes](history/work-order-completions.md). |
-| Scope and accepted decisions | [POC scope](poc-scope.md) | Keep durable decisions and completion criteria; link current progress. |
-| Contributor setup and checks | [Development](development.md), [Contributing](../CONTRIBUTING.md) | Put prerequisites before commands; link detailed subsystem references. |
-| Frame access and task selection | [On-device entry point](on-device.md) | Explain execution location, access, and inventory. |
-| Device procedures | [Replay](guides/replay.md), [mirror recognition](guides/mirror-recognition.md), [Frame sessions](guides/frame-sessions.md), [HUD checkpoint](guides/hud-checkpoint.md), [fallback measurement](guides/fallback-measurement.md), [camera SDK probe](guides/camera-probe.md), [camera recognition](guides/camera-recognize.md), [camera guide window](guides/camera-guide.md), [camera HUD](guides/camera-hud.md), [box check](guides/box-check.md), [VR panel](vr-overlay.md) | Keep one canonical runnable procedure per task, including output and shutdown. |
-| Design and contracts | [Architecture](architecture.md), [HUD qualification](hud-qualification.md), [camera reference](steam-frame-camera.md), subsystem references linked from development | Separate implemented paths, proposed methods, and paused work. |
-| Camera SDK containment | [Camera helper reference](reference/camera-helper.md), [third-party sources](../THIRD_PARTY.md#arcturus-vision-camera-preview-sdk-headers); the device procedures are the [camera probe guide](guides/camera-probe.md) and, for displayed camera labels, the [camera HUD guide](guides/camera-hud.md) | Keep the containment rules beside the tests that pin them; state cloud checks, CI results and device reports separately; the Client Library is never named outside the build script, its tests and these pages. |
-| Agent operation and design | [Frame sessions](guides/frame-sessions.md), [enforcement test](guides/agent-enforcement-test.md), [agent design](agent-on-frame.md) | Keep supported operation separate from the proposal and historical installation claims; the enforcement test guide owns the Phase 2 scope until its device result is recorded. |
-| Session orientation | [Execution handoff](execution-prompt.md), [AGENTS](../AGENTS.md), [CLAUDE](../CLAUDE.md) | Link current owners; do not accumulate dated work orders. |
-| Historical context | [History index](history/README.md), [previous README](project-history.md) | Label snapshots and direct readers to maintained guidance. |
-| Licenses and provenance | [Third-party sources](../THIRD_PARTY.md) | Preserve notices, source revisions, and original repository URLs. |
-| Documentation conventions | This document | Update when ownership, structure, or validation changes. |
+## Where each fact lives
 
-The author changing a component updates its owning documentation in the same
-change. A reviewer checks that any brief summaries still agree with that home.
+Every fact has one home. Other pages give one sentence and a link.
 
-## Content rules
+| Fact | Home |
+| --- | --- |
+| What the project is, how far it is, where to start | [README](../README.md) |
+| Which page to read; what a word or a code means | [Index](README.md), [glossary](glossary.md) |
+| What works, and the evidence | [Status](status.md), generated from `status-data.json` |
+| A result, whole, once | A record in [evidence](evidence/README.md), listed in `evidence/index.json` |
+| What comes next, what is stopped, the acceptance rows | [Current work](live-capture.md) |
+| What was learned about an item after its merge | [Completion notes](history/work-order-completions.md) |
+| Scope and the owner's decisions | [Scope](poc-scope.md) |
+| Setup, checks, how to contribute | [Development](development.md), [contributing](../CONTRIBUTING.md) |
+| Work on the headset | [Device access](on-device.md) finds the guide. One guide owns each procedure: its commands, its output and how it ends |
+| Design and contracts | [Architecture](architecture.md) and the pages in `reference/` |
+| What may touch the camera SDK, and how | [Camera helper](reference/camera-helper.md), [building it](reference/camera-helper-build.md), [third-party notices](../THIRD_PARTY.md) |
+| The guarded agent on the headset | [Agent design](agent-on-frame.md), [Frame sessions](guides/frame-sessions.md), [agent guard test](guides/agent-enforcement-test.md) |
+| Starting a session | [Starting a work session](execution-prompt.md), `AGENTS.md`, `CLAUDE.md`. The last two hold the same text |
+| The past | [History](history/README.md) |
 
-### Write for someone new
+- **Change the page with the part.** Whoever changes a component changes its page in the same pull request.
+  The reviewer checks that short mentions elsewhere still agree.
+- **A pull request writes its own item** in the work order as it will read once merged, with what is next.
+- **Some changes also update `current_account` and `status_summary`** in `status-data.json`, in the same pull
+  request: a new device report, a step reopened or stopped, a change of a gate. The generator refuses an account
+  whose last outcome is not the newest device report, or whose open rows include one that is met. No check
+  notices when the summary, the list at the top of the status page, is out of date.
+- **The camera SDK's client library** is never committed, downloaded or passed on. Name it only in the build
+  script and its tests, the three pages above, the [camera probe guide](guides/camera-probe.md), the
+  [camera HUD guide](guides/camera-hud.md), the decision on the scope page and the README beside the SDK's
+  headers.
 
-- Lead with the task or concept in plain language. Expand abbreviations on first
-  use and link the [glossary](glossary.md) for recurring terminology.
-- Start a guide with purpose, prerequisites, execution environment, and expected
-  outcome. Follow with commands, output interpretation, troubleshooting, and
-  shutdown. Keep operating restrictions beside the affected command.
-- Prefer short sections and descriptive link labels. Keep chronological accounts
-  and long technical tables out of onboarding. Use a diagram when it clarifies
-  a real data flow; distinguish implemented and future paths.
-- Say “lifecycle acceptance (G2)” or “recovered marker evidence (E75)” before
-  relying on an identifier. A reader should not need to memorize work packages.
+<a id="content-rules"></a>
+<a id="write-for-someone-new"></a>
+<a id="keep-facts-in-their-proper-context"></a>
 
-### Keep facts in their proper context
+## How pages are written
 
-- Record full evidence once. Distinguish implementation, offline tests, CI,
-  headset reports, and upstream claims. A successful process exit cannot certify
-  physical recovery, and a documentation review date is not a device-test date.
-- Preserve measurements, failed outcomes, source pins, reconstructed provenance,
-  and unknown fields. Add later context outside a historical narrative rather
-  than rewriting what was observed.
-- The overhaul baseline contained E1–E78. Evidence E79–E84 from the former
-  [Framejacker PR #23](https://github.com/moral-kombat/framejacker/pull/23)
-  is now merged through [SightCircuit PR #1](https://github.com/moral-kombat/SightCircuit/pull/1).
-  Preserve those records and the resulting reviewed status when reconciling
-  documentation. Check the current index and pending allocations before adding
-  an ID; a historical handoff is not allocation authority.
-- Keep command options and report fields consistent with source. Planned tools
-  are not runnable commands. Paused provider procedures belong in reference or
-  history, outside the normal contributor path.
-- Preserve historical GitHub links: SightCircuit and Framejacker have different
-  repository identities. Do not replace repository names inside old PR or source
-  URLs. The [commit-history mapping](history-rewrite-2026-11-07.txt) explains
-  rewritten internal revision identifiers.
+- Say the thing first, the code after it: "the acceptance run (G10)". Explain a term at first use or link the
+  glossary.
+- Use short sentences, short sections, and links that say where they lead.
+- A guide starts with what it is for, what must be ready, where it runs and what comes out. Then come the
+  commands, how to read the output, what can go wrong, and how to stop. A restriction stands beside the
+  command it limits.
+- Keep four kinds of claim apart: built, checked in the cloud or CI, reported from the headset, and said by
+  somebody else. A clean exit does not prove that the headset recovered. A review date is not a test date.
+- Evidence and history are records. Never rewrite them. Keep measurements, failures, source links and
+  "unknown" as they stand, and add later knowledge beside a record, not inside it.
+- Options and field names match the code. A planned tool is not a command to run. Paused procedures stay out
+  of the normal path.
+- Never run anything on the headset to check a page.
 
-### Move content without breaking readers
+## How pages stay short
 
-- Preserve original file paths and heading anchors. Leave a short forwarding
-  section or an explicit anchor with a descriptive link to the new home.
-- Update current navigation to point directly to the canonical page. Forwarding
-  sections provide compatibility, not another copy of the instructions.
-- Move documentation-dependent tests with the canonical procedure. Preserve
-  command parsing, script pinning, source boundaries, and verification ordering.
-- `legacy-anchors.json` freezes original compatibility anchors. Do not remove
-  entries merely to make a migration pass. New maintained links are checked too.
+Pages grow when each change adds a sentence that corrects the last one. So:
 
-## Consolidation checklist
+1. A page says what is true now.
+2. When something changes, replace the sentence. Do not add a second one.
+3. The story goes elsewhere: results to an evidence record, plans and reasons to `history/`, notes after a merge
+   to the completion notes.
+4. Leave out dates, quotes, pull request numbers and review rounds, unless the reader acts on them.
+5. A decision takes one or two sentences: what, when, whose. A decision that is replaced moves to the list of
+   superseded ones the same day.
+6. A table cell has at most about 30 words.
+7. A code that is new to the project gets its line in the glossary in the same pull request.
+8. As a guide to length, without the commands: about 1,000 words for the README or an entry page, about 5,000
+   for any other. Over that, cut or split. No check enforces this.
+9. Before a large rewrite, keep the old page as `history/<page>-<date>.md`. Keep its words. Change only its
+   links, so that they work from `history/`, and take out the generator's `BEGIN` and `END` marks. Put a notice
+   at the top and list the page in the [history index](history/README.md).
 
-The implementation is organized into three reviewable batches:
+<a id="move-content-without-breaking-readers"></a>
+<a id="consolidation-checklist"></a>
 
-1. **Factual corrections and ownership:** fix stale instructions and capability
-   wording; give current work, scope, evidence, and history separate roles.
-2. **Guide extraction and rewriting:** shorten entry pages, add focused task
-   guides and references, and preserve old destinations with forwarding sections.
-3. **Generated navigation and automated checks:** group status, generate the
-   evidence catalog, check local links and compatibility anchors, and migrate
-   procedure tests without weakening their assertions.
+## Moving and linking
 
-The result is complete when a newcomer can reach setup and its smoke check,
-find the architecture and current work, and submit a change without reading
-historical experiments. A headset operator must reach one canonical procedure
-with clear prerequisites and shutdown guidance. Every historical page must
-identify itself as historical.
+- Keep every file path and every old section address. Put `<a id="old-address"></a>` above the new heading, or a
+  line in the page's collapsed list of earlier sections.
+- Link the page that owns the fact, not a forwarding line.
+- `legacy-anchors.json` lists addresses that must stay. Never remove one to make a check pass.
+- When a procedure moves, its test moves too and keeps every check it makes.
+- Keep old GitHub links as they are. SightCircuit and the former Framejacker are two repositories.
+  `history-rewrite-2026-11-07.txt` maps commit ids that were rewritten.
 
 ## Verification and continuing maintenance
 
-Run from the repository root after editing documentation sources:
+Run these from the repository root after a change to the documentation:
 
 ```bash
 python3 scripts/generate_status.py
@@ -111,45 +104,49 @@ python3 -m unittest discover -s tests -p 'test_check_docs.py'
 git diff --check
 ```
 
-The generator owns the whole status page and marked blocks in architecture,
-the evidence README and the root README. Edit its reviewed sources, not the
-generated output. The current account in the root README and the architecture
-overview comes from `current_account` in `status-data.json`: registering a device report, reopening or stopping a step, or a change of gate state updates `current_account` in `docs/status-data.json` in the same pull request. The
-generator refuses an account whose last device outcome is not the newest
-device report in the catalog, or whose open rows include one the work order's
-gate table marks as met. The
-catalog's descending evidence IDs express recording order, not execution dates.
-Capability groups must include every capability exactly once.
+- **Generated text.** The generator owns the whole status page and the marked blocks in the README, the
+  architecture page and the evidence catalog. Edit `status-data.json` and `evidence/index.json`, never the
+  output. Every capability belongs to exactly one group. The newest evidence number comes first; numbers follow
+  the order of recording, not of the runs.
+- **Links.** The checker sees local files and section addresses. It opens no web page and runs no command, so
+  check a changed command against its program.
+- **Tests read some pages.** After changing one of these, run its tests in the
+  [full environment](development.md#run-the-development-checks), after its builds. With plain `python3` most of
+  them skip and still say OK. For example:
 
-The offline documentation checker validates local files, Markdown fragments,
-and compatibility anchors. It does not fetch remote URLs or execute code
-blocks. Check changed commands against their parsers and source as well.
+  ```bash
+  QT_QPA_PLATFORM=offscreen .venv-replay/bin/python scripts/run_tests_no_skips.py tests/test_camera_guide.py
+  ```
 
-When moving or changing procedure examples, run the documentation-dependent
-`test_scripts_boundary`, `test_checkpoint_manifest`, and
-`test_hud_marker_observer` suites in the development test environment. The
-[development guide](development.md) explains dependencies and native builds.
-Use the smoke check to validate the Linux setup path; do not execute headset
-procedures to validate a documentation edit.
+| Page | Tests |
+| --- | --- |
+| `guides/camera-hud.md`, `guides/camera-hud-steps.md` | `test_camera_hud_command`, `test_app_window`, `test_display_window`, `test_paired_window`, `test_synthetic_picture`, `test_synthetic_targets` |
+| `guides/camera-guide.md` | `test_camera_guide` |
+| `guides/camera-recognize.md`, `guides/camera-probe.md` | `test_camera_recognize` |
+| `guides/hud-checkpoint.md` | `test_checkpoint_manifest`, `test_hud_marker_observer` |
+| `guides/fallback-measurement.md` | `test_fallback_measure` |
+| `guides/frame-sessions.md` | `test_frame_agent` |
+| `guides/agent-enforcement-test.md` | `test_agent_enforcement_check` |
+| `on-device.md`, `reference/camera-helper-build.md` | `test_camera_hud_command` |
+| `reference/hud-development.md` | `test_hud_validation`, `test_hud_candidate`, `test_hud_marker_observer` |
+| `reference/hud-candidates.md`, `reference/pipeline.md` | `test_hud_candidate`, `test_hud_validation` |
+| `reference/hud-observation.md` | `test_observer_scene` |
+| `reference/box-panel.md` | `test_box_neon` |
+| `reference/capture-provider.md` | `test_scripts_boundary` |
+| `live-capture.md` | `test_gates`, `test_generate_status`, `test_workflows` |
+| `templates/` | `test_camera_hud_command`, `test_hud_validation`, `test_latency_statistics` |
+| `../third_party/arcturus-camera-sdk/README.md` | `test_arcturus_sdk_headers` |
 
-The item's row in the work order is written by its implementation pull
-request as it will read once merged, with what is next for the item.
-Bookkeeping learned after a merge (a later CI or ARM64 result, a follow-up's
-outcome that changes no assignment) goes into the
-[work-order completion notes](history/work-order-completions.md), which are on
-the documentation-only route. An accepted decision is recorded in
-[scope](poc-scope.md); what it changes in a row, a procedure, a runnable
-example or a gate is changed in the work order and its guides, under the full
-checks; `tests/test_workflows.py` pins both routes.
+- **CI.** A change only to pages on the documentation-only list runs the documentation checks alone. Any other
+  page runs the full checks: the pages that tests read, and a few that are simply not on the list, such as
+  `development.md`. The list stands in three workflow files and must be the same in all three. No test may read
+  a page on it. `tests/test_workflows.py` enforces this.
 
-For a session handoff, register any reviewed evidence through its coordinator,
-regenerate summaries, and update the current work page. Link those sources from
-the short handoff instead of copying their status into another dated checklist.
+## Earlier sections
 
-## Evidence migration (WP7)
+<details>
+<summary>Older links to this page lead here</summary>
 
-The original evidence migration placed E1–E71 in individual files and preserved
-status anchors; subsequent records extend that catalog. E63–E71 retain their
-reconstructed provenance, including unknown execution dates and revisions.
-The [previous README](project-history.md) and dated history retain earlier
-context. This documentation overhaul adds no device evidence or acceptance.
+- <a id="evidence-migration-wp7"></a>[Evidence migration](evidence/README.md)
+
+</details>

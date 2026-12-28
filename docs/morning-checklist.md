@@ -2,20 +2,17 @@
 
 # Frame session entry
 
-Start with the [current plan](live-capture.md), then use the
-[Frame-session guide](guides/frame-sessions.md) to select a guided shell run,
-record wearer observations or use the fixed on-device agent runner. It is the
-canonical procedure for `frame_session.sh`, `observation_page.py` and
-`frame_agent_run.py`.
+You probably came here from the `summary.md` that `scripts/frame_session.sh` writes. How to read it:
 
-Run device work from Frame's normal session and keep wearer reports distinct
-from cloud/CI checks. The [device guide](on-device.md) covers individual mirror,
-still and calibration procedures; the [panel guide](vr-overlay.md) covers replay
-and VR controls. Preserve failed-run reports and inspect passthrough/tracking
-before further work.
+- An exit code says how a command ended. It never says what the wearer saw. Write the wearer's words down
+  separately.
+- Keep results from the headset apart from checks in the cloud or CI.
+- After a failed run, keep its report, and check the view and the tracking before you do anything else.
+
+The [headset sessions guide](guides/frame-sessions.md) has the whole procedure, and
+[current work](live-capture.md) says what may run now.
 
 <a id="e5x-title"></a>
 
-The former `E5x` template is replaced by [evidence maintenance](evidence/README.md).
-The coordinator allocates the next unused ID, records a separate evidence file
-and regenerates the status index. Do not append an invented ID to `status.md`.
+A result from the headset becomes a numbered record. Only the coordinator gives out the numbers:
+[adding a record](evidence/README.md#maintaining-evidence).

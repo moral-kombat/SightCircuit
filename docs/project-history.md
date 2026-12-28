@@ -1,47 +1,15 @@
 # README history before the evidence migration
 
-The [previous README](history/2026-10-31-readme.md) was archived from `main`
-`153b261` on **2026-10-31**. Its narrative, commands and next steps describe that
-period. Use the [project overview](../README.md) and [documentation index](README.md)
-for current guidance. The headings below preserve older links.
+The README of 31 October 2026 is [kept as it was](history/2026-10-31-readme.md) (`main` at `153b261`). Its
+commands and next steps are out of date. For today, start with the [README](../README.md) or the
+[documentation index](README.md). The [project history](history/README.md) lists all the kept pages.
 
-# SightCircuit
-
-The [historical introduction](history/2026-10-31-readme.md#sightcircuit)
-describes the early replay and bounded mirror demonstration.
-
-## Project status
-
-See the [historical summary](history/2026-10-31-readme.md#project-status) for
-that snapshot and [reviewed status](status.md) for current evidence.
-
-## Quick start
-
-Current setup starts in [development](development.md) or the
-[on-device guide](on-device.md). The [old quick start](history/2026-10-31-readme.md#quick-start)
-is retained as history.
-
-### On Steam Frame: recorded-video replay
-
-Use the [current replay procedure](on-device.md#open-the-annotated-replay-window).
-The [original section](history/2026-10-31-readme.md#on-steam-frame-recorded-video-replay)
-remains available for comparison.
-
-### In the cloud or on Linux x86_64: development smoke check
-
-Use [development setup](development.md). The
-[original smoke-check section](history/2026-10-31-readme.md#in-the-cloud-or-on-linux-x86_64-development-smoke-check)
-records the previous README instructions.
-
-## Design and next steps
-
-The [historical narrative](history/2026-10-31-readme.md#design-and-next-steps)
-contains the earlier investigation and test sequence. New work follows the
-[current work plan](live-capture.md#current-work-order).
-
-## License
-
-The project uses the [MIT license](../LICENSE); dependencies retain their
-[own terms](../THIRD_PARTY.md). SightCircuit is independent of Valve and
-Arcturus Vision. The [original license section](history/2026-10-31-readme.md#license)
-is preserved.
+| Then | Now |
+| --- | --- |
+| <a id="sightcircuit"></a>[SightCircuit](history/2026-10-31-readme.md#sightcircuit) | [README](../README.md) |
+| <a id="project-status"></a>[Project status](history/2026-10-31-readme.md#project-status) | [Status](status.md) |
+| <a id="quick-start"></a>[Quick start](history/2026-10-31-readme.md#quick-start) | [Development](development.md) or [on the headset](on-device.md) |
+| <a id="on-steam-frame-recorded-video-replay"></a>[On Steam Frame: recorded-video replay](history/2026-10-31-readme.md#on-steam-frame-recorded-video-replay) | [Replay guide](guides/replay.md) |
+| <a id="in-the-cloud-or-on-linux-x86_64-development-smoke-check"></a>[In the cloud or on Linux x86_64: development smoke check](history/2026-10-31-readme.md#in-the-cloud-or-on-linux-x86_64-development-smoke-check) | [Development](development.md) |
+| <a id="design-and-next-steps"></a>[Design and next steps](history/2026-10-31-readme.md#design-and-next-steps) | [Architecture](architecture.md) and [current work](live-capture.md) |
+| <a id="license"></a>[License](history/2026-10-31-readme.md#license) | [MIT license](../LICENSE) and [third-party notices](../THIRD_PARTY.md) |

@@ -1,77 +1,50 @@
-# Capture transport adaptation
+<a id="capture-transport-adaptation"></a>
 
-`0001-bounded-descriptor-transport.patch` applies only to the capture files at
-`spyjacob/steam-frame-hand-tracking` commit
-`ff6a2b29bc50c9497d66fd7ff07e00b61f9eb082`. The upstream
-[MIT notice](../../third_party/mrhand/LICENSE) applies to its source/context.
-Original helpers in `tools/capture_transport.hpp` and the synthetic fixture
-use SightCircuit's MIT license.
+# Patches for the paused capture provider
 
-The optional `--transport-fixes` reference build applies this patch to a
-disposable copy and adds the helper header. The clean pinned cache is retained.
-The patch duplicates registry FDs under the lock, freezes the response generation,
-adds bounded partial-message handling and transfers received FD ownership into
-RAII objects. Its scope is descriptor transport, not the full capture provider.
+**The [capture provider](../../docs/reference/capture-provider.md) is paused. Nothing here is a step to
+run now.** These six patches change the capture code of a community project. Our builds use them to
+examine that code and to test our own parts of it without a headset.
 
-`0002-owned-bounded-publication.patch` applies after that patch. The optional
-`--publication-fixes` build adds the original publisher/control helpers and
-replaces the upstream writer with exclusive file creation, identity checks,
-an odd-marker barrier, monotonic publication and cleanup. It adds explicit
-stream opt-in, duration/rate bounds and signals; image-dump mode is removed.
-The separate synthetic fixture exercises the same helper, without camera calls.
+They apply only to the capture files of
+[spyjacob/steam-frame-hand-tracking](https://github.com/spyjacob/steam-frame-hand-tracking) at commit
+`ff6a2b29bc50c9497d66fd7ff07e00b61f9eb082`. `scripts/build_capture_reference.sh` applies them to a
+disposable copy. The pinned cache stays clean.
 
-`0003-validated-image-import.patch` applies after both earlier patches. The
-optional `--import-fixes` mode adds the original `tools/capture_import.hpp` and
-its synthetic function-pointer fixture. It validates the reviewed metadata,
-modifier/memory-plane and external-image capabilities, memory requirements and
-FD ownership. Imported images are move-only; failure and completed-work paths
-destroy images before freeing memory. The shared submission helper checks fence
-reset/submit/wait before permitting retirement. Unconfirmed completion defers
-API destruction to process teardown. Command/host-memory status checks are also
-added; none of this establishes XRService producer synchronization.
+| Patch | Build option | What it changes |
+| --- | --- | --- |
+| `0001-bounded-descriptor-transport.patch` | `--transport-fixes` | How file descriptors are handed over: copied under a lock, all from one state of the registry (the layer's list of images), with limits and a clear owner |
+| `0002-owned-bounded-publication.patch` | `--publication-fixes` | The picture file: always new, checked, written in a safe order. Streaming must be asked for and has limits. The mode that saved images is gone |
+| `0003-validated-image-import.patch` | `--import-fixes` | The image import: metadata, planes and memory are checked first. Images are freed only when the GPU has finished |
+| `0004-owned-gpu-resources.patch` | `--resource-fixes` | The GPU device and its memory: one owner, a memory limit, and a clean way back if the start fails |
+| `0005-provider-lifetime-and-provenance.patch` | `--provider-fixes` | The layer: replaced by our own registry and socket server, which also report the GPU and driver behind an image |
+| `0006-block-unleased-camera-reads.patch` | `--provider-fixes` | The capture program: replaced by a stub that refuses. The provider then gives metadata only |
 
-`0004-owned-gpu-resources.patch` applies after patches 0001–0003. The optional
-`--resource-fixes` mode adds original `tools/capture_gpu_resources.hpp` and its
-fake-dispatch fixture. It validates bootstrap capability/queue selection, owns
-the instance/device/pool and private GPU resources, and retains the device for
-imported images. Static probe command resources are replaced with per-device
-owners. Partial construction unwinds resources; uncertain completion defers
-remaining API destruction and poisons the state until process exit. Host memory
-invalidation and a private allocation budget are enforced. Actual driver
-execution is not tested by the fixture; no XRService producer fence is supplied.
+- Each option applies its own patch and all earlier ones. `--provider-fixes` applies all six.
+- The builds without patch 0006 keep the earlier code for examination. **They are no way around the
+  block.**
+- Patches 0001 and 0005 change the layer (`handcam_layer.cpp`) and the capture program (`ptgrab.cpp`).
+  The others change only the capture program.
+- The helpers they use are our own, in `tools/capture_*.hpp`. The provider page says
+  [what each one guarantees](../../docs/reference/capture-provider.md#what-the-native-helpers-guarantee).
 
-`0005-provider-lifetime-and-provenance.patch` applies after patches 0001–0004.
-The optional `--provider-fixes` mode replaces the old layer implementation with
-the original SightCircuit registry/dispatch/server helpers and extends the worker
-to a separate v2 endpoint/packet ABI. It captures exporter metadata and GPU/driver
-UUIDs, checks generations around copies/publication, scopes handles by device,
-owns callback/server lifetime and preserves foreign runtime files. Original
-watchdog and configuration tools provide bounded worker execution and exact
-conditional recovery; only generated peers/fake dispatch run in cloud tests.
-This patch contains removed upstream layer text under the upstream MIT notice.
+**Why patch 0006 blocks the capture program:** the images belong to XRService, the headset's tracking
+service. There is no known way to tell when XRService has finished an image, or to hand the image back.
 
-`0006-block-unleased-camera-reads.patch` applies after patches 0001–0005.
-The current `--provider-fixes` mode applies all six patches. It replaces the
-latest raw camera reader with a no-runtime access gate: explicit capture is
-blocked because producer release/ready/return synchronization is unavailable.
-The original SightCircuit provider helpers now use a v3 metadata request, reject
-image-buffer requests, and retain no image FDs in production layer state.
-The separate metadata inspector reads only bounded registry records and links
-without Vulkan. The patch retains removed upstream/adapted source text under
-the same MIT attribution. Earlier non-executable modes preserve the historical
-inspection code; they are not live-capture alternatives.
+## What is not proved
 
-Both capture binaries remain non-executable inspection artifacts. Actual GPU
-image access, original producer synchronization/FOREIGN ownership, and physical
-camera identity remain unvalidated. The watchdog and provider/recovery
-prerequisites passed their earlier 28-test v2 milestone on Frame ARM64; the v3
-build and its 24 generated-data provider/diagnostic tests also passed there.
-The later device-creation gate enforces opt-in even after legacy loader fallback;
-its initial checks and the systemd trial/recovery runner were cloud-tested.
+With this code, three things have never been checked:
 
-Later metadata-only provider loading and restoration were reported separately
-in [E65](../../docs/evidence/e065.md). The full registry remained unstable, and
-those trials did not establish synchronized image ownership. The provider track
-stays paused and live image access remains blocked. Follow the
-[active capture plan](../../docs/live-capture.md#current-work-order) and
-[provider development reference](../../docs/reference/capture-provider.md).
+- reading a real image on the GPU;
+- who owns an image buffer, and when;
+- which camera an image comes from.
+
+The builds leave the layer and the capture program without execute permission. The provider page has the
+[results from the headset](../../docs/reference/capture-provider.md#where-the-track-stands), up to the
+metadata-only layer of [E65](../../docs/evidence/e065.md).
+
+## License
+
+The upstream [MIT notice](../../third_party/mrhand/LICENSE) covers the upstream source in these patches,
+including the text that 0005 and 0006 remove. Our helpers and test programs are under SightCircuit's own
+MIT license.

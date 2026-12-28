@@ -1,66 +1,74 @@
 # Replay a recording
 
-Use a completed video or still image to check decoding and object recognition.
-These steps run on Frame; a Linux desktop with the replay dependencies can use
-the same file-based tools. Start with [Frame access](../on-device.md) or
-[development setup](../development.md). The optional headset panel has its own
-[VR panel guide](../vr-overlay.md).
+Play a finished video in a window, with a box and a name on every object that the program recognizes. A
+picture works too. This is the easiest way to try SightCircuit: it uses no camera and no SteamVR, and
+your file is only read, never changed.
 
-Choose your input file, then follow inspection, decoding, and window playback
-in order. Save reports to new paths. [Replay internals](../reference/replay.md)
-explain stream selection, reports, timing, and offscreen tests.
+## Before you start
+
+- **On a Linux computer** you need Python 3.12 or 3.14 and the libraries for Qt, the toolkit that draws
+  the window. The [prerequisites](../development.md#prerequisites) have the command that installs these libraries.
+- **On the headset** you need a terminal on its desktop and a checkout in `~/sightcircuit`. See
+  [device access](../on-device.md).
+- **If your `python3` is neither 3.12 nor 3.14**, the setup refuses it. Put `SIGHTCIRCUIT_PYTHON=python3.12` in
+  front of `bash` in the setup command.
+
+## Try it with the test picture
+
+You need no recording for this. The setup downloads the test picture and the models that recognize
+objects. From the repository root:
+
+```bash
+bash scripts/setup_window.sh
+.venv-replay/bin/python scripts/replay_window.py .cache/sightcircuit/assets/dog.jpg
+```
+
+A window shows a dog, a bicycle and a car, each in a green box with its name. Close the window to end.
+
+With your own recording, take the next three steps in order. The last one also works alone. The first two
+tell you whether a problem comes from the file.
 
 ## Prepare a recording for replay
 
-Record and stop a short clip in the Arcturus app. Community
-[transfer code][recording-folder] uses `~/Videos/ArcturusVisionCamera` and
-`*_stereo.mp4` filenames for camera recordings. Verify that against the installed
-app version. A metadata inspector using only Python's standard library is
-available even when `ffprobe` is absent. Run it on a completed recording:
+1. Record a short clip in the Arcturus app, and stop the recording so that the file is complete. On the
+   project's headset, [only the owner opens that app](../on-device.md#then-verify-camera-access).
+2. Find the file. Headset recordings are expected in `~/Videos/ArcturusVisionCamera`, with names that end
+   in `_stereo.mp4`. That comes from [another project's script][recording-folder]; your version of the
+   app may do it differently.
+3. Look into the file. Put its name in place of `REPLACE_stereo.mp4`:
 
 ```bash
 python3 scripts/recording_check.py "$HOME/Videos/ArcturusVisionCamera/REPLACE_stereo.mp4"
 ```
 
-Replace the filename with the selected recording. With no path argument, the
-script selects the most recently modified `*_stereo.mp4` in that folder. Stop
-recording in the vendor app first so the container metadata is complete.
+This needs only Python. It lists the video and sound tracks, with their size and length.
 
-The JSON report identifies track/sample-entry types, video dimensions and track
-durations when present. The script reads container headers and skips media
-payloads; it never changes the recording or accesses the camera. It does not
-decode images, establish left/right camera identity, validate calibration, or
-prove that the headset has a compatible decoder. Keep that metadata report as
-a description of the replay input. A recording is replay input, not a live
-capture backend.
+**For a headset recording, expect `"status": "unsupported"` with `fragmented_mp4`.** Your file is not
+broken. This small tool just cannot follow the way it is built ([E4](../evidence/e004.md)). Go on to the
+next step.
 
-Known recording sizes, track metadata and decode results are recorded in
-[status](../status.md#e4-recordings-and-container-metadata). The fragmented-MP4
-inspector result describes its limited timeline handling; it is not by itself
-a corrupt-file diagnosis.
+`"status": "error"` means that the file could not be read, and `error` says why.
 
-To inspect a new recording, one command runs the read-only inventory and selects the
-newest completed stereo recording automatically:
+If you leave out the path, this command takes the newest recording in that folder. So do the commands of
+the next two steps.
+
+On the headset, you can check the newest recording and list what the headset has in one go. This only
+reads:
 
 ```bash
 cd "$HOME/sightcircuit"
 bash scripts/frame_replay_check.sh
 ```
 
-This does not initialize OpenVR, start or stop SteamVR, open camera device
-nodes, decode video, or modify the recording. Keep its JSON output alongside
-the playback observations when investigating a recording or runtime change.
-
-
 ## Decode one recorded video track
 
-Use the separate file-decoding environment on Frame's Python (3.14 since
-SteamOS 0.5.8; 3.12 before it, see [the pin review](../development.md#python-314-on-the-frame-2026-11-07)).
-This needs the standard-library `venv`/`ensurepip` modules and PyPI access. The
-pinned `av==16.1.0` release publishes CPython 3.12 and 3.14 Linux ARM64 and
-x86_64 wheels (glibc 2.28 or later). Installation permits binary wheels only; it does not
-compile FFmpeg or install system packages. If `venv` or a compatible wheel is
-unavailable, retain and share the error before choosing another setup route.
+This step tells you whether the pictures in the file can be read. Leave out what does not fit, here and in
+the next step:
+
+- **In a checkout that was prepared for a headset session,** leave out `git pull`. It must stay at its
+  commit. On the project's headset any other pull
+  [needs the owner's word](../on-device.md#obtain-the-repository).
+- **On a Linux computer,** leave out the lines with `cd` and `git pull`, and use the path of your own video.
 
 ```bash
 (
@@ -73,33 +81,22 @@ unavailable, retain and share the error before choosing another setup route.
 )
 ```
 
-This downloads PyAV into ignored `.venv-replay/`; its wheel includes FFmpeg
-libraries, so a separate `ffmpeg` executable, OpenCV and Qt are not required.
-The existing desktop `.venv` remains separate. `SIGHTCIRCUIT_PYTHON` can select
-another Python 3.12 or 3.14 executable for setup; other versions are refused.
+The setup downloads a ready-made decoder into the folder `.venv-replay` of the checkout. It changes
+nothing in the system. The check then reads up to three pictures, saves none of them, and ends after 45
+seconds at the latest.
 
-The check reads only the selected file. It defaults to video-stream ordinal
-`0`, decodes up to three frames using two software-decoder threads, and converts
-them to RGB. The decoder runs in a child process with a 45-second limit. The
-report includes actual dimensions, source pixel format, selected stream index,
-media timestamps and `frames_decoded`. `status: decoded` with at least one
-frame means this limited file check passed. No path argument selects the newest
-`*_stereo.mp4`; `--video-stream 1` selects the second video track for a later
-explicit test. Track order does not establish left/right identity, independence
-of stereo codec views, or synchronized decoding.
+**It worked if the report says `"status": "decoded"`.** That is true for these pictures, not for the
+whole file or its speed.
 
-This does not access cameras or OpenVR, save images, display a window, verify
-HDR appearance, validate the complete file, or measure real-time performance.
-Exit `0` means frames were decoded and converted; exit `1` means a missing
-dependency, input error, timeout or decode failure. See
-[selected-track evidence](../status.md#e5-selected-track-decode) and
-[cloud validation](../status.md#e7-cloud-validation) for prior results. Continue
-with the annotated replay window below.
-
+- A headset recording has two video tracks. The check reads the first; add `--video-stream 1` for the
+  second. The number does not say which one is left or right.
+- If the setup does not accept the existing `.venv-replay`, move that folder aside and run it again.
+- If `venv` is missing on Debian or Ubuntu, install the package `python3-venv`. On the headset, keep the
+  message and ask the [coordinator](../glossary.md#people-and-sessions) before you try another way.
 
 ## Open the annotated replay window
 
-Run this from the same normal-user graphical session on Frame:
+On the headset, run this in a terminal on its desktop:
 
 ```bash
 (
@@ -112,74 +109,60 @@ Run this from the same normal-user graphical session on Frame:
 )
 ```
 
-Setup extends `.venv-replay` with pinned NumPy, OpenCV headless and PySide6
-Essentials and downloads the checksum-verified demo detector. The desktop
-`.venv` is separate. The pinned Qt ARM64 wheel requires glibc 2.39 or later and
-system Qt/X11 dependencies. Pip installs binary wheels only. Missing libraries
-reported by the X11 preflight should be investigated before changing system
-packages; share the exact output if setup or launch fails.
+**What you see:**
 
-The window shows the selected video track with boxes and confidence labels for
-the model's 20 common-object classes. Pause/resume, Replay and Loop controls
-operate on the file. The short clip loops by default. No path argument uses
-the newest stereo recording; the default video-track ordinal is 0. Close the
-window to stop the worker and release the file. A JSON summary appears in the
-terminal on exit.
+- Your recording, with a green box, a name and a score in percent for each object.
+- Below it, the names once more. "No objects above threshold" is a normal result: the standard model
+  knows only 20 kinds of things, such as person, chair and bottle.
+- **Pause**, **Replay** to start again, and **Loop**, which is on at first.
 
-Frames are resized to fit within 960 × 960 for processing and shown without
-changing aspect ratio. Playback is capped at 10 processed fps by default and
-may be slower than the source recording. `--max-fps` changes that cap;
-`--threshold` changes the default 0.5 confidence threshold. No detections above
-threshold is a valid result for a scene outside the demo model's classes.
+A headset recording plays in slow motion, because every picture is processed. Add `--realtime` to keep
+its speed; some pictures are then left out.
 
-`--realtime` follows media time instead of processing every frame. Decoding
-runs on its own thread and inference takes only the newest decoded frame. When
-decoding falls more than 0.5 s behind (the 2464 × 2464, ~60 fps recordings
-decode at about 13 fps on Frame), undecoded packets are skipped to the next
-keyframe at the current playback position, so time advances at the recording's
-rate while fewer frames are shown. `--decode-threads N` (default 2) sets FFmpeg
-frame/slice threads; more threads decode faster but compete with inference and
-the compositor. The JSON summary reports `realtime_ratio` (media seconds per wall
-second; about 1.0 means real time), `media_seconds_played`, `decode_fps`,
-`frames_decoded`, `frames_skipped`, `catch_ups`, `frames_replaced` (decoded but
-superseded before inference), `frames_dropped`, `processed_fps`,
-`mean_processing_ms`, presentation latency and `max_schedule_lateness_ms`, plus
-`processed_media_fraction` (frames inferred on per frame the played span
-covered; skipped frames lower it while `realtime_ratio` counts them as
-progress) and the `pipeline` block's p50/p95/max latency statistics, which a
-run that fails after starting also reports (`statistics_final` is false when
-its worker had not stopped). The
-keyframe-skipping version first had cloud evidence in
-[E62](../status.md#e62-keyframe-catch-up-realtime-replay-cloud-checks). The later
-Frame regression and pacing session ([E81](../evidence/e081.md)) returned exit 0
-for each command and reported 8.4 processed fps for realtime replay. That is a
-result for that recording, build, and sitting; latency percentiles were not
-extracted. The earlier frame-dropping version had been decode-bound on Frame,
-processing about 0.97 fps versus 5.15 fps unpaced
-([E51](../status.md#e51-media-time-replay-pacing-unit-tested-only),
-[E53](../status.md#e53-unattended-replay-regression-and-pacing-rerun)). Without
-`--realtime` every frame is processed in order, which plays this recording in
-slow motion.
+**Close the window to end.** The terminal then shows a report with `"status": "closed"` and all names
+that were seen. No picture is saved.
 
-A latency run can optionally carry the read-only
-[run-context sensor sidecar](../reference/pipeline.md#run-context-sensor-sidecar)
-(`scripts/sample_run_context.py`) in a second shell, to record load, heat and
-throttling beside the `pipeline` statistics. It is not yet approved on Frame:
-its sysfs paths are unconfirmed on SteamOS 0.5.6, and a read-only sysfs
-listing comes first as its own approved step. It is never a runner task.
+### Change what it does
 
-By default the prototype displays an ordinary Qt window without opening camera
-nodes, calling OpenVR, changing SteamVR or saving images. The former `--overlay`
-headset panel is retired and refused by name (`replay_window_overlay_retired`; 2026-11-29, work-order item L24,
-[scope](../poc-scope.md#architecture-decisions-2026-11-07)); `--validate-overlay` feeds the panel's controls
-and frames to the validation bridge, which initializes no VR and shows nothing. The
-[VR panel guide](../vr-overlay.md) keeps the record of the retired panel.
-[Status](../status.md#e6-window-and-vr-panel) records device confirmations and
-unmeasured accuracy, color, readability and performance.
+Add these at the end of the last command:
 
+| Option | What it does |
+| --- | --- |
+| `--realtime` | Keeps the recording's speed |
+| `--detector yolox-nano` | Uses the other model, which knows 80 kinds of things |
+| `--threshold 0.3` | Also shows results it is less sure of. The normal value is 0.5 |
+| `--max-fps 20` | Processes up to 20 pictures a second. The normal value is 10 |
+| `--preview view.png` | Saves the window's last picture as a new file |
+| `--report report.json` | Saves the report as a new file |
 
-[valve-setup]: https://partner.steamgames.com/doc/steamhardware/steamframe/setup
-[frame-ssh]: https://github.com/thunderheronight/splat-workshop/blob/a4ef32f28aab0b8372c09a8c221ef0f59bfeff4a/README.md#ssh-access-to-the-frame
-[arcturus-camera]: https://store.steampowered.com/app/4103250
-[arcturus-howto]: https://arcturus.vision/howto
+The [reference](../reference/replay.md#annotated-replay-window) has all options and explains the report.
+
+### If the window does not open
+
+| Message | What to do |
+| --- | --- |
+| `No display session found` | The terminal has no desktop, for example over SSH. Use one on the desktop |
+| `Window dependencies unavailable` | Run `bash scripts/setup_window.sh` |
+| `Qt X11 libraries are missing` | See below the table |
+| `Output already exists` | Choose a new name for `--preview` or `--report` |
+| `replay_window_overlay_retired` | Leave out `--overlay`. It showed the replay in the headset's view and is [retired](../vr-overlay.md) |
+
+**If Qt libraries are missing on the headset,** report the message before you change any system package.
+
+**On a Linux computer** with Debian or Ubuntu, install them:
+
+```bash
+sudo apt-get install -y libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+  libxcb-render-util0 libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0
+```
+
+## How well it works
+
+On the headset, the window and its controls worked ([E6](../evidence/e006.md)). One replay showed the
+names over 576 pictures ([E47](../evidence/e047.md)). With `--realtime`, 8.4 pictures a second were
+processed ([E81](../evidence/e081.md)).
+
+How often the names are right has not been measured. Once a rug was called a sofa
+([E15](../evidence/e015.md)).
+
 [recording-folder]: https://github.com/thunderheronight/splat-workshop/blob/a4ef32f28aab0b8372c09a8c221ef0f59bfeff4a/scripts/splat.sh#L35
