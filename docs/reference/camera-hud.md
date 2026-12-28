@@ -1635,7 +1635,34 @@ where Stop was; their wait is the usual one, `AFTER_STOP` (2) times that after
 the wearer's Stop, and begins anew at every press while they are dead. Its time
 is the run's limit for a run that reached it, and it says so when copies ended
 the run earlier (`app_words.kept_short`). Every other end keeps
-`hud/app_window.py`'s pages and the watch.
+`hud/app_window.py`'s pages and the watch, whose `watch_seconds` is 5 in these
+runs (`APP_WATCH_SECONDS`, the owner's wish of 2026-12-28); `--watch-seconds`
+still takes 10 or 30, and its default is still 10.
+
+*What the app watches itself* (`runtime/run_guard.py`, work-order item L47),
+from the run's start to its end, in these runs only:
+
+- The kernel's journal, by a child `journalctl -k -f -n 0 -o cat` as the
+  headset's own user, on a thread that starts, reads and ends it. It looks for
+  a line with `dpu` and, after it, `vblank timeout`; nothing else of the
+  journal is kept, shown or saved. The child is killed when the run is over or
+  the line has come, and by the kernel when the app is gone, however it ended.
+- `MemAvailable` of `/proc/meminfo`, every 5 seconds: a fall of more than
+  10^9 bytes from its value at the run's start.
+
+The first of them ends the run as Stop does. The report is then `cancelled`
+with the reason `display_error` or `memory`, which `window.ended_by` has too,
+and the page after it says why (`app_words.STOPPED_EARLY`). The `window` block
+of these runs has one key more than the other windows', `run_guard`:
+
+| Field | What it says |
+| --- | --- |
+| `display_watched` | whether the journal was followed to the run's end, or to the line; false with no `journalctl`, without the right to read the system's journal, or when it ended by itself |
+| `memory_watched` | whether every reading of the memory was there |
+| `ended_run` | `display_error`, `memory`, or null when neither ended the run |
+| `after_seconds` | the seconds from the run's start to that, or null |
+
+A watch that cannot be held ends no run.
 
 *The note about the last run* (`last_run_note`) comes from the newest start in
 the runs' directory that left a report or a spent record: SteamVR's compositor
@@ -1778,8 +1805,9 @@ headset over 30 minutes on a Frame: the longest LIVE run there lasted 7 min
 
 The app from its icon (item L45): the record of a press on Start
 (`tests/test_app_start.py`), the launch screen and the pages around a run
-(`tests/test_app_launch.py`), and the icon's two scripts
-(`tests/test_app_icon.py`). All of it on stand-ins, nothing on a Frame.
+(`tests/test_app_launch.py`), what the app watches itself
+(`tests/test_run_guard.py`, with a pretend `journalctl`), and the icon's two
+scripts (`tests/test_app_icon.py`). All of it on stand-ins, nothing on a Frame.
 
 The gliding boxes (item L36): the rules themselves on times and boxes made up
 for each (`tests/test_box_glide.py`, all but the picture's movement without

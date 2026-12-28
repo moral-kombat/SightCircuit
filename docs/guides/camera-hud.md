@@ -347,7 +347,8 @@ that does not require the presence watch with
 
 Owner decision 7 applies to every step here; only in
 [the app from its icon](#the-app-from-its-icon) one question takes the place
-of the timed watch after a run that ended as planned. The wearer watches passthrough
+of the timed watch after a run that ended as planned, and after other ends
+that watch is 5 seconds. The wearer watches passthrough
 during the run and for 10 seconds after it, and for 30 seconds after the
 first run of each displayed step (the scope row of 2026-11-28; in the
 [headset window](#the-headset-window-item-l20-part-1) the Frame manager passes
@@ -1836,10 +1837,26 @@ wait anew, so that a press meant for Stop answers nothing.
 | YES, QUIT | The app closes |
 | NO | The last page, which says to tell the Frame manager now what changed. It offers no further run |
 
-After any other end (a fault, or boxes not confirmed gone) the pages are the
-ones of [the app's window](#the-apps-window): the question whether the boxes
-are gone, where it is needed, the look around with its count, and what
-happened.
+**When the app ends the run itself.** Nobody watches beside an app that was
+opened by its icon, so during a run it watches two things (work-order item
+L47): the kernel's journal for the display driver's "vblank timeout", which
+came before SteamVR's compositor was killed on 2026-12-25, and the free memory
+against its value when the run started. At the first such line, or when the
+free memory has fallen by more than 1 GB, the run ends as at Stop. If the
+boxes had come on and are confirmed gone, the page after it is headed STOPPED
+EARLY, has the same three answers, and says "The headset reported a display
+problem, so the app stopped the run." or "The headset's free memory fell too
+far, so the app stopped the run.", and then: "The camera and the boxes are
+off. If you like, rest the headset for a few minutes. Does the room look
+normal?" The app asks for nothing new before Start. Where the journal cannot
+be followed the run goes on, and its report says that it was not watched
+([reference](../reference/camera-hud.md#the-app-from-its-icon)). **Press Stop
+yourself all the same when the room changes**: the app does not see the room.
+
+After any other end (a fault, boxes that never came on, or boxes not confirmed
+gone) the pages are the ones of [the app's window](#the-apps-window): the
+question whether the boxes are gone, where it is needed, the look around with
+its count, which is 5 seconds here (the owner, 2026-12-28), and what happened.
 
 **When it says something.** The launch screen says it above the choices, in
 amber. Why Start did nothing stays for ten seconds, or for as long as it holds;

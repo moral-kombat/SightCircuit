@@ -13,8 +13,10 @@ press on Start is the approval of the run it starts. So:
    page shows what is done and what is under way, and never more than that. Stop is there as
    soon as anything has been launched; before that, Cancel. Then the app's own run page.
 3. **After a run that went as it should**: its time, what was named the
-   longest, and one question, whose answer also says what comes next. Any
-   other end keeps the app's earlier pages, which say what happened.
+   longest, and one question, whose answer also says what comes next. After a
+   run that the app ended itself (``runtime.run_guard``, item L47) the same
+   page says why in place of the time and the names. Any other end keeps the
+   app's earlier pages, which say what happened.
 
 How a run is started, stopped, watched and reported is ``display_window``'s, in
 its one copy; the pages of a run are ``app_window``'s; the drawing is
@@ -47,6 +49,7 @@ ROOM, TUBE_ROOM = 14, 20  # Around a button, for its light, on the canvas.
 SAID_SECONDS = 10.0  # How long the page says why Start did nothing.
 ROWS_FROM, ROW_STEP, ROW_HIGH, ROW_LEFT, ROW_WIDE = 332, 68, 56, 360, 750
 NAME_LEFT = 150
+STOPPED_AREA, STOPPED_SIZE = (225, 184, 830, 256), 24  # The words of the page after a run that the app ended itself.
 CHOOSE, KNOWS, READY = "choose", "knows", "ready"
 
 
@@ -349,15 +352,17 @@ def parts():
                 art.words(painter, (0, 718 + 34 * index, retro.WIDE, 34), line, 24, look.TEXT)
 
     class ScorePage(Page):
-        """After a run that went as it should: its time, what it named, and the one question."""
+        """After a run that went as it should: its time, what it named, and the one question. After one that the app
+        ended itself: why (``stopped``), and the same question."""
 
-        def __init__(self, parent, seconds, report, items, answered, early, short=""):
+        def __init__(self, parent, seconds, report, items, answered, early, short="", stopped=None):
             super().__init__()
             self.setParent(parent)
             self.seconds, self.items = seconds, items
             self.count, self.longest = words.seen_longest(report)
             self.early = early  # Called for a press while the answers are still dead.
             self.short = short  # Why the run was no longer than it was, or nothing.
+            self.stopped = stopped
             for area, text, colour, size in (((200, 474, 430, 84), words.PLAY_AGAIN, look.CYAN, 28),
                                              ((650, 474, 200, 84), words.QUIT, look.MAGENTA, 24),
                                              ((870, 474, 210, 84), words.NOT_NORMAL, look.MAGENTA, 24)):
@@ -372,8 +377,12 @@ def parts():
             art.ground(painter, 300, (196, 150), 0.8, page)
             strip(painter, words.APP_NAME, self.items)
             art.shade(painter, 72, 70, soft=30, below=True)
-            art.tube(painter, words.TITLE_NICE, retro.WIDE / 2, 70, 70, look.MAGENTA)
+            art.tube(painter, words.TITLE_STOPPED if self.stopped else words.TITLE_NICE, retro.WIDE / 2, 70, 70, look.MAGENTA)
             art.glass(painter, (200, 170, 880, 284), look.CYAN, width=2.4, cut=26, strength=0.8)
+            if self.stopped:
+                art.words(painter, STOPPED_AREA, f"{self.stopped}\n{words.STOPPED_QUESTION}", STOPPED_SIZE, look.TEXT,
+                          wrap=True)
+                return
             for index, (name, text) in enumerate((("TIME", words.clock_words(self.seconds or 0)),
                                                   (words.KINDS, str(self.count)))):
                 art.words(painter, (215 + index * 250, 184, 250, 28), name, 20, look.MAGENTA, bold=True, apart=1)
@@ -406,6 +415,24 @@ def parts():
                 """Start was pressed on the launch screen, under the notice: this run begins."""
                 self.notices_shown.append(1)
                 self.start_run(self.clock())
+
+            # ---- what the app watches itself -----------------------------------------------------------------------
+            def start_run(self, now):
+                if self.config.run_guard is not None:
+                    self.config.run_guard.start(now)
+                super().start_run(now)
+
+            def tick_run(self, now):
+                super().tick_run(now)
+                watched = self.config.run_guard
+                if watched is not None and self.stop_ns is None and not self.report_seen and watched.look(now):
+                    self.ended_by = watched.ended
+                    self.request_stop(now)
+
+            def block(self, ended_by):
+                made = super().block(ended_by)
+                watched = self.config.run_guard
+                return made if watched is None else {**made, flows.RUN_GUARD: watched.report()}
 
             # ---- get ready ---------------------------------------------------------------------------------------
             def getting_ready(self):
@@ -444,11 +471,14 @@ def parts():
                 confirmed."""
                 report = self.report if isinstance(self.report, dict) else {}
                 meant = (report.get("status") in ("completed", "presence_ended")
-                         or (report.get("status") == "cancelled" and self.ended_by == flows.ENDED_STOP))
+                         or (report.get("status") == "cancelled"
+                             and self.ended_by in (flows.ENDED_STOP, *flows.ENDED_GUARD)))
                 return (meant and self.first_presented_ns is not None and self.terminated_ns is None
                         and self.panel_gone is None and flows.cleanup_confirmed(report))
 
             def show_phase(self, phase):
+                if phase != base.PHASE_RUN and self.config.run_guard is not None:
+                    self.config.run_guard.stop()  # The run is over, whatever ended it.
                 if phase == base.PHASE_WATCH and self.score is None and self.went_well():
                     self.show_score()
                     return
@@ -467,7 +497,8 @@ def parts():
                 items = words.strip_items(self.note_reading(self.read_headset()))[0]
                 short = (f"{words.KEPT_SHORT[0][0].upper()}{words.KEPT_SHORT[0][1:]}"
                          if words.kept_short(self.report, self.since_first()) else "")
-                self.score = ScorePage(self, self.boxes_on(), self.report, items, self.answered, self.pressed_early, short)
+                self.score = ScorePage(self, self.boxes_on(), self.report, items, self.answered, self.pressed_early, short,
+                                       words.STOPPED_EARLY.get(self.ended_by))
                 self.score.setGeometry(self.rect())
                 self.score.place()
                 self.score.show()

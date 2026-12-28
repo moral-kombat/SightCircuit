@@ -16,8 +16,10 @@ from sightcircuit.camera import guide as guidance
 from sightcircuit.hud import app_look as look
 from sightcircuit.hud import app_words as words
 from sightcircuit.hud import display_guide as flows
+from sightcircuit.runtime import run_guard
 from tests import test_app_window as app_tests
 from tests import test_display_window as window_tests
+from tests import test_run_guard as guard_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 QT = window_tests.QT
@@ -637,6 +639,189 @@ class LaunchedRunTests(app_tests.Pages):
     def test_the_headset_taken_off_ends_on_the_same_page(self):
         window = self.finished_by(app_tests.report("presence_ended", "standby", rows=self.ROWS))
         self.assertTrue(window.score.isVisible())
+
+    # ---- what the app watches itself (item L47) ----------------------------------------------------------------------
+    def guarded(self, script=guard_tests.SAID, seconds=30, **options):
+        """A run with its watches on, under a pretend journal; ``seconds`` None: no picture has come yet."""
+        self.journal = guard_tests.Journal(self, script)
+        self.guard = run_guard.RunGuard(self.journal.root)
+        self.addCleanup(self.guard.stop)
+        window, worker = (self.launched(run_guard=self.guard, **options) if seconds is None
+                          else self.shown(seconds=seconds, run_guard=self.guard, **options))
+        if script is not None:
+            self.assertTrue(guard_tests.until(self.journal.children))
+        return window, worker
+
+    def goes_wrong(self, name):
+        if name == "memory":
+            self.journal.memory(5 * 10 ** 9 - 1_100_000_000)
+            self.advance(6_000, step=500)
+        else:
+            self.journal.say(guard_tests.DRIVER * 2)
+            self.assertTrue(guard_tests.until(lambda: self.guard.journal.error))
+            self.advance(50)
+
+    def child_gone(self):
+        self.assertTrue(guard_tests.until(lambda: not self.journal.running() and not guard_tests.threads()))
+
+    def test_a_display_error_and_a_fall_of_the_memory_end_the_run_as_stop_does_and_say_so(self):
+        for name in flows.ENDED_GUARD:
+            with self.subTest(name=name):
+                window, worker = self.guarded()
+                self.assertEqual((worker.stopped, window.stop_ns), (0, None))
+                self.goes_wrong(name)
+                self.assertEqual((worker.stopped, window.ended_by, window.body.text(), window.phase),
+                                 (1, name, words.STOPPING, "run"))
+                self.goes_wrong("memory")
+                self.assertEqual(worker.stopped, 1)  # Once.
+                worker.on_event(("report", self.good()))
+                self.advance(50)
+                self.child_gone()
+                self.assertEqual(window.score.stopped, words.STOPPED_EARLY[name])
+                self.assertGreater(window.guard_seconds(), window.config.guard_seconds)  # As after the wearer's Stop.
+                self.answer(window, words.PLAY_AGAIN)
+                self.assertEqual((window.again, len(self.saved)), (True, 1))
+                final, block = self.saved[0], self.saved[0]["window"]
+                self.assertEqual((final["status"], final["reason"], block["ended_by"], block["watch"]["answer"]),
+                                 ("cancelled", name, name, "unchanged"))
+                said = block[flows.RUN_GUARD]
+                self.assertEqual((set(block) - set(flows.WINDOW_KEYS), said["ended_run"], said["display_watched"],
+                                  said["memory_watched"]), ({"run_guard"}, name, True, True))
+                self.assertAlmostEqual(said["after_seconds"], 34.5 if name == "display_error" else 37, delta=3)
+                window.hide()
+
+    def test_without_cause_the_run_goes_on_and_ends_as_ever(self):
+        window, worker = self.guarded()
+        self.journal.say("i915 0000:00:02.0: vblank timeout\n")
+        for available in (4_100_000_000, 5_000_000_000):
+            self.journal.memory(available)
+            self.advance(6_000, step=500)
+        self.assertEqual((worker.stopped, window.stop_ns), (0, None))
+        worker.on_event(("report", self.good("output_bound")))
+        self.advance(50)
+        self.child_gone()
+        self.assertIsNone(window.score.stopped)
+        self.answer(window, words.QUIT)
+        self.assertEqual(self.saved[0]["window"][flows.RUN_GUARD],
+                         {"display_watched": True, "memory_watched": True, "ended_run": None, "after_seconds": None})
+
+    def test_a_journal_that_nobody_can_follow_costs_the_run_nothing_and_the_report_says_so(self):
+        for script in (None, guard_tests.ENDS):
+            with self.subTest(script=script):
+                window, worker = self.guarded(script)
+                self.assertTrue(guard_tests.until(lambda: not self.guard.journal.followed))
+                self.advance(1_000)
+                self.assertEqual((worker.stopped, window.phase), (0, "run"))
+                self.press(display_window.TEXT_STOP)
+                worker.on_event(("report", self.good()))
+                self.advance(50)
+                self.assertIsNone(window.score.stopped)
+                self.answer(window, words.QUIT)
+                self.assertIs(self.saved[0]["window"][flows.RUN_GUARD]["display_watched"], False)
+                window.hide()
+
+    def test_the_watch_ends_with_every_end_of_the_run(self):
+        def signalled(window, worker):
+            window.signal_number, window.signal_count = 15, 1
+            self.advance(50)
+            worker.on_event(("report", self.good()))
+
+        def closed(window, worker):
+            window.close_requested = True
+            self.advance(50)
+            worker.on_event(("report", self.good()))
+
+        def unresponsive(window, _worker):
+            self.press(display_window.TEXT_STOP)
+            self.advance(2 * window.config.stop_grace_seconds * 1000 + 1_000, step=500)
+        ends = {"signal": signalled, "closed": closed, "unresponsive": unresponsive,
+                "its own": lambda _, worker: worker.on_event(("report", self.good("output_bound"))),
+                "a fault": lambda _, worker: worker.on_event(("report", app_tests.report("error", "camera_source_failed"))),
+                "no report": lambda _, worker: worker.on_event(("report", None)),
+                "headset off": lambda _, worker: worker.on_event(("report", app_tests.report("presence_ended", "standby")))}
+        for name, end in ends.items():
+            for script in (guard_tests.SILENT, guard_tests.FLOODS):
+                with self.subTest(end=name, script=script):
+                    window, worker = self.guarded(script, seconds=1)
+                    self.assertTrue(self.journal.running())
+                    end(window, worker)
+                    self.advance(50)
+                    self.assertNotEqual(window.phase, "run")
+                    self.child_gone()
+                    window.hide()
+        with mock.patch.object(window_tests.FakeWorker, "fail_start", True):
+            window, _ = self.guarded(None, seconds=None)
+        self.assertEqual(window.phase, "result")
+        self.child_gone()
+
+    def test_a_signal_after_the_apps_own_stop_is_the_reports_reason_and_nothing_is_asked(self):
+        window, worker = self.guarded()
+        self.goes_wrong("display_error")
+        window.signal_number, window.signal_count = 15, 1
+        self.advance(50)
+        worker.on_event(("report", self.good()))
+        self.advance(50)
+        self.assertEqual((window.leave, window.final["reason"], window.final["window"][flows.RUN_GUARD]["ended_run"]),
+                         (True, "signal", "display_error"))
+
+    def test_the_apps_own_stop_with_an_end_that_is_not_confirmed_or_before_the_boxes_keeps_the_earlier_pages(self):
+        window, worker = self.guarded()
+        self.goes_wrong("memory")
+        worker.on_event(("report", app_tests.report("cancelled", "stop_button", clean=False)))
+        self.advance(50)
+        self.assertEqual((window.phase, window.score), ("panel", None))
+        window.hide()
+        window, worker = self.guarded(seconds=None, watch_seconds=5)
+        self.goes_wrong("display_error")
+        self.assertEqual((worker.stopped, window.getting_ready()), (1, False))
+        worker.on_event(("report", self.good()))
+        self.advance(50)
+        self.assertEqual((window.phase, window.score), ("watch", None))
+        self.advance(6_000)
+        self.press(display_window.TEXT_UNCHANGED)
+        self.assertEqual(window.big.text(), f"{words.STOPPED_EARLY['display_error']} No boxes were shown.")
+        self.assertIn(words.REST, window.body.text())
+
+    def test_presses_meant_for_stop_answer_nothing_after_the_apps_own_stop(self):
+        window, worker = self.guarded()
+        self.goes_wrong("display_error")
+        worker.on_event(("report", self.good()))
+        self.advance(50)
+        for at in range(12):
+            self.advance(2_000)
+            app_tests.tap(window.score, window.score.made[0].geometry().center() if at % 2 else window.score.rect().center(),
+                          second=at % 4 > 1)
+        self.assertEqual((window.final, any(one.isEnabled() for one in window.score.made)), (None, False))
+
+    def test_the_page_after_the_apps_own_stop_says_it_whole_at_every_size(self):
+        from PySide6 import QtCore, QtGui
+        self.assertEqual(words.STOPPED_QUESTION, "The camera and the boxes are off.\nIf you like, rest the headset for a few "
+                                                 "minutes.\nDoes the room look normal?")
+        left, top, wide, high = app_launch.STOPPED_AREA
+        for name, why in words.STOPPED_EARLY.items():
+            window, worker = self.guarded()
+            self.goes_wrong(name)
+            worker.on_event(("report", self.good()))
+            self.advance(3_000)
+            font = QtGui.QFont(window.font())
+            font.setPixelSize(app_launch.STOPPED_SIZE)
+            needed = QtGui.QFontMetricsF(font).boundingRect(QtCore.QRectF(0, 0, wide, 1000), int(QtCore.Qt.TextFlag.TextWordWrap.value),
+                                                            f"{why}\n{words.STOPPED_QUESTION}")
+            self.assertEqual((needed.width() <= wide, needed.height() <= high), (True, True), needed)
+            for size in ((1280, 800), (960, 600), (1920, 1080), (900, 1200), (1600, 900)):
+                with self.subTest(name=name, size=size):
+                    window.resize(*size)
+                    picture = self.picture(window)
+                    scale = app_retro.fitted(*size)[0]
+                    middle = top + high / 2
+                    for line in (middle - needed.height() / 2, middle + needed.height() / 2 - 34):  # The first and the last.
+                        self.assertGreater(self.inked(picture, (left, line, wide, 34), look.TEXT, 90), 250 * scale ** 2)
+                    for beside in ((205, 200, 16, 220), (1059, 200, 16, 220), (225, 172, 830, 8), (225, 444, 830, 8)):
+                        self.assertEqual(self.inked(picture, beside, look.TEXT, 90), 0, beside)
+                    if size == (960, 600):
+                        self.no_green_and_no_red(picture, name)
+                        self.assertEqual(self.inked(picture, (0, 60, 1280, 700), look.AMBER, 40), 0)
+            window.hide()
 
     def test_any_other_end_keeps_the_pages_that_say_what_happened(self):
         window = self.finished_by(app_tests.report("cancelled", "stop_button", clean=False))
