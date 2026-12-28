@@ -20,7 +20,7 @@ from sightcircuit import gates
 from sightcircuit.camera import confirmation
 from sightcircuit.hud import app_words as words
 from sightcircuit.hud.contract import BOX_PANEL_CONFIG
-from sightcircuit.runtime import app_start, headset, scope
+from sightcircuit.runtime import app_start, headset, run_guard, scope
 from tests import test_camera_hud_command as hud_tests
 from tests import test_scope_record as scope_tests
 
@@ -288,6 +288,8 @@ class StartTests(LaunchCase):
                           config.companion),
                          (camera_hud.display_guide.FLOW_LIVE, 300, True, None, None, None))
         self.assertEqual(config.worker_env, {"SIGHTCIRCUIT_PICTURES": "shared"})
+        self.assertIsInstance(config.run_guard, run_guard.RunGuard)
+        self.assertIsNone(config.run_guard.report())  # It watches nothing yet.
         self.assertIsNone(config.again(config.read_headset()))
         # What the run's own process is told, prepared there as it does it.
         parser = camera_hud.build_parser()
@@ -303,6 +305,24 @@ class StartTests(LaunchCase):
         self.assertEqual(self.ledger(), [f"{record['run_id']}.json"])
         self.assertEqual(run.make_scope().check(), "scope_run_id_used")  # One press, one run.
         self.assertEqual(gates.claims(), scope_tests.ALL_CLOSED)
+
+    def test_a_timed_look_around_is_five_seconds_and_no_other_windows_choice_changes(self):
+        config, _, _ = self.start(self.launch())
+        self.assertEqual((config.watch_seconds, camera_hud.display_guide.WATCH_SECONDS,
+                          camera_hud.display_guide.DEFAULT_WATCH_SECONDS), (5, (10, 30), 10))
+
+    def test_the_report_of_a_run_that_the_app_ended_itself_fits_its_schema(self):
+        config, _, _ = self.start(self.launch())
+        flows = camera_hud.display_guide
+        said = dict(zip(run_guard.KEYS, (True, False, "display_error", 99.3)))
+        block = {**dict.fromkeys(flows.WINDOW_KEYS), "started_ns": 1, "ended_by": "display_error", flows.RUN_GUARD: said}
+        ended = dict(config.unstarted("sdk_error"), status="cancelled", reason="display_error")
+        self.assertEqual((config.finish(ended, block, None)["reason"], config.finish(ended, block, None)["window"][flows.RUN_GUARD]),
+                         ("display_error", said))
+        text = {**block, flows.RUN_GUARD: {**said, "ended_run": "[dpu error]DSI-35 vblank timeout"}}  # Never the journal's.
+        refused = config.finish(ended, text, None)
+        self.assertEqual(refused["reason"], "camera_hud_report_field_invalid:report.window.run_guard.ended_run")
+        self.assertNotIn("vblank", json.dumps(refused))
 
     def test_two_presses_are_two_records_two_reports_and_the_highest_exit_code(self):
         launch = self.launch()

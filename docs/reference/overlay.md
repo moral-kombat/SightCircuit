@@ -161,7 +161,7 @@ deadline passes. It exists for the
 [camera display work order](../live-capture.md#camera-display-work-order-adopted-2026-11-16);
 it is checked against a fake runtime in tests, has shown boxes on the Frame in
 attended sessions since 2026-11-28 ([E108](../evidence/e108.md) to
-[E122](../evidence/e122.md)), nothing of it accepted, and no gate changes.
+[E123](../evidence/e123.md)), nothing of it accepted, and no gate changes.
 
 | Rule | In `--fixed-hud` |
 | --- | --- |
@@ -760,10 +760,13 @@ any runtime; in the cloud every request ends missing.
 
 ## Shared pictures (work-order item L42, 2026-12-25)
 
-**Off unless asked for, since item L43.** In session 5 the Frame's runtime took
-these buffers and answered every call without an error, and the wearer saw old
-boxes stay in front of them, where copies followed and cleared
-([E122](../evidence/e122.md)). So every picture goes as a copy
+**Off unless asked for, since item L43, and not working on the Frame.** In
+session 5 the Frame's runtime took these buffers and answered every call without
+an error, and the wearer saw old boxes stay in front of them, where copies
+followed and cleared ([E122](../evidence/e122.md)). In session 6 both repairs of
+item L44, `shared` and `shared-shown`, left old boxes there too
+([E123](../evidence/e123.md)). They stay only as a request, until
+[item L46](../live-capture.md#the-running-program-2026-12-22) replaces them. So every picture goes as a copy
 (`SetOverlayRaw`, then `ShowOverlay`), as before item L42, and nothing below is
 made or tried, unless `SIGHTCIRCUIT_PICTURES` in the environment of the
 command is `shared` or `shared-shown`. What follows describes that way; a third
@@ -832,23 +835,30 @@ pictures go as copies at the latest** (`COPIED_PICTURES_SECONDS`, from the
 `ready` line or the `pictures_copied` line), as at the run's own bound. The
 synthetic steps, five pictures a second, keep their own bounds alone.
 
-On the Frame it has run once, for 100 seconds ([E122](../evidence/e122.md)): 1,222
+On the Frame it has run three times. The first, before item L44, was for 100
+seconds ([E122](../evidence/e122.md)): 1,222
 pictures named, none refused, no buffer busy, no `VREvent_ImageFailed`, the
 runtime's size of the overlay's picture 0x0, and old boxes in the wearer's view.
-Why is not proven. Until item L44 the bridge wrote each picture into the dma-buf's
+Until item L44 the bridge wrote each picture into the dma-buf's
 own mapping, between that buffer's begin and end calls (`DMA_BUF_IOCTL_SYNC`).
 Another program for the Frame, Frametop, describes the same three linear
 buffers, imported once and named in turn, as its cure for the flicker of
 `SetOverlayRaw`, and writes them through `gbm_bo_map` and `gbm_bo_unmap`
 ([its panel](https://github.com/Frametop/frametop/blob/main/screens/overlaypanel.h),
-read in excerpts only). Whether that difference is the cause is not
-known, and there is a reason to doubt it: by the independent review's reading of the public driver
-sources both ways reach the same memory on this kind of graphics chip. Other
-differences are left: a runtime that keeps what it once read of a buffer, or
-reads it again only at a show, would look the same to the wearer. For the second
+read in excerpts only). By the independent review's reading of the public driver
+sources both ways reach the same memory on this kind of graphics chip. A runtime
+that keeps what it once read of a buffer, or reads it again only at a show, would
+look the same to the wearer. For the second
 `SIGHTCIRCUIT_PICTURES=shared-shown` asks for the same buffers with every picture
 named and followed by a `ShowOverlay`, as copies are (the report's
-`asked` names the way asked for, also after a change to copies). The tests drive the real binary against
+`asked` names the way asked for, also after a change to copies).
+
+The other two were in session 6 ([E123](../evidence/e123.md)), written through the
+driver's mapping: 100 seconds with `shared`, 1,312 pictures named, and 70 seconds
+with `shared-shown`, 1,246 named and shown. None was refused, and by the wearer's
+clicks old boxes stuck in front of them both times. So neither the way of writing
+nor a missing show is the whole cause, by the coordinator's reading; why the
+buffers show old pictures is not known. The tests drive the real binary against
 a pretend driver and a pretend runtime (`tests/test_shared_pictures.py`), which
 read each buffer when it is named: they show the calls and the bytes, and could
 not show this.

@@ -183,7 +183,7 @@ from sightcircuit.hud.contract import (BRIDGE_READY_WAIT_SECONDS, COPIED_PICTURE
 from sightcircuit.labels import canonical
 from sightcircuit.observed_frames import FIXED_HUD_REFUSAL, LAYOUT_REFUSAL, ObservedFrameClient
 from sightcircuit.overlay import DEFAULT_BRIDGE
-from sightcircuit.runtime import app_start, coredump, guard, headset, manifest, scope, sensors, window_worker
+from sightcircuit.runtime import app_start, coredump, guard, headset, manifest, run_guard, scope, sensors, window_worker
 from sightcircuit.sources import camera_helper
 from sightcircuit.sources.camera_helper import CameraHelperSource
 
@@ -1482,7 +1482,7 @@ def run_validation_window(display_window, config, flow):
 
 
 def window_blocks(blocks):
-    return {**blocks, "window": display_guide.WINDOW_KEYS}
+    return {**blocks, "window": (*display_guide.WINDOW_KEYS, display_guide.RUN_GUARD)}
 
 
 # ---- part 2: the camera half beside the display (item L20, part 2) -----------------------------------------------------
@@ -1944,6 +1944,7 @@ START_NOT_PREPARED = "next_run_not_prepared"  # Start could not go on, for a rea
 RUN_FILE = re.compile(r"(run-\d{8}T\d{6}Z)(?:-record)?\.json")  # A start's record or report (``app_start.stamp``).
 MAX_SAVED_REPORT_BYTES = 1 << 20  # More than any report saved here (``MAX_REPORT_BYTES``, indented).
 MAX_STARTS_TRIED = 20  # For the newest that says something.
+APP_WATCH_SECONDS = 5  # The timed look around, after an end that still has one (the owner, 2026-12-28).
 APP_LOCK = "artifacts/camera-hud/app.lock"  # Held while the app is open: one app at a time in a checkout.
 # ``--app``'s own exit codes. No run ends with either: a run's is 0, 1 or 128 + a signal's number (``AppLaunch.after``).
 APP_NOT_OPENED, APP_ALREADY_OPEN = 2, 3  # 2 is also argparse's, for arguments that are wrong.
@@ -2127,7 +2128,8 @@ class AppLaunch:
         config = window_config(
             prepared, display_guide.FLOW_LIVE, worker_arguments(raw, display_guide.FLOW_LIVE),
             env={"SIGHTCIRCUIT_PICTURES": self.pictures}, read_headset=self.read,
-            after=functools.partial(self.after, report), again=self.again, one_colour=prepared.one_colour)
+            after=functools.partial(self.after, report), again=self.again, one_colour=prepared.one_colour,
+            watch_seconds=APP_WATCH_SECONDS, run_guard=run_guard.RunGuard())
         # The owner approved these two lines, on the page with Start, in place of the notices' pages.
         return replace(config, notices=("\n".join(confirmation.LAUNCH_NOTICE),))
 

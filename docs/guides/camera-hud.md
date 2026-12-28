@@ -37,9 +37,9 @@ ended by Stop, from the headset window, on 2026-12-12 and 2026-12-20
 ([E116](../evidence/e116.md), [E117](../evidence/e117.md)); four runs of
 camera boxes of at most 84 s from the headset window under L-D5 records on
 2026-12-22 ([E118](../evidence/e118.md)); and step `LIVE` from the app's window
-in eleven runs from 2026-12-24 to 2026-12-26, the longest 7 min 54 s
+in fourteen runs from 2026-12-24 to 2026-12-28, the longest 7 min 54 s
 ([E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md),
-[E122](../evidence/e122.md)). None of it is
+[E122](../evidence/e122.md), [E123](../evidence/e123.md)). None of it is
 accepted. Everything
 else here (the canary, the alignment targets, L-D5's own timeline and
 the strip) has been checked in the cloud only, against the camera
@@ -347,7 +347,8 @@ that does not require the presence watch with
 
 Owner decision 7 applies to every step here; only in
 [the app from its icon](#the-app-from-its-icon) one question takes the place
-of the timed watch after a run that ended as planned. The wearer watches passthrough
+of the timed watch after a run that ended as planned, and after other ends
+that watch is 5 seconds. The wearer watches passthrough
 during the run and for 10 seconds after it, and for 30 seconds after the
 first run of each displayed step (the scope row of 2026-11-28; in the
 [headset window](#the-headset-window-item-l20-part-1) the Frame manager passes
@@ -1502,7 +1503,8 @@ after the record's check, so a run whose watch that watcher cannot hold ends
 
 Staged by the Frame manager after the owner's approval, with the same view
 as L-D4 (B4's solve), here for a run of at most ten minutes, which it can last
-only when its pictures do not go as copies; with copies, the standard for now, write 100 in
+only when its pictures do not go as copies (the shared ways left old boxes in view in
+sessions 5 and 6, [E123](../evidence/e123.md)); with copies, the standard for now, write 100 in
 place of 600 in both, so that the notice names the time the run takes:
 
 ```bash
@@ -1701,7 +1703,10 @@ for 100 seconds and then, in free use, for 7 min 54 s, until SteamVR's
 compositor was killed; the wearer told the two colours apart and saw the boxes
 flicker ([E121](../evidence/e121.md)); on 2026-12-26 it ran for 100 seconds
 twice, and with copies the boxes followed and cleared
-([E122](../evidence/e122.md)). In the cloud: the record's bounds, the window's
+([E122](../evidence/e122.md)); on 2026-12-28 it ran three times, twice with
+shared pictures, which left old boxes in view, and once with copies, with which
+the boxes followed and cleared but flickered
+([E123](../evidence/e123.md)). In the cloud: the record's bounds, the window's
 flow with a scripted worker, the step on the camera stand-in and the fake
 OpenVR runtime, 30 minutes of simulated frames through the stage's bookkeeping
 (each result drawn once, not with gliding boxes), and the app's pages drawn
@@ -1709,7 +1714,7 @@ offscreen at 640 by 480 to 1920 by 1080. Not shown: how the headset, the
 helper or SteamVR behave over 30 minutes, how the window and the names read
 through the headset's lenses (the wearer was not asked about the one and did
 not answer on the other), where the boxes sit on their things, and anything of
-item L42 there.
+the app opened from its icon there.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
@@ -1764,9 +1769,10 @@ session. They and the two settings below stay until the script is run again,
 which replaces them:
 
 - `--pictures copies`, `shared`, `shared-shown` or `vulkan`: how the boxes' pictures go
-  to SteamVR ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25);
-  [Vulkan pictures](../reference/overlay.md#vulkan-pictures-2026-12-28), which have not run on the headset).
-  Without it they go as copies, the standard.
+  to SteamVR. Without it they go as copies, the standard. Both shared ways
+  ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25))
+  left old boxes in the wearer's view in session 6 ([E123](../evidence/e123.md));
+  [Vulkan pictures](../reference/overlay.md#vulkan-pictures-2026-12-28) have not run on the headset.
 - `--longest SECONDS`: the longest run the launch screen offers. With copies
   that is 100 seconds, and the script refuses more. With any other way it is 1800
   unless a smaller number is given, for example 600 for ten minutes at most.
@@ -1838,10 +1844,27 @@ wait anew, so that a press meant for Stop answers nothing.
 | YES, QUIT | The app closes |
 | NO | The last page, which says to tell the Frame manager now what changed. It offers no further run |
 
-After any other end (a fault, or boxes not confirmed gone) the pages are the
-ones of [the app's window](#the-apps-window): the question whether the boxes
-are gone, where it is needed, the look around with its count, and what
-happened.
+**When the app ends the run itself.** Nobody watches beside an app that was
+opened by its icon, so during a run it watches two things (work-order item
+L47): the kernel's journal for the display driver's "vblank timeout", which
+came before SteamVR's compositor was killed on 2026-12-25, and the free memory
+against its value when the run started. At the first such line, or when the
+free memory has fallen by more than 1 GB, the run ends as at Stop. If the
+boxes had come on and are confirmed gone, the page after it is headed STOPPED
+EARLY, has the same three answers, and says "The headset reported a display
+problem, so the app stopped the run." or "The headset's free memory fell too
+far, so the app stopped the run.", and then: "The camera and the boxes are
+off. If you like, rest the headset for a few minutes. Does the room look
+normal?" When the run had just come to its own end, the ordinary page stands,
+with one line more on what the headset reported. The app asks for nothing new before Start. Where the journal cannot
+be followed the run goes on, and its report says that it was not watched
+([reference](../reference/camera-hud.md#the-app-from-its-icon)). **Press Stop
+yourself all the same when the room changes**: the app does not see the room.
+
+After any other end (a fault, boxes that never came on, or boxes not confirmed
+gone) the pages are the ones of [the app's window](#the-apps-window): the
+question whether the boxes are gone, where it is needed, the look around with
+its count, which is 5 seconds here (the owner, 2026-12-28), and what happened.
 
 **When it says something.** The launch screen says it above the choices, in
 amber. Why Start did nothing stays for ten seconds, or for as long as it holds;
