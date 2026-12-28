@@ -37,9 +37,9 @@ ended by Stop, from the headset window, on 2026-12-12 and 2026-12-20
 ([E116](../evidence/e116.md), [E117](../evidence/e117.md)); four runs of
 camera boxes of at most 84 s from the headset window under L-D5 records on
 2026-12-22 ([E118](../evidence/e118.md)); and step `LIVE` from the app's window
-in eleven runs from 2026-12-24 to 2026-12-26, the longest 7 min 54 s
+in fourteen runs from 2026-12-24 to 2026-12-28, the longest 7 min 54 s
 ([E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md),
-[E122](../evidence/e122.md)). None of it is
+[E122](../evidence/e122.md), [E123](../evidence/e123.md)). None of it is
 accepted. Everything
 else here (the canary, the alignment targets, L-D5's own timeline and
 the strip) has been checked in the cloud only, against the camera
@@ -1502,7 +1502,8 @@ after the record's check, so a run whose watch that watcher cannot hold ends
 
 Staged by the Frame manager after the owner's approval, with the same view
 as L-D4 (B4's solve), here for a run of at most ten minutes, which it can last
-only with shared pictures; with copies, the standard for now, write 100 in
+only with shared pictures, and those left old boxes in view in sessions 5 and 6
+([E123](../evidence/e123.md)); with copies, the standard for now, write 100 in
 place of 600 in both, so that the notice names the time the run takes:
 
 ```bash
@@ -1701,7 +1702,10 @@ for 100 seconds and then, in free use, for 7 min 54 s, until SteamVR's
 compositor was killed; the wearer told the two colours apart and saw the boxes
 flicker ([E121](../evidence/e121.md)); on 2026-12-26 it ran for 100 seconds
 twice, and with copies the boxes followed and cleared
-([E122](../evidence/e122.md)). In the cloud: the record's bounds, the window's
+([E122](../evidence/e122.md)); on 2026-12-28 it ran three times, twice with
+shared pictures, which left old boxes in view, and once with copies, with which
+the boxes followed and cleared but flickered
+([E123](../evidence/e123.md)). In the cloud: the record's bounds, the window's
 flow with a scripted worker, the step on the camera stand-in and the fake
 OpenVR runtime, 30 minutes of simulated frames through the stage's bookkeeping
 (each result drawn once, not with gliding boxes), and the app's pages drawn
@@ -1709,7 +1713,7 @@ offscreen at 640 by 480 to 1920 by 1080. Not shown: how the headset, the
 helper or SteamVR behave over 30 minutes, how the window and the names read
 through the headset's lenses (the wearer was not asked about the one and did
 not answer on the other), where the boxes sit on their things, and anything of
-item L42 there.
+the app opened from its icon there.
 
 The Frame manager releases Start, on the owner's word, with the file the
 command names:
@@ -1765,7 +1769,8 @@ which replaces them:
 
 - `--pictures copies`, `shared` or `shared-shown`: how the boxes' pictures go
   to SteamVR ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)).
-  Without it they go as copies, the standard.
+  Without it they go as copies, the standard; both shared ways left old boxes in
+  the wearer's view in session 6 ([E123](../evidence/e123.md)).
 - `--longest SECONDS`: the longest run the launch screen offers. With copies
   that is 100 seconds, and the script refuses more. With shared pictures it is 1800
   unless a smaller number is given, for example 600 for ten minutes at most.
