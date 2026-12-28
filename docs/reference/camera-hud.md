@@ -1589,8 +1589,8 @@ a checkout, by the icon or by this command: it holds a lock on
 | Option | What it is |
 | --- | --- |
 | `--manifest PATH`, `--region`, `--rotation`, `--alignment` | required; the manifest and the view of every run |
-| `--pictures copies`, `shared` or `shared-shown` | the way asked of the bridge (`SIGHTCIRCUIT_PICTURES` of the run's worker); copies unless given |
-| `--longest SECONDS` | the longest time offered, 100 to 1800; at most, and unless given, 100 with copies and 1800 with either shared way |
+| `--pictures copies`, `shared`, `shared-shown` or `vulkan` | the way asked of the bridge (`SIGHTCIRCUIT_PICTURES` of the run's worker; [shared](overlay.md#shared-pictures-work-order-item-l42-2026-12-25), [Vulkan](overlay.md#vulkan-pictures-2026-12-28)); copies unless given |
+| `--longest SECONDS` | the longest time offered, 100 to 1800; at most, and unless given, 100 with copies and 1800 with any other way |
 | `--runs DIR` | where the runs' records and reports are kept, made if missing; `artifacts/camera-hud/app` unless given |
 | `--layout`, `--detector` | the box panel's layout and `yolox-nano` unless given; the strip is refused |
 

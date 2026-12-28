@@ -153,7 +153,8 @@ class ScreenTests(LaunchCase):
     def test_copies_offer_a_hundred_seconds_and_shared_pictures_up_to_the_open_run(self):
         for extra, seconds, usual in (((), [100], 0), (("--pictures", "copies"), [100], 0),
                                       (("--pictures", "shared"), [100, 300, 600, 1800], 3),
-                                      (("--pictures", "shared-shown", "--longest", "600"), [100, 300, 600], 2)):
+                                      (("--pictures", "shared-shown", "--longest", "600"), [100, 300, 600], 2),
+                                      (("--pictures", "vulkan"), [100, 300, 600, 1800], 3)):
             with self.subTest(extra=extra):
                 (name, key, choices, default), *_ = self.launch(*extra).rows
                 self.assertEqual((name, key, [value for _, _, value in choices], default),
@@ -244,6 +245,7 @@ class ScreenTests(LaunchCase):
                 (("--longest", 300), "--longest must be 100..100 with --pictures copies"),
                 (("--longest", 99), "--longest must be"),
                 (("--longest", 1801, "--pictures", "shared"), "--longest must be 100..1800 with --pictures shared"),
+                (("--longest", 1801, "--pictures", "vulkan"), "--longest must be 100..1800 with --pictures vulkan"),
                 (("--layout", "fixed-edge-hud-v1"), "--layout must be the box panel's"),
                 (("--region", "0,0,2,1"), "--region: "), (("--region", "all"), "--region: "),
                 (("--rotation", 45), "invalid choice"),

@@ -1428,8 +1428,9 @@ staged record.) What differs:
   serves a run of 100 seconds, of 10 minutes and of 30 minutes; the run ends
   by itself at its bound if nothing ended it earlier. For now a shorter
   one holds: a run whose box pictures go to SteamVR as copies, which is every
-  run unless shared pictures are asked for, ends after 100 seconds whatever
-  its record allows ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)).
+  run unless another way is asked for, ends after 100 seconds whatever
+  its record allows ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25),
+  [Vulkan pictures](../reference/overlay.md#vulkan-pictures-2026-12-28)).
   The record's validity
   (`--valid-minutes`) must cover the whole run: a run that would pass the
   record's deadline is refused before anything is launched
@@ -1501,7 +1502,7 @@ after the record's check, so a run whose watch that watcher cannot hold ends
 
 Staged by the Frame manager after the owner's approval, with the same view
 as L-D4 (B4's solve), here for a run of at most ten minutes, which it can last
-only with shared pictures; with copies, the standard for now, write 100 in
+only when its pictures do not go as copies; with copies, the standard for now, write 100 in
 place of 600 in both, so that the notice names the time the run takes:
 
 ```bash
@@ -1762,11 +1763,12 @@ The numbers are the worked example's; use the wearer's own, those of the last
 session. They and the two settings below stay until the script is run again,
 which replaces them:
 
-- `--pictures copies`, `shared` or `shared-shown`: how the boxes' pictures go
-  to SteamVR ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)).
+- `--pictures copies`, `shared`, `shared-shown` or `vulkan`: how the boxes' pictures go
+  to SteamVR ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25);
+  [Vulkan pictures](../reference/overlay.md#vulkan-pictures-2026-12-28), which have not run on the headset).
   Without it they go as copies, the standard.
 - `--longest SECONDS`: the longest run the launch screen offers. With copies
-  that is 100 seconds, and the script refuses more. With shared pictures it is 1800
+  that is 100 seconds, and the script refuses more. With any other way it is 1800
   unless a smaller number is given, for example 600 for ten minutes at most.
 
 The script starts nothing and needs no network. It writes the settings
@@ -1794,7 +1796,7 @@ closed.
 
 | Choice | What it does |
 | --- | --- |
-| TIME: 100 SEC, 5 MIN, 10 MIN, OPEN | How long the run lasts if nothing ends it earlier. OPEN is until the wearer stops it, 30 minutes at most. While the pictures go as copies only 100 SEC is there; with shared pictures the longest one offered is chosen when the app opens |
+| TIME: 100 SEC, 5 MIN, 10 MIN, OPEN | How long the run lasts if nothing ends it earlier. OPEN is until the wearer stops it, 30 minutes at most. While the pictures go as copies only 100 SEC is there; with any other way the longest one offered is chosen when the app opens |
 | COLOURS: CYAN + WHITE, ALL CYAN | Cyan for a name the model is sure of and white for one it is not, or every box in cyan ([sure and unsure boxes](../reference/box-panel.md#sure-and-unsure-boxes)) |
 | MOVES: SNAPPY (quick), SMOOTH (usual), DREAMY (soft, trails behind) | How softly the boxes glide: `--glide` 0.5, 1 and 2. The softer, the further they trail behind |
 | NAMES: 80 THINGS | The recognition model, `yolox-nano`, and on a press the list of the 80 things it knows. Anything else gets no box, or the name of something like it |

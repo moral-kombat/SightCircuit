@@ -29,6 +29,9 @@
 //                            "nolinear": it names only a layout no linear buffer has; "nomodifiers": it names none;
 //                            "noanswer": it does not say which
 //                            A buffer nobody asked to keep (RefResource) is gone once another is named in its place.
+//   FAKE_VR_VULKAN           when set, the runtime has the compositor's interface, which names the Vulkan extensions it needs, and
+//                            takes Vulkan images; "nodevice": it names no graphics device. What it does with Vulkan is in
+//                            fake_overlay_vulkan.cpp, which must be preloaded. An image's log line has the CRC-32 of its bytes
 //   FAKE_VR_ImportDmabuf_FAIL, FAKE_VR_RefResource_FAIL  as above: the numbered calls are refused
 //   FAKE_VR_IMAGE_FAILS      a number: after so many SetOverlayTexture the runtime says VREvent_ImageFailed, once
 //   FAKE_VR_IMAGES_FAIL_FROM a number: it says so of that SetOverlayTexture and of every one after it
@@ -42,7 +45,7 @@
 //   FAKE_VR_POLL_BLOCK_MS    PollNextEvent blocks this long once the given time has passed (ms:block_ms)
 //   FAKE_VR_LOG_SYSTEM       when set, Init, GetGenericInterface and Cleanup are logged too
 // fake_vrclient_stubs.hpp is generated from the pinned openvr.h by tests/fake_vrclient.py: every pure virtual
-// of IVRSystem and IVROverlay with a default body, so this file names only what the bridge calls.
+// of the interfaces with a default body, so this file names only what the bridge calls.
 #include <openvr.h>
 #include "ivrclientcore.h"
 #include "fake_vrclient_stubs.hpp"
@@ -51,11 +54,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <dlfcn.h>
 #include <map>
 #include <string>
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 std::uint64_t now_ns() {
@@ -160,6 +165,18 @@ struct Resources final : FakeIPCResourceManagerClientStubs {
         call.fail = !let_go(handle) || call.fail;
         call.done(false, ",\"handle\":" + std::to_string(handle));
         return !call.fail;
+    }
+};
+struct Compositor final : FakeCompositorStubs {
+    static std::uint32_t listed_names(const char* names, char* into, std::uint32_t size) {
+        if (into) std::snprintf(into, size, "%s", names);
+        return std::uint32_t(std::strlen(names) + 1);
+    }
+    std::uint32_t GetVulkanInstanceExtensionsRequired(char* into, std::uint32_t size) override {
+        return listed_names("VK_KHR_get_physical_device_properties2 VK_KHR_external_memory_capabilities", into, size);
+    }
+    std::uint32_t GetVulkanDeviceExtensionsRequired(VkPhysicalDevice_T*, char* into, std::uint32_t size) override {
+        return listed_names("VK_KHR_external_memory VK_KHR_external_memory_fd", into, size);
     }
 };
 struct Overlay final : FakeOverlayStubs {
@@ -299,8 +316,31 @@ struct Overlay final : FakeOverlayStubs {
                                   ",\"depth\":" + std::to_string(depth) + ",\"first\":" +
                                   std::to_string(static_cast<const unsigned char*>(buffer)[0]));
     }
+    void maybe_unreadable() {
+        const long number = long(calls["SetOverlayTexture"]), from = nth("FAKE_VR_IMAGES_FAIL_FROM", 1);
+        if (nth("FAKE_VR_IMAGE_FAILS", 1) == number || (from && number >= from)) push_event(vr::VREvent_ImageFailed);
+    }
+    std::uint32_t image_width = 0, image_height = 0;  // Of the Vulkan image named last.
+    vr::EVROverlayError named_vulkan(Call& call, const vr::Texture_t* texture) {
+        const auto& data = *static_cast<const vr::VRVulkanTextureData_t*>(texture->handle);
+        const auto copies = reinterpret_cast<bool (*)(const vr::VRVulkanTextureData_t*, unsigned char*)>(::dlsym(RTLD_DEFAULT, "fake_runtime_copies"));
+        std::vector<unsigned char> bytes(std::size_t(data.m_nWidth) * data.m_nHeight * 4);
+        call.fail = call.fail || !copies || !copies(&data, bytes.data());
+        if (!call.fail) { textured = true; image_width = data.m_nWidth; image_height = data.m_nHeight; maybe_unreadable(); }
+        std::uint32_t crc = ~0U;
+        for (const auto byte : bytes) {
+            crc ^= byte;
+            for (int bit = 0; bit < 8; ++bit) crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320U : 0);
+        }
+        return call.done(visible, ",\"image\":" + std::to_string(data.m_nImage) + ",\"color_space\":" + std::to_string(texture->eColorSpace) +
+                                  ",\"width\":" + std::to_string(data.m_nWidth) + ",\"height\":" + std::to_string(data.m_nHeight) +
+                                  ",\"format\":" + std::to_string(data.m_nFormat) + ",\"samples\":" + std::to_string(data.m_nSampleCount) +
+                                  ",\"family\":" + std::to_string(data.m_nQueueFamilyIndex) + ",\"first\":" + std::to_string(bytes[0]) +
+                                  ",\"crc\":" + std::to_string(~crc));
+    }
     vr::EVROverlayError SetOverlayTexture(vr::VROverlayHandle_t, const vr::Texture_t* texture) override {
         Call call("SetOverlayTexture");
+        if (texture->eType == vr::TextureType_Vulkan) return named_vulkan(call, texture);
         const auto handle = *static_cast<const vr::SharedTextureHandle_t*>(texture->handle);
         const auto one = shared.find(handle);
         call.fail = call.fail || texture->eType != vr::TextureType_SharedTextureHandle || one == shared.end();
@@ -309,8 +349,7 @@ struct Overlay final : FakeOverlayStubs {
             textured = true;
             if (named && named != handle && shared.count(named) && !shared[named].kept) let_go(named);
             named = handle;
-            const long number = long(calls["SetOverlayTexture"]), from = nth("FAKE_VR_IMAGES_FAIL_FROM", 1);
-            if (nth("FAKE_VR_IMAGE_FAILS", 1) == number || (from && number >= from)) push_event(vr::VREvent_ImageFailed);
+            maybe_unreadable();
             const auto& a = one->second.attributes;
             const std::size_t stride = a.plane[0].unStride, size = stride * a.unHeight;
             void* mapped = ::mmap(nullptr, size, PROT_READ, MAP_SHARED, one->second.fd, 0);
@@ -330,6 +369,7 @@ struct Overlay final : FakeOverlayStubs {
                                   std::to_string(texture->eColorSpace) + ",\"first\":" + std::to_string(first));
     }
     vr::EVROverlayError GetOverlayTextureSize(vr::VROverlayHandle_t, uint32_t* width, uint32_t* height) override {
+        if (image_width) { *width = image_width; *height = image_height; return vr::VROverlayError_None; }
         const auto one = shared.find(named);
         if (one == shared.end()) return vr::VROverlayError_InvalidTexture;
         *width = one->second.attributes.unWidth; *height = one->second.attributes.unHeight;
@@ -414,12 +454,17 @@ struct System final : FakeSystemStubs {
         if (error) *error = vr::TrackedProp_Success;
         return property == vr::Prop_ContainsProximitySensor_Bool;
     }
+    void GetOutputDevice(uint64_t* device, vr::ETextureType type, VkInstance_T* instance) override {
+        const auto first = reinterpret_cast<std::uint64_t (*)(VkInstance_T*)>(::dlsym(RTLD_DEFAULT, "fake_runtime_device"));
+        *device = type == vr::TextureType_Vulkan && first && std::strcmp(std::getenv("FAKE_VR_VULKAN"), "nodevice") ? first(instance) : 0;
+    }
     void AcknowledgeQuit_Exiting() override { log_system("AcknowledgeQuit_Exiting"); }
 };
 struct Core final : vr::IVRClientCore {
     Overlay overlay;
     System system;
     Resources resources;
+    Compositor compositor;
     vr::EVRInitError Init(vr::EVRApplicationType type, const char*) override {
         if (!init_ns) init_ns = now_ns();
         log_system("Init", ",\"application_type\":" + std::to_string(static_cast<int>(type)));
@@ -434,6 +479,7 @@ struct Core final : vr::IVRClientCore {
         if (!std::strcmp(name, vr::IVROverlay_Version)) return static_cast<vr::IVROverlay*>(&overlay);
         if (!std::strcmp(name, vr::IVRIPCResourceManagerClient_Version) && std::getenv("FAKE_VR_SHARED"))
             return static_cast<vr::IVRIPCResourceManagerClient*>(&resources);
+        if (!std::strcmp(name, vr::IVRCompositor_Version) && std::getenv("FAKE_VR_VULKAN")) return static_cast<vr::IVRCompositor*>(&compositor);
         if (error) *error = vr::VRInitError_Init_InterfaceNotFound;
         return nullptr;
     }

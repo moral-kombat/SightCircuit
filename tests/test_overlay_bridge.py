@@ -468,18 +468,22 @@ class FixedHudModeTests(unittest.TestCase):
         self.assertLess(entry.index("overlay.config=hud_settings();"), entry.index("overlay.init("))
 
     def test_the_bridge_names_no_openvr_call_outside_the_present_set(self):
-        """Exactly these: the calls made before the mode, and since item L42 the two for its shared pictures."""
+        """Exactly these: the calls made before the mode, since item L42 the two for its shared pictures, and
+        for the Vulkan pictures the three that say which extensions and which device; these in their own unit alone."""
         calls = set()
         for name, text in self.units.items():
             calls |= {f"IVROverlay::{call}" for call in re.findall(r"\bapi->(\w+)\(", text)}
             calls |= {f"IVRSystem::{call}" for call in re.findall(r"\bsystem->(\w+)\(", text)}
             calls |= {f"IVRIPCResourceManagerClient::{call}" for call in re.findall(r"\bmanager->(\w+)\(", text)}
             calls |= {f"IVRIPCResourceManagerClient::{call}" for call in re.findall(r"VRIPCResourceManager\(\)->(\w+)\(", text)}
+            calls |= {f"IVRCompositor::{call}" for call in re.findall(r"\bcompositor->(\w+)\(", text)}
             calls |= {f"IVRHeadsetView::{call}" for call in re.findall(r"\bview->(\w+)\(", text)}
             calls |= set(re.findall(r"\bvr::(VR\w*)\(", text))
             self.assertNotIn("SetHeadsetView", text, name)
             self.assertNotIn("IVRTrackedCamera", text, name)
-            self.assertNotIn("VRCompositor", text, name)
+            if name != "overlay_bridge_vulkan.cpp":
+                self.assertNotIn("VRCompositor", text, name)
+                self.assertNotIn("compositor->", text, name)
         self.assertEqual(calls, {
             "VR_Init", "VR_Shutdown", "VR_GetVRInitErrorAsSymbol", "VROverlay", "VRHeadsetView",
             "IVROverlay::GetOverlayErrorNameFromEnum", "IVROverlay::CreateOverlay", "IVROverlay::SetOverlayInputMethod",
@@ -492,6 +496,8 @@ class FixedHudModeTests(unittest.TestCase):
             "VRIPCResourceManager", "IVRIPCResourceManagerClient::GetDmabufModifiers",
             "IVRIPCResourceManagerClient::ImportDmabuf", "IVRIPCResourceManagerClient::RefResource",
             "IVRIPCResourceManagerClient::UnrefResource",
+            "VRCompositor", "IVRCompositor::GetVulkanInstanceExtensionsRequired",
+            "IVRCompositor::GetVulkanDeviceExtensionsRequired", "VRSystem", "IVRSystem::GetOutputDevice",
             "IVROverlay::DestroyOverlay", "IVROverlay::IsOverlayVisible",
             "IVROverlay::PollNextOverlayEvent",
             "IVRSystem::IsTrackedDeviceConnected", "IVRSystem::PollNextEvent", "IVRSystem::AcknowledgeQuit_Exiting",

@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -30,6 +32,13 @@ void Overlay::init(bool background_only, Json::Value& report) {
     // Background never starts a vrserver; only a running one is joined as Overlay.
     // With background_only (an opt-in device check) the probe itself owns the overlay.
     vr::IVRSystem* probe_system = nullptr;
+    if (const char* wanted = std::getenv("SIGHTCIRCUIT_PICTURES"); wanted && !std::strcmp(wanted, "vulkan")) {
+        pictures = &vulkan_pictures;
+        // The graphics driver keeps no shader cache on the disk, as in the camera helper (disable_driver_shader_caches
+        // there). Before the runtime's library has threads of its own that may read the environment.
+        ::setenv("MESA_SHADER_CACHE_DISABLE", "true", 1);
+        ::setenv("MESA_GLSL_CACHE_DISABLE", "true", 1);
+    }
     const auto result = lifecycle::connect_overlay(
         [&] {
             vr::EVRInitError error = vr::VRInitError_None;
@@ -73,11 +82,11 @@ void Overlay::init(bool background_only, Json::Value& report) {
     check(api->CreateOverlay(key.c_str(), "SightCircuit replay", &handle), "CreateOverlay");
     check(api->SetOverlayInputMethod(handle, vr::VROverlayInputMethod_None), "SetOverlayInputMethod");
     check(api->SetOverlayTextureColorSpace(handle, vr::ColorSpace_Gamma), "SetOverlayTextureColorSpace");
-    // Before anything is shown: the pictures' buffers, of the size this run is pinned to, if they are asked for. Without
+    // Before anything is shown: the pictures' buffers or images, of the size this run is pinned to, if they are asked for. Without
     // them the pictures go as copies (SetOverlayRaw), and the report says so and why.
     if (picture_width && picture_height) {
         const auto began = monotonic_ns();
-        pictures.open(picture_width, picture_height);
+        pictures->open(picture_width, picture_height);
         picture_counts.made_ns = monotonic_ns() - began;
     }
     configure(config);
@@ -171,9 +180,11 @@ bool Overlay::close() noexcept {
         times.settled_after_destroy_ns =
             settle_until(times.destroy_returned_ns + kRetireSettleAfterDestroyMs * 1000000ULL);
     }
-    if (pictures.held()) {  // The overlay that named them is destroyed, and settled; the runtime is still connected.
+    // The overlay that named them is destroyed, and settled. Shared buffers go while the runtime is still connected, Vulkan
+    // images after it is not: "Be sure to call OpenVR_Shutdown before destroying these resources" (openvr.h).
+    if (pictures->held() && !pictures->closed_after_runtime) {
         step_alarm();
-        pictures.close();
+        pictures->close();
     }
     if (active || probe_active) {
         if (times.destroy_called_ns) step_alarm();
@@ -181,6 +192,10 @@ bool Overlay::close() noexcept {
         vr::VR_Shutdown();
         times.shutdown_returned_ns = monotonic_ns();
         active = probe_active = false; shutdown_returned = true;
+    }
+    if (pictures->held()) {
+        step_alarm();
+        pictures->close();
     }
     system = nullptr; api = nullptr;
     return ok;

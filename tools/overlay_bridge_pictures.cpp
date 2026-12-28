@@ -74,8 +74,8 @@ bool takes_linear(vr::IVRIPCResourceManagerClient* manager) {
 } // namespace
 
 bool SharedPictures::make(Buffer& buffer) {
-    buffer.object = gbm.bo_create(device, width, height, kFormat, kGbmLinear | kGbmRendering);
-    if (!buffer.object) buffer.object = gbm.bo_create(device, width, height, kFormat, kGbmLinear);
+    buffer.object = gbm.bo_create(buffer_device, width, height, kFormat, kGbmLinear | kGbmRendering);
+    if (!buffer.object) buffer.object = gbm.bo_create(buffer_device, width, height, kFormat, kGbmLinear);
     if (!buffer.object) { reason = "buffer_not_made"; return false; }
     stride = gbm.bo_get_stride(buffer.object);
     buffer.fd = gbm.bo_get_fd(buffer.object);
@@ -120,8 +120,8 @@ bool SharedPictures::open(std::uint32_t w, std::uint32_t h) noexcept {
             return failed("libgbm_incomplete");
         node = open_render_node();
         if (node < 0) return failed("no_render_node");
-        device = gbm.create_device(node);
-        if (!device) return failed("no_buffer_device");
+        buffer_device = gbm.create_device(node);
+        if (!buffer_device) return failed("no_buffer_device");
         if (!takes_linear(manager)) return failed("runtime_takes_no_linear_buffer");
         for (auto& buffer : buffers)
             if (!make(buffer)) return failed(std::string(reason).c_str());
@@ -175,7 +175,7 @@ void SharedPictures::close() noexcept {
         if (buffer.object) gbm.bo_destroy(buffer.object);
         buffer = Buffer{};
     }
-    if (device) { gbm.device_destroy(device); device = nullptr; }
+    if (buffer_device) { gbm.device_destroy(buffer_device); buffer_device = nullptr; }
     if (node >= 0) { ::close(node); node = -1; }
     // libgbm stays loaded: a graphics driver taken out of a running process can take the process with it.
     next = 0;

@@ -41,7 +41,7 @@ import time
 
 from .gates import LIVE_HUD_OUTPUT
 from .hud.contract import (BRIDGE_READY_WAIT_SECONDS, COPIED, FIXED_LAYOUTS, HUD_CONFIG,
-                           OPCODE_STOP, RGBA_BYTES, SHARED, VISIBILITY_EVENT_BOUND_NS, config_digest)
+                           OPCODE_STOP, RGBA_BYTES, SHARED, VISIBILITY_EVENT_BOUND_NS, VULKAN, config_digest)
 from .overlay import (DEFAULT_BRIDGE, OverlayClient, bridge_closed_cleanly, observed_frame_packet, packet,
                       visibility_packet)
 from .runtime.manifest import BRIDGE as PINNED_BRIDGE
@@ -329,7 +329,7 @@ class ObservedFrameClient(OverlayClient):
         self.max_output_seconds = max_output_seconds
         self.output_bound_reached = False
         self._output_deadline = None  # ``time.monotonic()`` after which real output ends; set by ``start``.
-        # How the bridge hands its pictures to the runtime ("shared" or "copied", its ready line, or its line when that changed); None before, and in
+        # How the bridge hands its pictures to the runtime ("shared", "vulkan" or "copied", its ready line, or its line when that changed); None before, and in
         # validation. From the first word of copies on, real output has at most ``copied_seconds`` left, if they are given.
         self.pictures, self.copied_seconds = None, copied_seconds
         self.prerequisites = ()  # Callables the output site asks, each for a literal True, before it consumes.
@@ -477,8 +477,8 @@ class ObservedFrameClient(OverlayClient):
             if message.get("layout_id") != (None if self._layout is None else self._layout.layout_id):
                 raise RuntimeError("overlay_bridge_layout_mismatch")
             if not self.validation_only:
-                if message.get("pictures") == SHARED:
-                    self.pictures = SHARED
+                if message.get("pictures") in (SHARED, VULKAN):
+                    self.pictures = message["pictures"]
                 else:  # Copies, or not said.
                     self._copies_from_now()
         elif event == "pictures_copied":  # In the middle of a run.
