@@ -246,7 +246,7 @@ The final report's `fixed_hud` block says what the run was fixed to:
 - three refusals, always false: `settings_accepted`, `frames_without_deadline_accepted`,
   `frames_without_observation_accepted`
 
-**On the headset** the box panel has run in this mode (E108, E109, E110, E112, E116 to E122). The longest displayed run
+**On the headset** the box panel has run in this mode (E108, E109, E110, E112, E116 to E123). The longest displayed run
 lasted 7 min 54 s (E121). None of it is accepted. No record shows a run with the edge strip.
 
 <a id="fixed-layouts-work-order-item-b3-2026-11-24"></a>
@@ -461,7 +461,7 @@ Every end except a watchdog stop runs the same retirement. It takes about a seco
 5. Wait 250 ms, then call `VR_Shutdown`.
 
 The pace is on purpose. SteamVR's compositor crashed about 100 ms after an end that did all of this within 43
-microseconds (E109). It has stayed up at every paced end recorded since (E110, E112, E116 to E122), except where it was
+microseconds (E109). It has stayed up at every paced end recorded since (E110, E112, E116 to E123), except where it was
 killed during the run itself (E121). OpenVR's header does not say how long the runtime may use a picture's buffer. So
 the length of the waits is our own choice, not a measured need.
 
@@ -574,18 +574,23 @@ Python client counts from the `ready` line or, if copies take over later, from t
 steps keep their own limits. The reason is the crash of session 4: it came in a longer run with copies, and its cause is
 not known ([E121](../evidence/e121.md)).
 
-**Why there is a second way.** In session 4 the wearer saw the boxes flicker. Public reports describe overlays that
-flicker when they are updated with `SetOverlayRaw` ([openvr #772](https://github.com/ValveSoftware/openvr/issues/772),
-[d47 #1132](https://github.com/dseelinger/d47/issues/1132)). That the copies cause it on this headset has not been
-shown.
+**Why there is a second way.** In sessions 4 and 6 the wearer saw the boxes flicker with copies. Public reports describe
+overlays that flicker when they are updated with `SetOverlayRaw` ([openvr
+#772](https://github.com/ValveSoftware/openvr/issues/772), [d47 #1132](https://github.com/dseelinger/d47/issues/1132)).
+That the copies cause it on this headset has not been shown.
 
-**What the headset showed** in session 5 ([E122](../evidence/e122.md)): SteamVR took 1,222 shared pictures in 100
-seconds and answered every call without an error. The wearer saw old boxes stay in front of them. With copies, minutes
-later, the boxes followed and cleared. Why is not known. Since then the pictures are written in another way (item L44),
-as another program for the Frame does
-([Frametop](https://github.com/Frametop/frametop/blob/main/screens/overlaypanel.h), read in excerpts only). That is not
-known to be the cure, and the independent review doubts it: by its reading of the public driver sources, both ways reach
-the same memory. It has not run on the headset.
+**What the headset showed: shared pictures do not work there.** SteamVR answered every call without an error, and the
+wearer saw old boxes stay in front of them, three times:
+
+| Run | How | Pictures handed over |
+| --- | --- | --- |
+| Session 5 ([E122](../evidence/e122.md)), 100 seconds | Shared, before item L44 | 1,222 |
+| Session 6 ([E123](../evidence/e123.md)), 100 seconds | `shared`: written through the graphics driver, as [Frametop](https://github.com/Frametop/frametop/blob/main/screens/overlaypanel.h) does (read in excerpts only) | 1,312 |
+| Session 6, 70 seconds | `shared-shown`: the same, and every picture shown anew | 1,246 |
+
+With copies, minutes later, the boxes followed and cleared each time; in session 6 they flickered. Why the buffers show
+old pictures is not known. The two shared ways stay only as a request, until [item
+L46](../live-capture.md#what-comes-next), an ordinary Vulkan image, replaces them.
 
 ### How shared pictures work
 

@@ -10,8 +10,8 @@ boxes are chosen, drawn and lined up with the view is on the [box panel page](bo
 **Nothing on this page is an approval.** Every camera run and every displayed step needs the owner's click, or in the
 app from its icon their press on Start, and all of them are [stopped now](../live-capture.md#current-work-order).
 
-- **Reported from the headset:** [twenty-two displayed runs](../evidence/capability-notes.md#displayed-runs-so-far) of
-  the box panel, with made-up boxes or camera boxes, the last eleven in the app. In the last five the boxes
+- **Reported from the headset:** [twenty-five displayed runs](../evidence/capability-notes.md#displayed-runs-so-far)
+  of the box panel, with made-up boxes or camera boxes, the last fourteen in the app. In the last eight the boxes
   [glided](#gliding-boxes-step-live). The longest run lasted 7 min 54 s.
 - **Checked in the cloud only:** the edge strip through this code, the pictures of steps L-D2 and B4, the alignment
   solver, and [the app from its icon](camera-hud-command.md#the-app-from-its-icon).

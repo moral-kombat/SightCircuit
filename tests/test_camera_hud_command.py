@@ -657,13 +657,14 @@ class GuideAndTemplateTests(unittest.TestCase):
                          (manifest.CAMERA_HELPER, manifest.PRESENCE_WATCHER))  # The pinned files, at their paths.
         text = " ".join(self.GUIDE.read_text().split())
         for sentence in ("This guide is a procedure, not an approval.",
-                         # What has run on the headset, and that none of it is accepted (up to E122).
-                         "Camera boxes have been shown in the headset on five days: first light on 28 November 2026 "
+                         # What has run on the headset, and that none of it is accepted (up to E123).
+                         "Camera boxes have been shown in the headset on six days: first light on 28 November 2026 "
                          "([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)), "
                          "sessions 2 and 3 on 24 December 2026 ([E119](../evidence/e119.md), [E120](../evidence/e120.md)), "
-                         "session 4 on 25 December ([E121](../evidence/e121.md)) and session 5 on 26 December ([E122](../evidence/e122.md)).",
+                         "session 4 on 25 December ([E121](../evidence/e121.md)), session 5 on 26 December "
+                         "([E122](../evidence/e122.md)) and session 6 on 28 December ([E123](../evidence/e123.md)).",
                          "the longest 7 min 54 s ([E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md), "
-                         "[E122](../evidence/e122.md)). "
+                         "[E122](../evidence/e122.md), [E123](../evidence/e123.md)). "
                          "None of it is accepted.",
                          "not a cryptographic one", "No screen showing the Frame's desktop, the replay window or the "
                          "SteamVR mirror may be in the cameras' view", "no software path in this checkout touches it",

@@ -184,10 +184,14 @@ evidence records E111 to E117 they mean the list of [stable version
   is ended and not counted. The session goes on once the owner clicks that the view looks normal. A
   crash of SteamVR's compositor or server, and any other change of the view, still stops everything.
 - **The watch after a run** (28 November) lasts 10 seconds. The app opened from its icon asks one
-  question instead, after a run that ended as planned. After a camera probe that hung,
-  `watchdog_expired`, it lasts 30 seconds (1 December). It also lasts 30 seconds for a displayed
-  step that has had no clean run since 2 December, because the way the overlay bridge ends had
-  just been rebuilt then.
+  question instead, after a run that ended as planned. On 28 December the owner typed that they
+  want to wait "at most 5 seconds" after a run, no longer 30 ([E123](evidence/e123.md)). By the
+  coordinator's reading that holds for the app from its icon: after any other end its watch is to
+  take 5 seconds, which is not built yet (item L47). The window opened with a staged record keeps
+  10 and 30 seconds, because its approved notice names them, and that notice changes only with the
+  owner's approval. After a camera probe that hung, `watchdog_expired`, it lasts 30 seconds (1
+  December). It also lasts 30 seconds for a displayed step that has had no clean run since 2
+  December, because the way the overlay bridge ends had just been rebuilt then.
 - **The Arcturus application between steps** (6 December). If it was open, the camera is used only
   once it has been closed for five minutes and the owner says the view looks normal. It must not be
   running during a run. This was asked about the acceptance sitting; the coordinator keeps it for
@@ -396,7 +400,7 @@ cloud uses stay. Programs mean this decision when they print "docs/poc-scope.md,
 ## Not decided yet
 
 [Current work](live-capture.md#decisions-still-needed-from-the-owner) lists what waits for the
-owner: the runs of session 6, whether a small "on" mark may show in the headset, the next Arcturus
+owner: the runs of session 7, whether a small "on" mark may show in the headset, the next Arcturus
 update and whether updates are held again, the detector's rule for a bottle, whether the run of 12
 December ([E116](evidence/e116.md)) meets row G9, when the stable version is taken up again, and
 more.

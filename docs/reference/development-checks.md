@@ -249,7 +249,7 @@ python3 tests/stress_standin.py --trials 3000
 
 The first two fixes had to pass fifty times in a row under load. How each failure was found, with the
 traceback and the counts, is in [this page as it
-was](https://github.com/moral-kombat/SightCircuit/blob/9a0b6a643d2b01dadb3d7392a97d8224fc069341/docs/reference/development-checks.md#held-signal-flake-root-cause-2026-11-08)
+was](https://github.com/moral-kombat/SightCircuit/blob/aebf0733bb3f8a03a6a4991573723c2b3057085d/docs/reference/development-checks.md#held-signal-flake-root-cause-2026-11-08)
 before it was shortened.
 
 ## Generated evidence summaries

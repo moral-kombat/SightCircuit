@@ -40,12 +40,13 @@ environment variable or typed answer opens a gate or makes a record. Only the ap
 itself, for the one run of each press on Start. The record guards against mistakes. It is a control of procedure, not
 a cryptographic one. The authority is the owner's approval.
 
-Camera boxes have been shown in the headset on five days: first light on 28 November 2026
+Camera boxes have been shown in the headset on six days: first light on 28 November 2026
 ([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)), sessions 2 and 3 on 24
 December 2026 ([E119](../evidence/e119.md), [E120](../evidence/e120.md)), session 4 on 25 December
-([E121](../evidence/e121.md)) and session 5 on 26 December ([E122](../evidence/e122.md)). The app, step `LIVE`, has
-made eleven runs, the longest 7 min 54 s ([E119](../evidence/e119.md), [E120](../evidence/e120.md),
-[E121](../evidence/e121.md), [E122](../evidence/e122.md)). None of it is accepted.
+([E121](../evidence/e121.md)), session 5 on 26 December ([E122](../evidence/e122.md)) and session 6 on 28 December
+([E123](../evidence/e123.md)). The app, step `LIVE`, has made fourteen runs, the longest 7 min 54 s
+([E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md), [E122](../evidence/e122.md),
+[E123](../evidence/e123.md)). None of it is accepted.
 
 **Never seen on the headset:** a run of 10 minutes or more, and [the app opened from its
 icon](#the-app-from-its-icon). A duration on this page was measured on the headset only if an evidence record is named
@@ -91,8 +92,8 @@ Nothing in this section shows anything in the headset, and only the camera check
 ### The operator's rebuild
 
 A helper built from an earlier revision must be rebuilt before its next use, unless nothing that it is built from has
-changed since. The same holds for the overlay bridge and the presence watcher. For session 6 the overlay bridge is
-built anew: #216 and #217 changed what it is built from. A new revision always needs a new manifest.
+changed since. The same holds for the overlay bridge and the presence watcher. For session 7 the overlay bridge is
+built anew, once item L46 has changed what it is built from. A new revision always needs a new manifest.
 
 1. **Check out the approved revision,** with a clean tree.
 2. **Build the programs.** `DIR` is your own copy of the camera SDK, outside the checkout
@@ -200,12 +201,13 @@ Every run also ends by itself. Its limit stands in the record and in the command
 - **For now a run ends after 100 seconds, whatever its record allows.** That holds while the box pictures go to
   SteamVR as copies, which is the standard. So write 100 in both places, so that the notice names the time the run
   takes. Only [shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25) let a run last
-  longer. If the session's click names them, put `SIGHTCIRCUIT_PICTURES=shared` (or `shared-shown`) into the
+  longer. But they left old boxes in the wearer's view in sessions 5 and 6 ([E123](../evidence/e123.md)), so use them
+  only if the session's click names them. Then put `SIGHTCIRCUIT_PICTURES=shared` (or `shared-shown`) into the
   environment of the command in step 2 of [Run it](#run-it). If the bridge falls back to copies, the 100 seconds count
   from then.
 - **The first run of a build that draws or sends the boxes in a new way is one of 100 seconds** ([session rule
-  7](../live-capture.md#the-running-program-2026-12-22)). The build of session 6 is such a build. The program does not
-  enforce the rule.
+  7](../live-capture.md#the-running-program-2026-12-22)). The build of session 7 will be such a build. The program
+  does not enforce the rule.
 - **Read how much memory SteamVR's compositor and server use** before the session's click and every few minutes of a
   long run ([the plan](../live-capture.md#what-comes-next)). How SteamVR takes the many box pictures of a long run is
   [not known](../live-capture.md#risks).
@@ -318,9 +320,9 @@ window reads there.
   waits until the owner has clicked that the view looks normal.
 - **A box is cyan when the recognizer is sure of its name, and white when it is not**
   ([how](../reference/box-panel.md#sure-and-unsure-boxes)). In session 4 the wearer could tell them apart, and saw the
-  boxes flicker ([E121](../evidence/e121.md)). The names are plain words in capitals, such as "TV". Where two boxes
-  overlap, the larger one's line turns magenta where it runs through the smaller one. Nothing the app draws is green.
-  The report keeps the detector's names.
+  boxes flicker ([E121](../evidence/e121.md)), as in session 6 with copies ([E123](../evidence/e123.md)). The names
+  are plain words in capitals, such as "TV". Where two boxes overlap, the larger one's line turns magenta where it
+  runs through the smaller one. Nothing the app draws is green. The report keeps the detector's names.
 - **Cyan means sure, not certain.** On photographs seen as by a moving head, 1 in 100 of `yolox-nano`'s cyan boxes had
   a wrong name, and 18 in 100 of its white ones. When a box changes its colour, one colour melts into the other in a
   third of a second.
@@ -451,7 +453,7 @@ replaces them.
 
 | Option | Meaning |
 | --- | --- |
-| `--pictures copies`, `shared` or `shared-shown` | How the box pictures go to SteamVR ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)). Without it, as copies |
+| `--pictures copies`, `shared` or `shared-shown` | How the box pictures go to SteamVR ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)). Without it, as copies. Both shared ways left old boxes in view in session 6 ([E123](../evidence/e123.md)) |
 | `--longest SECONDS` | The longest run on offer. With copies 100, and the script refuses more. With shared pictures 1,800, or the smaller number you give |
 
 - The script starts nothing and needs no network. It writes the settings, the icon and the menu entry "SightCircuit"
@@ -686,8 +688,8 @@ example.
   is spent. Unless the session's click already allows making that run again, ask the owner about that too, in the
   dialog that asks whether the view looks normal.
 - It has happened four times around our sessions, never during a run ([E116](../evidence/e116.md),
-  [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in sessions 2, 3 and 5. Before session 4
-  the service crashed twice with nothing of ours running ([E121](../evidence/e121.md)). The cause is unknown.
+  [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in sessions 2, 3, 5 and 6. Before session
+  4 the service crashed twice with nothing of ours running ([E121](../evidence/e121.md)). The cause is unknown.
 
 ### What a refusal means
 

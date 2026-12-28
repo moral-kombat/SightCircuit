@@ -16,9 +16,9 @@ From the detector to the view:
    look](#the-apps-look), many times a second, while [the boxes glide](#how-the-apps-boxes-move).
 3. The [overlay bridge](#the-bridge-and-the-panel) hands it to SteamVR.
 
-**Where it stands.** The headset has shown the panel in [twenty-two
-runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, sixteen of them with the camera.
-In the last five the boxes glided, in the last four in [two colours](#sure-and-unsure-boxes). No final alignment has
+**Where it stands.** The headset has shown the panel in [twenty-five
+runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, nineteen of them with the camera.
+In the last eight the boxes glided, in the last seven in [two colours](#sure-and-unsure-boxes). No final alignment has
 been chosen.
 
 **Nothing on this page approves a run.** Every gate is closed. [Current work](../live-capture.md#current-work-order)
@@ -746,7 +746,9 @@ millisecond](#one-megabyte-per-update). Still open there:
 
 - a final alignment, and matching with targets;
 - whether the names in the app's look can be read;
-- whether the boxes still flicker, and how SteamVR takes up to 30 updates a second for 10 minutes or more;
+- how to hand over the pictures so that the boxes neither flicker, as with copies, nor stay behind, as with shared
+  pictures ([E123](../evidence/e123.md));
+- how SteamVR takes up to 30 updates a second for 10 minutes or more;
 - how the headset shows [a half-clear pixel](#sure-and-unsure-boxes), which a box has only while it comes or goes;
 - whether 0.75 m is comfortable;
 - whether 62 degrees are enough. The wearer missed the bottom line of boxes that reach the panel's lower edge

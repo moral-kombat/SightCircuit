@@ -12,7 +12,7 @@ the [glossary](glossary.md) the words and codes.
 
 **Where it stands.** Camera boxes have been shown in the headset in short runs. The plan now is
 called "the running program": the runs get longer step by step, up to runs that last until the
-wearer stops them. Five sessions have run. The [Frame manager](glossary.md#people-and-sessions),
+wearer stops them. Six sessions have run. The [Frame manager](glossary.md#people-and-sessions),
 the agent session on the headset, reported them all:
 
 - **Session 1,** 22 December 2026 ([E118](evidence/e118.md)): four runs of camera boxes in the
@@ -35,12 +35,16 @@ the agent session on the headset, reported them all:
   crashed. In the first the box pictures went to SteamVR in a new way, in buffers it had been
   given once. The wearer saw old boxes stay in front of them. In the second each picture went as a
   copy, as before, and the boxes followed and cleared "as in the past".
+- **Session 6,** 28 December ([E123](evidence/e123.md)): three runs, and nothing crashed. With two
+  repaired ways of sharing the box pictures old boxes stuck in the wearer's view again. With
+  copies the boxes followed and cleared, but flickered: "much better than the 2 tests". In that
+  last run, of 100 seconds, the kernel reported two display errors, so no further run was started.
 
-**Not seen yet:** a run of 10 minutes or more, whether the boxes still flicker, a final alignment,
-whether boxes near the edges sit on their things, and the [app opened from its
+**Not seen yet:** a run of 10 minutes or more, boxes that follow without flicker, a final
+alignment, whether boxes near the edges sit on their things, and the [app opened from its
 icon](#the-app-from-its-icon).
 
-**Everything is stopped now.** Since session 5 ended, no camera run may start, and no displayed
+**Everything is stopped now.** Since session 6 ended, no camera run may start, and no displayed
 step (one that draws over the wearer's view). Only the owner's click at the start of the next
 session reopens them, and for that session alone. There is one exception, by the owner's decision
 of 27 December: in the app opened from its icon, the wearer's press on Start approves the run it
@@ -57,19 +61,20 @@ run of 10 minutes or more, "the program is running".
 
 ### What comes next
 
-**Session 6** (item RP8) looks for a way to hand over the box pictures that neither leaves old
-boxes nor flickers. Since session 5 two things have changed. Both are merged and tested in the
-cloud only:
+**Session 7** (item RP9) runs the app opened from its icon. It waits for two items that are being
+built in the cloud:
 
-- **Copies are the standard way again** (item L43). A camera run with copies ends after 100
-  seconds, whatever limit it was given. The crash of session 4 came in a longer run with copies,
-  and its cause is not known.
-- **There are two more ways to try** (item L44), off unless asked for.
-  `SIGHTCIRCUIT_PICTURES=shared` writes the shared pictures as another program for the Frame does,
-  whose notes say that this ended its flicker. `shared-shown` also shows the panel again after
-  every picture. Whether either one shows the boxes rightly is not known, and the independent
-  review doubts that the new way of writing is the cure ([shared
-  pictures](reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)).
+- **The box pictures as an ordinary Vulkan image** (item L46). The shared pictures left old boxes
+  in every form tried, and the copies flicker. This is the usual way of native overlays: SteamVR's
+  client library gets an image of the bridge's own and makes its own copy of it on the graphics
+  chip. Whether it shows the boxes rightly on the Frame, and without flicker, is not known.
+- **An app from its icon that ends a run itself** (item L47): it is to do so when the kernel
+  reports a display error, or when free memory has fallen by more than 1 GB. In a session the
+  Frame manager watches for both; beside this app nobody does. After an end that was not planned,
+  its look around is to take 5 seconds, [as the owner asked](poc-scope.md#approvals-and-sessions).
+
+**Until then copies stay the standard way** (item L43), and a camera run with copies ends after
+100 seconds, whatever limit it was given.
 
 Before the session:
 
@@ -93,34 +98,29 @@ Before the session:
 6. The Frame manager reads how much memory is free, and how much SteamVR's compositor and server
    use.
 
-The runs, once the owner has clicked:
+The runs, once the owner has clicked and the app's icon is installed:
 
-1. **One run of 100 seconds with `shared`.** The wearer says whether the boxes follow and clear,
-   and whether they flicker. The answer counts for the shared pictures only if the report says
-   `way` `shared` with none copied. Otherwise it was a run with copies, and the reason is
-   recorded.
-2. **If the boxes do not follow or clear:** one more such run with `shared-shown`. If that fails
-   too, the next runs use copies, staged at 100 seconds, as many as the owner likes with "Start
-   again".
-3. **If they do, and the view is normal:** free use with the shared pictures, first for at most
-   ten minutes.
+1. **One run of 100 seconds with the Vulkan pictures,** which the wearer starts from the icon.
+   They say whether the boxes follow and clear, and whether they flicker.
+2. **If boxes stick again:** the next runs use copies, 100 seconds each.
+3. **If the boxes are right and the view is normal:** free use, first for at most ten minutes.
 
-The Frame manager reads memory and the kernel's display errors, as in session 5. Such errors came
-about a minute before the crash of session 4. They have also come on three other days with nothing
-of ours running ([E121](evidence/e121.md)).
+The Frame manager reads memory and the kernel's display errors. Such errors came about a minute
+before the crash of session 4, and in session 6 without a crash after them. They have also come on
+three other days with nothing of ours running ([E121](evidence/e121.md)).
 
-Session 6 is done when the wearer has said whether the boxes follow and clear and whether they
-flicker, the view has stayed normal, and SteamVR's processes have stayed the same.
+Session 7 is done when the wearer has opened the app from its icon, started a run and ended it,
+and has said how the page reads and feels, and whether the boxes follow, clear and flicker. The
+view has to stay normal, and SteamVR's processes the same.
 
 <a id="the-app-from-its-icon"></a>
 
-**After session 6: the app from its icon** (item L45). The wearer opens SightCircuit from the
-headset's menu, chooses on one launch screen and presses Start. That press is the approval of that
-one run. The [guide](guides/camera-hud.md#the-app-from-its-icon) has the pages and the
-installation. It is built and tested in the cloud, and nothing of it has run on a headset. While
-the box pictures go as copies, it offers only 100 seconds. It is done when the wearer has opened
-the app from its icon, started a run and ended it, and has said how the page reads and feels, with
-the view normal throughout.
+**The app from its icon** (item L45). The wearer opens SightCircuit from the headset's menu,
+chooses on one launch screen and presses Start. That press is the approval of that one run. The
+[guide](guides/camera-hud.md#the-app-from-its-icon) has the pages and the installation. It is
+built and tested in the cloud, and nothing of it has run on a headset. While the box pictures go
+as copies, it offers only 100 seconds. In session 6 it was not offered, because the runs had
+ended.
 
 **The alignment** is five numbers that place the boxes on their objects: stretch across, stretch
 up-down, move across, move up-down, turn. It stays at `1.05,1.1,0,0.055,0`, the numbers of
@@ -254,12 +254,12 @@ the Frame manager presses Ctrl-C. The guide has the
 
 | Item | What is open | Who | Waits for |
 | --- | --- | --- | --- |
-| Set-up for session 6 (RP8) | The checkout at the commit that the coordinator's page names, the bridge built anew, a new manifest, the validation | Frame manager | The coordinator's page, and the owner's word for the pull and the build |
-| Session 6 (RP8), with the box pictures of L43 and L44 | The runs above | Owner, Frame manager | The set-up and the owner's click |
-| A long run (RP6) | A run of 10 minutes or more that the wearer ends | Owner, Frame manager | Session 6 |
-| The app from its icon (L45) | Installing it, and a first run from it | Owner, Frame manager | Session 6, then the owner's click |
+| Vulkan pictures (L46), and an app that ends a run itself (L47) | Built, reviewed and tested in the cloud, and merged | Coordinator | Nothing |
+| Set-up for session 7 (RP9) | The checkout at the commit that the coordinator's page names, the bridge built anew, a new manifest, the validation | Frame manager | L46 and L47 merged, the coordinator's page, and the owner's word for the pull and the build |
+| Session 7 (RP9), with the app from its icon (L45) | Installing the icon, then the runs above | Owner, Frame manager | The set-up and the owner's click |
+| A long run (RP6, now RP9) | A run of 10 minutes or more that the wearer ends | Owner, Frame manager | Box pictures that work and are not copies |
 | Box check (L38) | Why the mirror gave one picture in 60 seconds. Then one check of 30 to 60 seconds during a run of the app. An alignment it names is tried only in a later run, and the wearer says whether it is better | Coordinator, then owner and Frame manager | The reason, then the owner's click |
-| Kills of the tracking service (L31) | Why it happens; whether it is a pattern that two of them came about 80 seconds after a run of ours had ended; whether our own code should watch for it. Sessions 2, 3 and 5 had none; before session 4 the service crashed twice with nothing of ours running | Coordinator | Nothing. Rule 4 covers it meanwhile |
+| Kills of the tracking service (L31) | Why it happens; whether it is a pattern that two of them came about 80 seconds after a run of ours had ended; whether our own code should watch for it. Sessions 2, 3, 5 and 6 had none; before session 4 the service crashed twice with nothing of ours running | Coordinator | Nothing. Rule 4 covers it meanwhile |
 | Acceptance rows G8, G9, G10 | The acceptance runs of [stable version 1](#stable-version-1) | Owner, Frame manager | The owner taking the acceptance up again |
 | Opening the gates (L13) | A reviewed change of the gate table; not prepared | Coder session, owner | G7 to G10 accepted, then the owner |
 | Update of the Arcturus application | It is waiting on the headset | Owner only | The owner's choice of day |
@@ -274,7 +274,7 @@ the Frame manager presses Ctrl-C. The guide has the
 
 ### Decisions waiting for the owner
 
-**For session 6**
+**For session 7**
 
 - The session click: which runs it names, how many runs the window may start, and whether the
   sampler and the reader of the processor cores ([rule 6](#the-running-program-2026-12-22)) may
@@ -283,12 +283,12 @@ the Frame manager presses Ctrl-C. The guide has the
   may be moved a little between runs. The click for session 2 allowed both
   ([E119](evidence/e119.md)), the one for session 3 only the second ([E120](evidence/e120.md)).
   Without that, each needs another click.
+- In that click too, installing the app's icon.
 - The final alignment, from what the wearer sees.
 
-**After session 6**
+**After session 7**
 
-- The click to install the app's icon.
-- Whether runs longer than 100 seconds may use copies, if the shared pictures do not work.
+- Whether runs longer than 100 seconds may use copies, if the Vulkan pictures do not work either.
 
 **Whenever the owner wants**
 
@@ -596,18 +596,18 @@ It never holds a pixel, a still, a preview or a calibration value. The
   the app made "good identifications" ([E121](evidence/e121.md)). A name that the detector gives a
   thing in every picture stays up, right or wrong, also with the gliding boxes.
 - **Boxes trail in a head turn**, by up to 400 ms, which is about 12 degrees at 30 degrees a
-  second. So far a frame took 110 to 255 ms (medians) from the camera to the bridge's display
-  call, 110 and 136 ms in session 5 ([E109](evidence/e109.md), [E118](evidence/e118.md) to
-  [E122](evidence/e122.md)). The gentler gliding since #212 trails by some 30 ms more; that is
+  second. So far a frame took 105 to 255 ms (medians) from the camera to the bridge's display
+  call, 105 and 138 ms in session 6 ([E109](evidence/e109.md), [E118](evidence/e118.md) to
+  [E123](evidence/e123.md)). The gentler gliding since #212 trails by some 30 ms more; that is
   worked out, not measured.
 - **Boxes are off for things nearer or farther** than the alignment's distance, because the camera
   is not at the eye.
 - **The headset's tracking service has been killed four times** around our sessions
   ([E116](evidence/e116.md), [E117](evidence/e117.md), [E118](evidence/e118.md)), never during a
   run and once in the watch after one. Each time SteamVR had it running again after 15 to 16
-  seconds. The cause is unknown, and so is whether our runs contribute. Sessions 2, 3 and 5 had no
-  kill. Half an hour before session 4's first run it crashed twice with nothing of ours running,
-  once as the Arcturus application closed ([E121](evidence/e121.md)).
+  seconds. The cause is unknown, and so is whether our runs contribute. Sessions 2, 3, 5 and 6 had
+  no kill. Half an hour before session 4's first run it crashed twice with nothing of ours
+  running, once as the Arcturus application closed ([E121](evidence/e121.md)).
 - **SteamVR's compositor was killed during a run,** on 25 December, after almost eight minutes of
   free use ([E121](evidence/e121.md)). The view went blank, and the session ended. The headset was
   hot and busy, and the kernel had logged display errors before it. Whether the app caused it is
@@ -616,7 +616,11 @@ It never holds a pixel, a still, a preview or a calibration value. The
   It has also ended without a displayed run of ours: on 22 December as the headset woke
   ([E118](evidence/e118.md)), and on 24 November and 25 December as the Arcturus application
   closed. On 25 December SteamVR's server was killed too, as the headset woke
-  ([E121](evidence/e121.md)).
+  ([E121](evidence/e121.md)). On 26 December the compositor crashed while the headset was shutting
+  down ([E123](evidence/e123.md)).
+- **The kernel's display errors** came in 2 of the 15 camera runs with copies, and in none of the
+  3 with shared pictures. Whether copies, heat or something else causes them is not known
+  ([E123](evidence/e123.md)).
 - **Long runs are untried.** The longest so far lasted 7 min 54 s and ended with that crash. The
   second longest lasted 4 min 53 s ([E119](evidence/e119.md)). In session 1 the battery fell from
   99 to 97 % although the charger was connected. In session 2 the charger came off once during a

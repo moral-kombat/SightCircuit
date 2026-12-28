@@ -7,7 +7,7 @@ differ, the record counts. All dates are in 2026. What happens next is in
 
 ## Displayed runs so far
 
-Twenty-two runs have shown our box panel in the headset. All are device reports; none was checked
+Twenty-five runs have shown our box panel in the headset. All are device reports; none was checked
 from the cloud. None is accepted for an acceptance row.
 
 | Date | Shown | How it ended | SteamVR's compositor |
@@ -24,8 +24,9 @@ from the cloud. None is accepted for an acceptance row.
 | 24 December ([E120](e120.md)) | Camera boxes in the app, now gliding, 100 seconds | At its own limit | Kept running |
 | 25 December ([E121](e121.md)) | Camera boxes in the app, now cyan and white, two runs: 100 and 474 seconds | The first at its own limit, the second because SteamVR was gone | Killed during the second, from what is not known; the view went blank |
 | 26 December ([E122](e122.md)) | Camera boxes in the app, twice 100 seconds. In the first, with shared pictures, old boxes stayed in view | At their own limit | Kept running through both |
+| 28 December ([E123](e123.md)) | Camera boxes in the app, three runs: 100, 70 and 100 seconds. In the first two, with shared pictures, old boxes stuck in view; in the third, with copies, the boxes flickered | The second by the wearer's Stop, the others at their own limit | Kept running through all three |
 
-The camera was on in sixteen of the twenty-two. The longest run lasted 7 min 54 s.
+The camera was on in nineteen of the twenty-five. The longest run lasted 7 min 54 s.
 
 ## Bounded mirror recognition
 
