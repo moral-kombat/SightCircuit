@@ -367,8 +367,8 @@ Nothing of it has run on a headset.
 | Option | Meaning |
 | --- | --- |
 | `--manifest`, `--region`, `--rotation`, `--alignment` | Required, the same for every run |
-| `--pictures copies`, `shared` or `shared-shown` | The [way of the pictures](overlay.md#shared-pictures-work-order-item-l42-2026-12-25), for the run's process. Copies unless given |
-| `--longest SECONDS` | The longest time on offer, 100 to 1,800. Unless given, and at most: 100 with copies, 1,800 with a shared way |
+| `--pictures copies`, `shared`, `shared-shown` or `vulkan` | The way of the pictures ([shared](overlay.md#shared-pictures-work-order-item-l42-2026-12-25), [Vulkan](overlay.md#vulkan-pictures-2026-12-28)), for the run's process. Copies unless given |
+| `--longest SECONDS` | The longest time on offer, 100 to 1,800. Unless given, and at most: 100 with copies, 1,800 with any other way |
 | `--runs DIR` | Where records and reports go: `artifacts/camera-hud/app` unless given |
 | `--layout`, `--detector` | The box panel and `yolox-nano` unless given. The strip is refused |
 
@@ -398,7 +398,8 @@ the run's minutes, rounded up, and five more. Its `approval` is `app-start-STAMP
 | `app-settings` | The icon's settings, read and never run |
 
 - **After a planned end** (`completed`, `presence_ended`, or `cancelled` by Stop), with the boxes confirmed gone, one
-  page takes the place of the watch. Its answer is the watch's in the `window` block, with `watch_seconds` 0.
+  page takes the place of the watch. Its answer is the watch's in the `window` block, with `watch_seconds` 0. After
+  any other end the watch takes 5 seconds in these runs (`APP_WATCH_SECONDS`). `--watch-seconds` still takes 10 or 30.
 - **A note about the last run** stands on the launch screen if SteamVR's compositor or server did not outlive it, or
   if its record was spent and there is no report.
 - **The exit code** is the highest of the runs' own, so 1 after a Stop. It is 2 if the app could not open or go on, or
@@ -406,6 +407,29 @@ the run's minutes, rounded up, and five more. Its `approval` is `app-start-STAMP
 - **The icon** (`scripts/install_app_icon.sh`) goes under `XDG_DATA_HOME`, else `~/.local/share`. Its files carry the
   mark `X-SightCircuit=1`, and a file without it is neither replaced nor removed. `scripts/start_app.sh` checks the
   settings, runs the command, passes signals on to it and returns its exit code.
+
+### What the app watches itself
+
+Only in runs of the app from its icon, from the run's start to its end (`runtime/run_guard.py`):
+
+- **The kernel's journal,** through a child `journalctl -k -f -n 0 -o cat`, run as the headset's own user. It looks
+  for a line with `dpu` and, after it, `vblank timeout`. Nothing else of the journal is kept, shown or saved. The
+  child ends with the run, with the first such line, or with the app.
+- **`MemAvailable`** in `/proc/meminfo`, every 5 seconds: a fall of more than 10^9 bytes since the run's start.
+
+The first of them ends the run as Stop does. The report is then `cancelled` with the reason `display_error` or
+`memory`, also in `window.ended_by`. If the run was already at its own end, its result stands, and one line on the
+page names what was noticed. A watch that cannot be held ends no run.
+
+The `window` block of these runs has one more key, `run_guard`:
+
+| Field | What it says |
+| --- | --- |
+| `display_watched` | Whether the journal was followed to the run's end, or to the line. False without `journalctl` or the right to read the journal, or if it ended by itself |
+| `memory_watched` | Whether every reading of the memory was there |
+| `noticed` | `display_error`, `memory`, or null |
+| `after_seconds` | The seconds from the run's start to that, or null |
+| `ended_run` | The same as `noticed` if that ended the run, else null |
 
 ## Known limits
 

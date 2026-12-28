@@ -61,20 +61,21 @@ run of 10 minutes or more, "the program is running".
 
 ### What comes next
 
-**Session 7** (item RP9) runs the app opened from its icon. It waits for two items that are being
-built in the cloud:
+**Session 7** (item RP9) runs the app opened from its icon. It tries two things that are built and
+tested in the cloud and have not run on the headset:
 
-- **The box pictures as an ordinary Vulkan image** (item L46). The shared pictures left old boxes
-  in every form tried, and the copies flicker. This is the usual way of native overlays: SteamVR's
-  client library gets an image of the bridge's own and makes its own copy of it on the graphics
-  chip. Whether it shows the boxes rightly on the Frame, and without flicker, is not known.
-- **An app from its icon that ends a run itself** (item L47): it is to do so when the kernel
-  reports a display error, or when free memory has fallen by more than 1 GB. In a session the
-  Frame manager watches for both; beside this app nobody does. After an end that was not planned,
-  its look around is to take 5 seconds, [as the owner asked](poc-scope.md#approvals-and-sessions).
+- **The box pictures as an ordinary Vulkan image** (item L46), asked for with `--pictures vulkan`
+  ([how](reference/overlay.md#vulkan-pictures-2026-12-28)). The shared pictures left old boxes in
+  every form tried, and the copies flicker. Whether SteamVR on the Frame takes this way, shows the
+  boxes rightly, in the same colours and without flicker, is not known.
+- **The app from its icon ends a run itself** (item L47) when the kernel reports the display
+  driver's "vblank timeout", or when free memory has fallen by more than 1 GB
+  ([guide](guides/camera-hud.md#when-the-app-ends-the-run-itself)). Whether the app can follow the
+  kernel's messages on the headset is not known. If it cannot, the run goes on, and the report
+  says so.
 
-**Until then copies stay the standard way** (item L43), and a camera run with copies ends after
-100 seconds, whatever limit it was given.
+**Copies stay the standard way until the Vulkan pictures have worked on the headset** (item L43),
+and a camera run with copies ends after 100 seconds, whatever limit it was given.
 
 Before the session:
 
@@ -97,11 +98,15 @@ Before the session:
      a new manifest and a 10-second camera check.
 6. The Frame manager reads how much memory is free, and how much SteamVR's compositor and server
    use.
+7. The Frame manager reads SteamVR's version. By public reports 2.19.3 to 2.19.6 for Linux crashed
+   with Vulkan overlays, and 2.19.7 does not ([SteamVR for Linux
+   #1078](https://github.com/ValveSoftware/SteamVR-for-Linux/issues/1078)).
 
 The runs, once the owner has clicked and the app's icon is installed:
 
 1. **One run of 100 seconds with the Vulkan pictures,** which the wearer starts from the icon.
-   They say whether the boxes follow and clear, and whether they flicker.
+   They say whether the boxes follow and clear, and whether they flicker. The answer counts for
+   the Vulkan pictures only if the report says `way` `vulkan` with none copied.
 2. **If boxes stick again:** the next runs use copies, 100 seconds each.
 3. **If the boxes are right and the view is normal:** free use, first for at most ten minutes.
 
@@ -111,7 +116,8 @@ three other days with nothing of ours running ([E121](evidence/e121.md)).
 
 Session 7 is done when the wearer has opened the app from its icon, started a run and ended it,
 and has said how the page reads and feels, and whether the boxes follow, clear and flicker. The
-view has to stay normal, and SteamVR's processes the same.
+report has to say that both watches of the app were held. The view has to stay normal, and
+SteamVR's processes the same.
 
 <a id="the-app-from-its-icon"></a>
 
@@ -254,8 +260,7 @@ the Frame manager presses Ctrl-C. The guide has the
 
 | Item | What is open | Who | Waits for |
 | --- | --- | --- | --- |
-| Vulkan pictures (L46), and an app that ends a run itself (L47) | Built, reviewed and tested in the cloud, and merged | Coordinator | Nothing |
-| Set-up for session 7 (RP9) | The checkout at the commit that the coordinator's page names, the bridge built anew, a new manifest, the validation | Frame manager | L46 and L47 merged, the coordinator's page, and the owner's word for the pull and the build |
+| Set-up for session 7 (RP9) | The checkout at the commit that the coordinator's page names, the bridge built anew, a new manifest, the validation | Frame manager | The coordinator's page, and the owner's word for the pull and the build |
 | Session 7 (RP9), with the app from its icon (L45) | Installing the icon, then the runs above | Owner, Frame manager | The set-up and the owner's click |
 | A long run (RP6, now RP9) | A run of 10 minutes or more that the wearer ends | Owner, Frame manager | Box pictures that work and are not copies |
 | Box check (L38) | Why the mirror gave one picture in 60 seconds. Then one check of 30 to 60 seconds during a run of the app. An alignment it names is tried only in a later run, and the wearer says whether it is better | Coordinator, then owner and Frame manager | The reason, then the owner's click |

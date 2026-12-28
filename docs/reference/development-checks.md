@@ -92,9 +92,9 @@ and the branch. Tick "pacing" there for the [pacing run](#the-pacing-run).
 
 | Job | In short | Limit |
 | --- | --- | --- |
-| `native` | Builds every native program, then runs the whole suite without Python packages | 30 minutes |
+| `native` | Builds every native program, then runs the whole suite without Python packages | 40 minutes |
 | `decoder` | Two test modules with only the video decoder installed | 15 minutes |
-| `replay` | The seed run and the whole suite, with the full window environment | 60 minutes |
+| `replay` | The seed run and the whole suite, with the full window environment | 75 minutes |
 | `replay-pacing` | Times the replay of a generated clip. Only on demand, on ARM64 | 25 minutes |
 
 - **`native`** also checks shell syntax and both C++ headers, and on x86_64 runs `ruff`. The camera
@@ -249,7 +249,7 @@ python3 tests/stress_standin.py --trials 3000
 
 The first two fixes had to pass fifty times in a row under load. How each failure was found, with the
 traceback and the counts, is in [this page as it
-was](https://github.com/moral-kombat/SightCircuit/blob/aebf0733bb3f8a03a6a4991573723c2b3057085d/docs/reference/development-checks.md#held-signal-flake-root-cause-2026-11-08)
+was](https://github.com/moral-kombat/SightCircuit/blob/2980098dd5dfbc4c1e71386b1557b179d2c9644d/docs/reference/development-checks.md#held-signal-flake-root-cause-2026-11-08)
 before it was shortened.
 
 ## Generated evidence summaries

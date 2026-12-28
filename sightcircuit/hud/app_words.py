@@ -235,6 +235,15 @@ CHANGED = "You said the room looks different."
 CHANGED_ADVICE = "Tell the Frame manager now what changed."
 
 
+# What the app watches by itself during a run from its icon, and ends the run for (``runtime.run_guard``).
+STOPPED_EARLY = {"display_error": "The headset reported a display problem, so the app stopped the run.",
+                 "memory": "The headset's free memory fell too far, so the app stopped the run."}
+# The same two, when the run was already at its own end.
+NOTICED_LATE = {"display_error": "At the very end the headset reported a display problem.",
+                "memory": "At the very end the headset's free memory had fallen far."}
+REST = "If you like, rest the headset for a few minutes."
+
+
 def boxes_possible(report):
     """Whether boxes may have been on. The window's own block says it where there is one: a report made in the place of
     a lost or broken one knows of no launch, but the watch was held (``watch.state``)."""
@@ -276,9 +285,17 @@ def ending(report, seconds=None):
     planned = clean = flows.cleanup_confirmed(report)
     advice, title = "", TITLE_DONE if clean else TITLE_PROBLEM
     overran = status == "cancelled" and window.get("ended_by") == flows.ENDED_UNRESPONSIVE
-    ended_by = window.get("ended_by") if window.get("ended_by") in ("stop_button", "window_closed") else reason
-    slow = status == "cancelled" and ended_by == "stop_button" != reason  # Stop had to be said twice (SIGTERM).
-    if status == "completed" and shown and kept_short(report, seconds):
+    ended_by = window.get("ended_by")
+    ended_by = ended_by if ended_by in ("stop_button", "window_closed", *STOPPED_EARLY) else reason
+    # Stop had to be said twice (SIGTERM).
+    slow = status == "cancelled" and ended_by in ("stop_button", *STOPPED_EARLY) and ended_by != reason
+    if ended_by in STOPPED_EARLY and status == "cancelled":
+        happened, advice = STOPPED_EARLY[ended_by], REST
+        if not shown and clean:
+            happened += " No boxes were shown."
+        if slow:
+            happened, advice, planned = f"{happened} It took longer than it should.", TRY_AGAIN, False
+    elif status == "completed" and shown and kept_short(report, seconds):
         happened, advice = f"The boxes stopped by themselves{after}: {KEPT_SHORT[0]}", KEPT_SHORT[1]
     elif status == "completed" and shown:
         happened = f"The boxes stopped by themselves{after}, as set."
@@ -349,12 +366,14 @@ def again_words(refusal):
 # with Start, stand in place of the notices' pages. They are ``camera.confirmation.LAUNCH_NOTICE`` and change only with
 # the owner's approval.
 LAUNCH_SLOGAN = "SEE IT.  NAME IT."
-TITLE_READY, TITLE_NICE, TITLE_KNOWS = "GET READY", "NICE RUN", "IT KNOWS"
+TITLE_READY, TITLE_NICE, TITLE_KNOWS, TITLE_STOPPED = "GET READY", "NICE RUN", "IT KNOWS", "STOPPED EARLY"
 PRESS_START, PLAY_AGAIN, QUIT, NOT_NORMAL, BACK = "PRESS START", "YES, PLAY AGAIN", "YES, QUIT", "NO", "BACK"
 CHECKING = "CHECKING"  # The first of the steps while it is under way.
 READY_STEPS = ("CHECKED", "CAMERA", "BOXES")  # As the run comes up: lit what is done, half lit what is under way.
 CANCEL, LEAVE, KINDS = "CANCEL", "QUIT", "KINDS OF THINGS"
-END_QUESTION = f"{GONE}\nDoes the room look normal?"
+ROOM_QUESTION = "Does the room look normal?"
+END_QUESTION = f"{GONE}\n{ROOM_QUESTION}"
+STOPPED_QUESTION = f"The camera and the boxes are off.\n{REST}\n{ROOM_QUESTION}"  # After a line of ``STOPPED_EARLY``.
 AFTER_CRASH = "SteamVR stopped during the last run. Press Stop at once if the view changes."
 AFTER_LOST = "The last run ended without a report. Press Stop at once if the view changes."
 OPEN_RUN = "OPEN"

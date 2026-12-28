@@ -121,8 +121,8 @@ run. The worker supervisor and the tools for configuration and recovery are our 
 | [0005-provider-lifetime-and-provenance](patches/mrhand/0005-provider-lifetime-and-provenance.patch) | Our own provider in place of the layer. The patch contains the upstream code that it removes | `--provider-fixes` |
 | [0006-block-unleased-camera-reads](patches/mrhand/0006-block-unleased-camera-reads.patch) | A block on reading camera pictures; the provider then gives metadata only. The patch contains the text that it removes | `--provider-fixes` |
 
-**Vulkan headers.** When the compiler finds none, this script and `scripts/build_capture_gpu_check.sh` download
-[Khronos Vulkan-Headers
+**Vulkan headers.** When the compiler finds none, this script, `scripts/build_capture_gpu_check.sh` and
+`scripts/build_overlay_bridge.sh` download [Khronos Vulkan-Headers
 v1.4.309](https://github.com/KhronosGroup/Vulkan-Headers/tree/952f776f6573aafbb62ea717d871cd1d6816c387) at
 `952f776f6573aafbb62ea717d871cd1d6816c387` into `.cache/vulkan-headers`. The build of the camera helper can use that
 copy. Its [licence

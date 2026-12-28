@@ -27,8 +27,9 @@ bash scripts/build_overlay_bridge.sh
 The program goes into `artifacts/overlay-bridge/`, which git ignores. The [bridge reference](overlay.md) has its modes.
 
 - It builds on Linux only, on x86_64 or ARM64, with git and a C++ compiler.
-- The first build downloads one pinned version of the OpenVR SDK into `.cache/openvr`. A copy there that differs from the
-  pin is refused and kept for inspection.
+- The first build downloads one pinned version of the OpenVR SDK into `.cache/openvr`. A copy there that differs from
+  the pin is refused and kept for inspection. The overlay bridge also needs Vulkan's headers: the system's, or a
+  pinned copy that the build downloads into `.cache/vulkan-headers`.
 - The camera probe and the presence watcher share its build script, `scripts/build_openvr_tool.sh`.
 - No build starts SteamVR.
 
@@ -165,7 +166,7 @@ Move the old one aside and write the new one. **Never write one to silence a dif
 | `packages` | The versions of NumPy (`numpy`) and OpenCV (`opencv-python-headless`) |
 | `runtime_packages` | The version of ONNX Runtime (`onnxruntime`), or null. Its absence is no problem; a later change is a difference |
 | `bridge` | The built overlay bridge |
-| `native_sources` | The bridge's six units and four headers |
+| `native_sources` | The bridge's seven units and four headers |
 | `modules` | Every Python file under `sightcircuit/` except the agent's |
 | `agent` | The on-device agent: its package, two scripts and its settings file |
 | `scripts` | Seven scripts that build the bridge, write the manifest, and run the marker and fallback tools |

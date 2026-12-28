@@ -186,12 +186,14 @@ evidence records E111 to E117 they mean the list of [stable version
 - **The watch after a run** (28 November) lasts 10 seconds. The app opened from its icon asks one
   question instead, after a run that ended as planned. On 28 December the owner typed that they
   want to wait "at most 5 seconds" after a run, no longer 30 ([E123](evidence/e123.md)). By the
-  coordinator's reading that holds for the app from its icon: after any other end its watch is to
-  take 5 seconds, which is not built yet (item L47). The window opened with a staged record keeps
-  10 and 30 seconds, because its approved notice names them, and that notice changes only with the
-  owner's approval. After a camera probe that hung, `watchdog_expired`, it lasts 30 seconds (1
-  December). It also lasts 30 seconds for a displayed step that has had no clean run since 2
-  December, because the way the overlay bridge ends had just been rebuilt then.
+  coordinator's reading that holds for the app from its icon: after any end that still has a timed
+  watch, it takes 5 seconds there. By the coordinator's call that app also [ends a run
+  itself](guides/camera-hud.md#when-the-app-ends-the-run-itself) on a display error or falling
+  memory, and the one question after that has no timed watch either. The window opened with a
+  staged record keeps 10 and 30 seconds, because its approved notice names them, and that notice
+  changes only with the owner's approval. After a camera probe that hung, `watchdog_expired`, it
+  lasts 30 seconds (1 December). It also lasts 30 seconds for a displayed step that has had no
+  clean run since 2 December, because the way the overlay bridge ends had just been rebuilt then.
 - **The Arcturus application between steps** (6 December). If it was open, the camera is used only
   once it has been closed for five minutes and the owner says the view looks normal. It must not be
   running during a run. This was asked about the acceptance sitting; the coordinator keeps it for

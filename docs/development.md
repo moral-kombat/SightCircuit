@@ -102,12 +102,12 @@ git diff --check
 | Smoke check | `.venv` works |
 | `check_docs.py`, `generate_status.py --check` | Links and old addresses work; the generated pages are up to date |
 
-**A pass with skipped tests is not the same as CI's pass.** The last line of the test output gives only
-their number. Add `-v` to see each one with its reason, usually a missing build or package. CI also builds the
-[paused provider's test programs](reference/capture-provider.md) and installs a software Vulkan driver
-(`mesa-vulkan-drivers`), which the camera helper's GPU tests need. It fails if one of its named suites
-skips. CI runs Python 3.12 only. [What each check covers](reference/development-checks.md) has the
-details.
+**A pass with skipped tests is not the same as CI's pass.** The last line of the test output gives
+only their number. Add `-v` to see each one with its reason, usually a missing build or package.
+CI also builds the [paused provider's test programs](reference/capture-provider.md) and installs a
+software Vulkan driver (`mesa-vulkan-drivers`), which the camera helper's GPU tests and the
+bridge's Vulkan pictures need. It fails if one of its named suites skips. CI runs Python 3.12
+only. [What each check covers](reference/development-checks.md) has the details.
 
 **Documentation only?** Run `check_docs.py`, `generate_status.py --check` and the tests that read the
 pages you changed. See [checking a documentation change](documentation-plan.md#verification-and-continuing-maintenance).

@@ -1,6 +1,6 @@
 // Public OpenVR overlay bridge: the entry point. Argument parsing and the
 // connect, run, cleanup, report sequence live here; the lifecycle, pictures,
-// rendering, reporting and sensing units (overlay_bridge_*.cpp, declared in
+// rendering, reporting, sensing and vulkan units (overlay_bridge_*.cpp, declared in
 // overlay_bridge.hpp) hold the rest. Never requests a tracked-camera interface.
 #include "overlay_bridge.hpp"
 #include <csignal>
@@ -128,7 +128,8 @@ int main(int argc, char* argv[]) {
             throw std::runtime_error("calibration_deadline_before_marker");
         if (stopping) throw Stopped{};
         emit_ready(mode,validate,marker,marker_deadline,layout,
-                   fixed_hud ? (overlay.pictures.ready() ? "shared" : "copied") : nullptr);
+                   fixed_hud ? (overlay.pictures->ready() ? overlay.pictures->way : "copied") : nullptr,
+                   fixed_hud && overlay.pictures->asked ? overlay.pictures->reason : std::string());
         if (marker) {
             auto pixels=calibration_marker(report["marker"],overlay.config);
             report["generated_marker_frames"]=1U;
@@ -162,7 +163,7 @@ int main(int argc, char* argv[]) {
     }
     record_run_end(report,overlay,marker,marker_deadline);
     if (fixed_hud) {
-        if (overlay.pictures.ready()) overlay.picture_counts.size_at_end=overlay.runtime_size();
+        if (overlay.pictures->ready()) overlay.picture_counts.size_at_end=overlay.runtime_size();
         describe_pictures(report,overlay);
     }
     bool watchdog_armed=true;

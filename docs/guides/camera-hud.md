@@ -93,7 +93,7 @@ Nothing in this section shows anything in the headset, and only the camera check
 
 A helper built from an earlier revision must be rebuilt before its next use, unless nothing that it is built from has
 changed since. The same holds for the overlay bridge and the presence watcher. For session 7 the overlay bridge is
-built anew, once item L46 has changed what it is built from. A new revision always needs a new manifest.
+built anew: #221 changed what it is built from. A new revision always needs a new manifest.
 
 1. **Check out the approved revision,** with a clean tree.
 2. **Build the programs.** `DIR` is your own copy of the camera SDK, outside the checkout
@@ -200,14 +200,15 @@ Every run also ends by itself. Its limit stands in the record and in the command
 
 - **For now a run ends after 100 seconds, whatever its record allows.** That holds while the box pictures go to
   SteamVR as copies, which is the standard. So write 100 in both places, so that the notice names the time the run
-  takes. Only [shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25) let a run last
-  longer. But they left old boxes in the wearer's view in sessions 5 and 6 ([E123](../evidence/e123.md)), so use them
-  only if the session's click names them. Then put `SIGHTCIRCUIT_PICTURES=shared` (or `shared-shown`) into the
-  environment of the command in step 2 of [Run it](#run-it). If the bridge falls back to copies, the 100 seconds count
-  from then.
+  takes. Only the other ways let a run last longer. [Vulkan
+  pictures](../reference/overlay.md#vulkan-pictures-2026-12-28) have not run on the headset yet, and [shared
+  pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25) left old boxes in the wearer's
+  view in sessions 5 and 6 ([E123](../evidence/e123.md)). Use one of them only if the session's click names it. Then
+  put `SIGHTCIRCUIT_PICTURES=vulkan` (or `shared`, or `shared-shown`) into the environment of the command in step 2 of
+  [Run it](#run-it). If the bridge falls back to copies, the 100 seconds count from then.
 - **The first run of a build that draws or sends the boxes in a new way is one of 100 seconds** ([session rule
-  7](../live-capture.md#the-running-program-2026-12-22)). The build of session 7 will be such a build. The program
-  does not enforce the rule.
+  7](../live-capture.md#the-running-program-2026-12-22)). The build of session 7 is such a build. The program does not
+  enforce the rule.
 - **Read how much memory SteamVR's compositor and server use** before the session's click and every few minutes of a
   long run ([the plan](../live-capture.md#what-comes-next)). How SteamVR takes the many box pictures of a long run is
   [not known](../live-capture.md#risks).
@@ -453,8 +454,8 @@ replaces them.
 
 | Option | Meaning |
 | --- | --- |
-| `--pictures copies`, `shared` or `shared-shown` | How the box pictures go to SteamVR ([shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)). Without it, as copies. Both shared ways left old boxes in view in session 6 ([E123](../evidence/e123.md)) |
-| `--longest SECONDS` | The longest run on offer. With copies 100, and the script refuses more. With shared pictures 1,800, or the smaller number you give |
+| `--pictures copies`, `shared`, `shared-shown` or `vulkan` | How the box pictures go to SteamVR. Without it, as copies. Both [shared ways](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25) left old boxes in view in session 6 ([E123](../evidence/e123.md)). [Vulkan pictures](../reference/overlay.md#vulkan-pictures-2026-12-28) have not run on the headset |
+| `--longest SECONDS` | The longest run on offer. With copies 100, and the script refuses more. With any other way 1,800, or the smaller number you give |
 
 - The script starts nothing and needs no network. It writes the settings, the icon and the menu entry "SightCircuit"
   under Utilities. It leaves a file that is not its own alone.
@@ -467,7 +468,7 @@ replaces them.
 
 | Choice | What it does |
 | --- | --- |
-| TIME: 100 SEC, 5 MIN, 10 MIN, OPEN | How long the run lasts. OPEN is until the wearer stops it, 30 minutes at most. With copies only 100 SEC is there. With shared pictures the longest on offer is chosen when the app opens |
+| TIME: 100 SEC, 5 MIN, 10 MIN, OPEN | How long the run lasts. OPEN is until the wearer stops it, 30 minutes at most. With copies only 100 SEC is there. With any other way the longest on offer is chosen when the app opens |
 | COLOURS: CYAN + WHITE, ALL CYAN | Cyan for a sure name and white for an unsure one, or [every box in cyan](../reference/box-panel.md#sure-and-unsure-boxes) |
 | MOVES: SNAPPY, SMOOTH, DREAMY | How softly the boxes glide: `--glide` 0.5, 1 and 2. The softer, the further they trail |
 | NAMES: 80 THINGS | The recognizer, `yolox-nano`. A press lists the 80 things it knows. Anything else gets no box, or the name of something like it |
@@ -499,10 +500,27 @@ replaces them.
    | YES, QUIT | The app closes |
    | NO | The last page. The wearer tells the Frame manager now what changed. No further run is offered |
 
-4. **After any other end** (a fault, or boxes not confirmed gone) the pages are those of [the app's
-   window](#the-apps-window), with the look around.
+4. **After any other end** (a fault, boxes not confirmed gone, or boxes that never came on) the pages are those of
+   [the app's window](#the-apps-window), with a look around of 5 seconds.
 
 The answers do not lie where Stop was and wait a moment, so that a press meant for Stop answers nothing.
+
+### When the app ends the run itself
+
+Nobody watches beside an app that was opened by its icon. So during a run it watches two things itself:
+
+- **the kernel's messages,** for the display driver's "vblank timeout". Such errors came before SteamVR's compositor
+  was killed on 25 December ([E121](../evidence/e121.md));
+- **the free memory,** every 5 seconds, against its value at the run's start.
+
+At the first such message, or when the free memory has fallen by more than 1 GB, the run ends as at Stop. If the boxes
+had come on and are confirmed gone, one page headed STOPPED EARLY says why, suggests resting the headset for a few
+minutes, and asks whether the room looks normal. The three answers are the same as above.
+
+- If the run had just come to its own end, the ordinary page stands, with one line more on what the headset reported.
+- If the kernel's messages cannot be followed, the run goes on, and its report says that it was not watched
+  ([reference](../reference/camera-hud-command.md#what-the-app-watches-itself)).
+- **Press Stop yourself all the same when the room changes.** The app does not see the room.
 
 ### When the app says something
 

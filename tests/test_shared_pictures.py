@@ -330,7 +330,8 @@ class SharedPictureTests(unittest.TestCase):
 
 
 def suite_on_shared_pictures():
-    """The strip's whole fake-runtime suite, its source unchanged, with shared pictures under it.
+    """The strip's whole fake-runtime suite, its source unchanged, with shared pictures under it (or, in
+    tests/test_vulkan_pictures.py, with Vulkan images: ``case.graphics`` says which).
 
     Its bridge finds the pretend graphics driver, and what the suite says of ``SetOverlayRaw`` (delays, failures, the
     calls it reads back) is said of ``SetOverlayTexture``. Its reading of the whole call log leaves the buffers' own calls
@@ -366,7 +367,7 @@ def suite_on_shared_pictures():
         for call in fake_vrclient.calls(log):
             if call["call"] == "SetOverlayTexture" and trial:
                 trial -= 1
-            elif call["call"] not in BUFFER_CALLS:
+            elif call["call"] not in BUFFER_CALLS and not call["call"].startswith(("vk", "load_vulkan")):  # Or the images'.
                 calls.append(call)
         return calls
 
@@ -404,9 +405,11 @@ class CopiesBoundTests(unittest.TestCase):
                       "fixed_hud": True, **said})
         return client.pictures, client._output_deadline and round(client._output_deadline - time.monotonic())
 
-    def test_only_shared_pictures_run_longer_than_a_hundred_seconds(self):
+    def test_only_pictures_that_do_not_go_as_copies_run_longer_than_a_hundred_seconds(self):
         self.assertEqual(self.left(1800, pictures="shared"), ("shared", 1800))
+        self.assertEqual(self.left(1800, pictures="vulkan"), ("vulkan", 1800))
         self.assertEqual(self.left(1800, pictures="copied"), ("copied", 100))
+        self.assertEqual(self.left(1800, pictures="another"), ("copied", 100))
         self.assertEqual(self.left(1800), ("copied", 100))  # A bridge that does not say.
         self.assertEqual(self.left(20, pictures="copied"), ("copied", 20))
         self.assertEqual(self.left(None, pictures="copied"), ("copied", None))
@@ -423,11 +426,12 @@ class CopiesBoundTests(unittest.TestCase):
         self.assertEqual([said.get("copied_seconds") for said in made], [None, 100])
 
     def test_a_run_whose_pictures_become_copies_has_a_hundred_seconds_left_from_then(self):
-        client = self.client(1800)
-        client._line({"event": "ready", "observed_frames_supported": True, "frame_expiry_supported": True,
-                      "fixed_hud": True, "pictures": "shared"})
-        client._line({"event": "pictures_copied", "reason": "image_failed", "validation_only": False})
-        self.assertEqual((client.pictures, round(client._output_deadline - time.monotonic())), ("copied", 100))
+        for way in ("shared", "vulkan"):
+            client = self.client(1800)
+            client._line({"event": "ready", "observed_frames_supported": True, "frame_expiry_supported": True,
+                          "fixed_hud": True, "pictures": way})
+            client._line({"event": "pictures_copied", "reason": "image_failed", "validation_only": False})
+            self.assertEqual((client.pictures, round(client._output_deadline - time.monotonic())), ("copied", 100))
 
     def test_the_writer_that_sleeps_until_its_bound_wakes_for_the_nearer_one(self):
         client = self.client(1800)

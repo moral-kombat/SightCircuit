@@ -91,7 +91,8 @@ class WordTests(unittest.TestCase):
                     words.WATCH_BOXES_STILL_THERE, words.WATCH_COUNTING_STILL_THERE, words.WATCH_PAUSED,
                     words.WATCH_AFTER_PRESENCE_END,
                     words.WATCH_AFTER_PRESENCE_END_UNCONFIRMED, words.CONFIRM, words.NOTHING_NAMED, words.GONE,
-                    words.NOT_GONE, words.STILL_THERE, *words.KEPT_SHORT, words.CHANGED, words.CHANGED_ADVICE, *words.UNKNOWN)
+                    words.NOT_GONE, words.STILL_THERE, *words.KEPT_SHORT, words.CHANGED, words.CHANGED_ADVICE,
+                    *words.STOPPED_EARLY.values(), *words.NOTICED_LATE.values(), words.STOPPED_QUESTION, *words.UNKNOWN)
 
     def test_no_sentence_holds_a_program_an_option_a_reason_or_a_step(self):
         for sentence in self.sentences():
@@ -243,6 +244,24 @@ class WordTests(unittest.TestCase):
         ending = words.ending(overran, 660)
         self.assertEqual((ending.title, ending.planned, ending.happened), (
             "PROBLEM", False, "The boxes went on past their limit, so the app stopped them.\nThe boxes are gone from your view."))
+
+    def test_a_run_that_the_app_ended_itself_says_why_and_is_not_the_wearers_stop(self):
+        def said(name, reason=None, status="cancelled", clean=True, shown=5):
+            return words.ending(report(status, reason or name, clean=clean, window={
+                "ended_by": name, "first_presented_ns": shown, "watch": {"state": "held", "answer": "unchanged"}}), 99)
+        self.assertEqual(tuple(words.STOPPED_EARLY), flows.ENDED_GUARD)
+        for name, why in words.STOPPED_EARLY.items():
+            ending = said(name)
+            self.assertEqual((ending.title, ending.happened, ending.advice, ending.planned),
+                             ("DONE", f"{why}\n{words.GONE}", words.REST, True))
+            self.assertEqual(said(name, shown=None).happened, f"{why} No boxes were shown.")
+            unconfirmed, slow = said(name, clean=False), said(name, "signal")
+            self.assertEqual((unconfirmed.title, unconfirmed.happened, unconfirmed.planned),
+                             ("PROBLEM", f"{why}\n{words.NOT_GONE}", False))
+            self.assertEqual((slow.happened, slow.advice, slow.planned),
+                             (f"{why} It took longer than it should.\n{words.GONE}", words.TRY_AGAIN, False))
+            self.assertEqual(said(name, "camera_source_failed", "error").happened.split("\n")[0],
+                             words.problem("camera_source_failed")[0])  # A fault on the way down is said as that.
 
     def test_a_stop_that_had_to_be_said_twice_is_still_the_wearers(self):
         # The window ends a worker that is slow to stop with SIGTERM, and its report then says "signal".

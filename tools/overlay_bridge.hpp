@@ -1,11 +1,12 @@
 // Internal interface of the overlay bridge: the state and declarations its
 // units share. overlay_bridge.cpp holds main() (argument parsing and the
-// connect, run, cleanup, report sequence); the five units are
+// connect, run, cleanup, report sequence); the six units are
 //   overlay_bridge_lifecycle.cpp  the stop flag, the watchdog phases, connect and close
 //   overlay_bridge_pictures.cpp   the shared pictures: buffers made once, given to the runtime once and written in turn
 //   overlay_bridge_rendering.cpp  settings decoding, the marker image, upload, show and hide
 //   overlay_bridge_reporting.cpp  every protocol line: events, the watchdog message, the final report
 //   overlay_bridge_sensing.cpp    the clock, the stdin protocol, runtime events and visibility queries
+//   overlay_bridge_vulkan.cpp     the pictures as Vulkan images, read by the runtime's own library on our queue
 // Each Overlay member below names the unit that defines it. Shared helpers with
 // no OpenVR dependency stay in overlay_lifecycle.hpp and overlay_frame.hpp;
 // every value of the HUD contract comes from the generated hud_contract.hpp.
@@ -22,6 +23,7 @@
 #include <cstdint>
 #include <string>
 #include <deque>
+#include <memory>
 #include <vector>
 
 namespace sightcircuit_bridge {
@@ -47,7 +49,7 @@ constexpr unsigned kWatchdogCleanupSeconds = 5;
 // The input poll while a withdrawal awaits its settling (the usual one is 20 ms), and the retirement's own poll: each
 // look is a call over the pipe to vrcompositor, and 10 ms resolves a 250 ms bound finely enough.
 constexpr int kWithdrawalPollMs = 10;
-// How long the trial of the shared pictures, before anything is shown, waits for the runtime to say that it cannot read one.
+// How long the trial of the shared or Vulkan pictures, before anything is shown, waits for the runtime to say that it cannot read one.
 constexpr std::uint64_t kPictureTrialMs = 100;
 // How long after the change to copies a "could not read an image" is still taken for one of the shared pictures named
 // before it: a runtime may say it once for each. A copy that cannot be read is then noticed that much later.
@@ -119,33 +121,53 @@ struct ExpiryRecord {
     const Withdrawal* withdrawal = nullptr;
 };
 
-// The pictures the overlay is given (item L42; pictures unit). SetOverlayRaw hands the runtime a copy and, by public
+// A way to name a picture to the runtime (SetOverlayTexture) in place of handing it a copy (SetOverlayRaw). A few buffers
+// or images of the panel's size are made once and written in turn. It is used only when asked for, and whatever fails
+// leaves the run with copies.
+class NamedPictures {
+public:
+    static constexpr unsigned kCount = 3;
+    virtual ~NamedPictures() = default;
+    // Makes everything, before anything is shown: false with the step that failed in reason (never throws).
+    virtual bool open(std::uint32_t width, std::uint32_t height) noexcept = 0;
+    bool ready() const noexcept { return is_ready; }
+    // Writes the picture and fills in what SetOverlayTexture is to be given; false, with the step that failed in reason,
+    // when that cannot be done within its bound (a few milliseconds a buffer, 50 for an upload).
+    virtual bool write(const void* rgba, vr::Texture_t& texture) noexcept = 0;
+    // No picture goes this way any more, and why. What was made stays until close(): the runtime may still show one.
+    void stop(const std::string& why) { is_ready = false; reason = why; }
+    virtual bool held() const noexcept = 0;
+    // Lets go of everything, after the overlay is destroyed.
+    virtual void close() noexcept = 0;
+    const char* const way;           // Its name in the ready line and the report: "shared" or "vulkan".
+    const bool closed_after_runtime; // close() comes after VR_Shutdown, not before it.
+    std::string reason;              // Why it is not used; empty when it is.
+    std::string device;              // The kind of graphics driver, where the way knows it.
+    const char* asked = nullptr;     // What SIGHTCIRCUIT_PICTURES said; null when it asked for no way of these.
+    bool show_each = false;          // Every picture is named and shown, also one that is up already, as copies are.
+    unsigned busy = 0;               // Buffers passed over because they were still in use after the wait.
+protected:
+    NamedPictures(const char* name, bool after_runtime) : way(name), closed_after_runtime(after_runtime) {}
+    std::uint32_t width = 0, height = 0;
+    unsigned next = 0;
+    bool is_ready = false;
+};
+// The shared pictures (item L42; pictures unit). SetOverlayRaw hands the runtime a copy and, by public
 // reports, a new texture each time: overlays updated so flicker, and on the Frame free memory fell through a run of
 // 10,050 pictures and came back when the compositor was replaced. So a few buffers of the panel's size are made once
 // (linear, through libgbm, which is loaded and not linked), imported once (ImportDmabuf) and written in turn, and
 // SetOverlayTexture names the one just written. The next one written is the one named longest ago: nothing says that the
 // runtime has done with it, but it has been named two others since. On the Frame the wearer saw old pictures this way
 // (E122), so it is used only when asked for (open()).
-class SharedPictures {
+class SharedPictures final : public NamedPictures {
 public:
-    static constexpr unsigned kCount = 3;
-    ~SharedPictures() { close(); }
-    // Makes and imports every buffer, or none: false with the step that failed in reason (never throws).
-    bool open(std::uint32_t width, std::uint32_t height) noexcept;
-    bool ready() const noexcept { return is_ready; }
-    // Writes the picture into a buffer that no fence marks as read and fills in what SetOverlayTexture is to be given; false, with
-    // the step that failed in reason, when none became free within a few milliseconds or the driver does not map it.
-    bool write(const void* rgba, vr::Texture_t& texture) noexcept;
-    // No picture goes this way any more, and why. The buffers stay until close(): the runtime may still show one.
-    void stop(const std::string& why) { is_ready = false; reason = why; }
-    bool held() const noexcept { return device != nullptr; }
-    // Lets go of the runtime's handles, then of the buffers. Before VR_Shutdown, after the overlay is destroyed.
-    void close() noexcept;
-    std::string reason;             // Why the buffers are not there; empty when they are.
-    std::uint32_t stride = 0;       // A row's bytes in the buffers.
-    const char* asked = nullptr;    // "shared" or "shared-shown", the way asked for; null when neither was.
-    bool show_each = false;         // Asked for: every picture is named and shown, also one that is up already.
-    unsigned busy = 0;              // Buffers passed over because they were still in use after the wait.
+    SharedPictures() : NamedPictures("shared", false) {}
+    ~SharedPictures() override { close(); }
+    bool open(std::uint32_t width, std::uint32_t height) noexcept override;  // Imports every buffer, or none.
+    // Into a buffer that no fence marks as read; "buffers_busy" when none became free.
+    bool write(const void* rgba, vr::Texture_t& texture) noexcept override;
+    bool held() const noexcept override { return buffer_device != nullptr; }
+    void close() noexcept override;  // The runtime's handles, then the buffers.
 private:
     struct Buffer {
         void* object = nullptr; int fd = -1;
@@ -154,16 +176,34 @@ private:
     bool make(Buffer& buffer);
     Buffer* free_buffer() noexcept;
     Buffer buffers[kCount];
-    void* device = nullptr; int node = -1;
-    std::uint32_t width = 0, height = 0;
-    unsigned next = 0;
-    bool is_ready = false;
+    void* buffer_device = nullptr; int node = -1;
+    std::uint32_t stride = 0;  // A row's bytes in the buffers.
+};
+// The pictures as ordinary Vulkan images (vulkan unit), the way the header names for overlays drawn with Vulkan. Each is
+// uploaded to an image of this process and named (TextureType_Vulkan); the runtime's library in this process works on
+// the same queue: by common description it copies the image into one it shares with the compositor. That is its own affair.
+class VulkanPictures final : public NamedPictures {
+public:
+    VulkanPictures();
+    ~VulkanPictures() override;
+    bool open(std::uint32_t width, std::uint32_t height) noexcept override;
+    // The picture is in its image, by the upload's fence, when this returns true.
+    bool write(const void* rgba, vr::Texture_t& texture) noexcept override;
+    bool held() const noexcept override { return gpu != nullptr; }
+    // The header has VR_Shutdown called before the images go. What the GPU has not finished within a bound is left for
+    // the end of the process.
+    void close() noexcept override;
+private:
+    struct Gpu;  // Everything of Vulkan's, so that no other unit needs its header.
+    bool make();
+    bool did(const char* call, int result);
+    std::unique_ptr<Gpu> gpu;
 };
 // How this run's pictures went to the runtime: the final report's "pictures" block.
 struct PictureCounts {
-    std::uint64_t shared = 0, copied = 0, unchanged = 0;  // SetOverlayTexture, SetOverlayRaw, and neither.
+    std::uint64_t named = 0, copied = 0, unchanged = 0;   // SetOverlayTexture, SetOverlayRaw, and neither.
     std::uint64_t call_ns = 0, call_max_ns = 0;           // Writing the picture and the runtime's call together.
-    std::uint64_t made_ns = 0;                            // Making the buffers, or finding that it cannot be done.
+    std::uint64_t made_ns = 0;                            // Making the buffers or images, or finding that it cannot be done.
     // What the runtime says the overlay's picture is, "WIDTHxHEIGHT" or an error's name, after the trial and at the end:
     // a reading for the report, judged by nothing. (That a call succeeded does not say that the picture is there.)
     std::string size_after_trial, size_at_end;
@@ -221,10 +261,12 @@ public:
     std::uint64_t calibration_show_deadline_ns = 0;
     Settings config;
     std::uint32_t picture_width = 0, picture_height = 0;  // The size every picture of this run has.
-    SharedPictures pictures;
+    SharedPictures shared_pictures;
+    VulkanPictures vulkan_pictures;
+    NamedPictures* pictures = &shared_pictures;  // The way in question; init() chooses.
     PictureCounts picture_counts;
-    std::uint64_t sharing_stopped_ns = 0;  // When the runtime stopped taking shared pictures; 0 when it never took any.
-    std::vector<std::uint8_t> last_picture;  // The last shared picture; the same again is not given again.
+    std::uint64_t sharing_stopped_ns = 0;  // When the runtime stopped taking named pictures; 0 when it never took any.
+    std::vector<std::uint8_t> last_picture;  // The last picture named; the same again is not given again, unless each is shown.
     // The one visibility request (opcode visibility, stream or marker mode) whose runtime event is awaited, and
     // whether this run is validation-only (reported on every visibility line). Fallback item F1.
     bool validation_only = false;
@@ -250,14 +292,14 @@ public:
     void frame(std::uint32_t w, std::uint32_t h, const void* rgba);
     // The two halves of frame(), for a frame with a deadline: the stream loop re-checks the deadline between
     // them, so an upload that returns late never leads to a ShowOverlay. upload() gives the runtime the
-    // picture, and nothing more: a shared texture, or a copy (SetOverlayRaw) where those could not be made.
+    // picture, and nothing more: a texture named, or a copy (SetOverlayRaw) where that is not asked for or failed.
     void upload(std::uint32_t w, std::uint32_t h, const void* rgba);
     void present();
-    // Before anything is shown: every buffer named twice with a picture that is clear all over, so that a runtime that
+    // Before anything is shown: every buffer or image named twice with a picture that is clear all over, so that a runtime that
     // does not take them says so while copies can still be chosen, and the ready line can say which way it is.
     void try_pictures();
     std::string runtime_size() noexcept;
-    // The runtime took a shared picture no more: from now on copies. In a run the pictures_copied line says why.
+    // The runtime took a named picture no more, or it could not be written: from now on copies. In a run the pictures_copied line says why.
     void stop_sharing(const std::string& why);
     void copies_from_now(const std::string& why);
     // Take the tile down at its deadline: HideOverlay, then IsOverlayVisible at once (recorded, not judged), then
@@ -328,11 +370,13 @@ void describe_validation_layout(Json::Value& report, const sightcircuit_overlay:
 // The pictures block: how the pictures reach the runtime and, at the end, how many went which way.
 void describe_pictures(Json::Value& report, const Overlay& overlay);
 // layout is the layout named at launch, or null; the ready line then carries its name as layout_id. pictures is how
-// they reach the runtime ("shared" or "copied"), or null in validation, where none does.
+// they reach the runtime ("shared", "vulkan" or "copied"), or null in validation, where none does; copied_reason says why
+// they go as copies though another way was asked for, and is empty otherwise.
 void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64_t marker_deadline_ns,
-                const sightcircuit_overlay::FixedLayout* layout = nullptr, const char* pictures = nullptr);
+                const sightcircuit_overlay::FixedLayout* layout = nullptr, const char* pictures = nullptr,
+                const std::string& copied_reason = {});
 void emit_frame_expired(const ExpiryRecord& record);
-// The pictures go as copies from now on, though the ready line said "shared"; the client shortens the run for it.
+// The pictures go as copies from now on, though the ready line named another way; the client shortens the run for it.
 void emit_pictures_copied(const std::string& reason);
 void emit_first_frame(bool validate, std::uint32_t width, std::uint32_t height);
 // One line per observed frame (work-order item L8): frame_presented once its pixels are presented (in real

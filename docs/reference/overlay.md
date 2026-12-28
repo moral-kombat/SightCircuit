@@ -192,7 +192,8 @@ Layouts and limits are defined once, in `sightcircuit/hud/contract.py`. The sett
 | `stdin_read_failed`, `stdin_poll_failed` | The pipe could not be read |
 
 The timeouts do not bound an OpenVR call; the watchdog does. SteamVR can also report that a picture failed. With copies
-the run then ends as `overlay_image_failed`. With shared pictures it [goes on with copies](#when-copies-take-over).
+the run then ends as `overlay_image_failed`. With shared or Vulkan pictures it [goes on with
+copies](#when-copies-take-over).
 
 Four more names stand in the code as guards that no input can reach: `invalid_settings_size`, `invalid_frame_kind`,
 `calibration_deadline_before_show` and `monotonic_clock_failed`.
@@ -234,9 +235,10 @@ when it passes.
 
 The first line is `ready`. It has `frame_expiry_supported: true`, `observed_frames_supported: true` and `fixed_hud:
 true`. The first two are also true for `--validate-stdin`. `layout_id` appears only when `--layout` was given. In real
-output `pictures` is `shared` or `copied` ([shared pictures](#shared-pictures-work-order-item-l42-2026-12-25)). Every
-`ready` line also has `validation_only`, `runtime_initialized` and `overlay_interface`. The first picture is announced
-once, with its `width` and `height`: as `frame_submitted`, or as `frame_validated` in validation.
+output `pictures` is `shared`, `vulkan` or `copied` ([the ways](#shared-pictures-work-order-item-l42-2026-12-25)), and
+`pictures_copied_reason` says why another way was asked for and could not be used. Every `ready` line also has
+`validation_only`, `runtime_initialized` and `overlay_interface`. The first picture is announced once, with its `width`
+and `height`: as `frame_submitted`, or as `frame_validated` in validation.
 
 The final report's `fixed_hud` block says what the run was fixed to:
 
@@ -563,18 +565,18 @@ one to `visibility_events_missing`. That is expected: one good run had 33 (E112)
 
 <a id="shared-pictures-work-order-item-l42-2026-12-25"></a>
 
-## How the pictures reach SteamVR: copies or shared pictures
+## How the pictures reach SteamVR: copies, shared or Vulkan
 
-**Copies are the standard.** Each picture goes to SteamVR with `SetOverlayRaw`, and `ShowOverlay` follows. Shared
-pictures are made and tried only when `SIGHTCIRCUIT_PICTURES` in the environment of the command is `shared` or
-`shared-shown`.
+**Copies are the standard.** Each picture goes to SteamVR with `SetOverlayRaw`, and `ShowOverlay` follows. Another way
+is tried only when `SIGHTCIRCUIT_PICTURES` in the environment of the command asks for it: `shared` or `shared-shown`, or
+[`vulkan`](#vulkan-pictures-2026-12-28).
 
 **A camera run with copies ends after 100 seconds,** whatever longer limit it was given (`COPIED_PICTURES_SECONDS`). The
 Python client counts from the `ready` line or, if copies take over later, from the `pictures_copied` line. The synthetic
 steps keep their own limits. The reason is the crash of session 4: it came in a longer run with copies, and its cause is
 not known ([E121](../evidence/e121.md)).
 
-**Why there is a second way.** In sessions 4 and 6 the wearer saw the boxes flicker with copies. Public reports describe
+**Why there are other ways.** In sessions 4 and 6 the wearer saw the boxes flicker with copies. Public reports describe
 overlays that flicker when they are updated with `SetOverlayRaw` ([openvr
 #772](https://github.com/ValveSoftware/openvr/issues/772), [d47 #1132](https://github.com/dseelinger/d47/issues/1132)).
 That the copies cause it on this headset has not been shown.
@@ -589,8 +591,8 @@ wearer saw old boxes stay in front of them, three times:
 | Session 6, 70 seconds | `shared-shown`: the same, and every picture shown anew | 1,246 |
 
 With copies, minutes later, the boxes followed and cleared each time; in session 6 they flickered. Why the buffers show
-old pictures is not known. The two shared ways stay only as a request, until [item
-L46](../live-capture.md#what-comes-next), an ordinary Vulkan image, replaces them.
+old pictures is not known. The two shared ways stay only as a request, until [Vulkan
+pictures](#vulkan-pictures-2026-12-28) replace them.
 
 ### How shared pictures work
 
@@ -623,14 +625,46 @@ The final report has a `pictures` block:
 | Field | Meaning |
 | --- | --- |
 | `asked`, `way` | The way asked for; the way in use at the end |
-| `not_shared_reason` | Why the pictures were not shared. `not_asked_for` in a normal run |
-| `shared`, `copied`, `unchanged_not_sent` | How many pictures went each way; how many did not need to |
+| `not_shared_reason` | Why copies were used, also when Vulkan pictures were asked for. `not_asked_for` in a normal run |
+| `shared`, `vulkan`, `copied`, `unchanged_not_sent` | How many pictures went each way; how many did not need to |
+| `device` | With Vulkan pictures, the graphics driver's name |
 | `busy` | How often a buffer was still in use |
 | `call_mean_ms`, `call_max_ms`, `making_ms` | The time to hand one over; the time to make the buffers |
 | `runtime_size_after_trial`, `runtime_size_at_end` | The size of the picture by SteamVR's word. Read only, judged by nothing. In session 5 it was 0x0 |
 
 **The tests cannot show whether the wearer sees the right picture.** They use a pretend driver and a pretend SteamVR,
 and check the calls and the bytes.
+
+<a id="vulkan-pictures-2026-12-28"></a>
+
+### Vulkan pictures
+
+`SIGHTCIRCUIT_PICTURES=vulkan` makes each picture an ordinary Vulkan image of the bridge's own (item L46). **It has not
+run on the headset.** The bridge keeps its image, and SteamVR's library in the bridge's process puts its work on the
+bridge's queue ([Valve's page](https://github.com/ValveSoftware/openvr/wiki/Vulkan)). By common description it copies
+the image there; neither OpenVR's header nor that page says so. With shared buffers nothing of ours waits for SteamVR's
+reading or tells it that a new picture is there. That this left the old boxes in view is a guess.
+
+Before anything is shown, the bridge:
+
+1. asks SteamVR which Vulkan extensions it needs and which graphics device it uses;
+2. loads `libvulkan.so.1`, and makes a device with exactly those extensions, one graphics queue, one upload buffer and
+   three images. The driver's shader cache on the disk is off;
+3. names each image twice with a clear picture, and waits 100 ms for SteamVR to object.
+
+Then, for every picture, it uploads the bytes to the image named longest ago, waits for the upload, 50 ms at most, and
+names the image with `SetOverlayTexture`. `ShowOverlay` follows. As with copies, every picture is given and shown, also
+one that is up already.
+
+- **Colours.** The images are `R8G8B8A8_SRGB`, named with `ColorSpace_Gamma`, the setting for copies too. Whether the
+  colours equal those of the copies is to be looked at on the headset.
+- **If a step fails,** an upload takes too long, or SteamVR refuses an image or cannot read one, copies take over [as
+  with shared pictures](#when-copies-take-over). From then on the 100 seconds of a run with copies count. A call that
+  never returns is ended by the watchdog.
+- **At the end** the overlay is destroyed and SteamVR is disconnected. Only then does the bridge wait for its queue, one
+  second at most, and let everything go. If the queue does not come to rest, that is left to the end of the process.
+- **The tests** use a pretend Vulkan library and a real driver that draws in software, always with a pretend SteamVR.
+  How SteamVR's own library does it, and whether the wearer sees each picture, they do not show.
 
 ## Offline parts
 
@@ -705,7 +739,7 @@ stream. `MarkerClient.request_visibility` sends them.
 
 ## Source layout
 
-The bridge is one program built from six units and a shared header in `tools/`:
+The bridge is one program built from seven units and a shared header in `tools/`:
 
 | File | Holds |
 | --- | --- |
@@ -715,6 +749,7 @@ The bridge is one program built from six units and a shared header in `tools/`:
 | `overlay_bridge_rendering.cpp` | Settings and their limits, placement, upload, show and hide, the marker |
 | `overlay_bridge_reporting.cpp` | Every JSON line and report field |
 | `overlay_bridge_sensing.cpp` | The clock, reading packets, expiry, SteamVR's events, the view record |
+| `overlay_bridge_vulkan.cpp` | The pictures as Vulkan images: the library, the device, the upload, letting go |
 | `overlay_bridge.hpp` | The shared state and the declarations |
 | `overlay_lifecycle.hpp`, `overlay_frame.hpp` | Helpers without OpenVR, tested on their own |
 
@@ -741,5 +776,7 @@ are in the evidence records named above.
 | `tests/test_fixed_hud_runtime.py` | `--fixed-hud` with the edge strip: expiry, hides, ends, refusals, keepalive |
 | `tests/test_box_panel_bridge.py` | The same suite on the box panel, and the panel's own cases |
 | `tests/test_shared_pictures.py` | Copies as the standard, and shared pictures with a pretend graphics driver |
+| `tests/test_vulkan_pictures.py` | Vulkan pictures with a pretend Vulkan library |
+| `tests/test_vulkan_pictures_driver.py` | Vulkan pictures with a real driver that draws in software |
 | `tests/test_display_expiry.py` | The deadline on the validation bridge, and the Python gate |
 | `tests/test_visibility_cycle.py`, `tests/test_still_panel.py` | The cycle API and the still panel |

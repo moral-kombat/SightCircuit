@@ -361,6 +361,7 @@ ended the run. `PRESENCE_KEYS` in `hud/camera_stage.py` has all keys.
 | The headset window, alone and with a camera run | `tests/test_display_window.py`, `tests/test_paired_window.py` |
 | The app's window and its look | `tests/test_app_window.py`, `tests/test_app_look.py` |
 | The app from its icon: the record, the launch screen, the icon's scripts | `tests/test_app_start.py`, `tests/test_app_launch.py`, `tests/test_app_icon.py` |
+| What that app watches itself, with a pretend `journalctl` | `tests/test_run_guard.py` |
 
 The tests of displayed runs use the real bridge with a stand-in for SteamVR's library, `tests/fixtures/fake_vrclient.cpp`.
 **They say nothing about a headset.**
