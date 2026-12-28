@@ -57,7 +57,7 @@ the count waits until the wearer presses that the headset is back on.
 """
 from ..camera import guide as guidance
 from ..camera.marks import check_cues
-from ..runtime import scope
+from ..runtime import run_guard, scope
 from .contract import BRIDGE_READY_WAIT_SECONDS, HUD_CONFIG
 
 MS = 1_000_000
@@ -214,6 +214,7 @@ ENDED_BY = (ENDED_RUN, ENDED_STOP, ENDED_CANCEL, ENDED_CLOSED, ENDED_SIGNAL, END
             ENDED_UNRESPONSIVE, ENDED_CAMERA) = ("run", "stop_button", "cancel_button", "window_closed", "signal",
                                                 "not_started", "start_hold_timeout", "worker_unresponsive",
                                                 "camera_half_ended")
+ENDED_GUARD = run_guard.ENDS  # The app's own run, which it ended itself (item L47).
 # The window's own statuses when the worker gave no usable report.
 WORKER_UNRESPONSIVE = "window_worker_unresponsive"
 WORKER_NOT_LAUNCHED = "window_worker_not_launched"
@@ -224,11 +225,13 @@ WORKER_REPORT_INVALID = "window_worker_report_invalid"
 WATCH_NOT_FINISHED, WATCH_SKIPPED = "watch_not_finished", "watch_skipped"
 # Why a run the window stopped was stopped, as the report's reason: Stop, a signal to the window, the window closed.
 STOP_REASONS = {"stop_button": "stop_button", "signal": "signal", "window_closed": "window_closed",
-                "worker_unresponsive": "stop_button", "camera_half_ended": "camera_half_ended"}
+                "worker_unresponsive": "stop_button", "camera_half_ended": "camera_half_ended",
+                **{name: name for name in ENDED_GUARD}}
 MAX_ANSWERS = 64  # Answers kept in the report; the count covers them all.
 WINDOW_KEYS = ("schema_version", "flow", "step", "confirmation", "starting_state", "notices_shown", "started_ns",
                "ended_by", "start_hold", "first_presented_ns", "cues_shown", "places", "answers", "answers_recorded",
                "answers_dropped", "final_answers", "panel_gone", "late_events", "start_up", "headset", "paired", "watch")
+RUN_GUARD = "run_guard"  # One key more in the block of a run from the app's icon: ``RunGuard.report``.
 START_UP_KEYS = ("basis", "bridge_ready_ms", "first_frame_ms")
 WATCH_KEYS = ("seconds", "state", "answer", "confirmed", "started_after", "paused_ms", "pauses", "seconds_counted")
 

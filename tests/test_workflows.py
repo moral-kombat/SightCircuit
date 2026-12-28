@@ -12,6 +12,7 @@ leave its gate vacuous.
 """
 from pathlib import Path
 from fnmatch import fnmatchcase
+import json
 import re
 import shutil
 import subprocess
@@ -162,9 +163,9 @@ class NoSkipLists(unittest.TestCase):
 
     def test_every_shared_job_has_a_limit_and_the_native_job_has_room_for_a_slow_mirror(self):
         # Without ``timeout-minutes`` a job may run for GitHub's default six hours, so none may lose its limit. The
-        # native job's is 30 minutes (2026-12-04): a slow mirror took the Vulkan install step to 545 s and 437 s,
-        # the rest of that job has taken up to 897 s, and at 20 minutes the limit ended one job in mid-suite and
-        # another during cleanup after its suite had passed.
+        # native job's is 40 minutes: a slow mirror took the Vulkan install step to 545 s and 437 s (2026-12-04),
+        # the rest of that job takes 1254 s since 2026-12-28, and at 20 minutes the limit ended one job in mid-suite and
+        # another during cleanup after its suite had passed. The replay job's is above the suite's time budget.
         text = (WORKFLOWS / "check-jobs.yml").read_text().split("\njobs:\n", 1)[1]
         jobs = re.split(r"(?m)^  ([\w-]+):\n", text)[1:]
         limits = {name: re.findall(r"(?m)^    timeout-minutes: (\d+)$", body) for name, body in zip(jobs[::2], jobs[1::2])}
@@ -172,7 +173,9 @@ class NoSkipLists(unittest.TestCase):
         for name, found in limits.items():
             with self.subTest(job=name):
                 self.assertEqual(len(found), 1, "each shared job states exactly one limit")
-        self.assertEqual(limits["native"], ["30"])
+        self.assertEqual(limits["native"], ["40"])
+        budget = json.loads((ROOT / "tests/time_budget.json").read_text())["total_seconds"]
+        self.assertGreater(int(limits["replay"][0]) * 60, budget)
 
     def test_the_decoder_job_runs_the_minimal_environments_contract_with_no_skip(self):
         # Lane T3: the tests that pass with requirements-replay.lock (PyAV) and not without it run in a job of their

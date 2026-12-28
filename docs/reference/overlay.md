@@ -171,7 +171,7 @@ attended sessions since 2026-11-28 ([E108](../evidence/e108.md) to
 | Frame without a deadline (opcode `1`), expiring frame of the validation layout (opcode `4`) | refused: `fixed_hud_requires_observed_frame` |
 | Observed frame (opcode `6`) | accepted at exactly the layout's size, 320 × 128 without `--layout` (`fixed_hud_frame_size` otherwise) |
 | Visibility request (opcode `5`) and stop (opcode `3`) | as in the stream modes; a show request cannot bring back an expired tile, because a show with no image presented is a `HideOverlay` call (`no_image`) |
-| `ready` line | `frame_expiry_supported: true`, `observed_frames_supported: true` and `fixed_hud: true`; `layout_id` only when `--layout` was given; `pictures`, `shared` or `copied` ([shared pictures](#shared-pictures-work-order-item-l42-2026-12-25)) |
+| `ready` line | `frame_expiry_supported: true`, `observed_frames_supported: true` and `fixed_hud: true`; `layout_id` only when `--layout` was given; `pictures`, `shared`, `vulkan` or `copied` ([shared pictures](#shared-pictures-work-order-item-l42-2026-12-25), [Vulkan pictures](#vulkan-pictures-2026-12-28)); `pictures_copied_reason` when another way than copies was asked for and could not be used |
 
 `frame_expiry_supported` and `observed_frames_supported` are true in
 `--validate-stdin` and `--fixed-hud`, the two stream modes left, and the validation marker still takes the
@@ -769,7 +769,8 @@ item L44, `shared` and `shared-shown`, left old boxes there too
 [item L46](../live-capture.md#the-running-program-2026-12-22) replaces them. So every picture goes as a copy
 (`SetOverlayRaw`, then `ShowOverlay`), as before item L42, and nothing below is
 made or tried, unless `SIGHTCIRCUIT_PICTURES` in the environment of the
-command is `shared` or `shared-shown`. What follows describes that way.
+command is `shared` or `shared-shown`. What follows describes that way; a third
+one, `vulkan`, is [below](#vulkan-pictures-2026-12-28).
 
 `SetOverlayRaw` gives the runtime a copy of every picture. Public reports of
 other programs describe overlays updated so as flickering
@@ -862,10 +863,82 @@ a pretend driver and a pretend runtime (`tests/test_shared_pictures.py`), which
 read each buffer when it is named: they show the calls and the bytes, and could
 not show this.
 
+## Vulkan pictures (2026-12-28)
+
+`SIGHTCIRCUIT_PICTURES=vulkan` asks for a third way: each picture is an ordinary
+Vulkan image of the bridge's own. **It has not run on the headset.** It is off
+unless asked for, like the shared pictures.
+
+With shared buffers nothing in this project waits for SteamVR's reading of a
+buffer, or tells it that a new picture is in it. That this left the old boxes in
+view is a guess, not proven. With `TextureType_Vulkan` the application keeps its
+image, and SteamVR's own library in the application's process schedules its work
+on the application's queue
+([Valve's page](https://github.com/ValveSoftware/openvr/wiki/Vulkan)). By common
+description it copies the image there into one that it shares with the
+compositor; neither the header nor that page says so, or how the two are kept in step.
+
+Before anything is shown the bridge
+
+1. asks the runtime (`IVRCompositor`) which Vulkan extensions it needs and
+   (`IVRSystem::GetOutputDevice`) which graphics device it uses. The header does
+   not say that an overlay application may not have `IVRCompositor`; a runtime
+   that withholds it gets copies;
+2. loads `libvulkan.so.1` (never linked), and makes an instance and a device with
+   exactly those extensions, one graphics queue, one buffer to upload from, and
+   three images in the graphics chip's own layout (`OPTIMAL`), to be copied from,
+   copied into and sampled. The graphics driver's shader cache on the disk is
+   off, as in the camera helper;
+3. names each image twice with a picture that is clear all over, and leaves
+   100 ms for a complaint, as with shared buffers.
+
+Then, for every picture, it writes the bytes into the buffer, uploads them to the
+image named longest ago, waits until the upload has ended, 50 ms at most,
+and names the image (`SetOverlayTexture`), which is then in the layout
+`TRANSFER_SRC_OPTIMAL`, as Valve's page asks. A `ShowOverlay` follows. As with
+copies, every picture is given and shown, also one that is up already. One
+buffer is enough, since each upload is waited for before the next picture is
+written. An upload into an image is ordered after what the runtime submitted for
+it on the same queue; that there are three is a margin for a runtime that reads
+one later. The bridge's one thread is the only one of its own to use the queue, so none does
+while the runtime's call runs.
+
+The images have the format `R8G8B8A8_SRGB` and are named with
+`ColorSpace_Gamma`, the overlay's setting for copies too. Both say that the bytes
+are what a display takes. Copying keeps the bytes under this format as under
+`UNORM`; a runtime that read the image by its format alone would show it right
+with this one and too bright with `UNORM`. Whether the colours equal those of
+the copies on the headset is to be looked at there.
+
+If any step fails, or an upload does not end in time, or the runtime refuses an image
+or says that it cannot read one, copies take over as with shared buffers: before
+the start the `ready` line says `copied` with `pictures_copied_reason`, later a
+`pictures_copied` line comes. Then the 100 seconds of a run with copies
+count. Calls into the driver or the runtime that never return are ended by the
+watchdog, as before.
+
+At the end the overlay is destroyed and that settles, SteamVR is disconnected
+(`VR_Shutdown`), and only then, as the header asks, does the bridge wait for its
+queue, one second at most, and let the images, the device and the instance go. If the queue
+does not come to rest, they are left to the end of the process. What was made
+before a step that failed goes at the same place.
+
+The report's `pictures` block has `asked` and `way` `vulkan`, the number of
+pictures given so (`vulkan`), the call times, which hold the upload and the runtime's call,
+and the graphics driver's name (`device`); `not_shared_reason` says why not, for this way too.
+
+The tests drive the real binary against a pretend `libvulkan`, which runs the
+uploads late and notes what the specification forbids of what the bridge uses, and a pretend runtime
+(`tests/test_vulkan_pictures.py`), and against a real driver that draws in
+software (`tests/test_vulkan_pictures_driver.py`). In both the pretend runtime
+copies each named image on the bridge's queue and gets the bytes sent, picture for
+picture. How SteamVR's library does it, and whether the wearer sees each picture,
+they do not show.
+
 ## Source layout
 
-The bridge is one binary built from six translation units in `tools/`
-(work-order item E1, 2026-11-08; the pictures unit since item L42). The split moved code only: the modes, their
+The bridge is one binary built from seven translation units in `tools/`
+(work-order item E1, 2026-11-08; the pictures unit since item L42, the vulkan unit since 2026-12-28). The split moved code only: the modes, their
 protocol lines, report fields, exit codes and error names are those of the
 single-file bridge that the accepted device runs used ([E89](../evidence/e089.md),
 [E90](../evidence/e090.md)), and the offline tests of every validation-only
@@ -879,6 +952,7 @@ mode and no-server refusal pass against the rebuilt binary unchanged.
 | `overlay_bridge_pictures.cpp` | pictures | the buffers shared with the runtime (`SharedPictures`): libgbm, the import, the writing and the letting go |
 | `overlay_bridge_rendering.cpp` | rendering | settings decoding and bounds, `hud_settings`, `layout_settings` and `marker_settings`, the calibration marker, the upload (`SetOverlayTexture` or `SetOverlayRaw`), show and hide, and `--render-calibration-marker` |
 | `overlay_bridge_reporting.cpp` | reporting | `emit` (the only JSON writer), the watchdog line, the usage text, the initial, marker, connect and final report fields, and the `ready`, `frame_*` and visibility lines |
+| `overlay_bridge_vulkan.cpp` | vulkan | the pictures as Vulkan images (`VulkanPictures`): libvulkan, the device, the upload and the letting go |
 | `overlay_bridge_sensing.cpp` | sensing | `monotonic_ns` (the clock every reported timestamp reads), the stdin protocol loop with its bounded reads and expiry poll, the decoded visibility request shared by both loops and the validation marker's stdin poll (`MarkerInput`), runtime event polling, the visibility queries and the read-only headset view record |
 
 `overlay_lifecycle.hpp` (stdout isolation, the SIGALRM handler, the connect
@@ -887,9 +961,9 @@ helpers that the fixture tests compile on their own; every contract value still
 comes from the generated `hud_contract.hpp`. The `Overlay` member functions are
 defined in the unit that owns them, as the header notes beside each group.
 
-`scripts/build_openvr_tool.sh` compiles exactly these six units into
+`scripts/build_openvr_tool.sh` compiles exactly these seven units into
 `artifacts/overlay-bridge/sightcircuit-overlay-bridge`, and the native CI job's
-`-Werror` syntax check names the same six. The checkpoint manifest pins the
+`-Werror` syntax check names the same seven. The checkpoint manifest pins the
 units and every local header they include (`NATIVE_SOURCES` in
 `sightcircuit/runtime/manifest.py`); `tests/test_checkpoint_manifest.py` fails
 when the pin list, the build script's list and the CI line disagree, or when a

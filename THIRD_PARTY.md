@@ -171,9 +171,10 @@ If compiler-search-path Vulkan headers are unavailable, either builder fetches
 at `952f776f6573aafbb62ea717d871cd1d6816c387` into ignored
 `.cache/vulkan-headers`. Its [license notice](https://github.com/KhronosGroup/Vulkan-Headers/blob/952f776f6573aafbb62ea717d871cd1d6816c387/LICENSE.md)
 and `LICENSES` texts are retained; per-file Apache-2.0/MIT notices apply.
+`scripts/build_overlay_bridge.sh` does the same for the bridge's Vulkan pictures.
 No Vulkan loader/driver binary is downloaded. The existing system loader is
-linked for the compile-only capture compatibility check; the query binary links
-`libdl` and resolves Vulkan functions only when requested.
+linked for the compile-only capture compatibility check; the query binary and
+the bridge link `libdl` and resolve Vulkan functions only when requested.
 
 ## Adapted MIT, BSD and Apache sources
 

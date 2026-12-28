@@ -70,6 +70,7 @@ CHECKPOINT_SCRIPTS = (
 NATIVE_SOURCES = ("tools/hud_contract.hpp", "tools/overlay_bridge.cpp", "tools/overlay_bridge.hpp",
                   "tools/overlay_bridge_lifecycle.cpp", "tools/overlay_bridge_pictures.cpp",
                   "tools/overlay_bridge_rendering.cpp", "tools/overlay_bridge_reporting.cpp", "tools/overlay_bridge_sensing.cpp",
+                  "tools/overlay_bridge_vulkan.cpp",
                   "tools/overlay_frame.hpp", "tools/overlay_lifecycle.hpp")
 ASSET_MANIFEST = "scripts/smoke-assets.json"
 ASSET_DIRECTORY = ".cache/sightcircuit/assets"

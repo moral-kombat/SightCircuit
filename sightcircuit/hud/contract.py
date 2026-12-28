@@ -106,13 +106,13 @@ BRIDGE_CONNECT_BUDGET_SECONDS = 6
 BRIDGE_READY_MARGIN_SECONDS = 2
 BRIDGE_READY_WAIT_SECONDS = BRIDGE_CONNECT_BUDGET_SECONDS + BRIDGE_READY_MARGIN_SECONDS
 
-# How a bridge in real output says it hands its pictures over: buffers the runtime was given once, or a copy of each
-# (``SetOverlayRaw``). Copies are the standard since session 5, where the wearer saw old pictures with the buffers (E122).
+# How a bridge in real output says it hands its pictures over: buffers the runtime was given once, Vulkan images, or a
+# copy of each (``SetOverlayRaw``). Copies are the standard since session 5, where the wearer saw old pictures with the buffers (E122).
 # Sessions 3 and 4 ran 100 seconds with copies; the longer run of session 4 ended after some eight minutes with the
 # compositor's crash, for which the copies are a suspected cause, not a proven one. So a camera run ends 100 seconds after
 # its bridge says that the pictures go as copies at the latest, as at any bound of its own. The synthetic steps, five
 # pictures a second for 180 seconds at most, have their own bounds alone.
-SHARED, COPIED = "shared", "copied"
+SHARED, VULKAN, COPIED = "shared", "vulkan", "copied"
 COPIED_PICTURES_SECONDS = 100.0
 
 # The one footprint margin rule, from the G4 method's error budget

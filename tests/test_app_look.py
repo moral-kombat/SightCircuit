@@ -101,7 +101,7 @@ class LookTests(unittest.TestCase):
         self.assertEqual(len(set(look.MOOD_COLOUR.values())), len(look.MOODS))
 
     def test_every_heading_can_be_drawn_in_letters_that_differ(self):
-        for title in (*words.TITLES, words.RUNNING_LEGEND, *map(words.clock_words, range(0, 1801, 59)), "30", "9"):
+        for title in (*words.TITLES, words.TITLE_STOPPED, words.RUNNING_LEGEND, *map(words.clock_words, range(0, 1801, 59)), "30", "9"):
             with self.subTest(title=title):
                 wide, letters = look.placed(title)
                 self.assertEqual([character for character, _ in letters], list(title.replace(" ", "")))  # None left out.

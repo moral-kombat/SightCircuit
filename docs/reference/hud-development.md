@@ -305,7 +305,9 @@ frames and public stills, not Frame evidence.
 ## Native VR panel build and validation
 
 `bash scripts/build_overlay_bridge.sh` builds the native tool into ignored
-`artifacts/overlay-bridge/`, using the pinned SDK in `.cache/openvr`. The camera
+`artifacts/overlay-bridge/`, using the pinned SDK in `.cache/openvr` and Vulkan's
+headers (the system's, or the pinned checkout in `.cache/vulkan-headers`, fetched
+if neither is there). The camera
 and overlay builders share `scripts/build_openvr_tool.sh`; neither builder runs
 a runtime test. The camera binary's explicit opt-in guard remains in place.
 
