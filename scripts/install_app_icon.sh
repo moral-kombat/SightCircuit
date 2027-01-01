@@ -7,7 +7,8 @@
 # Each carries X-SightCircuit=1; a file at one of these places without it is never replaced or removed.
 #
 #   install_app_icon.sh --region X0,Y0,X1,Y1 --rotation N --alignment SX,SY,OX,OY,TURN
-#                       [--pictures copies|shared|shared-shown|vulkan] [--longest SECONDS]   (100 to 1800; over 100 not with copies)
+#                       [--pictures copies|copies-in-turn|shared|shared-shown|vulkan] [--longest SECONDS]
+#                       (100 to 1800; over 100 not with copies, in turn or not)
 #   install_app_icon.sh --remove
 set -euo pipefail
 export LC_ALL=C.UTF-8
@@ -15,7 +16,7 @@ export LC_ALL=C.UTF-8
 refuse() { echo "install_app_icon: $1" >&2; exit 1; }
 usage() {
     echo "Usage: install_app_icon.sh --region X0,Y0,X1,Y1 --rotation N --alignment SX,SY,OX,OY,TURN" \
-        "[--pictures copies|shared|shared-shown|vulkan] [--longest SECONDS] | --remove" >&2
+        "[--pictures copies|copies-in-turn|shared|shared-shown|vulkan] [--longest SECONDS] | --remove" >&2
     exit 2
 }
 

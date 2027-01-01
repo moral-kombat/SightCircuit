@@ -1946,8 +1946,8 @@ def run_app_window(parser, args, raw, flow, prepared, hold):
 
 APP_RUNS = "artifacts/camera-hud/app"  # Where the app keeps its runs' records and reports, unless ``--runs`` says.
 # How the bridge is asked to hand its pictures over (``SIGHTCIRCUIT_PICTURES``), and how long a run may then be.
-APP_PICTURES = {"copies": int(COPIED_PICTURES_SECONDS), "shared": step_seconds(LIVE_STEP),
-                "shared-shown": step_seconds(LIVE_STEP), "vulkan": step_seconds(LIVE_STEP)}
+APP_PICTURES = {"copies": int(COPIED_PICTURES_SECONDS), "copies-in-turn": int(COPIED_PICTURES_SECONDS),
+                "shared": step_seconds(LIVE_STEP), "shared-shown": step_seconds(LIVE_STEP), "vulkan": step_seconds(LIVE_STEP)}
 # What ``--app`` takes. Everything else of a run is the launch screen's to ask or the app's to set.
 APP_ARGUMENTS = ("app", "manifest", "region", "rotation", "alignment", "layout", "runs", "pictures", "longest", "detector")
 START_NOT_PREPARED = "next_run_not_prepared"  # Start could not go on, for a reason that has no name of its own.
@@ -2059,7 +2059,7 @@ class AppLaunch:
             parser.error(f"--longest must be {app_words.TIMES[0]}..{most} with --pictures {self.pictures}")
         times = app_words.time_choices(self.longest)
         self.rows = (
-            ("TIME", "seconds", times, 0 if self.pictures == "copies" else len(times) - 1),
+            ("TIME", "seconds", times, 0 if most == APP_PICTURES["copies"] else len(times) - 1),
             ("COLOURS", "one_colour", (("CYAN + WHITE", "sure and not sure", False), ("ALL CYAN", "one colour", True)), 0),
             ("MOVES", "glide", app_words.MOVES, 0),
             ("NAMES", "no_strength", (("CAT 87%", "how strong a match", False), ("CAT", "the name alone", True)), 0))
@@ -2321,7 +2321,7 @@ def build_parser():
                         help="--app: how the boxes' pictures are handed to SteamVR (default copies)")
     parser.add_argument("--longest", type=int, metavar="SECONDS",
                         help=f"--app: the longest run the launch screen offers, from {app_words.TIMES[0]} (default and most: "
-                             f"{APP_PICTURES['copies']} with copies, {APP_PICTURES['shared']} with any other way)")
+                             f"{APP_PICTURES['copies']} with copies, in turn or not, {APP_PICTURES['shared']} with any other way)")
     parser.add_argument("--allow-hud-output", action="store_true",
                         help="Opt in to real HUD output; required by both device modes and permits nothing by itself")
     parser.add_argument("--allow-camera-input", action="store_true",

@@ -1,7 +1,8 @@
 // A fake vrclient.so for the overlay bridge's tests: just enough of a runtime for the bridge's own calls,
 // loaded by the SDK's public loader through VR_PATHREG_OVERRIDE. It displays nothing and talks to no device.
 // Every overlay call is appended to $FAKE_VR_LOG as one JSON line with CLOCK_MONOTONIC start and end times
-// (the bridge's clock), so a test can order the bridge's calls against its own protocol lines.
+// (the bridge's clock), so a test can order the bridge's calls against its own protocol lines. Every overlay has a state
+// and events of its own; the lines of any but the first one name it ("panel").
 //   FAKE_VR_<Call>_DELAY_MS  comma-separated milliseconds, one per call of that name in order (then none)
 //   FAKE_VR_<Call>_FAIL      comma-separated 1-based call numbers that return VROverlayError_RequestFailed
 //   FAKE_VR_STICKY_VISIBLE   when set, HideOverlay returns success and the overlay stays visible (no hidden event)
@@ -36,6 +37,12 @@
 //   FAKE_VR_IMAGE_FAILS      a number: after so many SetOverlayTexture the runtime says VREvent_ImageFailed, once
 //   FAKE_VR_IMAGES_FAIL_FROM a number: it says so of that SetOverlayTexture and of every one after it
 //   FAKE_VR_COPY_FAILS       a number: it says so of that SetOverlayRaw
+//   FAKE_VR_LOADS_MS         comma-separated milliseconds, one per SetOverlayRaw in order (then the last): so long after the
+//                            call the runtime says that its picture is loaded (VREvent_ImageLoaded). Unset or 0, it never does
+//   FAKE_VR_NEEDS_PICTURE    when set, a panel that is shown before it has a picture is not up, and there is no event, until
+//                            it is given one
+// Every setting of a panel's shows, hides, events and loads can be given for one panel alone: FAKE_VR_HIDE_LAG_MS_P8 is for
+// the second panel (the first is 7).
 //   FAKE_VR_HIDES_ITSELF_MS  the runtime takes the overlay down by itself so long after the first show, and says nothing
 // For the presence watcher's tests (tools/presence_watcher.cpp), all relative to the first Init:
 //   FAKE_VR_EVENTS           comma-separated ms:eventType[:device[:button]] entries PollNextEvent hands out when due
@@ -49,6 +56,7 @@
 #include <openvr.h>
 #include "ivrclientcore.h"
 #include "fake_vrclient_stubs.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -69,9 +77,15 @@ std::uint64_t now_ns() {
     return std::uint64_t(value.tv_sec)*1000000000ULL + std::uint64_t(value.tv_nsec);
 }
 std::map<std::string, unsigned> calls;
+// The panel whose call this is, and a setting for it: NAME_P8 is for the panel 8 alone and goes before NAME.
+vr::VROverlayHandle_t asked_of = 0;
+const char* setting(const std::string& name) {
+    const char* own = std::getenv((name + "_P" + std::to_string(asked_of)).c_str());
+    return own ? own : std::getenv(name.c_str());
+}
 // The nth comma-separated number of an environment variable (1-based), or 0.
 long nth(const std::string& name, unsigned index) {
-    const char* text = std::getenv(name.c_str());
+    const char* text = setting(name);
     for (unsigned at = 1; text && *text; ++at) {
         char* end = nullptr;
         const long value = std::strtol(text, &end, 10);
@@ -117,6 +131,14 @@ struct Call {
         return fail ? vr::VROverlayError_RequestFailed : vr::VROverlayError_None;
     }
 };
+
+// The nth number, or the last one where there are fewer; 0 where there is none.
+long nth_or_last(const std::string& name, unsigned index) {
+    const char* text = setting(name);
+    unsigned count = text && *text ? 1 : 0;
+    for (; text && *text; ++text) count += *text == ',';
+    return nth(name, std::min(index, count));
+}
 
 // The buffers the bridge handed over, kept as the runtime keeps them: by a descriptor of its own.
 struct Shared { int fd; vr::DmabufAttributes_t attributes; int kept; };
@@ -179,12 +201,14 @@ struct Compositor final : FakeCompositorStubs {
         return listed_names("VK_KHR_external_memory VK_KHR_external_memory_fd", into, size);
     }
 };
-struct Overlay final : FakeOverlayStubs {
+// One overlay of the runtime's: what it shows, what is still due and what it has to say.
+struct Panel {
     bool created = false, visible = false, textured = false;
     // Hides and shows still due (FAKE_VR_HIDE_LAG_MS, FAKE_VR_ORDERED_LAG_MS): when, and whether a show.
     std::deque<std::pair<std::uint64_t, bool>> due;
     std::uint64_t reading_false_ns = 0;  // Event-only: when IsOverlayVisible starts answering false; 0 when not due.
     std::uint64_t reading_true_ns = 0;   // FAKE_VR_SHOW_READING_LAG_MS: when it starts answering true; 0 when not due.
+    bool wants_up = false;  // FAKE_VR_NEEDS_PICTURE: shown, and not up for want of a picture.
     bool logical = false;  // The state the events describe; `visible` is what IsOverlayVisible answers.
     std::deque<vr::EVREventType> events;
     std::deque<std::uint64_t> event_ready_ns;  // FAKE_VR_EVENT_DELAY_MS: when each event can be polled.
@@ -194,12 +218,12 @@ struct Overlay final : FakeOverlayStubs {
         event_ready_ns.push_back(now_ns() + (delay > 0 ? std::uint64_t(delay) * 1000000ULL : 0));
     }
     static bool lagging() { return nth("FAKE_VR_HIDE_LAG_MS", 1) > 0 || nth("FAKE_VR_ORDERED_LAG_MS", 1) > 0; }
-    static bool per_call() { return lagging() && !std::getenv("FAKE_VR_EVENTS_ON_CHANGE_ONLY"); }
+    static bool per_call() { return lagging() && !setting("FAKE_VR_EVENTS_ON_CHANGE_ONLY"); }
     void set_visible(bool wanted) {
         // Synchronous: an event when the state changes. Lagging: an event for every hide and show (unless
         // FAKE_VR_EVENTS_ON_CHANGE_ONLY). A show's reading may lag its event (FAKE_VR_SHOW_READING_LAG_MS).
         // FAKE_VR_HIDDEN_ON_CHANGE_ONLY: a runtime that sends a hidden event only on a change, a shown one per call.
-        const bool quiet_hide = !wanted && std::getenv("FAKE_VR_HIDDEN_ON_CHANGE_ONLY");
+        const bool quiet_hide = !wanted && setting("FAKE_VR_HIDDEN_ON_CHANGE_ONLY");
         if (wanted != logical || (per_call() && !quiet_hide)) push_event(wanted ? vr::VREvent_OverlayShown : vr::VREvent_OverlayHidden);
         logical = wanted;
         const long show_lag = nth("FAKE_VR_SHOW_READING_LAG_MS", 1);
@@ -208,7 +232,7 @@ struct Overlay final : FakeOverlayStubs {
     }
     // A hide taking effect: the overlay goes, or, event-only, its hidden event now and the reading later.
     void take_effect() {
-        if (const char* text = std::getenv("FAKE_VR_HIDE_EVENT_ONLY")) {
+        if (const char* text = setting("FAKE_VR_HIDE_EVENT_ONLY")) {
             if (logical || per_call()) push_event(vr::VREvent_OverlayHidden);
             logical = false; reading_true_ns = 0;
             const long ms = std::strtol(text, nullptr, 10);
@@ -218,7 +242,9 @@ struct Overlay final : FakeOverlayStubs {
         }
     }
     std::uint64_t first_show_ns = 0;
+    std::deque<std::uint64_t> loads;  // FAKE_VR_LOADS_MS: when each copy will have been loaded.
     void apply_due() {
+        while (!loads.empty() && now_ns() >= loads.front()) { loads.pop_front(); push_event(vr::VREvent_ImageLoaded); }
         if (const long ms = nth("FAKE_VR_HIDES_ITSELF_MS", 1); ms > 0 && first_show_ns && first_show_ns != UINT64_MAX &&
                 now_ns() >= first_show_ns + std::uint64_t(ms) * 1000000ULL) {
             first_show_ns = UINT64_MAX;
@@ -232,26 +258,42 @@ struct Overlay final : FakeOverlayStubs {
         if (reading_false_ns && now_ns() >= reading_false_ns) { reading_false_ns = 0; visible = false; }
         if (reading_true_ns && now_ns() >= reading_true_ns) { reading_true_ns = 0; visible = true; }
     }
-    void query(const char* name) {
-        if (std::getenv("FAKE_VR_LOG_QUERIES")) Call(name).done(visible);
+};
+struct Overlay final : FakeOverlayStubs {
+    static constexpr vr::VROverlayHandle_t kFirst = 7;  // The first overlay's handle; the next ones follow.
+    std::map<vr::VROverlayHandle_t, Panel> panels;
+    vr::VROverlayHandle_t next = kFirst;
+    Panel& at(vr::VROverlayHandle_t handle) { asked_of = handle; return panels[handle]; }
+    // The call's line in the log; of any panel but the first it names the panel.
+    vr::EVROverlayError done(Call& call, vr::VROverlayHandle_t handle, const std::string& extra = "") {
+        return call.done(at(handle).visible, extra + (handle == kFirst ? "" : ",\"panel\":" + std::to_string(handle)));
+    }
+    void query(const char* name, vr::VROverlayHandle_t handle) {
+        if (!setting("FAKE_VR_LOG_QUERIES")) return;
+        Call call(name);
+        done(call, handle);
     }
     vr::EVROverlayError CreateOverlay(const char*, const char*, vr::VROverlayHandle_t* handle) override {
         Call call("CreateOverlay");
-        if (!call.fail) { created = true; *handle = 7; }
-        return call.done(visible);
+        const auto made = next;
+        if (!call.fail) { ++next; at(made).created = true; *handle = made; }
+        return done(call, made);
     }
-    vr::EVROverlayError DestroyOverlay(vr::VROverlayHandle_t) override {
+    vr::EVROverlayError DestroyOverlay(vr::VROverlayHandle_t handle) override {
         Call call("DestroyOverlay");
-        if (!call.fail) { created = false; visible = logical = false; reading_true_ns = 0; }
-        return call.done(visible);
+        auto& one = at(handle);
+        if (!call.fail) { one.created = false; one.visible = one.logical = false; one.reading_true_ns = 0; }
+        return done(call, handle);
     }
     const char* GetOverlayErrorNameFromEnum(vr::EVROverlayError error) override {
         return error == vr::VROverlayError_None ? "VROverlayError_None" : "VROverlayError_RequestFailed";
     }
-    vr::EVROverlayError SetOverlayInputMethod(vr::VROverlayHandle_t, vr::VROverlayInputMethod) override {
+    vr::EVROverlayError SetOverlayInputMethod(vr::VROverlayHandle_t handle, vr::VROverlayInputMethod) override {
+        query("SetOverlayInputMethod", handle);
         return vr::VROverlayError_None;
     }
-    vr::EVROverlayError SetOverlayTextureColorSpace(vr::VROverlayHandle_t, vr::EColorSpace) override {
+    vr::EVROverlayError SetOverlayTextureColorSpace(vr::VROverlayHandle_t handle, vr::EColorSpace) override {
+        query("SetOverlayTextureColorSpace", handle);
         return vr::VROverlayError_None;
     }
     vr::EVROverlayError SetOverlayFlag(vr::VROverlayHandle_t, vr::VROverlayFlags, bool) override {
@@ -261,102 +303,122 @@ struct Overlay final : FakeOverlayStubs {
         *value = false;
         return vr::VROverlayError_None;
     }
-    vr::EVROverlayError SetOverlayWidthInMeters(vr::VROverlayHandle_t, float width) override {
-        return Call("SetOverlayWidthInMeters").done(visible, ",\"value\":" + std::to_string(width));
+    vr::EVROverlayError SetOverlayWidthInMeters(vr::VROverlayHandle_t handle, float width) override {
+        Call call("SetOverlayWidthInMeters");
+        return done(call, handle, ",\"value\":" + std::to_string(width));
     }
-    vr::EVROverlayError SetOverlayAlpha(vr::VROverlayHandle_t, float alpha) override {
-        return Call("SetOverlayAlpha").done(visible, ",\"value\":" + std::to_string(alpha));
+    vr::EVROverlayError SetOverlayAlpha(vr::VROverlayHandle_t handle, float alpha) override {
+        Call call("SetOverlayAlpha");
+        return done(call, handle, ",\"value\":" + std::to_string(alpha));
     }
-    vr::EVROverlayError SetOverlayTransformTrackedDeviceRelative(vr::VROverlayHandle_t, vr::TrackedDeviceIndex_t,
+    vr::EVROverlayError SetOverlayTransformTrackedDeviceRelative(vr::VROverlayHandle_t handle, vr::TrackedDeviceIndex_t,
                                                                 const vr::HmdMatrix34_t* m) override {
-        return Call("SetOverlayTransformTrackedDeviceRelative").done(
-            visible, ",\"x\":" + std::to_string(m->m[0][3]) + ",\"y\":" + std::to_string(m->m[1][3]) +
+        Call call("SetOverlayTransformTrackedDeviceRelative");
+        return done(call, handle, ",\"x\":" + std::to_string(m->m[0][3]) + ",\"y\":" + std::to_string(m->m[1][3]) +
                      ",\"z\":" + std::to_string(m->m[2][3]));
     }
-    vr::EVROverlayError ShowOverlay(vr::VROverlayHandle_t) override {
+    vr::EVROverlayError ShowOverlay(vr::VROverlayHandle_t handle) override {
         Call call("ShowOverlay");
-        if (!call.fail) {
-            if (!first_show_ns) first_show_ns = now_ns();
+        auto& one = at(handle);
+        if (!call.fail && setting("FAKE_VR_NEEDS_PICTURE") && !one.textured) one.wants_up = true;
+        else if (!call.fail) {
+            if (!one.first_show_ns) one.first_show_ns = now_ns();
             if (const long lag = nth("FAKE_VR_ORDERED_LAG_MS", 1); lag > 0) {
-                due.emplace_back(now_ns() + std::uint64_t(lag) * 1000000ULL, true);
+                one.due.emplace_back(now_ns() + std::uint64_t(lag) * 1000000ULL, true);
             } else {
                 // FAKE_VR_SHOW_FLUSHES_HIDES: a runtime that answers every hide, in call order, before a later show.
-                if (std::getenv("FAKE_VR_SHOW_FLUSHES_HIDES")) while (!due.empty()) { due.pop_front(); take_effect(); }
-                due.clear(); reading_false_ns = 0;  // A show cancels a hide still due.
-                set_visible(true);
+                if (setting("FAKE_VR_SHOW_FLUSHES_HIDES")) while (!one.due.empty()) { one.due.pop_front(); one.take_effect(); }
+                one.due.clear(); one.reading_false_ns = 0;  // A show cancels a hide still due.
+                one.set_visible(true);
             }
         }
-        return call.done(visible);
+        return done(call, handle);
     }
-    vr::EVROverlayError HideOverlay(vr::VROverlayHandle_t) override {
+    vr::EVROverlayError HideOverlay(vr::VROverlayHandle_t handle) override {
         Call call("HideOverlay");
-        if (!call.fail && !std::getenv("FAKE_VR_STICKY_VISIBLE")) {
+        auto& one = at(handle);
+        if (!call.fail && one.wants_up) one.wants_up = false;  // It was not up: nothing changes.
+        else if (!call.fail && !setting("FAKE_VR_STICKY_VISIBLE")) {
             const long ordered = nth("FAKE_VR_ORDERED_LAG_MS", 1), lag = ordered > 0 ? ordered : nth("FAKE_VR_HIDE_LAG_MS", 1);
-            if (lag > 0) due.emplace_back(now_ns() + std::uint64_t(lag) * 1000000ULL, false);
-            else take_effect();
+            if (lag > 0) one.due.emplace_back(now_ns() + std::uint64_t(lag) * 1000000ULL, false);
+            else one.take_effect();
         }
-        return call.done(visible);
+        return done(call, handle);
     }
-    bool IsOverlayVisible(vr::VROverlayHandle_t) override { apply_due(); query("IsOverlayVisible"); return visible; }
+    bool IsOverlayVisible(vr::VROverlayHandle_t handle) override {
+        at(handle).apply_due();
+        query("IsOverlayVisible", handle);
+        return at(handle).visible;
+    }
     bool IsDashboardVisible() override { return false; }
-    vr::EVROverlayError SetOverlayRaw(vr::VROverlayHandle_t, void* buffer, uint32_t width, uint32_t height,
+    vr::EVROverlayError SetOverlayRaw(vr::VROverlayHandle_t handle, void* buffer, uint32_t width, uint32_t height,
                                       uint32_t depth) override {
         Call call("SetOverlayRaw");
-        if (!call.fail) textured = true;
-        if (nth("FAKE_VR_COPY_FAILS", 1) == long(calls["SetOverlayRaw"])) push_event(vr::VREvent_ImageFailed);
+        auto& one = at(handle);
+        if (!call.fail) {
+            one.textured = true;
+            if (one.wants_up) { one.wants_up = false; one.set_visible(true); }
+        }
+        const bool unreadable = nth("FAKE_VR_COPY_FAILS", 1) == long(calls["SetOverlayRaw"]);
+        if (unreadable) one.push_event(vr::VREvent_ImageFailed);
         // On request, the bytes handed over, exactly: the last upload replaces the file. Test images only.
-        if (const char* path = std::getenv("FAKE_VR_RAW_DUMP")) {
+        if (const char* path = setting("FAKE_VR_RAW_DUMP")) {
             if (std::FILE* file = std::fopen(path, "wb")) {
                 std::fwrite(buffer, 1, std::size_t(width) * height * depth, file);
                 std::fclose(file);
             }
         }
         // The first pixel's red byte tells one test tile from another in the log.
-        return call.done(visible, ",\"width\":" + std::to_string(width) + ",\"height\":" + std::to_string(height) +
-                                  ",\"depth\":" + std::to_string(depth) + ",\"first\":" +
-                                  std::to_string(static_cast<const unsigned char*>(buffer)[0]));
+        const auto answer = done(call, handle, ",\"width\":" + std::to_string(width) + ",\"height\":" + std::to_string(height) +
+                                               ",\"depth\":" + std::to_string(depth) + ",\"first\":" +
+                                               std::to_string(static_cast<const unsigned char*>(buffer)[0]));
+        if (!unreadable && !call.fail) {  // So long after the call's end in the log, and not a moment less.
+            const long ms = nth_or_last("FAKE_VR_LOADS_MS", calls["SetOverlayRaw"]);
+            if (ms > 0) one.loads.push_back(now_ns() + std::uint64_t(ms) * 1000000ULL);
+        }
+        return answer;
     }
-    void maybe_unreadable() {
+    void maybe_unreadable(Panel& one) {
         const long number = long(calls["SetOverlayTexture"]), from = nth("FAKE_VR_IMAGES_FAIL_FROM", 1);
-        if (nth("FAKE_VR_IMAGE_FAILS", 1) == number || (from && number >= from)) push_event(vr::VREvent_ImageFailed);
+        if (nth("FAKE_VR_IMAGE_FAILS", 1) == number || (from && number >= from)) one.push_event(vr::VREvent_ImageFailed);
     }
     std::uint32_t image_width = 0, image_height = 0;  // Of the Vulkan image named last.
-    vr::EVROverlayError named_vulkan(Call& call, const vr::Texture_t* texture) {
+    vr::EVROverlayError named_vulkan(Call& call, vr::VROverlayHandle_t panel, const vr::Texture_t* texture) {
         const auto& data = *static_cast<const vr::VRVulkanTextureData_t*>(texture->handle);
         const auto copies = reinterpret_cast<bool (*)(const vr::VRVulkanTextureData_t*, unsigned char*)>(::dlsym(RTLD_DEFAULT, "fake_runtime_copies"));
         std::vector<unsigned char> bytes(std::size_t(data.m_nWidth) * data.m_nHeight * 4);
         call.fail = call.fail || !copies || !copies(&data, bytes.data());
-        if (!call.fail) { textured = true; image_width = data.m_nWidth; image_height = data.m_nHeight; maybe_unreadable(); }
+        if (!call.fail) { at(panel).textured = true; image_width = data.m_nWidth; image_height = data.m_nHeight; maybe_unreadable(at(panel)); }
         std::uint32_t crc = ~0U;
         for (const auto byte : bytes) {
             crc ^= byte;
             for (int bit = 0; bit < 8; ++bit) crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320U : 0);
         }
-        return call.done(visible, ",\"image\":" + std::to_string(data.m_nImage) + ",\"color_space\":" + std::to_string(texture->eColorSpace) +
+        return done(call, panel, ",\"image\":" + std::to_string(data.m_nImage) + ",\"color_space\":" + std::to_string(texture->eColorSpace) +
                                   ",\"width\":" + std::to_string(data.m_nWidth) + ",\"height\":" + std::to_string(data.m_nHeight) +
                                   ",\"format\":" + std::to_string(data.m_nFormat) + ",\"samples\":" + std::to_string(data.m_nSampleCount) +
                                   ",\"family\":" + std::to_string(data.m_nQueueFamilyIndex) + ",\"first\":" + std::to_string(bytes[0]) +
                                   ",\"crc\":" + std::to_string(~crc));
     }
-    vr::EVROverlayError SetOverlayTexture(vr::VROverlayHandle_t, const vr::Texture_t* texture) override {
+    vr::EVROverlayError SetOverlayTexture(vr::VROverlayHandle_t panel, const vr::Texture_t* texture) override {
         Call call("SetOverlayTexture");
-        if (texture->eType == vr::TextureType_Vulkan) return named_vulkan(call, texture);
+        if (texture->eType == vr::TextureType_Vulkan) return named_vulkan(call, panel, texture);
         const auto handle = *static_cast<const vr::SharedTextureHandle_t*>(texture->handle);
         const auto one = shared.find(handle);
         call.fail = call.fail || texture->eType != vr::TextureType_SharedTextureHandle || one == shared.end();
         int first = -1;
         if (!call.fail) {
-            textured = true;
+            at(panel).textured = true;
             if (named && named != handle && shared.count(named) && !shared[named].kept) let_go(named);
             named = handle;
-            maybe_unreadable();
+            maybe_unreadable(at(panel));
             const auto& a = one->second.attributes;
             const std::size_t stride = a.plane[0].unStride, size = stride * a.unHeight;
             void* mapped = ::mmap(nullptr, size, PROT_READ, MAP_SHARED, one->second.fd, 0);
             if (mapped != MAP_FAILED) {
                 const auto* bytes = static_cast<const unsigned char*>(mapped);
                 first = bytes[0];
-                if (const char* path = std::getenv("FAKE_VR_RAW_DUMP")) {
+                if (const char* path = setting("FAKE_VR_RAW_DUMP")) {
                     if (std::FILE* file = std::fopen(path, "wb")) {
                         for (std::size_t y = 0; y < a.unHeight; ++y) std::fwrite(bytes + y * stride, 1, std::size_t(a.unWidth) * 4, file);
                         std::fclose(file);
@@ -365,7 +427,7 @@ struct Overlay final : FakeOverlayStubs {
                 ::munmap(mapped, size);
             }
         }
-        return call.done(visible, ",\"handle\":" + std::to_string(handle) + ",\"color_space\":" +
+        return done(call, panel, ",\"handle\":" + std::to_string(handle) + ",\"color_space\":" +
                                   std::to_string(texture->eColorSpace) + ",\"first\":" + std::to_string(first));
     }
     vr::EVROverlayError GetOverlayTextureSize(vr::VROverlayHandle_t, uint32_t* width, uint32_t* height) override {
@@ -375,18 +437,19 @@ struct Overlay final : FakeOverlayStubs {
         *width = one->second.attributes.unWidth; *height = one->second.attributes.unHeight;
         return vr::VROverlayError_None;
     }
-    vr::EVROverlayError ClearOverlayTexture(vr::VROverlayHandle_t) override {
+    vr::EVROverlayError ClearOverlayTexture(vr::VROverlayHandle_t handle) override {
         Call call("ClearOverlayTexture");
-        if (!call.fail) textured = false;
-        return call.done(visible);
+        if (!call.fail) at(handle).textured = false;
+        return done(call, handle);
     }
-    bool PollNextOverlayEvent(vr::VROverlayHandle_t, vr::VREvent_t* event, uint32_t size) override {
-        apply_due();
-        query("PollNextOverlayEvent");
-        if (events.empty() || now_ns() < event_ready_ns.front()) return false;
+    bool PollNextOverlayEvent(vr::VROverlayHandle_t handle, vr::VREvent_t* event, uint32_t size) override {
+        auto& one = at(handle);
+        one.apply_due();
+        query("PollNextOverlayEvent", handle);
+        if (one.events.empty() || now_ns() < one.event_ready_ns.front()) return false;
         std::memset(event, 0, size);
-        event->eventType = events.front();
-        events.pop_front(); event_ready_ns.pop_front();
+        event->eventType = one.events.front();
+        one.events.pop_front(); one.event_ready_ns.pop_front();
         return true;
     }
 };

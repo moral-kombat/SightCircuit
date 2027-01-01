@@ -126,7 +126,14 @@ void describe_pictures(Json::Value& report, const Overlay& overlay) {
     block["shared"]=Json::UInt64(vulkan ? 0 : counts.named); block["vulkan"]=Json::UInt64(vulkan ? counts.named : 0);
     block["copied"]=Json::UInt64(counts.copied);
     block["unchanged_not_sent"]=Json::UInt64(counts.unchanged); block["device"]=said(pictures.device);
-    block["busy"]=pictures.busy; block["asked"]=pictures.asked ? Json::Value(pictures.asked) : Json::Value();
+    const char* asked=overlay.turns_asked ? kCopiesInTurn : pictures.asked;
+    block["busy"]=pictures.busy; block["asked"]=asked ? Json::Value(asked) : Json::Value();
+    // Of copies on two panels in turn: the copies that the runtime said it had loaded, and those shown before it had said so.
+    const auto loads=[&](double value) { return counts.loaded ? Json::Value(value/1e6) : Json::Value(); };
+    block["in_turn"]=overlay.in_turn();
+    block["loaded"]=Json::UInt64(counts.loaded); block["not_loaded_in_time"]=Json::UInt64(counts.not_loaded);
+    block["load_mean_ms"]=loads(double(counts.load_ns)/double(std::max<std::uint64_t>(1,counts.loaded)));
+    block["load_max_ms"]=loads(double(counts.load_max_ns));
     block["runtime_size_after_trial"]=said(counts.size_after_trial); block["runtime_size_at_end"]=said(counts.size_at_end);
     block["making_ms"]=double(counts.made_ns)/1e6;
     block["call_mean_ms"]=given ? Json::Value(double(counts.call_ns)/double(given)/1e6) : Json::Value();
@@ -139,7 +146,7 @@ void emit_pictures_copied(const std::string& reason) {
 }
 void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64_t marker_deadline_ns,
                 const sightcircuit_overlay::FixedLayout* layout, const char* pictures,
-                const std::string& copied_reason) {
+                const std::string& copied_reason, bool in_turn) {
     Json::Value ready;
     ready["event"]="ready"; ready["validation_only"]=validate;
     // Expiry is honoured where the bridge clears the tile itself: validation and the fixed HUD, no other mode.
@@ -149,6 +156,7 @@ void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64
     if (layout) ready["layout_id"]=layout->id;  // Only a run that named its layout says which it took.
     if (pictures) ready["pictures"]=pictures;
     if (!copied_reason.empty()) ready["pictures_copied_reason"]=copied_reason;
+    if (in_turn) ready["pictures_in_turn"]=true;
     ready["runtime_initialized"]=!validate; ready["overlay_interface"]=vr::IVROverlay_Version;
     if (marker) ready["display_deadline_ns"]=Json::UInt64(marker_deadline_ns);
     emit(ready);

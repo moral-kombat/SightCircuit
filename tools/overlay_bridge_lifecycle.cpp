@@ -32,7 +32,8 @@ void Overlay::init(bool background_only, Json::Value& report) {
     // Background never starts a vrserver; only a running one is joined as Overlay.
     // With background_only (an opt-in device check) the probe itself owns the overlay.
     vr::IVRSystem* probe_system = nullptr;
-    if (const char* wanted = std::getenv("SIGHTCIRCUIT_PICTURES"); wanted && !std::strcmp(wanted, "vulkan")) {
+    const char* wanted = std::getenv("SIGHTCIRCUIT_PICTURES");
+    if (wanted && !std::strcmp(wanted, "vulkan")) {
         pictures = &vulkan_pictures;
         // The graphics driver keeps no shader cache on the disk, as in the camera helper (disable_driver_shader_caches
         // there). Before the runtime's library has threads of its own that may read the environment.
@@ -79,9 +80,14 @@ void Overlay::init(bool background_only, Json::Value& report) {
     if (!system->IsTrackedDeviceConnected(vr::k_unTrackedDeviceIndex_Hmd))
         throw std::runtime_error("headset_not_connected");
     const auto key = std::string("sightcircuit.replay.")+std::to_string(getpid());
-    check(api->CreateOverlay(key.c_str(), "SightCircuit replay", &handle), "CreateOverlay");
-    check(api->SetOverlayInputMethod(handle, vr::VROverlayInputMethod_None), "SetOverlayInputMethod");
-    check(api->SetOverlayTextureColorSpace(handle, vr::ColorSpace_Gamma), "SetOverlayTextureColorSpace");
+    const auto create = [&](Panel& one, const std::string& named) {
+        check(api->CreateOverlay(named.c_str(), "SightCircuit replay", &one.handle), "CreateOverlay");
+        check(api->SetOverlayInputMethod(one.handle, vr::VROverlayInputMethod_None), "SetOverlayInputMethod");
+        check(api->SetOverlayTextureColorSpace(one.handle, vr::ColorSpace_Gamma), "SetOverlayTextureColorSpace");
+    };
+    create(panel, key);
+    turns_asked = wanted && !std::strcmp(wanted, kCopiesInTurn);
+    if (turns_asked) create(spare, key+".2");
     // Before anything is shown: the pictures' buffers or images, of the size this run is pinned to, if they are asked for. Without
     // them the pictures go as copies (SetOverlayRaw), and the report says so and why.
     if (picture_width && picture_height) {
@@ -90,6 +96,7 @@ void Overlay::init(bool background_only, Json::Value& report) {
         picture_counts.made_ns = monotonic_ns() - began;
     }
     configure(config);
+    if (in_turn()) clear_both();
     try_pictures();
 }
 namespace {
@@ -111,7 +118,12 @@ bool Overlay::close() noexcept {
     auto& times = retirement_times;
     std::uint64_t hide_seq = 0;  // The retirement hide, in the record of outstanding calls.
     const auto step_alarm = [] { lifecycle::rearm_watchdog(kRetireStepAlarmSeconds); };
-    if (api && handle != vr::k_ulOverlayHandleInvalid) {
+    const auto answered = [&] {
+        if (!hide_seq || !latest_hide_is(hide_seq)) return;
+        if (!times.api_hidden_ns) times.api_hidden_ns = latest_hide(&Panel::latest_hide_api_ns);
+        if (!times.hidden_event_ns) times.hidden_event_ns = latest_hide(&Panel::latest_hide_event_ns);
+    };
+    if (api && panel.handle != vr::k_ulOverlayHandleInvalid) {
         retirement_attempted = true;
         retirement = sightcircuit_overlay::retire_overlay(
             [&] {
@@ -123,9 +135,11 @@ bool Overlay::close() noexcept {
                 const auto seq = note_hide_call();
                 hide_seq = seq;
                 times.hide_called_ns = monotonic_ns();
-                const bool hidden = api->HideOverlay(handle) == vr::VROverlayError_None;
+                bool hidden = true;  // Of two panels both are taken down, whatever the first one's call says.
+                each([&](Panel& one) {
+                    if (api->HideOverlay(one.handle) != vr::VROverlayError_None) { hidden = false; one.forget_hide(); }
+                });
                 times.hide_returned_ns = monotonic_ns();
-                if (!hidden) forget_last_call();
                 return hidden;
             },
             [&] {
@@ -137,10 +151,7 @@ bool Overlay::close() noexcept {
                     read_visible();
                     poll_overlay_events_quietly();
                     deferred_events.clear();
-                    if (hide_seq && hide_seq == latest_hide_seq) {
-                        if (!times.api_hidden_ns) times.api_hidden_ns = latest_hide_api_ns;
-                        if (!times.hidden_event_ns) times.hidden_event_ns = latest_hide_event_ns;
-                    }
+                    answered();
                     if (times.api_hidden_ns && times.hidden_event_ns) break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(kWithdrawalPollMs));
                 }
@@ -149,10 +160,7 @@ bool Overlay::close() noexcept {
                 read_visible();
                 poll_overlay_events_quietly();
                 deferred_events.clear();
-                if (hide_seq && hide_seq == latest_hide_seq) {
-                    if (!times.api_hidden_ns) times.api_hidden_ns = latest_hide_api_ns;
-                    if (!times.hidden_event_ns) times.hidden_event_ns = latest_hide_event_ns;
-                }
+                answered();
                 const auto first = std::min(times.api_hidden_ns ? times.api_hidden_ns : UINT64_MAX,
                                             times.hidden_event_ns ? times.hidden_event_ns : UINT64_MAX);
                 times.hide_confirmed_by = first == UINT64_MAX ? (times.already_not_visible ? "already_not_visible" : nullptr)
@@ -160,7 +168,8 @@ bool Overlay::close() noexcept {
                 times.hide_confirmed_ns = first == UINT64_MAX ? 0 : first;
                 times.settled_after_hide_ns = settle_until(monotonic_ns() + kRetireSettleAfterHideMs * 1000000ULL);
                 times.clear_called_ns = monotonic_ns();
-                const bool cleared = api->ClearOverlayTexture(handle) == vr::VROverlayError_None;
+                bool cleared = true;
+                each([&](Panel& one) { cleared = api->ClearOverlayTexture(one.handle) == vr::VROverlayError_None && cleared; });
                 times.clear_returned_ns = monotonic_ns();
                 return cleared;
             },
@@ -168,14 +177,15 @@ bool Overlay::close() noexcept {
                 step_alarm();
                 times.settled_after_clear_ns = settle_until(times.clear_returned_ns + kRetireSettleAfterClearMs * 1000000ULL);
                 times.destroy_called_ns = monotonic_ns();
-                const bool destroyed = api->DestroyOverlay(handle) == vr::VROverlayError_None;
+                bool destroyed = true;
+                each([&](Panel& one) { destroyed = api->DestroyOverlay(one.handle) == vr::VROverlayError_None && destroyed; });
                 times.destroy_returned_ns = monotonic_ns();
                 return destroyed;
             });
         // A hide the runtime never confirmed is not a clean retirement, whatever its return code said: the panel
         // may still be up, and the wearer must be asked (the report says retirement_hide_confirmed false).
         ok = retirement.ok() && times.confirmed();
-        handle = vr::k_ulOverlayHandleInvalid;
+        panel.handle = spare.handle = vr::k_ulOverlayHandleInvalid;
         step_alarm();
         times.settled_after_destroy_ns =
             settle_until(times.destroy_returned_ns + kRetireSettleAfterDestroyMs * 1000000ULL);

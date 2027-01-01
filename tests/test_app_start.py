@@ -151,7 +151,7 @@ class ScreenTests(LaunchCase):
         self.assertEqual((launch.note, launch.exit_code), ("", 0))
 
     def test_copies_offer_a_hundred_seconds_and_shared_pictures_up_to_the_open_run(self):
-        for extra, seconds, usual in (((), [100], 0), (("--pictures", "copies"), [100], 0),
+        for extra, seconds, usual in (((), [100], 0), (("--pictures", "copies"), [100], 0), (("--pictures", "copies-in-turn"), [100], 0),
                                       (("--pictures", "shared"), [100, 300, 600, 1800], 3),
                                       (("--pictures", "shared-shown", "--longest", "600"), [100, 300, 600], 2),
                                       (("--pictures", "vulkan"), [100, 300, 600, 1800], 3)):
@@ -245,6 +245,7 @@ class ScreenTests(LaunchCase):
                 (("--allow-hud-output",), "no --allow-hud-output"), (("--camera",), "not allowed with"),
                 (("--pictures", "none"), "invalid choice"),
                 (("--longest", 300), "--longest must be 100..100 with --pictures copies"),
+                (("--longest", 300, "--pictures", "copies-in-turn"), "--longest must be 100..100 with --pictures copies-in-turn"),
                 (("--longest", 99), "--longest must be"),
                 (("--longest", 1801, "--pictures", "shared"), "--longest must be 100..1800 with --pictures shared"),
                 (("--longest", 1801, "--pictures", "vulkan"), "--longest must be 100..1800 with --pictures vulkan"),

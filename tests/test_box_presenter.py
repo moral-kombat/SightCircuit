@@ -202,7 +202,8 @@ class PresenterTests(unittest.TestCase):
                     self.see(presenter, top, (200, top, 300, top + 80))
                     time.sleep(0.12)
                 self.until(lambda: self.sent() and self.sent()[-1][0] == top, "its picture")
-                self.assertLess(abs(self.sent()[-1][2].boxes[0].box_xyxy[1] - top), 4)
+                # A box may rest 2 pixels from its thing, and the picture that is up may be 2 more from the box (``SEEN_PX``).
+                self.assertLessEqual(abs(self.sent()[-1][2].boxes[0].box_xyxy[1] - top), 4)
         self.assertEqual([place[0].placement for place in places],
                          sorted((place[0].placement for place in places), key=("above", "below").index))
         self.assertEqual((places[0][0].placement, places[-1][0].placement), ("above", "below"))

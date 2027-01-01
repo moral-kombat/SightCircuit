@@ -446,7 +446,7 @@ class FixedHudModeTests(unittest.TestCase):
         withdraw = withdraw.split("\n}\n", 1)[0]
         order = [withdraw.index(text) for text in (
             "has_image = false;", "poll_overlay_events_quietly();", "result.already_not_visible =", "note_hide_call();",
-            "result.hide_called_ns = monotonic_ns();", "api->HideOverlay(handle)",
+            "result.hide_called_ns = monotonic_ns();", "api->HideOverlay(one.handle)",
             "result.hide_returned_ns = monotonic_ns();", "result.visible_after = read_visible();",
             "result.texture_cleared = false;")]
         self.assertEqual(order, sorted(order))
