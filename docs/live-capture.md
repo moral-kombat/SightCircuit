@@ -12,7 +12,7 @@ the [glossary](glossary.md) the words and codes.
 
 **Where it stands.** Camera boxes have been shown in the headset in short runs. The plan now is
 called "the running program": the runs get longer step by step, up to runs that last until the
-wearer stops them. Six sessions have run. The [Frame manager](glossary.md#people-and-sessions),
+wearer stops them. Seven sessions have run. The [Frame manager](glossary.md#people-and-sessions),
 the agent session on the headset, reported them all:
 
 - **Session 1,** 22 December 2026 ([E118](evidence/e118.md)): four runs of camera boxes in the
@@ -39,16 +39,21 @@ the agent session on the headset, reported them all:
   repaired ways of sharing the box pictures old boxes stuck in the wearer's view again. With
   copies the boxes followed and cleared, but flickered: "much better than the 2 tests". In that
   last run, of 100 seconds, the kernel reported two display errors, so no further run was started.
+- **Session 7,** 1 January 2027 ([E124](evidence/e124.md)): the app [opened from its
+  icon](#the-app-from-its-icon) for the first time, six runs, and nothing crashed. With the box
+  pictures as ordinary Vulkan images old boxes stuck again. Of the four runs with copies the wearer
+  typed "Snappy was the best", with "a little bit of flickering of the labels". The app itself ended
+  two of these four, when the kernel reported a display error.
 
 **Not seen yet:** a run of 10 minutes or more, boxes that follow without flicker, a final
-alignment, whether boxes near the edges sit on their things, and the [app opened from its
-icon](#the-app-from-its-icon).
+alignment, and whether boxes near the edges sit on their things.
 
-**Everything is stopped now.** Since session 6 ended, no camera run may start, and no displayed
-step (one that draws over the wearer's view). Only the owner's click at the start of the next
-session reopens them, and for that session alone. There is one exception, by the owner's decision
-of 27 December: in the app opened from its icon, the wearer's press on Start approves the run it
-starts. That app is not installed on the headset yet, and installing it needs the owner's click.
+**Everything is stopped now.** Since session 7 ended, on 1 January 2027 at 17:58:49 UTC, no camera
+run may start, and no displayed step (one that draws over the wearer's view). Only the owner's click
+at the start of the next session reopens them, and for that session alone. There is one exception,
+by the owner's decision of 27 December: in the app opened from its icon, the wearer's press on Start
+approves the run it starts. That app is installed on the headset now, set to copies and 100 seconds.
+The owner was asked to leave it closed until its new version is there.
 
 Preparation that opens no camera and shows nothing is not stopped: offline tests, writing a
 [checkpoint manifest](glossary.md#running-something-on-the-headset), `camera_hud --validate`,
@@ -61,30 +66,50 @@ run of 10 minutes or more, "the program is running".
 
 ### What comes next
 
-**Session 7** (item RP9) runs the app opened from its icon. It tries two things that are built and
-tested in the cloud and have not run on the headset:
+**Session 8** (item RP10) brings the app's new version (item L48) to the headset. It is built and
+tested in the cloud, and has not run there. What is new:
 
-- **The box pictures as an ordinary Vulkan image** (item L46), asked for with `--pictures vulkan`
-  ([how](reference/overlay.md#vulkan-pictures-2026-12-28)). The shared pictures left old boxes in
-  every form tried, and the copies flicker. Whether SteamVR on the Frame takes this way, shows the
-  boxes rightly, in the same colours and without flicker, is not known.
-- **The app from its icon ends a run itself** (item L47) when the kernel reports the display
-  driver's "vblank timeout", or when free memory has fallen by more than 1 GB
-  ([guide](guides/camera-hud.md#when-the-app-ends-the-run-itself)). Whether the app can follow the
-  kernel's messages on the headset is not known. If it cannot, the run goes on, and the report
-  says so.
+- **The launch screen starts with Snappy,** as the owner liked it best.
+- **Each box's name has the strength of its match after it,** in per cent. A choice on the launch
+  screen leaves it out, and so does the option `--no-strength`.
+- **Fewer pictures are sent.** One is drawn only when something in it can be seen to have changed,
+  and at least about every half second while results come. Worked out in the cloud, that makes 12
+  pictures a second in place of 18 when the wearer looks around.
+- **A box no longer dims** when the detector misses its thing once or twice. That was part of the
+  flicker, as far as the cloud can tell.
+- **After a display error Start rests** for two minutes.
+- **The report counts more,** to find out why old boxes stick: results on a camera picture that had
+  come before, how far the camera's picture moved, box pictures that repeat the one before, and the
+  pace of the camera service.
 
-**Copies stay the standard way until the Vulkan pictures have worked on the headset** (item L43),
-and a camera run with copies ends after 100 seconds, whatever limit it was given.
+What session 7 showed for the items it tried ([E124](evidence/e124.md)):
+
+- **The app from its icon** (item L45) works on the headset. The wearer called the experience with
+  Snappy "pretty good". Started that way, the app takes less than half the time for each camera
+  picture, most likely because the desktop lets it use faster processor cores.
+- **Box pictures as an ordinary Vulkan image** (item L46) do not cure the old boxes. They stay
+  available on request ([how](reference/overlay.md#vulkan-pictures-2026-12-28)).
+- **The app ends a run itself** (item L47): it did so twice, half a second after a display error
+  ([guide](guides/camera-hud.md#when-the-app-ends-the-run-itself)).
+
+**Copies stay the standard way** (item L43), because with every other way tried old boxes stuck in
+view. A camera run with copies ends after 100 seconds, whatever limit it was given.
+
+**The display errors seem to go with the number of pictures sent:** about one error in 4,150
+copies. That is an inference, not a proof. So fewer pictures would make errors rarer, not
+impossible. A version that sends far fewer pictures a second is being planned. It needs the owner's
+decision first, because it has to read the headset's direction
+([below](#decisions-still-needed-from-the-owner)).
 
 Before the session:
 
 1. The coordinator writes one page for the session and rehearses its commands in the cloud. The
    Frame manager works from that page. It names the checkout, its commit and the commands.
-2. On the owner's word, the Frame manager brings the checkout to that commit and builds the
-   overlay bridge anew.
+2. On the owner's word, the Frame manager brings the checkout to that commit and builds anew what
+   the page names.
 3. The Frame manager writes and verifies a new checkpoint manifest there, and
-   [validates](guides/camera-hud.md#validate-in-the-cloud-or-on-the-frame).
+   [validates](guides/camera-hud.md#validate-in-the-cloud-or-on-the-frame). Without the new manifest
+   the app refuses every Start. The icon stays as it is, unless a setting changes.
 4. The first checkout, with the build made from commit `779f0e7`, stays untouched. It is the way
    back.
 5. The Frame manager checks that the camera service is running: its
@@ -98,35 +123,33 @@ Before the session:
      a new manifest and a 10-second camera check.
 6. The Frame manager reads how much memory is free, and how much SteamVR's compositor and server
    use.
-7. The Frame manager reads SteamVR's version. By public reports 2.19.3 to 2.19.6 for Linux crashed
-   with Vulkan overlays, and 2.19.7 does not ([SteamVR for Linux
-   #1078](https://github.com/ValveSoftware/SteamVR-for-Linux/issues/1078)).
+7. Only before a run with Vulkan pictures: the Frame manager reads SteamVR's version. By public
+   reports 2.19.3 to 2.19.6 for Linux crashed with Vulkan overlays, and 2.19.7 does not ([SteamVR
+   for Linux #1078](https://github.com/ValveSoftware/SteamVR-for-Linux/issues/1078)).
 
-The runs, once the owner has clicked and the app's icon is installed:
+The runs, once the owner has clicked:
 
-1. **One run of 100 seconds with the Vulkan pictures,** which the wearer starts from the icon.
-   They say whether the boxes follow and clear, and whether they flicker. The answer counts for
-   the Vulkan pictures only if the report says `way` `vulkan` with none copied.
-2. **If boxes stick again:** the next runs use copies, 100 seconds each.
-3. **If the boxes are right and the view is normal:** free use, first for at most ten minutes.
+1. **One run of 100 seconds as the app opens,** with copies and Snappy, which the wearer starts from
+   the icon. They say whether the boxes follow and clear, whether the names flicker, and whether the
+   number after each name can be read and helps.
+2. **If the boxes are right and the view is normal:** free use, in runs of 100 seconds. After a
+   display error the wearer waits until Start lights up again.
 
 The Frame manager reads memory and the kernel's display errors. Such errors came about a minute
-before the crash of session 4, and in session 6 without a crash after them. They have also come on
-three other days with nothing of ours running ([E121](evidence/e121.md)).
+before the crash of session 4, and in sessions 6 and 7 without a crash after them. They have also
+come on three other days with nothing of ours running ([E121](evidence/e121.md)).
 
-Session 7 is done when the wearer has opened the app from its icon, started a run and ended it,
-and has said how the page reads and feels, and whether the boxes follow, clear and flicker. The
-report has to say that both watches of the app were held. The view has to stay normal, and
-SteamVR's processes the same.
+Session 8 is done when the wearer has made a run of 100 seconds in the new version, and has said
+what they think of the number and whether the boxes follow, clear and flicker. The report has to
+hold the new counts. The view has to stay normal, and SteamVR's processes the same.
 
 <a id="the-app-from-its-icon"></a>
 
 **The app from its icon** (item L45). The wearer opens SightCircuit from the headset's menu,
 chooses on one launch screen and presses Start. That press is the approval of that one run. The
-[guide](guides/camera-hud.md#the-app-from-its-icon) has the pages and the installation. It is
-built and tested in the cloud, and nothing of it has run on a headset. While the box pictures go
-as copies, it offers only 100 seconds. In session 6 it was not offered, because the runs had
-ended.
+[guide](guides/camera-hud.md#the-app-from-its-icon) has the pages and the installation. It ran on
+the headset for the first time in session 7. The wearer has not said yet how the launch screen
+reads. While the box pictures go as copies, it offers only 100 seconds.
 
 **The alignment** is five numbers that place the boxes on their objects: stretch across, stretch
 up-down, move across, move up-down, turn. It stays at `1.05,1.1,0,0.055,0`, the numbers of
@@ -158,7 +181,7 @@ click again, one that names it, because the picture shows their room
 1. **One click by the owner per session.** It is given in the Frame manager's session, at the
    start. Its text says what it reopens, what it skips and what will run. Until then everything
    stays stopped. A typed message is not that click. One exception: in [the app opened from its
-   icon](guides/camera-hud.md#the-app-from-its-icon), once it is installed on such a click, the
+   icon](guides/camera-hud.md#the-app-from-its-icon), which was installed on such a click, the
    wearer's press on Start approves that one run of step `LIVE` instead.
 2. **Every displayed run has its own one-run record**, a file on the headset that lets this run
    through, once. Every [gate](glossary.md#running-something-on-the-headset), a software switch that
@@ -260,11 +283,13 @@ the Frame manager presses Ctrl-C. The guide has the
 
 | Item | What is open | Who | Waits for |
 | --- | --- | --- | --- |
-| Set-up for session 7 (RP9) | The checkout at the commit that the coordinator's page names, the bridge built anew, a new manifest, the validation | Frame manager | The coordinator's page, and the owner's word for the pull and the build |
-| Session 7 (RP9), with the app from its icon (L45) | Installing the icon, then the runs above | Owner, Frame manager | The set-up and the owner's click |
-| A long run (RP6, now RP9) | A run of 10 minutes or more that the wearer ends | Owner, Frame manager | Box pictures that work and are not copies |
+| Set-up for session 8 (RP10) | The checkout at the commit that the coordinator's page names, what the page names built anew, a new manifest, the validation | Frame manager | The coordinator's page, and the owner's word for the pull and any build |
+| Session 8 (RP10), with the app's new version (L48) | The runs above | Owner, Frame manager | The set-up and the owner's click |
+| Old boxes with shared and Vulkan pictures | Whether SteamVR shows old pictures of the boxes, or the camera's pictures stand still. The records lean to SteamVR and do not decide it ([E124](evidence/e124.md)) | Coordinator, Frame manager | The Frame manager's closer look at the records. A test run after that needs the owner's click |
+| A version with far fewer pictures a second | The plan for it, to make the display errors rarer | Coordinator | The owner's decision on the headset's direction |
+| A long run (open since RP6) | A run of 10 minutes or more that the wearer ends | Owner, Frame manager | Box pictures without old boxes and with few display errors, or the owner's word on longer runs with copies |
 | Box check (L38) | Why the mirror gave one picture in 60 seconds. Then one check of 30 to 60 seconds during a run of the app. An alignment it names is tried only in a later run, and the wearer says whether it is better | Coordinator, then owner and Frame manager | The reason, then the owner's click |
-| Kills of the tracking service (L31) | Why it happens; whether it is a pattern that two of them came about 80 seconds after a run of ours had ended; whether our own code should watch for it. Sessions 2, 3, 5 and 6 had none; before session 4 the service crashed twice with nothing of ours running | Coordinator | Nothing. Rule 4 covers it meanwhile |
+| Kills of the tracking service (L31) | Why it happens; whether it is a pattern that two of them came about 80 seconds after a run of ours had ended; whether our own code should watch for it. Sessions 2, 3 and 5 to 7 had none; before session 4 the service crashed twice with nothing of ours running | Coordinator | Nothing. Rule 4 covers it meanwhile |
 | Acceptance rows G8, G9, G10 | The acceptance runs of [stable version 1](#stable-version-1) | Owner, Frame manager | The owner taking the acceptance up again |
 | Opening the gates (L13) | A reviewed change of the gate table; not prepared | Coder session, owner | G7 to G10 accepted, then the owner |
 | Update of the Arcturus application | It is waiting on the headset | Owner only | The owner's choice of day |
@@ -279,21 +304,26 @@ the Frame manager presses Ctrl-C. The guide has the
 
 ### Decisions waiting for the owner
 
-**For session 7**
+**For session 8**
 
-- The session click: which runs it names, how many runs the window may start, and whether the
-  sampler and the reader of the processor cores ([rule 6](#the-running-program-2026-12-22)) may
-  take readings.
+- The session click: which runs it names, and whether the sampler and the reader of the processor
+  cores ([rule 6](#the-running-program-2026-12-22)) may take readings.
 - In that click too, whether a run that goes wrong may be made once more, and whether the boxes
   may be moved a little between runs. The click for session 2 allowed both
   ([E119](evidence/e119.md)), the one for session 3 only the second ([E120](evidence/e120.md)).
   Without that, each needs another click.
-- In that click too, installing the app's icon.
 - The final alignment, from what the wearer sees.
 
-**After session 7**
+**For the version with far fewer pictures a second**
 
-- Whether runs longer than 100 seconds may use copies, if the Vulkan pictures do not work either.
+- May the app read the headset's direction? That version needs it, and it is not read today. Boxes
+  that stay on their things through a head turn, which need it too, were kept for the [next
+  phase](#held-and-later).
+
+**After session 8**
+
+- Whether runs longer than 100 seconds may use copies. No other way has shown the boxes right, and
+  with copies display errors come ([E124](evidence/e124.md)).
 
 **Whenever the owner wants**
 
@@ -400,7 +430,8 @@ The full plan is in the [snapshot](history/live-capture-2026-12-24.md#stable-ver
   400 ms limit from capture to display, or heat call for it. It needs a rebuild and a review.
 - **Boxes that stay on their things while the head turns** come first in the next phase. They would
   read the direction of the head, which the app does not do today, and need the owner's own word.
-  Labels fixed in the room and depth come later still.
+  The version with far fewer pictures a second would read it earlier, if the owner agrees. Labels
+  fixed in the room and depth come later still.
 - **The camera's own calibration data stays unused**, by the owner's decision. The question comes back
   only if the measured error of the boxes calls for it.
 - **The capture-provider track** is [paused](reference/capture-provider.md).
@@ -601,16 +632,16 @@ It never holds a pixel, a still, a preview or a calibration value. The
   the app made "good identifications" ([E121](evidence/e121.md)). A name that the detector gives a
   thing in every picture stays up, right or wrong, also with the gliding boxes.
 - **Boxes trail in a head turn**, by up to 400 ms, which is about 12 degrees at 30 degrees a
-  second. So far a frame took 105 to 255 ms (medians) from the camera to the bridge's display
-  call, 105 and 138 ms in session 6 ([E109](evidence/e109.md), [E118](evidence/e118.md) to
-  [E123](evidence/e123.md)). The gentler gliding since #212 trails by some 30 ms more; that is
-  worked out, not measured.
+  second. So far a frame took 54 to 255 ms (medians) from the camera to the bridge's display
+  call, 54 to 70 ms in session 7, with the app started from its icon ([E109](evidence/e109.md),
+  [E118](evidence/e118.md) to [E124](evidence/e124.md)). The gentler gliding since #212 trails by
+  some 30 ms more; that is worked out, not measured.
 - **Boxes are off for things nearer or farther** than the alignment's distance, because the camera
   is not at the eye.
 - **The headset's tracking service has been killed four times** around our sessions
   ([E116](evidence/e116.md), [E117](evidence/e117.md), [E118](evidence/e118.md)), never during a
   run and once in the watch after one. Each time SteamVR had it running again after 15 to 16
-  seconds. The cause is unknown, and so is whether our runs contribute. Sessions 2, 3, 5 and 6 had
+  seconds. The cause is unknown, and so is whether our runs contribute. Sessions 2, 3 and 5 to 7 had
   no kill. Half an hour before session 4's first run it crashed twice with nothing of ours
   running, once as the Arcturus application closed ([E121](evidence/e121.md)).
 - **SteamVR's compositor was killed during a run,** on 25 December, after almost eight minutes of
@@ -623,9 +654,10 @@ It never holds a pixel, a still, a preview or a calibration value. The
   closed. On 25 December SteamVR's server was killed too, as the headset woke
   ([E121](evidence/e121.md)). On 26 December the compositor crashed while the headset was shutting
   down ([E123](evidence/e123.md)).
-- **The kernel's display errors** came in 2 of the 15 camera runs with copies, and in none of the
-  3 with shared pictures. Whether copies, heat or something else causes them is not known
-  ([E123](evidence/e123.md)).
+- **The kernel's display errors** came in 4 of the 19 camera runs with copies since session 1, and
+  in none of the 5 with shared or Vulkan pictures. In session 7 they came after 38 and 19 seconds.
+  They seem to go with the number of pictures sent; what causes them is not known
+  ([E124](evidence/e124.md)). The app from its icon ends a run at such an error.
 - **Long runs are untried.** The longest so far lasted 7 min 54 s and ended with that crash. The
   second longest lasted 4 min 53 s ([E119](evidence/e119.md)). In session 1 the battery fell from
   99 to 97 % although the charger was connected. In session 2 the charger came off once during a

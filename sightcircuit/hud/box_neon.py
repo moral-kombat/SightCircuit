@@ -27,6 +27,8 @@ them here too. The drawing differs:
   its buttons. They are taller than the plain look's small letters and stand on a lower plate, which touches its box's
   line and takes a little of its light. A name is cut short only when there is no room for all of it, and it stays on the
   side of its box where it stood in the picture before while it can (``stood``).
+* **The strength of a match stands after its name**, where the caller gives it (``strengths``): "CAT 87%", in the same
+  letters. Where there is no room for both it gives way before a letter of the name does (``box_render.name_drawn``).
 * **A sure box is cyan, an unsure one white**, its name included (work-order item L40). The owner on 2026-12-24: "Maybe
   sure vs unsure can be a color instead of opacity?" and, shown violet, yellow and white, "White". ``painted`` is told
   which box is which, and while one becomes the other draws it in between (``mixed``); ``draw_neon_boxes`` draws every
@@ -91,7 +93,9 @@ FALLS = (24, 10, 3)
 HALO = 4  # A letter's light ends within this many pixels of it.
 # The light around a letter, widest first: how far from its middle line, in tenths, and how much of it, of 100.
 GLOW = ((38, 8), (26, 9), (17, 12))
-LETTERS = {**TUBES, "_": (((0, 6), (4, 6)),)}  # Every character a label can hold but the space.
+# Every character that can be written here but the space: what a label can hold, and what stands after a number.
+LETTERS = {**TUBES, "_": (((0, 6), (4, 6)),),
+           "%": (((1, 6), (5, 0)), ((0, 0), (2, 0), (2, 2), (0, 2), (0, 0)), ((4, 4), (6, 4), (6, 6), (4, 6), (4, 4)))}
 
 
 def looks(layers, wide, high):
@@ -272,12 +276,13 @@ def cut_corner(cut, run, fade, line, casing, light):
     return drawn >= HALF, laid(colour, flat(light.casing, reach, reach), bright, SEEN).astype(np.uint8)
 
 
-def neon_layout(boxes, config, stood=()):
+def neon_layout(boxes, config, stood=(), strengths=()):
     """``box_render.layout`` for this look: one ``BoxLayout`` per box, with the room these names need. The line and the
-    letters are made for the program's own panel, and any other is refused."""
+    letters are made for the program's own panel, and any other is refused. ``strengths`` has for each box how strong its
+    match is, in per cent, to be written after its name."""
     if config != BOX_PANEL_CONFIG:
         raise ValueError("box_panel_config_invalid")
-    return layout(boxes, config, lettering, closed=True, stood=stood)
+    return layout(boxes, config, lettering, closed=True, stood=stood, tails=tuple(f" {strength}%" for strength in strengths))
 
 
 def bluer(colour, alpha):

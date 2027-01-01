@@ -10,11 +10,12 @@ boxes are chosen, drawn and lined up with the view is on the [box panel page](bo
 **Nothing on this page is an approval.** Every camera run and every displayed step needs the owner's click, or in the
 app from its icon their press on Start, and all of them are [stopped now](../live-capture.md#current-work-order).
 
-- **Reported from the headset:** [twenty-five displayed runs](../evidence/capability-notes.md#displayed-runs-so-far)
-  of the box panel, with made-up boxes or camera boxes, the last fourteen in the app. In the last eight the boxes
-  [glided](#gliding-boxes-step-live). The longest run lasted 7 min 54 s.
-- **Checked in the cloud only:** the edge strip through this code, the pictures of steps L-D2 and B4, the alignment
-  solver, and [the app from its icon](camera-hud-command.md#the-app-from-its-icon).
+- **Reported from the headset:** [thirty-one displayed runs](../evidence/capability-notes.md#displayed-runs-so-far)
+  of the box panel, with made-up boxes or camera boxes, the last twenty in the app. In the last fourteen the boxes
+  [glided](#gliding-boxes-step-live). The last six were started in [the app from its
+  icon](camera-hud-command.md#the-app-from-its-icon). The longest run lasted 7 min 54 s.
+- **Checked in the cloud only:** the edge strip through this code, the pictures of steps L-D2 and B4, and the alignment
+  solver.
 
 | Part | File under `sightcircuit/` | What it does |
 | --- | --- | --- |
@@ -169,7 +170,9 @@ rules. To the client, the bridge and the report, each such picture is a frame li
 | Deadline | The camera frame's, for every picture made from it, or earlier: no box is up for longer than a second after its own thing was last seen. A picture whose deadline has passed is not sent |
 | Which detections are looked at | Those from 0.2 under the threshold, but not under 0.05 unless the threshold is lower. Up to 16 things a result are followed, and five are drawn |
 | Which boxes are sure | `box_sure` holds two scores: a box is unsure and white under the first, sure and cyan from the second ([rules](box-panel.md#sure-and-unsure-boxes)). Null means that every box has one colour, as with `--one-colour`. Without gliding boxes it has to be null (`camera_hud_box_sure_invalid`) |
+| How strong a match is | With `box_strength` each name has [that number](box-panel.md#the-strength-of-a-match) after it, in per cent. It is only drawn: the account of what was on display and the report know the names alone. Without gliding boxes it has to be false (`camera_hud_box_strength_invalid`) |
 | How softly they glide | `glide` is how many times as long as built a box takes [to its new place](box-panel.md#how-the-apps-boxes-move): 0.25 to 4, and 1 unless given. Without gliding boxes it has to be 1 (`camera_hud_glide_invalid`) |
+| Which pictures are made | Only those [in which something can be seen to have changed](box-panel.md#fewer-pictures), a result's own too. But while results come, no picture stays up for more than about half a second without a new one, or three quarters at 3 results a second |
 | A result with nothing to show | Does not take the panel down by itself. What is up stays as long as its rules keep it. When nothing is left, the panel is taken down once |
 | Order | One thread sends everything. A picture made for one result is dropped if the next result, a clearing or the end came before it was sent. A clearing (standby, a stall, the end) forgets every thing and takes the panel down |
 | A failure while drawing | Ends the run by its name, as one on the pipeline's thread does |
@@ -201,7 +204,8 @@ against 107 ms in session 2's run at the same rate. But looking and finding took
 with the other recognizer. So the time from frame to box fell only from 193 to 179 ms (medians,
 [E120](../evidence/e120.md)). In session 4, after #212, the recognizer's [calls were
 shorter](detection.md#how-long-a-call-takes), and the time from frame to box was 111 and 140 ms
-([E121](../evidence/e121.md)).
+([E121](../evidence/e121.md)). In session 7, with the app started from its icon, it was 54 to 70 ms
+([E124](../evidence/e124.md)).
 
 ### The order of a run
 
@@ -265,7 +269,8 @@ helper's presence end, a signal, an error of the source, a limit, the presence w
   `camera_hud_requires_camera_helper_source`, `camera_hud_requires_observed_frame_client`,
   `camera_hud_config_not_fixed`, `camera_hud_layout_mismatch`, `camera_hud_region_invalid`,
   `camera_hud_alignment_invalid`, `camera_hud_presence_watch_invalid`, `camera_hud_box_look_invalid`,
-  `camera_hud_pictures_per_second_invalid`, `camera_hud_box_sure_invalid`, `camera_hud_glide_invalid`,
+  `camera_hud_pictures_per_second_invalid`, `camera_hud_box_sure_invalid`, `camera_hud_box_strength_invalid`,
+  `camera_hud_glide_invalid`,
   `camera_hud_target_label_invalid`, `camera_hud_limits_invalid`, `hud_threshold_invalid`,
   `hud_camera_directions_invalid`, `hud_camera_orientation_invalid`.
 

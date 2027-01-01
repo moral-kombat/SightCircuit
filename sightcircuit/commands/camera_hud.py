@@ -258,6 +258,13 @@ def sure_of(step, layout, detector, pictures, one_colour=False):
     return sure_scores(detector)
 
 
+def strength_of(step, layout, pictures, no_strength=False):
+    """Whether a camera step writes after each name how strong its match is, in per cent (the owner's wish of 2027-01-01,
+    work-order item L48): step LIVE on the box panel, unless each result is drawn once or the caller asks for
+    ``no_strength``."""
+    return bool(pictures) and not no_strength and look_of(step, layout) == camera_stage.NEON
+
+
 def detector_of(step, asked=None):
     """The model a camera step names things with: ``asked``, or step LIVE's own (the owner's choice of 2026-12-24, after
     session 3; work-order item L40), or the project's default in every other step."""
@@ -639,7 +646,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                mark_labels=(), key_fd=None, terminal=None, confirmed=False, validation_only=False, client_env=None,
                extra_args=(), stop=None, signals=None, mode="camera", layout=HUD_CONFIG, region=None, alignment=None,
                presence_watcher=None, on_first_frame=None, pipeline_frames=None, box_look=camera_stage.PLAIN,
-               pictures_per_second=0, box_sure=None, glide=1.0):
+               pictures_per_second=0, box_sure=None, glide=1.0, box_strength=False):
     """One bounded camera HUD run; returns the report (the stage's plus this command's blocks). Main thread only.
 
     ``layout`` is the fixed layout the run draws for (the strip unless the
@@ -651,7 +658,8 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
     often at most while they glide from one result to the next (0: each
     result is drawn once), ``glide`` how softly (1: as built); ``box_sure``
     the two scores that part sure boxes, cyan, from unsure ones, white (None:
-    all have one colour). The report says all four.
+    all have one colour), and ``box_strength`` whether each name has the
+    strength of its match after it. The report says all five.
 
     ``pipeline_frames`` ends the run once the stage has processed that many frames (``completed``,
     ``max_frames``), the helper's own limits then being only its backstop: the validation's passes, which must not
@@ -744,7 +752,7 @@ def run_camera(limits, *, run_scope=None, helper=None, bridge=None, detector=DEF
                            alignment=alignment, on_frame=lambda frame: first_frame(frame),
                            target_label=target_label if refusal is None else None, signalled=lambda: bool(signals),
                            watch=watch, box_look=box_look, pictures_per_second=pictures_per_second, box_sure=box_sure,
-                           glide=glide)
+                           glide=glide, box_strength=box_strength)
     status = invalid = None
     if refusal is not None:
         status = ("error", refusal)
@@ -1071,7 +1079,8 @@ def validate(helper=None, bridge=None):
             boxed = run_camera(VALIDATION_LIMITS, presence_watcher=standin, layout=panel, region=VALIDATION_REGION,
                                pipeline_frames=VALIDATION_FRAMES, alignment=Alignment(),
                                box_look=look_of(LIVE_STEP, panel), pictures_per_second=pictures_of(LIVE_STEP, panel),
-                               box_sure=sure_of(LIVE_STEP, panel, LIVE_DETECTOR, LIVE_PICTURES), **common)
+                               box_sure=sure_of(LIVE_STEP, panel, LIVE_DETECTOR, LIVE_PICTURES),
+                               box_strength=strength_of(LIVE_STEP, panel, LIVE_PICTURES), **common)
             # The strip once more, ended by the helper's own bound, as every device run ends.
             bounded = run_camera(VALIDATION_END_LIMITS, presence_watcher=standin, **common)
             # And a run the watch ends: the stand-in writes SteamVR's standby signal, the tile comes down.
@@ -1356,6 +1365,7 @@ def validation_window_run(spec):
                                     region=VALIDATION_REGION, alignment=Alignment(),
                                     box_look=look_of(step, panel), pictures_per_second=pictures_of(step, panel),
                                     box_sure=sure_of(step, panel, LIVE_DETECTOR, LIVE_PICTURES),
+                                    box_strength=strength_of(step, panel, LIVE_PICTURES),
                                     cues=validation_cues(flow), on_first_frame=lambda: presented("first_frame"),
                                     terminal=relay, stop=stop, signals=recorded)
         return window_ended(report, window_stop, confirmation.OPERATOR_WINDOW)
@@ -1945,6 +1955,9 @@ RUN_FILE = re.compile(r"(run-\d{8}T\d{6}Z)(?:-record)?\.json")  # A start's reco
 MAX_SAVED_REPORT_BYTES = 1 << 20  # More than any report saved here (``MAX_REPORT_BYTES``, indented).
 MAX_STARTS_TRIED = 20  # For the newest that says something.
 APP_WATCH_SECONDS = 5  # The timed look around, after an end that still has one (the owner, 2026-12-28).
+# How long Start rests after the display driver reported an error in a run (item L48). In sessions 4 and 7 the next error
+# came 31 to 127 seconds after the last, and in session 4 SteamVR's crash 55 seconds after the third.
+APP_RESTS_SECONDS = 120
 APP_LOCK = "artifacts/camera-hud/app.lock"  # Held while the app is open: one app at a time in a checkout.
 # ``--app``'s own exit codes. No run ends with either: a run's is 0, 1 or 128 + a signal's number (``AppLaunch.after``).
 APP_NOT_OPENED, APP_ALREADY_OPEN = 2, 3  # 2 is also argparse's, for arguments that are wrong.
@@ -2019,7 +2032,8 @@ class AppLaunch:
     ``(large, small, value)``), ``model``, ``knows`` and ``note``, asks ``refusal`` about a reading of the headset
     (``read``), and calls ``prepare`` once for each press on Start. That press is the approval of the one run it
     starts (the owner's decision of 2026-12-27), so ``prepare`` alone writes a scope record: one a press, for exactly
-    the run whose window configuration it returns. Nothing else here writes, and nothing here launches a run.
+    the run whose window configuration it returns. Nothing else here writes, and nothing here launches a run. ``rests``
+    says for how long Start is to rest: until ``APP_RESTS_SECONDS`` after a display error in a run.
     """
 
     def __init__(self, parser, args):
@@ -2047,7 +2061,8 @@ class AppLaunch:
         self.rows = (
             ("TIME", "seconds", times, 0 if self.pictures == "copies" else len(times) - 1),
             ("COLOURS", "one_colour", (("CYAN + WHITE", "sure and not sure", False), ("ALL CYAN", "one colour", True)), 0),
-            ("MOVES", "glide", app_words.MOVES, 1))
+            ("MOVES", "glide", app_words.MOVES, 0),
+            ("NAMES", "no_strength", (("CAT 87%", "how strong a match", False), ("CAT", "the name alone", True)), 0))
         self.detector = detector_of(LIVE_STEP, args.detector)
         self.model = self.detector.upper()
         self.knows = tuple(dict.fromkeys(canonical(name) for name in class_names(self.detector)))
@@ -2063,6 +2078,7 @@ class AppLaunch:
         self.note = last_run_note(self.runs)
         self.sampler, self.first = sensors.SensorSampler(), None
         self.ended, self.exit_code = 0, 0  # Runs that have ended, and the highest of their exit codes.
+        self.rests_until = None  # On the monotonic clock, after a run with a display error.
 
     def run_arguments(self, choice, record, report):
         """The command line of the run that ``choice`` asks for: an ordinary LIVE run's."""
@@ -2070,7 +2086,8 @@ class AppLaunch:
                 str(self.manifest), "--step", LIVE_STEP, "--seconds", str(choice["seconds"]), "--layout",
                 self.layout.layout_id, "--region", self.args.region, "--rotation", str(self.args.rotation), "--alignment",
                 self.args.alignment, "--detector", self.detector, "--glide", str(choice["glide"]),
-                *(["--one-colour"] if choice["one_colour"] else []), "--report", str(report)]
+                *(["--one-colour"] if choice["one_colour"] else []),
+                *(["--no-strength"] if choice["no_strength"] else []), "--report", str(report)]
 
     def read(self):
         """A reading of the headset; the first is what later ones are judged against."""
@@ -2081,7 +2098,16 @@ class AppLaunch:
     def refusal(self, reading):
         """Why Start may not go on now, by name, or None. SteamVR restarted since the app opened and a headset that
         slows itself always refuse; SteamVR's processes that cannot be read, only after a run. A missing charger never
-        does: the owner uses the app on battery."""
+        does: the owner uses the app on battery. Last, the rest after a display error."""
+        return self.again(reading) or ("display_rests" if self.rests() else None)
+
+    def rests(self):
+        """For how many more seconds Start rests after a display error; 0 when it does not."""
+        return 0 if self.rests_until is None else max(0, self.rests_until - time.monotonic())
+
+    def again(self, reading, _whole=True):
+        """Why no further start may follow now, by name, or None, the rest aside: the launch screen waits for that, with
+        its Start. That press will approve the next run and write its record."""
         if not self.ended:
             self.first = headset.baseline(self.first, reading)
         refusal = headset.again_refusal(self.first, reading)
@@ -2125,18 +2151,25 @@ class AppLaunch:
         if refusal is not None:
             raise SightCircuitError(refusal, "the run's own check of its record")
         pinned_preflight(parser, args, prepared, pinned(manifest.CAMERA_HELPER), None, "the camera run")
+        watched = run_guard.RunGuard()
         config = window_config(
             prepared, display_guide.FLOW_LIVE, worker_arguments(raw, display_guide.FLOW_LIVE),
             env={"SIGHTCIRCUIT_PICTURES": self.pictures}, read_headset=self.read,
-            after=functools.partial(self.after, report), again=self.again, one_colour=prepared.one_colour,
-            watch_seconds=APP_WATCH_SECONDS, run_guard=run_guard.RunGuard())
+            after=functools.partial(self.after, report, watched=watched), again=self.again,
+            one_colour=prepared.one_colour, watch_seconds=APP_WATCH_SECONDS, run_guard=watched)
         # The owner approved these two lines, on the page with Start, in place of the notices' pages.
         return replace(config, notices=("\n".join(confirmation.LAUNCH_NOTICE),))
 
-    def after(self, path, report):
+    def after(self, path, report, watched=None):
         """Save the ended run's report at ``path``; whether it was saved. It is printed only when it was not, on stderr
-        (the icon's log), so that it is not lost."""
+        (the icon's log), so that it is not lost. ``watched`` is the run's guard: after a display error Start rests from
+        when that was noticed, however long the wearer then takes to answer the page after the run."""
         self.ended += 1
+        window = report.get("window")
+        said = window.get("run_guard") if isinstance(window, dict) else None
+        if isinstance(said, dict) and said.get("noticed") == run_guard.DISPLAY_ERROR:
+            noticed_at = getattr(watched, "noticed_at", None)
+            self.rests_until = (time.monotonic() if noticed_at is None else noticed_at) + APP_RESTS_SECONDS
         note = start_note(path, report)
         self.note = self.note if note is None else note  # A start that spent nothing leaves what the run before it left.
         saved = save_report(path, report)
@@ -2145,10 +2178,6 @@ class AppLaunch:
         code = report["command"]["exit_code"]
         self.exit_code = max(self.exit_code, code if code == 0 or code > 128 else 1)
         return saved
-
-    def again(self, reading, _whole=True):
-        """Why no further start may follow now, by name, or None: its own press will approve it and write its record."""
-        return self.refusal(reading)
 
 
 def app_lock():
@@ -2328,6 +2357,9 @@ def build_parser():
     parser.add_argument("--one-colour", action="store_true",
                         help=f"--step {LIVE_STEP} on the box panel: draw every box in cyan; without it a box the model "
                              "is not sure of is white")
+    parser.add_argument("--no-strength", action="store_true",
+                        help=f"--step {LIVE_STEP} on the box panel: write the names alone; without it each has the "
+                             "strength of its match after it, in per cent")
     parser.add_argument("--stops", type=int, metavar=f"0..{synthetic_rows.MAX_STOPS}",
                         help="--synthetic-rows, --synthetic-boxes, --synthetic-picture: scheduled stops in which no "
                              "frame is sent (default 3; 0 for --synthetic-picture)")
@@ -2404,7 +2436,8 @@ def argument_groups(args):
                    or args.cue or args.key_marks or args.mark_labels or args.step or args.fps is not None
                    or args.detector is not None or args.threshold is not None or args.layout is not None
                    or args.region is not None or args.rotation is not None or args.alignment is not None
-                   or args.pictures_per_second is not None or args.glide is not None or args.one_colour)
+                   or args.pictures_per_second is not None or args.glide is not None or args.one_colour
+                   or args.no_strength)
     rows_only = args.stops is not None or args.stop_seconds is not None or args.dwell_seconds is not None
     device_only = args.allow_hud_output or args.scope_record or args.manifest or args.seconds
     return camera_only, rows_only, device_only
@@ -2516,6 +2549,8 @@ def prepare(parser, args):
             parser.error(f"--pictures-per-second belongs to --step {LIVE_STEP} on the box panel")
         if args.one_colour and look_of(args.step, layout) != camera_stage.NEON:
             parser.error(f"--one-colour belongs to --step {LIVE_STEP} on the box panel")
+        if args.no_strength and look_of(args.step, layout) != camera_stage.NEON:
+            parser.error(f"--no-strength belongs to --step {LIVE_STEP} on the box panel")
         if args.glide is not None and look_of(args.step, layout) != camera_stage.NEON:
             parser.error(f"--glide belongs to --step {LIVE_STEP} on the box panel")
         pictures = pictures_of(args.step, layout, args.pictures_per_second)
@@ -2526,6 +2561,7 @@ def prepare(parser, args):
             parser.error("--glide needs boxes that glide, and with --pictures-per-second 0 they do not")
         detector = detector_of(args.step, args.detector)
         sure = sure_of(args.step, layout, detector, pictures, args.one_colour)
+        strength = strength_of(args.step, layout, pictures, args.no_strength)
         threshold = POC_THRESHOLD if args.threshold is None else args.threshold
         try:
             cues = marks.check_cues(marks.parse_cue(text, args.seconds) for text in args.cue)
@@ -2615,7 +2651,7 @@ def prepare(parser, args):
                 report = run_camera(limits, run_scope=run_scope, detector=detector, threshold=threshold,
                                     layout=layout, region=region, alignment=alignment,
                                     box_look=look_of(args.step, layout), pictures_per_second=pictures, box_sure=sure,
-                                    glide=glide,
+                                    glide=glide, box_strength=strength,
                                     directions=True if args.directions is None else args.directions,
                                     orientation="identity" if args.orientation is None else args.orientation,
                                     target_label=args.target_label, cues=cues, mark_labels=mark_labels,
@@ -2874,7 +2910,7 @@ def main(argv=None):
         not_view = (args.allow_camera_input, args.directions is not None, args.orientation, args.target_label, args.cue,
                     args.key_marks, args.mark_labels, args.step, args.fps is not None, args.detector is not None,
                     args.threshold is not None, args.layout is not None, args.alignment is not None, args.helper,
-                    args.pictures_per_second is not None, args.glide is not None, args.one_colour)
+                    args.pictures_per_second is not None, args.glide is not None, args.one_colour, args.no_strength)
         if any(not_view) or rows_only or device_only:
             parser.error("--solve-alignment reads two reports and takes only --region, --rotation, "
                          "--accept-validation-reports and --report")

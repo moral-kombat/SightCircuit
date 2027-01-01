@@ -74,8 +74,10 @@ A synthetic mode checks only the bridge, and for the picture also the picture.
 - `--glide` is 0.25 to 4, by default 1: how many times as long as built a box takes to its new place. The more, the
   softer it glides and the further it trails. With `--pictures-per-second 0` only 1 is allowed.
 - `--one-colour` draws every box in cyan, and so does `--pictures-per-second 0`. Otherwise a box is white when the
-  recognizer is [not sure of its name](box-panel.md#sure-and-unsure-boxes). `--one-colour` and `--glide` are refused
-  in the same places as `--pictures-per-second`.
+  recognizer is [not sure of its name](box-panel.md#sure-and-unsure-boxes).
+- `--no-strength` writes the names alone. Otherwise each has the [strength of its
+  match](box-panel.md#the-strength-of-a-match) after it, but not with `--pictures-per-second 0`. This option,
+  `--one-colour` and `--glide` are refused in the same places as `--pictures-per-second`.
 - `--detector` is `yolox-nano` by default in step `LIVE`, by [the owner's choice](../poc-scope.md#the-detector), and
   `mobilenet-ssd` in every other step.
 - **The run asks its record for** the step, layout, region, rotation, alignment and presence watch. No option names a
@@ -355,7 +357,7 @@ last page (`tracking_restarted`). Whether the view is normal is for the wearer t
 
 The [guide](../guides/camera-hud.md#the-app-from-its-icon) says how to install it and what the wearer sees. The launch
 screen is in `hud/app_launch.py`, drawn by `hud/app_retro.py`. The record is written in `runtime/app_start.py`.
-Nothing of it has run on a headset.
+It ran on the headset for the first time in session 7, in six runs ([E124](../evidence/e124.md)).
 
 ```bash
 .venv-replay/bin/python scripts/camera_hud.py --app \
@@ -378,7 +380,9 @@ app writes no record and launches nothing.
 **A press on Start** goes through these checks:
 
 1. The headset's readings. `steamvr_restarted` and `headset_throttled` refuse, `steamvr_not_read` only after a run, a
-   missing charger never.
+   missing charger never. Then `display_rests`: until 120 seconds (`APP_RESTS_SECONDS`) after a display error that a
+   run's `run_guard` noticed, whether that ended the run or not. The page asks for the rest as well (`AppLaunch.rests`)
+   and keeps Start dark meanwhile. The rest is not written down, so an app that is opened anew knows nothing of it.
 2. The run's own command line. Then the record is written, and `RunScope.check` says what it would be answered, which
    spends nothing. Then the pinned helper and watcher are checked. Cancel leaves what was made unused.
 3. Only then does the run's process start. It verifies and spends the record as it does a staged one.
@@ -419,7 +423,8 @@ Only in runs of the app from its icon, from the run's start to its end (`runtime
 
 The first of them ends the run as Stop does. The report is then `cancelled` with the reason `display_error` or
 `memory`, also in `window.ended_by`. If the run was already at its own end, its result stands, and one line on the
-page names what was noticed. A watch that cannot be held ends no run.
+page names what was noticed. A watch that cannot be held ends no run. On the headset the journal could be followed in
+session 7, and two runs ended half a second after such a line ([E124](../evidence/e124.md)).
 
 The `window` block of these runs has one more key, `run_guard`:
 

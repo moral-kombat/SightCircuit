@@ -248,7 +248,7 @@ The final report's `fixed_hud` block says what the run was fixed to:
 - three refusals, always false: `settings_accepted`, `frames_without_deadline_accepted`,
   `frames_without_observation_accepted`
 
-**On the headset** the box panel has run in this mode (E108, E109, E110, E112, E116 to E123). The longest displayed run
+**On the headset** the box panel has run in this mode (E108, E109, E110, E112, E116 to E124). The longest displayed run
 lasted 7 min 54 s (E121). None of it is accepted. No record shows a run with the edge strip.
 
 <a id="fixed-layouts-work-order-item-b3-2026-11-24"></a>
@@ -463,7 +463,7 @@ Every end except a watchdog stop runs the same retirement. It takes about a seco
 5. Wait 250 ms, then call `VR_Shutdown`.
 
 The pace is on purpose. SteamVR's compositor crashed about 100 ms after an end that did all of this within 43
-microseconds (E109). It has stayed up at every paced end recorded since (E110, E112, E116 to E123), except where it was
+microseconds (E109). It has stayed up at every paced end recorded since (E110, E112, E116 to E124), except where it was
 killed during the run itself (E121). OpenVR's header does not say how long the runtime may use a picture's buffer. So
 the length of the waits is our own choice, not a measured need.
 
@@ -576,23 +576,28 @@ Python client counts from the `ready` line or, if copies take over later, from t
 steps keep their own limits. The reason is the crash of session 4: it came in a longer run with copies, and its cause is
 not known ([E121](../evidence/e121.md)).
 
-**Why there are other ways.** In sessions 4 and 6 the wearer saw the boxes flicker with copies. Public reports describe
-overlays that flicker when they are updated with `SetOverlayRaw` ([openvr
-#772](https://github.com/ValveSoftware/openvr/issues/772), [d47 #1132](https://github.com/dseelinger/d47/issues/1132)).
-That the copies cause it on this headset has not been shown.
+**Why there are other ways.** In sessions 4 and 6 the wearer saw the boxes flicker with copies, and in session 7 the
+labels a little ([E124](../evidence/e124.md)). Public reports describe overlays that flicker when they are updated with
+`SetOverlayRaw` ([openvr #772](https://github.com/ValveSoftware/openvr/issues/772), [d47
+#1132](https://github.com/dseelinger/d47/issues/1132)). That the copies cause it on this headset has not been shown. Of
+our runs, only some with copies had the kernel's display errors, about one error for every 4,150 copies. That the copies
+cause these has not been shown either.
 
-**What the headset showed: shared pictures do not work there.** SteamVR answered every call without an error, and the
-wearer saw old boxes stay in front of them, three times:
+**What the headset showed: only copies work there.** SteamVR answered every call of the other ways without an error, and
+the wearer saw old boxes stay in front of them each time:
 
 | Run | How | Pictures handed over |
 | --- | --- | --- |
 | Session 5 ([E122](../evidence/e122.md)), 100 seconds | Shared, before item L44 | 1,222 |
 | Session 6 ([E123](../evidence/e123.md)), 100 seconds | `shared`: written through the graphics driver, as [Frametop](https://github.com/Frametop/frametop/blob/main/screens/overlaypanel.h) does (read in excerpts only) | 1,312 |
 | Session 6, 70 seconds | `shared-shown`: the same, and every picture shown anew | 1,246 |
+| Session 7 ([E124](../evidence/e124.md)), 100 and 72 seconds | [`vulkan`](#vulkan-pictures-2026-12-28) | 1,490 and 806 |
 
-With copies, minutes later, the boxes followed and cleared each time; in session 6 they flickered. Why the buffers show
-old pictures is not known. The two shared ways stay only as a request, until [Vulkan
-pictures](#vulkan-pictures-2026-12-28) replace them.
+With copies, minutes later, the boxes followed and cleared in sessions 5 and 6, and in session 7 the wearer called their
+movement "really, really positive". Why old boxes stay with the other ways is not known. With them the camera helper is
+also given fewer frame sets, 31 to 34 a second in place of 47 to 59. So it may be that the camera's pictures stand
+still, and not SteamVR's pictures of the boxes. The records lean to SteamVR and do not decide it
+([E124](../evidence/e124.md)). All three ways stay only as a request.
 
 ### How shared pictures work
 
@@ -639,11 +644,15 @@ and check the calls and the bytes.
 
 ### Vulkan pictures
 
-`SIGHTCIRCUIT_PICTURES=vulkan` makes each picture an ordinary Vulkan image of the bridge's own (item L46). **It has not
-run on the headset.** The bridge keeps its image, and SteamVR's library in the bridge's process puts its work on the
-bridge's queue ([Valve's page](https://github.com/ValveSoftware/openvr/wiki/Vulkan)). By common description it copies
-the image there; neither OpenVR's header nor that page says so. With shared buffers nothing of ours waits for SteamVR's
-reading or tells it that a new picture is there. That this left the old boxes in view is a guess.
+`SIGHTCIRCUIT_PICTURES=vulkan` makes each picture an ordinary Vulkan image of the bridge's own (item L46). **On the
+headset old boxes stuck with it too,** in both runs of session 7, though every picture went this way and none was
+refused ([E124](../evidence/e124.md)). The bridge keeps its image, and SteamVR's library in the bridge's process puts
+its work on the bridge's queue ([Valve's page](https://github.com/ValveSoftware/openvr/wiki/Vulkan)). By common
+description it copies the image there; neither OpenVR's header nor that page says so. On the headset its log named three
+images of its own in each run.
+
+With shared buffers nothing of ours waits for SteamVR's reading or tells it that a new picture is there. That this left
+the old boxes in view was a guess. Session 7 speaks against it, because here SteamVR's library does that work itself.
 
 Before anything is shown, the bridge:
 
@@ -657,7 +666,7 @@ names the image with `SetOverlayTexture`. `ShowOverlay` follows. As with copies,
 one that is up already.
 
 - **Colours.** The images are `R8G8B8A8_SRGB`, named with `ColorSpace_Gamma`, the setting for copies too. Whether the
-  colours equal those of the copies is to be looked at on the headset.
+  colours equal those of the copies is still to be looked at on the headset.
 - **If a step fails,** an upload takes too long, or SteamVR refuses an image or cannot read one, copies take over [as
   with shared pictures](#when-copies-take-over). From then on the 100 seconds of a run with copies count. A call that
   never returns is ended by the watchdog.

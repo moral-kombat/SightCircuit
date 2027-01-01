@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -804,6 +805,28 @@ class CameraHelperSourceTests(unittest.TestCase):
         self.assertEqual(empty["timings"]["exposure_minus_acquire_ms"]["count"], 0)
         self.assertIsNone(empty["timings"]["exposure_minus_acquire_ms"]["p50"])
         self.assertEqual((empty["status"], empty["export"], empty["presence_ended"]), ("not_started", None, False))
+
+    def test_the_report_says_how_the_camera_went_on(self):
+        source = self.source()
+        self.assertIsNone(source.report()["pace"])
+        _, error = self.drive(source)
+        self.assertIsNone(error)
+        frames = [processed.frame for processed in self.sink.processed]
+        pace = source.report()["pace"]
+        self.assertEqual(source.frames_emitted, 5)
+        self.assertEqual(pace["sets"], 4 + sum(frame.metadata["dropped_since_last"] for frame in frames[1:]))
+        self.assertEqual(pace["exposure_seconds"], round((frames[-1].metadata["exposure_ns"] - frames[0].metadata["exposure_ns"]) / 1e9, 3))
+        self.assertEqual(pace["frame_ids"], frames[-1].metadata["frame_id"] - frames[0].metadata["frame_id"])
+
+    def test_the_pace_counts_the_sets_the_helper_passed_over_and_the_services_own_numbers(self):
+        source, seen = self.source(), []
+        source._emit, source._stop = seen.append, threading.Event()
+        for frame_id, dropped, seconds in ((100, 3, 1.0), (108, 3, 1.125), (118, 4, 1.25)):  # The service numbers every set,
+            source._on_frame(types.SimpleNamespace(source=source.source_id, observed_ns=0, metadata={  # the helper gets half.
+                "camera_index": 0, "exposure_ns": int(seconds * 1e9), "frame_id": frame_id, "dropped_since_last": dropped}))
+        self.assertEqual({name: value for name, value in source.pace().items() if name != "definition"},
+                         {"frame_ids": 18, "sets": 9, "exposure_seconds": 0.25})
+        self.assertEqual(len(seen), 3)
 
     # -- refusals ---------------------------------------------------------------------------------------------------
 

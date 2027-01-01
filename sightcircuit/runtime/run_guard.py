@@ -20,6 +20,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 
 from . import guard, supervision
 
@@ -118,6 +119,7 @@ class RunGuard:
         self.root = root
         self.journal = self.started_ns = self.looked_ns = self.memory = self.noticed = self.after_seconds = None
         self.memory_watched, self.in_time = False, True
+        self.noticed_at = None  # When something was noticed, in seconds on the host's monotonic clock.
 
     def start(self, now_ns):
         self.started_ns = self.looked_ns = now_ns
@@ -138,6 +140,7 @@ class RunGuard:
                     self.noticed = MEMORY
             if self.noticed is not None:
                 self.after_seconds = round((now_ns - self.started_ns) / 1e9, 1)
+                self.noticed_at = time.monotonic()
         return self.noticed
 
     def too_late(self):

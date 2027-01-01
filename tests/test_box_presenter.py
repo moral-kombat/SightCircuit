@@ -120,15 +120,89 @@ class PresenterTests(unittest.TestCase):
         self.assertEqual([(box.label, box.box_xyxy) for box in shown.boxes], [("cup", CUP)])
         self.assertTrue((image == draw_neon_boxes(shown.boxes, CONFIG)).all())
 
+    def test_a_name_has_the_strength_of_its_match_after_it_when_that_is_asked_for(self):
+        from sightcircuit.hud import box_neon
+        self.know(self.presenter(strength=True), "one", CUP)
+        self.until(self.sent, "a picture")
+        (_token, _first, shown, image), *_ = self.sent()
+        self.assertEqual((shown.boxes[0].label, shown.strengths), ("cup", (95,)))
+        placed = box_neon.neon_layout(shown.boxes, CONFIG, (), (95,))
+        self.assertEqual(placed[0].text, "cup 95%")
+        self.assertTrue((image == box_neon.painted(placed, CONFIG)).all())
+
+    def test_each_name_has_its_own_number_and_a_new_number_or_name_makes_a_picture(self):
+        from sightcircuit.hud import box_neon
+        presenter, drawn, real = self.presenter(strength=True), [], box_neon.neon_layout
+        tv, taken = (300, 60, 460, 160), time.monotonic_ns()
+
+        def look(number, *found):
+            """One result; its pictures were taken an eighth of a second apart, whenever this runs."""
+            before = len(self.sent())
+            presenter.result([PanelBox(name, score, rect) for name, score, rect in found],
+                             taken + number * 125_000_000, None, number)
+            time.sleep(0.05)
+            return self.sent()[before:]
+        with mock.patch.object(box_neon, "neon_layout", side_effect=lambda *a: drawn.append(real(*a)) or drawn[-1]):
+            for number in range(1, 4):
+                look(number, ("tv", 0.66, tv), ("cup", 0.92, CUP))
+            self.until(self.sent, "a picture")
+            self.assertEqual({box.text for box in drawn[-1]}, {"tv 66%", "cup 92%"})
+            # Nothing moves, and the match gets weaker: the pictures are those of the new numbers, and of the age alone.
+            numbers = [self.sent()[-1][2].strengths]
+            for number in range(4, 20):
+                for _token, _first, shown, _image in look(number, ("tv", 0.66, tv), ("cup", 0.52, CUP)):
+                    numbers.append(shown.strengths)
+            standing = presenter.glide.standing(time.monotonic_ns())
+            self.assertEqual(numbers[-1], standing.strengths)
+            self.assertGreaterEqual(len(set(numbers)), 3)
+            # Another name for the cup: it is drawn with the result that brings it.
+            for number in range(20, 36):
+                pictures = look(number, ("tv", 0.66, tv), ("bowl", 0.9, CUP))
+                if "bowl" in [box.label for box in presenter.glide.standing(time.monotonic_ns()).boxes]:
+                    break
+            self.assertEqual([sorted(box.label for box in shown.boxes) for _token, _first, shown, _image in pictures[:1]],
+                             [["bowl", "tv"]])
+        self.assertEqual(self.failures, [])
+
+    def test_what_was_not_handed_on_is_drawn_again_though_nothing_has_changed(self):
+        answers = [False, False, None]
+        presenter = self.presenter(pictures_per_second=50, send=lambda image, shown, token, first: (
+            self.note("sent", token, first, shown, image), answers.pop(0) if answers else None)[1])
+        self.know(presenter, "one", CUP)
+        self.until(lambda: len(self.sent()) >= 3, "the picture that was handed on")
+        time.sleep(0.2)
+        self.assertEqual([entry[:2] for entry in self.sent()], [("one", True), ("one", False), ("one", False)])
+        self.assertEqual(len({entry[2].boxes for entry in self.sent()}), 1)  # The same boxes each time.
+
+    def test_an_empty_panel_that_was_overtaken_is_still_taken_down(self):
+        # Between the look that nothing is left and the taking down another result comes, which shows nothing either.
+        presenter = self.presenter(start=False)
+        self.know(presenter, "one", CUP)
+        presenter.up, glide = True, presenter.glide
+        now = time.monotonic_ns()
+        glide.picture(now)
+        glide.clear()
+        empty, turn = glide.picture(now), presenter.turn
+        self.assertEqual(empty.boxes, ())
+        presenter.turn += 1
+        presenter._present(empty, turn, "one", True)
+        self.assertEqual((self.done, presenter.up), ([], True))
+        again = glide.picture(now)
+        self.assertIsNotNone(again)  # Asked again it says so again, though nothing has changed since.
+        presenter._present(again, presenter.turn, "two", True)
+        self.assertEqual(([entry[1] for entry in self.done], presenter.up), (["down"], False))
+
     def test_a_name_stays_on_its_side_of_the_box_from_picture_to_picture(self):
         from sightcircuit.hud import box_neon
         presenter, places, real = self.presenter(), [], box_neon.neon_layout
         with mock.patch.object(box_neon, "neon_layout", side_effect=lambda *a: places.append(real(*a)) or places[-1]):
             self.see(presenter, "first look", (200, 24, 300, 104))
-            for top in (24, 10, 24, 40):  # At 10 there is no room above; once below, the name stays there.
-                self.see(presenter, top, (200, top, 300, top + 80))
+            for top in (24, 6, 24, 48):  # At 6 there is no room above; once below, the name stays there.
+                for _ in range(4):
+                    self.see(presenter, top, (200, top, 300, top + 80))
+                    time.sleep(0.12)
                 self.until(lambda: self.sent() and self.sent()[-1][0] == top, "its picture")
-                time.sleep(0.35)
+                self.assertLess(abs(self.sent()[-1][2].boxes[0].box_xyxy[1] - top), 4)
         self.assertEqual([place[0].placement for place in places],
                          sorted((place[0].placement for place in places), key=("above", "below").index))
         self.assertEqual((places[0][0].placement, places[-1][0].placement), ("above", "below"))

@@ -12,7 +12,7 @@ This guide is a procedure, not an approval.
 - **Before a session:** [what is allowed now](#what-is-allowed-now), [prepare the build](#prepare-the-build).
 - **In a session:** [run it](#run-it), [the rules for every displayed run](#rules-for-every-displayed-run),
   [the report](#the-report).
-- **The app opened by the wearer:** [from its icon](#the-app-from-its-icon). It is not installed yet.
+- **The app opened by the wearer:** [from its icon](#the-app-from-its-icon). It is installed since session 7.
 - **The older steps with a script** are suspended. They have [a page of their own](camera-hud-steps.md).
 
 <a id="gate-statement"></a>
@@ -24,6 +24,7 @@ next session. The click is given in the Frame manager's session, and a typed mes
 holds for that one session with the headset and for the runs its text names ([the rules of a
 session](../live-capture.md#the-running-program-2026-12-22)). One exception, by the owner's decision of 27 December:
 in [the app opened from its icon](#the-app-from-its-icon) the wearer's press on Start approves the one run it starts.
+The owner was asked to leave that app closed until its new version is on the headset.
 
 - **Preparation may go on,** because it opens no camera and shows nothing: a pull, a build, the offline tests, a
   manifest, `--validate`. Each pull and each build on the headset needs the
@@ -40,17 +41,17 @@ environment variable or typed answer opens a gate or makes a record. Only the ap
 itself, for the one run of each press on Start. The record guards against mistakes. It is a control of procedure, not
 a cryptographic one. The authority is the owner's approval.
 
-Camera boxes have been shown in the headset on six days: first light on 28 November 2026
+Camera boxes have been shown in the headset on seven days: first light on 28 November 2026
 ([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)), sessions 2 and 3 on 24
 December 2026 ([E119](../evidence/e119.md), [E120](../evidence/e120.md)), session 4 on 25 December
-([E121](../evidence/e121.md)), session 5 on 26 December ([E122](../evidence/e122.md)) and session 6 on 28 December
-([E123](../evidence/e123.md)). The app, step `LIVE`, has made fourteen runs, the longest 7 min 54 s
-([E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md), [E122](../evidence/e122.md),
-[E123](../evidence/e123.md)). None of it is accepted.
+([E121](../evidence/e121.md)), session 5 on 26 December ([E122](../evidence/e122.md)), session 6 on 28 December
+([E123](../evidence/e123.md)) and session 7 on 1 January 2027 ([E124](../evidence/e124.md)). The app, step `LIVE`, has
+made twenty runs, the longest 7 min 54 s ([E119](../evidence/e119.md), [E120](../evidence/e120.md),
+[E121](../evidence/e121.md), [E122](../evidence/e122.md), [E123](../evidence/e123.md), [E124](../evidence/e124.md)).
+None of it is accepted.
 
-**Never seen on the headset:** a run of 10 minutes or more, and [the app opened from its
-icon](#the-app-from-its-icon). A duration on this page was measured on the headset only if an evidence record is named
-beside it.
+**Never seen on the headset:** a run of 10 minutes or more. A duration on this page was measured on the headset only if
+an evidence record is named beside it.
 
 ## The modes
 
@@ -70,7 +71,8 @@ For a camera run:
 - `--fps` is how often the camera is looked at: 8 times a second in step `LIVE` and 5 times in the other steps, unless
   you give another number. The most is 10.
 - `--pictures-per-second` belongs to step `LIVE` on the box panel. It is how many pictures a second are drawn at most
-  while the boxes glide: 30, unless you give a number from 0 to 60. With 0 each result is drawn once, as before #207,
+  while the boxes glide: 30, unless you give a number from 0 to 60. Pictures in which [nothing can be seen to have
+  changed](../reference/box-panel.md#fewer-pictures) are left out. With 0 each result is drawn once, as before #207,
   and every box is cyan.
 - `--glide` belongs there too. It says how softly the boxes glide: 1.5 is softer than the usual 1, and 0.7 brisker. It
   takes 0.25 to 4. The softer, the further the boxes trail.
@@ -78,6 +80,9 @@ For a camera run:
   `--pictures-per-second 0`. A checkout from before #213 still says "cyan is sure, white is not": tell the wearer that
   this does not hold. Without either option, a box is [white when the recognizer is not sure of its
   name](../reference/box-panel.md#sure-and-unsure-boxes).
+- `--no-strength` belongs there too. Without it, each name has [the strength of its
+  match](../reference/box-panel.md#the-strength-of-a-match) after it in per cent, as in "CAT 87%". With it, or with
+  `--pictures-per-second 0`, the name stands alone.
 - `--detector` names the recognizer. Without it step `LIVE` uses `yolox-nano`, which knows 80 kinds of things, and the
   other steps `mobilenet-ssd`. The lowest score (`--threshold`) is 0.5.
 - Only the left camera is used, and only the three programs that the manifest lists are started. No option names
@@ -92,8 +97,8 @@ Nothing in this section shows anything in the headset, and only the camera check
 ### The operator's rebuild
 
 A helper built from an earlier revision must be rebuilt before its next use, unless nothing that it is built from has
-changed since. The same holds for the overlay bridge and the presence watcher. For session 7 the overlay bridge is
-built anew: #221 changed what it is built from. A new revision always needs a new manifest.
+changed since. The same holds for the overlay bridge and the presence watcher. The coordinator's page for the session
+names what to build anew. A new revision always needs a new manifest.
 
 1. **Check out the approved revision,** with a clean tree.
 2. **Build the programs.** `DIR` is your own copy of the camera SDK, outside the checkout
@@ -200,14 +205,15 @@ Every run also ends by itself. Its limit stands in the record and in the command
 
 - **For now a run ends after 100 seconds, whatever its record allows.** That holds while the box pictures go to
   SteamVR as copies, which is the standard. So write 100 in both places, so that the notice names the time the run
-  takes. Only the other ways let a run last longer. [Vulkan
-  pictures](../reference/overlay.md#vulkan-pictures-2026-12-28) have not run on the headset yet, and [shared
-  pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25) left old boxes in the wearer's
-  view in sessions 5 and 6 ([E123](../evidence/e123.md)). Use one of them only if the session's click names it. Then
-  put `SIGHTCIRCUIT_PICTURES=vulkan` (or `shared`, or `shared-shown`) into the environment of the command in step 2 of
-  [Run it](#run-it). If the bridge falls back to copies, the 100 seconds count from then.
+  takes. Only the other ways let a run last longer, and with each of them old boxes stuck in the wearer's view: with
+  [shared pictures](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25) in sessions 5 and 6
+  ([E122](../evidence/e122.md), [E123](../evidence/e123.md)), with [Vulkan
+  pictures](../reference/overlay.md#vulkan-pictures-2026-12-28) in session 7 ([E124](../evidence/e124.md)). Use one of
+  them only if the session's click names it. Then put `SIGHTCIRCUIT_PICTURES=vulkan` (or `shared`, or `shared-shown`)
+  into the environment of the command in step 2 of [Run it](#run-it). If the bridge falls back to copies, the 100
+  seconds count from then.
 - **The first run of a build that draws or sends the boxes in a new way is one of 100 seconds** ([session rule
-  7](../live-capture.md#the-running-program-2026-12-22)). The build of session 7 is such a build. The program does not
+  7](../live-capture.md#the-running-program-2026-12-22)). The build of session 8 is such a build. The program does not
   enforce the rule.
 - **Read how much memory SteamVR's compositor and server use** before the session's click and every few minutes of a
   long run ([the plan](../live-capture.md#what-comes-next)). How SteamVR takes the many box pictures of a long run is
@@ -321,9 +327,11 @@ window reads there.
   waits until the owner has clicked that the view looks normal.
 - **A box is cyan when the recognizer is sure of its name, and white when it is not**
   ([how](../reference/box-panel.md#sure-and-unsure-boxes)). In session 4 the wearer could tell them apart, and saw the
-  boxes flicker ([E121](../evidence/e121.md)), as in session 6 with copies ([E123](../evidence/e123.md)). The names
-  are plain words in capitals, such as "TV". Where two boxes overlap, the larger one's line turns magenta where it
-  runs through the smaller one. Nothing the app draws is green. The report keeps the detector's names.
+  boxes flicker ([E121](../evidence/e121.md)), as in session 6 with copies ([E123](../evidence/e123.md)). In session 7
+  they saw the labels flicker a little ([E124](../evidence/e124.md)). The names are plain words in capitals, each with
+  the strength of its match, such as "TV 87%" ([how](../reference/box-panel.md#the-strength-of-a-match)); the numbers
+  are new and have not been seen on the headset. Where two boxes overlap, the larger one's line turns magenta where it runs through the smaller one. Nothing the
+  app draws is green. The report keeps the detector's names.
 - **Cyan means sure, not certain.** On photographs seen as by a moving head, 1 in 100 of `yolox-nano`'s cyan boxes had
   a wrong name, and 18 in 100 of its white ones. When a box changes its colour, one colour melts into the other in a
   third of a second.
@@ -432,7 +440,8 @@ Nothing is staged, and nobody else has to be there. The runs are those of [step
 `LIVE`](#step-live-the-running-program): the gates stay closed, each run has a one-run record of its own, the presence
 watch is held, and no picture is saved.
 
-**It is built and tested in the cloud, and has not run on a headset.**
+**It ran on the headset for the first time in session 7** ([E124](../evidence/e124.md)): the wearer opened it, started
+six runs and ended one with Stop. What item L48 has added since has been tested in the cloud only.
 
 ### Install the icon
 
@@ -454,7 +463,7 @@ replaces them.
 
 | Option | Meaning |
 | --- | --- |
-| `--pictures copies`, `shared`, `shared-shown` or `vulkan` | How the box pictures go to SteamVR. Without it, as copies. Both [shared ways](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25) left old boxes in view in session 6 ([E123](../evidence/e123.md)). [Vulkan pictures](../reference/overlay.md#vulkan-pictures-2026-12-28) have not run on the headset |
+| `--pictures copies`, `shared`, `shared-shown` or `vulkan` | How the box pictures go to SteamVR. Without it, as copies. Both [shared ways](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25) left old boxes in view in session 6 ([E123](../evidence/e123.md)), and [Vulkan pictures](../reference/overlay.md#vulkan-pictures-2026-12-28) did in session 7 ([E124](../evidence/e124.md)) |
 | `--longest SECONDS` | The longest run on offer. With copies 100, and the script refuses more. With any other way 1,800, or the smaller number you give |
 
 - The script starts nothing and needs no network. It writes the settings, the icon and the menu entry "SightCircuit"
@@ -470,8 +479,9 @@ replaces them.
 | --- | --- |
 | TIME: 100 SEC, 5 MIN, 10 MIN, OPEN | How long the run lasts. OPEN is until the wearer stops it, 30 minutes at most. With copies only 100 SEC is there. With any other way the longest on offer is chosen when the app opens |
 | COLOURS: CYAN + WHITE, ALL CYAN | Cyan for a sure name and white for an unsure one, or [every box in cyan](../reference/box-panel.md#sure-and-unsure-boxes) |
-| MOVES: SNAPPY, SMOOTH, DREAMY | How softly the boxes glide: `--glide` 0.5, 1 and 2. The softer, the further they trail |
-| NAMES: 80 THINGS | The recognizer, `yolox-nano`. A press lists the 80 things it knows. Anything else gets no box, or the name of something like it |
+| MOVES: SNAPPY, SMOOTH, DREAMY | How softly the boxes glide: `--glide` 0.5, 1 and 2. The softer, the further they trail. SNAPPY is chosen when the app opens, as the owner liked it best ([E124](../evidence/e124.md)) |
+| NAMES: CAT 87%, CAT | What stands on a box: the name and [how strong the match is](../reference/box-panel.md#the-strength-of-a-match), or the name alone |
+| NAMES: 80 THINGS | No choice, but a list: what the recognizer, `yolox-nano`, knows. Anything else gets no box, or the name of something like it |
 
 - The choices stay until the app is closed. The charger and the battery stand at the top.
 - Under Start stand two lines in place of the notices: "To stop: press Stop, or take the headset off for ten seconds."
@@ -510,12 +520,18 @@ The answers do not lie where Stop was and wait a moment, so that a press meant f
 Nobody watches beside an app that was opened by its icon. So during a run it watches two things itself:
 
 - **the kernel's messages,** for the display driver's "vblank timeout". Such errors came before SteamVR's compositor
-  was killed on 25 December ([E121](../evidence/e121.md));
+  was killed on 25 December ([E121](../evidence/e121.md)). In session 7 the app ended two runs at one, half a second
+  after the message ([E124](../evidence/e124.md));
 - **the free memory,** every 5 seconds, against its value at the run's start.
 
 At the first such message, or when the free memory has fallen by more than 1 GB, the run ends as at Stop. If the boxes
 had come on and are confirmed gone, one page headed STOPPED EARLY says why, suggests resting the headset for a few
 minutes, and asks whether the room looks normal. The three answers are the same as above.
+
+**After a display error Start rests for two minutes,** because the next error often came soon after the last
+([E121](../evidence/e121.md), [E124](../evidence/e124.md)). YES, PLAY AGAIN still leads to the launch screen. Start is
+dark there, a line says why, and it lights up again by itself. Leave the app open for that: one that is opened anew
+knows nothing of the rest.
 
 - If the run had just come to its own end, the ordinary page stands, with one line more on what the headset reported.
 - If the kernel's messages cannot be followed, the run goes on, and its report says that it was not watched
@@ -533,6 +549,7 @@ notification on the desktop.
 | "The last run ended without a report. Press Stop at once if the view changes." | The same: something ended the app together with that run |
 | "SteamVR has restarted since the app opened. Press Quit and open the app again." or "The app could not check SteamVR. ..." | Press QUIT and open the app again |
 | "The headset is hot. Rest it off your head until it has cooled." | Rest it, then press Start again |
+| "The display had a problem and rests now. Start lights up again within two minutes." | Wait. What is chosen stays. If it happens in every run, tell the Frame manager |
 | "That was too quick for the app. Press Start once more." or "The app could not get the run ready. ..." | Press Start once more; if the second stays, tell the Frame manager |
 | "The app's files are not the ones that were checked. Ask the Frame manager to check the app." | The checkout, a program or the manifest has changed. The Frame manager writes a new manifest, on the owner's click |
 | "SightCircuit is already open." | Look for its window; only one can be open |
@@ -706,8 +723,8 @@ example.
   is spent. Unless the session's click already allows making that run again, ask the owner about that too, in the
   dialog that asks whether the view looks normal.
 - It has happened four times around our sessions, never during a run ([E116](../evidence/e116.md),
-  [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in sessions 2, 3, 5 and 6. Before session
-  4 the service crashed twice with nothing of ours running ([E121](../evidence/e121.md)). The cause is unknown.
+  [E117](../evidence/e117.md), [E118](../evidence/e118.md)), and not at all in sessions 2, 3 and 5 to 7. Before
+  session 4 the service crashed twice with nothing of ours running ([E121](../evidence/e121.md)). The cause is unknown.
 
 ### What a refusal means
 

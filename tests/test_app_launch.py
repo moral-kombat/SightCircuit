@@ -35,15 +35,20 @@ class Launch:
         times = words.time_choices(longest)
         self.rows = (("TIME", "seconds", times, len(times) - 1),
                      ("COLOURS", "one_colour", (("CYAN + WHITE", "sure and not sure", False), ("ALL CYAN", "one colour", True)), 0),
-                     ("MOVES", "glide", words.MOVES, 1))
+                     ("MOVES", "glide", words.MOVES, 0),
+                     ("NAMES", "no_strength", (("CAT 87%", "how strong a match", False), ("CAT", "the name alone", True)), 0))
         self.model, self.knows, self.note = "YOLOX-NANO", tuple(class_names("yolox-nano")), note
         self.answer, self.asked, self.refused, self.now = answer, [], None, dict(app_tests.SAME)
+        self.rest = 0
 
     def read(self):
         return dict(self.now)
 
     def refusal(self, _reading):
         return self.refused
+
+    def rests(self):
+        return self.rest
 
     def prepare(self, choice):
         self.asked.append((choice, threading.current_thread() is threading.main_thread()))
@@ -150,8 +155,8 @@ class LaunchPageTests(unittest.TestCase):
         page = self.page()
         self.assertEqual(sorted(key for key in page.choices), sorted(
             [("seconds", seconds) for seconds in (100, 300, 600, 1800)] + [("one_colour", False), ("one_colour", True)]
-            + [("glide", glide) for glide in (0.5, 1.0, 2.0)]))
-        self.assertEqual(page.chosen, {"seconds": 1800, "one_colour": False, "glide": 1.0})
+            + [("glide", glide) for glide in (0.5, 1.0, 2.0)] + [("no_strength", False), ("no_strength", True)]))
+        self.assertEqual(page.chosen, {"seconds": 1800, "one_colour": False, "glide": 0.5, "no_strength": False})
         self.now += 60
         page.tick()
         self.assertEqual((page.launch.asked, page.config, page.leave), ([], None, False))
@@ -159,7 +164,7 @@ class LaunchPageTests(unittest.TestCase):
     def test_a_press_on_start_asks_once_with_what_is_chosen_and_not_on_the_pages_own_thread(self):
         config = object()
         page = self.page(Launch(answer=lambda choice: (config, None)))
-        for key, value in (("seconds", 300), ("one_colour", True), ("glide", 2.0)):
+        for key, value in (("seconds", 300), ("one_colour", True), ("glide", 2.0), ("no_strength", True)):
             self.click(page.choices[(key, value)])
             self.assertEqual([one.isChecked() for (name, _), one in page.choices.items() if name == key].count(True), 1)
         self.later(page)
@@ -167,7 +172,7 @@ class LaunchPageTests(unittest.TestCase):
         self.assertEqual((page.state, page.start.isVisible()), (app_launch.READY, False))
         page.press_start()  # A second press that was on its way.
         self.made(page)
-        self.assertEqual(page.launch.asked, [({"seconds": 300, "one_colour": True, "glide": 2.0}, False)])
+        self.assertEqual(page.launch.asked, [({"seconds": 300, "one_colour": True, "glide": 2.0, "no_strength": True}, False)])
         self.assertIs(page.config, config)
 
     def test_a_press_that_was_meant_for_the_page_before_does_not_start(self):
@@ -292,13 +297,57 @@ class LaunchPageTests(unittest.TestCase):
         self.click(page.quit)
         self.assertTrue(page.leave)
 
+    def test_after_a_display_error_start_rests_says_so_and_comes_back_by_itself(self):
+        launch = Launch(answer=lambda choice: (object(), None), note=words.AFTER_CRASH)
+        launch.rest = 120
+        page = self.page(launch)
+        self.assertEqual(self.picture(page), self.picture(page))
+        resting = self.picture(page)
+        for _ in range(3):
+            self.later(page, 30)
+            self.assertFalse(page.start.isEnabled())
+            self.click(page.start)
+        self.assertEqual((page.state, launch.asked, page.chosen["glide"]), (app_launch.CHOOSE, [], 0.5))
+        self.click(page.choices[("glide", 2.0)])  # What can be chosen can be chosen meanwhile.
+        self.assertEqual(page.chosen["glide"], 2.0)
+        launch.rest = 0
+        self.later(page)
+        self.assertTrue(page.start.isEnabled())
+        rested = self.picture(page)
+        # Two lines of amber while it rests, the rest's own first; one, what the last run left, afterwards.
+        self.assertGreater(self.inked(resting, (200, 252, 880, 25), look.AMBER), 300)
+        self.assertGreater(self.inked(resting, (200, 278, 880, 25), look.AMBER), 300)
+        self.assertEqual(self.inked(rested, (200, 250, 880, 12), look.AMBER), 0)
+        self.assertGreater(self.inked(rested, (200, 262, 880, 30), look.AMBER), 300)
+        self.click(page.start)
+        self.made(page)
+        self.assertEqual(len(launch.asked), 1)
+        launch.rest = 1  # A rest that begins while the page is open holds Start too.
+        page.turn(app_launch.CHOOSE)
+        self.later(page)
+        self.assertFalse(page.start.isEnabled())
+
+    def test_the_rest_alone_is_said_too_and_the_page_is_drawn_anew_when_it_begins_and_ends_and_not_between(self):
+        launch = Launch()
+        launch.rest = 120
+        page, place = self.page(launch), (120, 250, 1040, 54)
+        self.assertEqual(page.said, "")
+        self.assertGreater(self.inked(self.picture(page), place, look.AMBER), 300)
+        with mock.patch.object(page, "update") as update:
+            for rest, drawn in ((119, 0), (60, 0), (0, 1), (0, 0), (5, 1), (4, 0), (0, 1)):
+                launch.rest = rest
+                update.reset_mock()
+                self.later(page, 0.1)
+                self.assertEqual(update.call_count, drawn, rest)
+        self.assertEqual(self.inked(self.picture(page), place, look.AMBER), 0)
+
     def test_a_crash_in_the_last_run_is_said_before_the_next_start(self):
         self.assertEqual(self.page(Launch(note=words.AFTER_CRASH)).said, words.AFTER_CRASH)
         self.assertEqual(self.page().said, "")
 
     def test_the_list_names_all_the_model_knows_and_goes_back(self):
         page = self.page()
-        self.assertEqual((page.list_button.text(), page.list_button.small), ("80 THINGS", "YOLOX-NANO: see the list"))
+        self.assertEqual((page.list_button.text(), page.list_button.small), ("80 THINGS", "see the list"))
         self.click(page.list_button)
         self.assertEqual((page.state, page.back.isVisible(), page.start.isVisible()), (app_launch.KNOWS, True, False))
         self.click(page.back)
@@ -365,7 +414,8 @@ class LaunchPageTests(unittest.TestCase):
         font.setPixelSize(21)
         font.setBold(True)
         for name in (*words.PROBLEMS, *words.START_REFUSED, "made_up"):
-            for text in (words.start_refused(name), words.AFTER_CRASH):
+            for text in (words.start_refused(name), words.AFTER_CRASH, f"{words.DISPLAY_RESTS}\n{words.AFTER_CRASH}",
+                         f"{words.DISPLAY_RESTS}\n{words.AFTER_LOST}"):
                 area = QtGui.QFontMetricsF(font).boundingRect(QtCore.QRectF(0, 0, 1040, 1000),
                                                               int(QtCore.Qt.TextFlag.TextWordWrap.value), text)
                 self.assertLessEqual((area.width() <= 1040, area.height() <= 54), (True, True), (name, text))

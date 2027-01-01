@@ -22,8 +22,8 @@ This page explains. It sets no rule and gives no permission.
 | E119 and other E numbers | An evidence record: one result, written down once. Numbers follow the order of recording, not of the tests | [Catalog](evidence/README.md) |
 | G1 to G10 | An acceptance row: a numbered criterion | [Below](#acceptance-rows-g1-to-g10) |
 | L-D1 to L-D5, B4, `LIVE` | A step with the headset | [Below](#steps-on-the-headset) |
-| RP1, RP2, RP4 to RP9 | A stage of the running program | [Below](#stages-of-the-running-program) |
-| L1 to L47 | A work item of the live display | [Below](#work-items-of-the-live-display) |
+| RP1, RP2, RP4 to RP10 | A stage of the running program | [Below](#stages-of-the-running-program) |
+| L1 to L48 | A work item of the live display | [Below](#work-items-of-the-live-display) |
 | SV1 to SV9 | The criteria of stable version 1, which is suspended | [Snapshot](history/live-capture-2026-12-24.md#stable-version-1) |
 | WP1 to WP12 | A work package of the first plan | [Scope](poc-scope.md#work-packages) |
 | D1 to D8 | An architecture decision of 7 November 2026 | [Scope](poc-scope.md#architecture-decisions-2026-11-07) |
@@ -60,7 +60,7 @@ open rows. Many older pages and records call an acceptance row a "gate". In toda
 | B4 | Target boxes on the panel that measure the alignment | Never run on the headset |
 | L-D4 | The first camera boxes, 40 seconds at most | Not run for acceptance. The first camera boxes ever ([E109](evidence/e109.md)) used a one-run record of this step |
 | L-D5 | The 60-second acceptance run with camera boxes | Not run for acceptance. The four runs of session 1 used one-run records of this step ([E118](evidence/e118.md)) |
-| `LIVE` | Camera boxes until the wearer stops them, 30 minutes at most | Run fourteen times, the longest 7 min 54 s ([E119](evidence/e119.md) to [E123](evidence/e123.md)) |
+| `LIVE` | Camera boxes until the wearer stops them, 30 minutes at most | Run twenty times, the longest 7 min 54 s ([E119](evidence/e119.md) to [E124](evidence/e124.md)) |
 
 L-D1 had two preparations: L-D1a, the presence watcher alone ([E101](evidence/e101.md)), and L-D1b, a scan
 for the part of the picture where the bottle is found ([E103](evidence/e103.md)).
@@ -80,14 +80,15 @@ runs that last until the wearer stops them.
 | RP6 | Session 4: the app in free use | Run on 25 December 2026 ([E121](evidence/e121.md)), until SteamVR's compositor was killed. A run of 10 minutes or more is still open |
 | RP7 | Session 5: box pictures handed over in a new way | Run on 26 December 2026 ([E122](evidence/e122.md)), two runs of 100 seconds. Whether the boxes still flicker moved to RP8 |
 | RP8 | Session 6: two more ways to hand over the box pictures | Run on 28 December 2026 ([E123](evidence/e123.md)): neither works. With copies the boxes follow and clear, but flicker |
-| RP9 | Session 7: the app from its icon, with the box pictures as a Vulkan image | [Next](live-capture.md#what-comes-next) |
+| RP9 | Session 7: the app from its icon, with the box pictures as a Vulkan image | Run on 1 January 2027 ([E124](evidence/e124.md)). The app from its icon works. Vulkan images leave old boxes too; with copies the wearer liked the boxes |
+| RP10 | Session 8: the app's new version (item L48) | [Next](live-capture.md#what-comes-next) |
 
 There is no RP3.
 
 ### Work items of the live display
 
-Open are L13, L19, L31, L38, L45, L46, L47 and small leftovers of L12 and L28. The others are finished.
-L45 to L47 are built and tested in the cloud, and have not run on the headset. [Open
+Open are L13, L19, L31, L38, L48 and small leftovers of L12 and L28. The others are finished.
+L48 is built and tested in the cloud, and has not run on the headset. [Open
 items](live-capture.md#open-items) says what waits for what.
 
 | Item | What it is |
@@ -136,9 +137,10 @@ items](live-capture.md#open-items) says what waits for what.
 | L42 | Box pictures in buffers shared with SteamVR, boxes that rest while their things do, and a window that ends with its desktop. The shared buffers left old boxes in session 5 ([E122](evidence/e122.md)) |
 | L43 | Box pictures go as copies again, and a camera run with copies ends after 100 seconds |
 | L44 | Two more ways to try shared pictures, off unless asked for. Neither works on the headset ([E123](evidence/e123.md)) |
-| L45 | The [app from its icon](guides/camera-hud.md#the-app-from-its-icon): a launch screen whose Start approves the run |
-| L46 | The box pictures as an [ordinary Vulkan image](reference/overlay.md#vulkan-pictures-2026-12-28), off unless asked for |
-| L47 | The app from its icon ends a run itself on a display error or when memory runs down, and takes 5 seconds where a timed look around is left |
+| L45 | The [app from its icon](guides/camera-hud.md#the-app-from-its-icon): a launch screen whose Start approves the run. First used in session 7 ([E124](evidence/e124.md)) |
+| L46 | The box pictures as an [ordinary Vulkan image](reference/overlay.md#vulkan-pictures-2026-12-28), off unless asked for. It left old boxes in session 7 ([E124](evidence/e124.md)) |
+| L47 | The app from its icon ends a run itself on a display error or when memory runs down, and takes 5 seconds where a timed look around is left. It ended two runs in session 7 ([E124](evidence/e124.md)) |
+| L48 | The app starts with Snappy, names say how strong their match is, and fewer pictures are sent. After a display error Start rests for two minutes. The report counts what can show why old boxes stick |
 
 ### One letter, two meanings
 
@@ -213,7 +215,9 @@ items](live-capture.md#open-items) says what waits for what.
 | Alignment | Five numbers that move the boxes onto the objects: stretch across, stretch up-down, move across, move up-down, turn |
 | Calibration | The camera vendor's lens and position data. Our programs do not use it. On the mirror route: a measured mapping |
 | Expiry | A shown result is taken away one second after its camera frame, even if nothing newer arrives |
-| Copies, shared pictures, Vulkan pictures | The ways in which the box pictures reach SteamVR. Copies are the standard ([how](reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)) |
+| Copies, shared pictures, Vulkan pictures | The ways in which the box pictures reach SteamVR. Copies are the standard; with the others old boxes stayed in view ([how](reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25)) |
+| Display error | The headset's display driver reports that the display did not take a picture in time ("vblank timeout" in the kernel's log). What causes it is not known ([E124](evidence/e124.md)) |
+| Strength of a match | The detector's score for the name on a box, in per cent, evened out over some looks. Since item L48 it stands after the name. It is not a probability |
 | Gliding boxes | How the boxes of step `LIVE` move between two results, since #207 ([rules](reference/box-panel.md#how-the-apps-boxes-move)) |
 | Sure, unsure box | A box of step `LIVE` is cyan when the recognizer is sure of its name, and white when it is not ([rules](reference/box-panel.md#sure-and-unsure-boxes)) |
 | Cue, mark | An instruction to the wearer at a set time; a note of when something happened |

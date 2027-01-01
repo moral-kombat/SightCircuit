@@ -376,6 +376,7 @@ class ArgumentTests(unittest.TestCase):
             (("--synthetic-rows", *self.DEVICE, "--pictures-per-second", "30"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--glide", "1"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--one-colour"), "never opens the camera"),
+            (("--synthetic-rows", *self.DEVICE, "--no-strength"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--detector", "mobilenet-ssd"), "never opens the camera"),
             (("--synthetic-rows", *self.DEVICE, "--threshold", "0.5"), "never opens the camera"),
             ((*self.CAMERA, "--stops", "2"), "--stops and --stop-seconds belong to --synthetic-rows, --synthetic-boxes "
@@ -435,6 +436,11 @@ class ArgumentTests(unittest.TestCase):
             ((*self.CAMERA[:-1], "LIVE", "--one-colour"), "--one-colour belongs to --step LIVE on the box panel"),
             (("--validate", "--one-colour"), "--validate takes no run arguments"),
             (("--solve-alignment", "a.json", "b.json", "--one-colour"), "--solve-alignment reads two reports"),
+            # Nor does any other step write the strength of a match (item L48).
+            ((*self.CAMERA, "--no-strength"), "--no-strength belongs to --step LIVE on the box panel"),
+            ((*self.CAMERA[:-1], "LIVE", "--no-strength"), "--no-strength belongs to --step LIVE on the box panel"),
+            (("--validate", "--no-strength"), "--validate takes no run arguments"),
+            (("--solve-alignment", "a.json", "b.json", "--no-strength"), "--solve-alignment reads two reports"),
         )
         for arguments, message in cases:
             with self.subTest(arguments=arguments[:4], message=message), \
@@ -463,6 +469,7 @@ class ArgumentTests(unittest.TestCase):
                 ("LIVE", [*panel, "--pictures-per-second", "0"], "neon", 0, 8, yolox, True, 1),
                 ("LIVE", [*panel, "--detector", ssd], "neon", 30, 8, ssd, False, 1),
                 ("LIVE", [*panel, "--detector", ssd, "--one-colour"], "neon", 30, 8, ssd, True, 1),
+                ("LIVE", [*panel, "--no-strength"], "neon", 30, 8, yolox, False, 1),
                 ("LIVE", [*panel, "--glide", "1.5"], "neon", 30, 8, yolox, False, 1.5),
                 ("LIVE", [*panel, "--pictures-per-second", "15", "--fps", "5"], "neon", 15, 5, yolox, False, 1)):
             parser = camera_hud.build_parser()
@@ -476,6 +483,8 @@ class ArgumentTests(unittest.TestCase):
                 asked = run.call_args.kwargs
                 self.assertEqual((asked["box_look"], asked["pictures_per_second"], asked["detector"], asked["box_sure"],
                                   asked["glide"]), (look, pictures, detector, None if one_colour else sure_scores(detector), glide))
+                # Each name has the strength of its match after it where the boxes glide, unless told otherwise (item L48).
+                self.assertIs(asked["box_strength"], pictures > 0 and "--no-strength" not in display)
                 self.assertEqual(run.call_args.args[0], {"fps": fps, "max_seconds": 20, "max_frames": fps * 20})
 
     def test_the_command_has_no_option_that_names_another_binary_camera_or_source_for_a_device_mode(self):
@@ -657,14 +666,15 @@ class GuideAndTemplateTests(unittest.TestCase):
                          (manifest.CAMERA_HELPER, manifest.PRESENCE_WATCHER))  # The pinned files, at their paths.
         text = " ".join(self.GUIDE.read_text().split())
         for sentence in ("This guide is a procedure, not an approval.",
-                         # What has run on the headset, and that none of it is accepted (up to E123).
-                         "Camera boxes have been shown in the headset on six days: first light on 28 November 2026 "
+                         # What has run on the headset, and that none of it is accepted (up to E124).
+                         "Camera boxes have been shown in the headset on seven days: first light on 28 November 2026 "
                          "([E109](../evidence/e109.md)), session 1 on 22 December 2026 ([E118](../evidence/e118.md)), "
                          "sessions 2 and 3 on 24 December 2026 ([E119](../evidence/e119.md), [E120](../evidence/e120.md)), "
                          "session 4 on 25 December ([E121](../evidence/e121.md)), session 5 on 26 December "
-                         "([E122](../evidence/e122.md)) and session 6 on 28 December ([E123](../evidence/e123.md)).",
+                         "([E122](../evidence/e122.md)), session 6 on 28 December ([E123](../evidence/e123.md)) and "
+                         "session 7 on 1 January 2027 ([E124](../evidence/e124.md)).",
                          "the longest 7 min 54 s ([E119](../evidence/e119.md), [E120](../evidence/e120.md), [E121](../evidence/e121.md), "
-                         "[E122](../evidence/e122.md), [E123](../evidence/e123.md)). "
+                         "[E122](../evidence/e122.md), [E123](../evidence/e123.md), [E124](../evidence/e124.md)). "
                          "None of it is accepted.",
                          "not a cryptographic one", "No screen showing the Frame's desktop, the replay window or the "
                          "SteamVR mirror may be in the cameras' view", "no software path in this checkout touches it",
@@ -2359,7 +2369,8 @@ class FixedHudCommandTests(DeviceModeCase):
                                             *([] if glide is None else ["--glide", str(glide)])], Terminal())
             config = report["config"]
             self.assertEqual((code, report["status"], config["box_look"], config["pictures_per_second"], config["max_fps"],
-                              config["box_sure"], config["glide"]), (0, "completed", look, pictures, fps, sure, glide))
+                              config["box_sure"], config["glide"], config["box_strength"]),
+                             (0, "completed", look, pictures, fps, sure, glide, None if glide is None else True))
 
     def test_a_headset_removal_ends_the_camera_run_with_the_tile_down_and_exit_zero(self):
         path, _ = self.staged("L-D4")

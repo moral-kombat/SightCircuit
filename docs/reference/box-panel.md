@@ -16,10 +16,10 @@ From the detector to the view:
    look](#the-apps-look), many times a second, while [the boxes glide](#how-the-apps-boxes-move).
 3. The [overlay bridge](#the-bridge-and-the-panel) hands it to SteamVR.
 
-**Where it stands.** The headset has shown the panel in [twenty-five
-runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, nineteen of them with the camera.
-In the last eight the boxes glided, in the last seven in [two colours](#sure-and-unsure-boxes). No final alignment has
-been chosen.
+**Where it stands.** The headset has shown the panel in [thirty-one
+runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, twenty-five of them with the
+camera. In the last fourteen the boxes glided, in the last thirteen in [two colours](#sure-and-unsure-boxes). No final
+alignment has been chosen.
 
 **Nothing on this page approves a run.** Every gate is closed. [Current work](../live-capture.md#current-work-order)
 says what is stopped and what comes next.
@@ -363,7 +363,9 @@ than 0.3 seconds, and the wearer clicked "Smooth" for how the boxes moved ([E120
 session they typed: "The gliding was better but it could also be a little more pronounced". So since #212 a box also
 sets off and settles gently. After that the wearer typed: "Glide seems okay, but they do flicker and seem a little bit
 jittery" ([E121](../evidence/e121.md)). Since #216 a box therefore rests while its thing does, and in session 5 the
-wearer clicked that boxes on still things stood still ([E122](../evidence/e122.md)).
+wearer clicked that boxes on still things stood still ([E122](../evidence/e122.md)). In session 7 they tried `--glide`
+0.5, 1 and 2, which the launch screen calls SNAPPY, SMOOTH and DREAMY: "Snappy was the best"
+([E124](../evidence/e124.md)).
 
 | Rule | How it works |
 | --- | --- |
@@ -374,6 +376,7 @@ wearer clicked that boxes on still things stood still ([E122](../evidence/e122.m
 | A box rests while its thing does | If all its sides, evened out over some looks, are off by less than half of what the detector shakes by, the box does not move. So it can stand off its thing by that much: 2.6 pixels a side for a box of 120, 5.3 for one of 300. A thing that moves by itself slower than about 30 pixels a second is trailed by a few pixels more |
 | Everything moves with the picture | How far the camera's picture moved since the last result says how far the head turned. Every box moves by it, also one that the detector missed. It then goes on, slower and slower, until the next result: a third of the speed is left 0.17 seconds after the picture was taken |
 | Nothing jumps, and nothing darts | What a result changes is not drawn at once. A box goes to its new place as if a spring drew it: it sets off gently, settles gently, and takes its speed along from one result to the next |
+| A picture is drawn only when it looks different | When a side of a box is 3 pixels or more from where it was drawn (a third of a degree), when its light has changed by an eighth, or when a name or a number is another. Otherwise the picture stays up, but not for long: when a result finds what is up 0.4 seconds old, counted from the camera picture, it is drawn whatever it changes ([why](#fewer-pictures)) |
 
 So the score decides how soon a box comes up, at the usual threshold of 0.5 and at 8 results a second or fewer:
 
@@ -413,8 +416,9 @@ Some details:
   found contradict it. With a turned alignment it is not read.
 - **The one-second limit stands.** Every picture made from a camera frame has that frame's deadline, and no box is up
   longer than a second after its thing was last seen. If the detector stops, the panel goes down.
-- **Only the grey copy is kept,** in memory, until the next result, a clearing or the end. Nothing of it is drawn,
-  saved or sent.
+- **Of a camera picture two things are kept,** in memory alone: its grey copy until the next result, a clearing or the
+  end, and for the last 64 pictures a number that stands for that copy (its hash), to count pictures that come again.
+  Nothing of either is drawn, saved or sent.
 
 [The stage's side of it](camera-hud.md#gliding-boxes-step-live) says how these pictures are sent and counted.
 
@@ -465,6 +469,23 @@ thing can be up to 70 ms later than before.
 - A small thing that moves by itself about three quarters of its own width or more from one result to the next has no
   box while it does.
 
+### Fewer pictures
+
+With the pictures handed over as copies, the headset's display driver reported an error about once in 4,150 of them,
+all in runs with more than 20 pictures a second ([E124](../evidence/e124.md)). If each picture carries the same small
+risk, fewer pictures make errors rarer, and never impossible. Until item L48 every result was drawn, and a
+picture between two results as soon as a side had moved by 2 pixels.
+
+Worked out on a made-up room, looked at by `yolox-nano` 8 times a second, with `--glide 0.5`:
+
+| | Before, pictures a second | Now | How far a box is from its place at any moment, 95 in 100 times |
+| --- | --- | --- | --- |
+| The head at rest | 9 | 4 | 2 pixels at most, 1 before |
+| Looking around | 18 | 12 | 4 pixels, 3 before |
+| A slow steady turn | 24 | 15 | 3 pixels, 2 before |
+
+It has not been seen on the headset.
+
 <a id="how-solid-a-box-is"></a>
 
 ### Sure and unsure boxes
@@ -484,13 +505,31 @@ unsure ([E121](../evidence/e121.md)).
 | The score is evened out | What was before a look counts for a third after 0.8 seconds. A look that calls the thing something else counts as a score of nothing for the name shown. So a corrected name has to earn its cyan, for a second or two |
 | The name has the colour too | Its letters, and the rim of its plate and the light on it. Only where a line runs through a smaller box is it magenta, whichever colour its box has |
 | One colour melts into the other | In about a third of a second, by eight steps. Even so a box is one or the other: how sure it is within its colour is not shown |
-| A box comes on, and fades before it goes | A new box begins at 40 % of its light and has all of it about a fifth of a second later. A box whose thing is missed fades from the second miss on, at 8 results a second. [The rules above](#how-the-apps-boxes-move) say when it goes. At any other time it is solid |
+| A box comes on, and fades before it goes | A new box begins at 40 % of its light and has all of it about a fifth of a second later. A box whose thing is missed fades from the third miss in a row on, at 8 results a second; at 4 or fewer it can go without. Before item L48 it did so one miss earlier, and a box that stayed up dimmed and lit up again, up to 26 times a minute in a made-up room. [The rules above](#how-the-apps-boxes-move) say when it goes. At any other time it is solid |
 | Never green | In front of wood, cardboard or cream paint a half-clear cyan line looks pale green, the colour at which the wearer stops. So while a box comes or goes its cyan is bluer |
 | One colour on request | With `--one-colour` every box is cyan and whole at once. So it is with `--pictures-per-second 0`. The other steps draw all their boxes green, in the plain look |
 
 The report has the two scores in `config.box_sure`, how many of the boxes sent were sure in `boxes.boxes_sent_sure`,
 and how often a box that was up changed its colour in `boxes.colour_changes`. All three are null where every box has
 one colour.
+
+### The strength of a match
+
+The owner after session 7: "Maybe it'd be nice to see a number that showed how strong our recognition was"
+([E124](../evidence/e124.md)). So in step `LIVE`, while the boxes glide, the number stands after the name: "CAT 87%".
+
+| Rule | How it works |
+| --- | --- |
+| It is the score that the colour goes by | The detector's score for the name shown, evened out over the last looks, in per cent. 87% is no probability: [what a score is worth](detection.md#what-a-score-is-worth) was counted on photographs |
+| It stands still while it is nearly right | The detector's score shakes from look to look. A new number comes when the score is 7 or more away from the one shown, and not sooner than a second after the last, or 0.35 seconds when it is 20 or more away. Worked out on a made-up room, a box changes its number every two to three seconds, and a match that gets much weaker has its number after one to two |
+| A new name or a new colour brings its own number | At that moment the number is the score, so the number never belongs to the name before. That of a new name is low at first, because the looks before it said something else, and it climbs: for a thing then found at 0.9 in every look 34, 55, 76 and 86 % within two seconds |
+| Never 100% | The most is 99% |
+| The name comes first | Where name and number have no place together, the name stands without its number, and only where it has no place either does it lose letters. A neighbour's number can still be in its way, but seldom is. Of the names that the recognizers know only "baseball glove" is too long for a number |
+| Names alone on request | With `--no-strength`. So it is with `--pictures-per-second 0`, and in every other step |
+
+A new number is drawn with the result that brings it, and that makes a few pictures more: in a made-up room 4.4 a second
+in place of 3.9 with the head at rest, and 12.4 in place of 12.0 when looking around. `config.box_strength` in the
+report says whether numbers were drawn.
 
 **How green a half-clear line still looks** was tried on 182 photographs of rooms, with a line that is 40 % opaque.
 Without the blue it would have looked plainly green in 14 places of 100. Now it does in 2, in front of things of a
@@ -581,7 +620,8 @@ compositor used 1.4 MB more memory after it than before, its server the same ([E
 2 it took about a millisecond from the write of a picture to the answer that it is up ([E119](../evidence/e119.md)).
 The cost in processor time and heat has not been measured. In session 4 a run made 10,050 updates in 7 min 54 s, none
 refused. Free memory fell by 0.9 GB in it, and SteamVR's compositor was killed at its end, neither shown to be the
-updates' doing ([E121](../evidence/e121.md)). How SteamVR takes such a rate for half an hour [is not
+updates' doing ([E121](../evidence/e121.md)). The kernel's display errors seem to go with the number of pictures sent as
+copies, about one for 4,150 ([E124](../evidence/e124.md)). How SteamVR takes such a rate for half an hour [is not
 known](../live-capture.md#risks).
 
 **In a cloud container**, writing one update took 1.5 ms, and `frame_presented` followed 1.6 ms after the start of the
@@ -746,8 +786,8 @@ millisecond](#one-megabyte-per-update). Still open there:
 
 - a final alignment, and matching with targets;
 - whether the names in the app's look can be read;
-- how to hand over the pictures so that the boxes neither flicker, as with copies, nor stay behind, as with shared
-  pictures ([E123](../evidence/e123.md));
+- how to hand over the pictures so that the boxes neither flicker, as with copies, nor stay behind, as with shared and
+  Vulkan pictures ([E123](../evidence/e123.md), [E124](../evidence/e124.md));
 - how SteamVR takes up to 30 updates a second for 10 minutes or more;
 - how the headset shows [a half-clear pixel](#sure-and-unsure-boxes), which a box has only while it comes or goes;
 - whether 0.75 m is comfortable;

@@ -377,8 +377,9 @@ STOPPED_QUESTION = f"The camera and the boxes are off.\n{REST}\n{ROOM_QUESTION}"
 AFTER_CRASH = "SteamVR stopped during the last run. Press Stop at once if the view changes."
 AFTER_LOST = "The last run ended without a report. Press Stop at once if the view changes."
 OPEN_RUN = "OPEN"
-# How the boxes glide, as ``(large, small, value)``: ``--glide``, how many times the usual softness.
-MOVES = (("SNAPPY", "quick", 0.5), ("SMOOTH", "usual", 1.0), ("DREAMY", "soft, trails behind", 2.0))
+# How the boxes glide, as ``(large, small, value)``: ``--glide``, how many times the usual softness. The first is the one
+# the app starts with (the owner after session 7, 2027-01-01, E124: "Snappy was the best").
+MOVES = (("SNAPPY", "quick", 0.5), ("SMOOTH", "softer", 1.0), ("DREAMY", "soft, trails behind", 2.0))
 TIMES = (100, 300, 600, 1800)  # Seconds; the last is the open run, the longest that step LIVE allows.
 # In the app that the wearer opens and starts themselves nobody else has to: what the pages say to do, in its own words.
 _OPEN_IT_AGAIN = "Press Close, then open the app again."
@@ -390,7 +391,9 @@ OWN_START = {AGAIN_REFUSED["steamvr_restarted"]: "SteamVR has restarted since th
 # Why a press on Start did nothing, on the launch screen, which has its own Quit and whose next press makes a new approval.
 _ONCE_MORE = "Press Start once more; if it stays so, tell the Frame manager."
 _TOO_QUICK = "That was too quick for the app. Press Start once more."
-START_REFUSED = {"steamvr_restarted": "SteamVR has restarted since the app opened. Press Quit and open the app again.",
+DISPLAY_RESTS = "The display had a problem and rests now. Start lights up again within two minutes."
+START_REFUSED = {"display_rests": DISPLAY_RESTS,
+                 "steamvr_restarted": "SteamVR has restarted since the app opened. Press Quit and open the app again.",
                  "steamvr_not_read": "The app could not check SteamVR. Press Quit and open the app again.",
                  "headset_throttled": "The headset is hot. Rest it off your head until it has cooled.",
                  "report_place_taken": _TOO_QUICK, "scope_record_path_invalid": _TOO_QUICK}

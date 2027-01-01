@@ -247,6 +247,12 @@ an earlier scan with both recognizers (medians, [E120](../evidence/e120.md),
 call took 57 and 67 ms in session 4 (medians, [E121](../evidence/e121.md)). The camera service was
 another version by then too.
 
+**Started from its icon, the app is faster.** In session 7 a call took 25 to 29 ms, where session 6,
+started from a terminal, had 59 to 73 (medians, [E124](../evidence/e124.md)). The likely reason is the
+processor cores. A program that the headset's desktop starts may run on cores 3 to 7, one from a
+terminal there only on cores 0 to 4, two of them slow. Which cores the app itself had was not read. And
+the earlier scan was started from a terminal too, so this may not be the whole reason.
+
 ## Candidate models
 
 None of these is installed or measured. Check the license of the exact weights you pick; the license of
