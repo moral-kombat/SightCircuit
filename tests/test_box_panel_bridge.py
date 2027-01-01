@@ -603,10 +603,11 @@ class BoxPanelNativeContractTests(unittest.TestCase):
         for name, text in self.units.items():
             if name not in ("hud_contract.hpp", "overlay_frame.hpp"):
                 self.assertNotIn("kBoxPanel", text, name)
-        # The pixels of a frame go to SetOverlayRaw as they arrived: one upload site, four bytes a pixel.
+        # The pixels of a frame go to SetOverlayRaw as they arrived: one upload site, four bytes a pixel. The second call is
+        # no frame's: two panels in turn each get a picture that is clear all over before anything is shown (item L49).
         rendering = self.units["overlay_bridge_rendering.cpp"]
         self.assertEqual(re.findall(r'api->SetOverlayRaw\((.*?)\), "SetOverlayRaw"\)', rendering),
-                         ["to,const_cast<void*>(rgba),w,h,4"])
+                         ["to,const_cast<void*>(rgba),w,h,4", "one.handle,clear.data(),picture_width,picture_height,4"])
 
 
 class BoxPanelClientTests(unittest.TestCase):
