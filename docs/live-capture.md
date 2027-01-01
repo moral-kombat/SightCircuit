@@ -98,8 +98,9 @@ view. A camera run with copies ends after 100 seconds, whatever limit it was giv
 **Against the flicker there is a second way to send copies** (item L49): on two panels in turn, so
 that a picture is loaded before it is seen
 ([how](reference/overlay.md#copies-in-turn-2027-01-01)). It is built and tested in the cloud, and
-used only when asked for. It needs the overlay bridge built anew on the headset, so it is not in
-session 8. The session after it can try it in one run of 100 seconds.
+used only when asked for. It needs the overlay bridge built anew on the headset and the icon set to
+it. Session 8 tries it if the coordinator's page for it names it; otherwise the session after it
+does. If the wearer finds it worse, the icon goes back to plain copies.
 
 **The display errors seem to go with the number of pictures sent:** about one error in 4,150
 copies. That is an inference, not a proof. So fewer pictures would make errors rarer, not
@@ -291,7 +292,7 @@ the Frame manager presses Ctrl-C. The guide has the
 | --- | --- | --- | --- |
 | Set-up for session 8 (RP10) | The checkout at the commit that the coordinator's page names, what the page names built anew, a new manifest, the validation | Frame manager | The coordinator's page, and the owner's word for the pull and any build |
 | Session 8 (RP10), with the app's new version (L48) | The runs above | Owner, Frame manager | The set-up and the owner's click |
-| Copies on two panels in turn (L49) | A first run of 100 seconds on the headset, with the bridge built anew: whether the names still flicker. If it is good, it becomes the standard | Coordinator, then owner and Frame manager | Session 8, then the owner's click |
+| Copies on two panels in turn (L49) | A first run of 100 seconds on the headset, with the bridge built anew: whether the names still flicker. If it is good, it becomes the standard | Coordinator, then owner and Frame manager | The coordinator's page, and the owner's click for the session |
 | Old boxes with shared and Vulkan pictures | Whether SteamVR shows old pictures of the boxes, or the camera's pictures stand still. The records lean to SteamVR and do not decide it ([E124](evidence/e124.md)) | Coordinator, Frame manager | The Frame manager's closer look at the records. A test run after that needs the owner's click |
 | A version with far fewer pictures a second | The plan for it, to make the display errors rarer | Coordinator | The owner's decision on the headset's direction |
 | A long run (open since RP6) | A run of 10 minutes or more that the wearer ends | Owner, Frame manager | Box pictures without old boxes and with few display errors, or the owner's word on longer runs with copies |

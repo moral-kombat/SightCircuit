@@ -359,11 +359,8 @@ struct Overlay final : FakeOverlayStubs {
             one.textured = true;
             if (one.wants_up) { one.wants_up = false; one.set_visible(true); }
         }
-        if (nth("FAKE_VR_COPY_FAILS", 1) == long(calls["SetOverlayRaw"])) one.push_event(vr::VREvent_ImageFailed);
-        else if (!call.fail) {
-            const long ms = nth_or_last("FAKE_VR_LOADS_MS", calls["SetOverlayRaw"]);
-            if (ms > 0) one.loads.push_back(now_ns() + std::uint64_t(ms) * 1000000ULL);
-        }
+        const bool unreadable = nth("FAKE_VR_COPY_FAILS", 1) == long(calls["SetOverlayRaw"]);
+        if (unreadable) one.push_event(vr::VREvent_ImageFailed);
         // On request, the bytes handed over, exactly: the last upload replaces the file. Test images only.
         if (const char* path = setting("FAKE_VR_RAW_DUMP")) {
             if (std::FILE* file = std::fopen(path, "wb")) {
@@ -372,9 +369,14 @@ struct Overlay final : FakeOverlayStubs {
             }
         }
         // The first pixel's red byte tells one test tile from another in the log.
-        return done(call, handle, ",\"width\":" + std::to_string(width) + ",\"height\":" + std::to_string(height) +
-                                  ",\"depth\":" + std::to_string(depth) + ",\"first\":" +
-                                  std::to_string(static_cast<const unsigned char*>(buffer)[0]));
+        const auto answer = done(call, handle, ",\"width\":" + std::to_string(width) + ",\"height\":" + std::to_string(height) +
+                                               ",\"depth\":" + std::to_string(depth) + ",\"first\":" +
+                                               std::to_string(static_cast<const unsigned char*>(buffer)[0]));
+        if (!unreadable && !call.fail) {  // So long after the call's end in the log, and not a moment less.
+            const long ms = nth_or_last("FAKE_VR_LOADS_MS", calls["SetOverlayRaw"]);
+            if (ms > 0) one.loads.push_back(now_ns() + std::uint64_t(ms) * 1000000ULL);
+        }
+        return answer;
     }
     void maybe_unreadable(Panel& one) {
         const long number = long(calls["SetOverlayTexture"]), from = nth("FAKE_VR_IMAGES_FAIL_FROM", 1);
