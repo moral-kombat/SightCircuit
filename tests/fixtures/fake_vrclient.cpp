@@ -6,7 +6,6 @@
 //   FAKE_VR_<Call>_DELAY_MS  comma-separated milliseconds, one per call of that name in order (then none)
 //   FAKE_VR_<Call>_FAIL      comma-separated 1-based call numbers that return VROverlayError_RequestFailed
 //   FAKE_VR_STICKY_VISIBLE   when set, HideOverlay returns success and the overlay stays visible (no hidden event)
-//   FAKE_VR_STICKY_PANEL     a panel's handle (7 is the first): the same for this one alone
 //   FAKE_VR_HIDE_LAG_MS      a successful HideOverlay takes effect this long after it returns, as the Frame's runtime
 //                            does: until then IsOverlayVisible answers true and no hidden event is handed out. A show
 //                            cancels a hide still due. Every hide and show then hands out its event, changed or not
@@ -39,7 +38,11 @@
 //   FAKE_VR_IMAGES_FAIL_FROM a number: it says so of that SetOverlayTexture and of every one after it
 //   FAKE_VR_COPY_FAILS       a number: it says so of that SetOverlayRaw
 //   FAKE_VR_LOADS_MS         comma-separated milliseconds, one per SetOverlayRaw in order (then the last): so long after the
-//                            call the runtime says that its picture is loaded (VREvent_ImageLoaded). Unset, it never says so
+//                            call the runtime says that its picture is loaded (VREvent_ImageLoaded). Unset or 0, it never does
+//   FAKE_VR_NEEDS_PICTURE    when set, a panel that is shown before it has a picture is not up, and there is no event, until
+//                            it is given one
+// Every setting of a panel's shows, hides, events and loads can be given for one panel alone: FAKE_VR_HIDE_LAG_MS_P8 is for
+// the second panel (the first is 7).
 //   FAKE_VR_HIDES_ITSELF_MS  the runtime takes the overlay down by itself so long after the first show, and says nothing
 // For the presence watcher's tests (tools/presence_watcher.cpp), all relative to the first Init:
 //   FAKE_VR_EVENTS           comma-separated ms:eventType[:device[:button]] entries PollNextEvent hands out when due
@@ -53,6 +56,7 @@
 #include <openvr.h>
 #include "ivrclientcore.h"
 #include "fake_vrclient_stubs.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -73,9 +77,15 @@ std::uint64_t now_ns() {
     return std::uint64_t(value.tv_sec)*1000000000ULL + std::uint64_t(value.tv_nsec);
 }
 std::map<std::string, unsigned> calls;
+// The panel whose call this is, and a setting for it: NAME_P8 is for the panel 8 alone and goes before NAME.
+vr::VROverlayHandle_t asked_of = 0;
+const char* setting(const std::string& name) {
+    const char* own = std::getenv((name + "_P" + std::to_string(asked_of)).c_str());
+    return own ? own : std::getenv(name.c_str());
+}
 // The nth comma-separated number of an environment variable (1-based), or 0.
 long nth(const std::string& name, unsigned index) {
-    const char* text = std::getenv(name.c_str());
+    const char* text = setting(name);
     for (unsigned at = 1; text && *text; ++at) {
         char* end = nullptr;
         const long value = std::strtol(text, &end, 10);
@@ -121,6 +131,14 @@ struct Call {
         return fail ? vr::VROverlayError_RequestFailed : vr::VROverlayError_None;
     }
 };
+
+// The nth number, or the last one where there are fewer; 0 where there is none.
+long nth_or_last(const std::string& name, unsigned index) {
+    const char* text = setting(name);
+    unsigned count = text && *text ? 1 : 0;
+    for (; text && *text; ++text) count += *text == ',';
+    return nth(name, std::min(index, count));
+}
 
 // The buffers the bridge handed over, kept as the runtime keeps them: by a descriptor of its own.
 struct Shared { int fd; vr::DmabufAttributes_t attributes; int kept; };
@@ -190,6 +208,7 @@ struct Panel {
     std::deque<std::pair<std::uint64_t, bool>> due;
     std::uint64_t reading_false_ns = 0;  // Event-only: when IsOverlayVisible starts answering false; 0 when not due.
     std::uint64_t reading_true_ns = 0;   // FAKE_VR_SHOW_READING_LAG_MS: when it starts answering true; 0 when not due.
+    bool wants_up = false;  // FAKE_VR_NEEDS_PICTURE: shown, and not up for want of a picture.
     bool logical = false;  // The state the events describe; `visible` is what IsOverlayVisible answers.
     std::deque<vr::EVREventType> events;
     std::deque<std::uint64_t> event_ready_ns;  // FAKE_VR_EVENT_DELAY_MS: when each event can be polled.
@@ -199,12 +218,12 @@ struct Panel {
         event_ready_ns.push_back(now_ns() + (delay > 0 ? std::uint64_t(delay) * 1000000ULL : 0));
     }
     static bool lagging() { return nth("FAKE_VR_HIDE_LAG_MS", 1) > 0 || nth("FAKE_VR_ORDERED_LAG_MS", 1) > 0; }
-    static bool per_call() { return lagging() && !std::getenv("FAKE_VR_EVENTS_ON_CHANGE_ONLY"); }
+    static bool per_call() { return lagging() && !setting("FAKE_VR_EVENTS_ON_CHANGE_ONLY"); }
     void set_visible(bool wanted) {
         // Synchronous: an event when the state changes. Lagging: an event for every hide and show (unless
         // FAKE_VR_EVENTS_ON_CHANGE_ONLY). A show's reading may lag its event (FAKE_VR_SHOW_READING_LAG_MS).
         // FAKE_VR_HIDDEN_ON_CHANGE_ONLY: a runtime that sends a hidden event only on a change, a shown one per call.
-        const bool quiet_hide = !wanted && std::getenv("FAKE_VR_HIDDEN_ON_CHANGE_ONLY");
+        const bool quiet_hide = !wanted && setting("FAKE_VR_HIDDEN_ON_CHANGE_ONLY");
         if (wanted != logical || (per_call() && !quiet_hide)) push_event(wanted ? vr::VREvent_OverlayShown : vr::VREvent_OverlayHidden);
         logical = wanted;
         const long show_lag = nth("FAKE_VR_SHOW_READING_LAG_MS", 1);
@@ -213,7 +232,7 @@ struct Panel {
     }
     // A hide taking effect: the overlay goes, or, event-only, its hidden event now and the reading later.
     void take_effect() {
-        if (const char* text = std::getenv("FAKE_VR_HIDE_EVENT_ONLY")) {
+        if (const char* text = setting("FAKE_VR_HIDE_EVENT_ONLY")) {
             if (logical || per_call()) push_event(vr::VREvent_OverlayHidden);
             logical = false; reading_true_ns = 0;
             const long ms = std::strtol(text, nullptr, 10);
@@ -244,13 +263,13 @@ struct Overlay final : FakeOverlayStubs {
     static constexpr vr::VROverlayHandle_t kFirst = 7;  // The first overlay's handle; the next ones follow.
     std::map<vr::VROverlayHandle_t, Panel> panels;
     vr::VROverlayHandle_t next = kFirst;
-    Panel& at(vr::VROverlayHandle_t handle) { return panels[handle]; }
+    Panel& at(vr::VROverlayHandle_t handle) { asked_of = handle; return panels[handle]; }
     // The call's line in the log; of any panel but the first it names the panel.
     vr::EVROverlayError done(Call& call, vr::VROverlayHandle_t handle, const std::string& extra = "") {
         return call.done(at(handle).visible, extra + (handle == kFirst ? "" : ",\"panel\":" + std::to_string(handle)));
     }
     void query(const char* name, vr::VROverlayHandle_t handle) {
-        if (!std::getenv("FAKE_VR_LOG_QUERIES")) return;
+        if (!setting("FAKE_VR_LOG_QUERIES")) return;
         Call call(name);
         done(call, handle);
     }
@@ -269,10 +288,12 @@ struct Overlay final : FakeOverlayStubs {
     const char* GetOverlayErrorNameFromEnum(vr::EVROverlayError error) override {
         return error == vr::VROverlayError_None ? "VROverlayError_None" : "VROverlayError_RequestFailed";
     }
-    vr::EVROverlayError SetOverlayInputMethod(vr::VROverlayHandle_t, vr::VROverlayInputMethod) override {
+    vr::EVROverlayError SetOverlayInputMethod(vr::VROverlayHandle_t handle, vr::VROverlayInputMethod) override {
+        query("SetOverlayInputMethod", handle);
         return vr::VROverlayError_None;
     }
-    vr::EVROverlayError SetOverlayTextureColorSpace(vr::VROverlayHandle_t, vr::EColorSpace) override {
+    vr::EVROverlayError SetOverlayTextureColorSpace(vr::VROverlayHandle_t handle, vr::EColorSpace) override {
+        query("SetOverlayTextureColorSpace", handle);
         return vr::VROverlayError_None;
     }
     vr::EVROverlayError SetOverlayFlag(vr::VROverlayHandle_t, vr::VROverlayFlags, bool) override {
@@ -299,13 +320,14 @@ struct Overlay final : FakeOverlayStubs {
     vr::EVROverlayError ShowOverlay(vr::VROverlayHandle_t handle) override {
         Call call("ShowOverlay");
         auto& one = at(handle);
-        if (!call.fail) {
+        if (!call.fail && setting("FAKE_VR_NEEDS_PICTURE") && !one.textured) one.wants_up = true;
+        else if (!call.fail) {
             if (!one.first_show_ns) one.first_show_ns = now_ns();
             if (const long lag = nth("FAKE_VR_ORDERED_LAG_MS", 1); lag > 0) {
                 one.due.emplace_back(now_ns() + std::uint64_t(lag) * 1000000ULL, true);
             } else {
                 // FAKE_VR_SHOW_FLUSHES_HIDES: a runtime that answers every hide, in call order, before a later show.
-                if (std::getenv("FAKE_VR_SHOW_FLUSHES_HIDES")) while (!one.due.empty()) { one.due.pop_front(); one.take_effect(); }
+                if (setting("FAKE_VR_SHOW_FLUSHES_HIDES")) while (!one.due.empty()) { one.due.pop_front(); one.take_effect(); }
                 one.due.clear(); one.reading_false_ns = 0;  // A show cancels a hide still due.
                 one.set_visible(true);
             }
@@ -315,7 +337,8 @@ struct Overlay final : FakeOverlayStubs {
     vr::EVROverlayError HideOverlay(vr::VROverlayHandle_t handle) override {
         Call call("HideOverlay");
         auto& one = at(handle);
-        if (!call.fail && !std::getenv("FAKE_VR_STICKY_VISIBLE") && nth("FAKE_VR_STICKY_PANEL", 1) != long(handle)) {
+        if (!call.fail && one.wants_up) one.wants_up = false;  // It was not up: nothing changes.
+        else if (!call.fail && !setting("FAKE_VR_STICKY_VISIBLE")) {
             const long ordered = nth("FAKE_VR_ORDERED_LAG_MS", 1), lag = ordered > 0 ? ordered : nth("FAKE_VR_HIDE_LAG_MS", 1);
             if (lag > 0) one.due.emplace_back(now_ns() + std::uint64_t(lag) * 1000000ULL, false);
             else one.take_effect();
@@ -332,15 +355,17 @@ struct Overlay final : FakeOverlayStubs {
                                       uint32_t depth) override {
         Call call("SetOverlayRaw");
         auto& one = at(handle);
-        if (!call.fail) one.textured = true;
+        if (!call.fail) {
+            one.textured = true;
+            if (one.wants_up) { one.wants_up = false; one.set_visible(true); }
+        }
         if (nth("FAKE_VR_COPY_FAILS", 1) == long(calls["SetOverlayRaw"])) one.push_event(vr::VREvent_ImageFailed);
         else if (!call.fail) {
-            long ms = 0;  // The number for this copy, or the last one there is.
-            for (unsigned at = calls["SetOverlayRaw"]; at && !ms; --at) ms = nth("FAKE_VR_LOADS_MS", at);
+            const long ms = nth_or_last("FAKE_VR_LOADS_MS", calls["SetOverlayRaw"]);
             if (ms > 0) one.loads.push_back(now_ns() + std::uint64_t(ms) * 1000000ULL);
         }
         // On request, the bytes handed over, exactly: the last upload replaces the file. Test images only.
-        if (const char* path = std::getenv("FAKE_VR_RAW_DUMP")) {
+        if (const char* path = setting("FAKE_VR_RAW_DUMP")) {
             if (std::FILE* file = std::fopen(path, "wb")) {
                 std::fwrite(buffer, 1, std::size_t(width) * height * depth, file);
                 std::fclose(file);
@@ -391,7 +416,7 @@ struct Overlay final : FakeOverlayStubs {
             if (mapped != MAP_FAILED) {
                 const auto* bytes = static_cast<const unsigned char*>(mapped);
                 first = bytes[0];
-                if (const char* path = std::getenv("FAKE_VR_RAW_DUMP")) {
+                if (const char* path = setting("FAKE_VR_RAW_DUMP")) {
                     if (std::FILE* file = std::fopen(path, "wb")) {
                         for (std::size_t y = 0; y < a.unHeight; ++y) std::fwrite(bytes + y * stride, 1, std::size_t(a.unWidth) * 4, file);
                         std::fclose(file);

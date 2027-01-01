@@ -52,11 +52,13 @@ constexpr int kWithdrawalPollMs = 10;
 // How long the trial of the shared or Vulkan pictures, before anything is shown, waits for the runtime to say that it cannot read one.
 constexpr std::uint64_t kPictureTrialMs = 100;
 // Copies on two panels in turn (Overlay::spare): how long after a copy's return the runtime may take to say that its picture
-// is loaded (VREvent_ImageLoaded); then the panels change places all the same. A runtime that said so of none of the first
-// kLoadsAsked is given the shorter time from then on. The spare panel is not quite clear, so that a runtime that leaves a
-// clear one out has its picture ready too: a 250th of the boxes' light is not seen.
-constexpr std::uint64_t kLoadBoundMs = 60, kLoadPauseMs = 25;
+// is loaded (VREvent_ImageLoaded); then the panels change places all the same. A runtime that has never said so of any is
+// given the second time for the first kLoadsAsked pictures, and the third for every later one. A copy of which nothing was
+// said for kLoadForgottenMs is not expected any more.
+constexpr std::uint64_t kLoadBoundMs = 250, kLoadAskedMs = 60, kLoadPauseMs = 25, kLoadForgottenMs = 1000;
 constexpr unsigned kLoadsAsked = 5;
+// The spare panel's strength: not nothing, so that a runtime that leaves a clear panel out keeps its picture ready too, and
+// calls it up. What it shows at a 250th is the picture before.
 constexpr float kSpareAlpha = 0.004f;
 constexpr const char* kCopiesInTurn = "copies-in-turn";  // What asks for it in SIGHTCIRCUIT_PICTURES.
 // How long after the change to copies a "could not read an image" is still taken for one of the shared pictures named
@@ -212,8 +214,8 @@ struct PictureCounts {
     std::uint64_t named = 0, copied = 0, unchanged = 0;   // SetOverlayTexture, SetOverlayRaw, and neither.
     std::uint64_t call_ns = 0, call_max_ns = 0;           // Writing the picture and the runtime's call together.
     std::uint64_t made_ns = 0;                            // Making the buffers or images, or finding that it cannot be done.
-    // Of copies in turn: how many the runtime said it had loaded, how many it did not within the bound, and how long the
-    // first took from the copy's return until it said so.
+    // Of copies in turn: how many the runtime said it had loaded, also later than it was waited for; how many were shown
+    // before it had said so; and how long it took from the copy's return until that was read.
     std::uint64_t loaded = 0, not_loaded = 0, load_ns = 0, load_max_ns = 0;
     // What the runtime says the overlay's picture is, "WIDTHxHEIGHT" or an error's name, after the trial and at the end:
     // a reading for the report, judged by nothing. (That a call succeeded does not say that the picture is there.)
@@ -223,6 +225,7 @@ struct PictureCounts {
 // One panel (an overlay of the runtime's) and the record of what was asked of it and what was answered (sensing unit).
 struct Panel {
     vr::VROverlayHandle_t handle = vr::k_ulOverlayHandleInvalid;
+    std::deque<std::uint64_t> loading;  // In turn: when each copy was handed over of which the runtime has not said that it is loaded.
     // What the runtime has answered, so that a reading or an event is counted only for the call it belongs to (L23
     // native review). Every show and hide is outstanding, in call order, until answered: a true reading answers
     // the shows at the front, a false reading the hides at the front, an event the calls of its kind at the front
@@ -274,16 +277,18 @@ public:
     vr::IVRSystem* system = nullptr;
     vr::IVROverlay* api = nullptr;
     Panel panel;  // The one there is, or of two the one that shows.
-    // Copies on two panels in turn (work-order item L49), when SIGHTCIRCUIT_PICTURES is "copies-in-turn". By public
-    // reports a panel that is given a copy (SetOverlayRaw) is empty until the runtime has loaded it, and the wearer saw
-    // the boxes flicker with copies and with no other way (E121, E123, E124). So there are two panels, in the same place
+    // Copies on two panels in turn (work-order item L49), when SIGHTCIRCUIT_PICTURES is "copies-in-turn". The
+    // wearer saw the boxes flicker with copies and with no other way (E121, E123, E124), and by public reports a panel that
+    // is given copies (SetOverlayRaw) is gone between them: it seems to be empty until the next one is loaded. So there are
+    // two panels, in the same place
     // and up at the same time. The spare one is as good as clear (kSpareAlpha): it is given the next picture, and when
     // that is loaded the two change places. For the stream they are one panel: a show or a hide is of both, and a hide
-    // is answered when both have answered it.
+    // is answered when both have answered it the same way, by a reading or by an event.
     Panel spare;
     std::uint64_t next_call_seq = 1;  // Of the next show or hide, the same for both panels.
     std::uint64_t up_until_ns = 0;  // The deadline of the picture that is up while the next one is handed over; 0: none.
     bool fresh_on_spare = false;  // The spare panel has been given a picture that has not been shown.
+    bool turns_asked = false, says_loaded = false;  // Copies in turn were asked for; and the runtime has said of one that it is loaded.
     bool in_turn() const noexcept { return spare.handle != vr::k_ulOverlayHandleInvalid; }
     // Whether a picture that is up is not handed over, and a panel that is up is not shown, a second time.
     bool given_once() const noexcept { return in_turn() || (pictures->ready() && !pictures->show_each); }
@@ -344,7 +349,12 @@ public:
     // picture, and nothing more: a texture named, or a copy (SetOverlayRaw) where that is not asked for or failed.
     void upload(std::uint32_t w, std::uint32_t h, const void* rgba);
     void present();
-    void await_loaded();  // In turn: until the runtime says that the spare panel's picture is loaded, or its bound passes.
+    // In turn. Before anything is shown both panels get a picture that is clear all over: a runtime may not call a panel up that
+    // has none, and it says then already whether it tells of loading.
+    void clear_both();
+    void expect_loaded(Panel& one);  // It was given a copy just now.
+    // Until the runtime says that the spare panel's picture is loaded, or the bound passes. A signal ends the run here.
+    void await_loaded();
     // Before anything is shown: every buffer or image named twice with a picture that is clear all over, so that a runtime that
     // does not take them says so while copies can still be chosen, and the ready line can say which way it is.
     void try_pictures();
@@ -362,7 +372,6 @@ public:
     bool settle_withdrawal(Withdrawal& withdrawal, std::uint64_t now) noexcept;
     // Sensing: runtime events, visibility queries and the read-only view record.
     void events();
-    void note_show_call() noexcept;
     std::uint64_t note_hide_call() noexcept;  // its sequence number
     unsigned read_panels() noexcept;  // IsOverlayVisible, into the record: how many panels are up
     bool read_visible() noexcept;      // the same: whether any is

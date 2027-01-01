@@ -126,9 +126,9 @@ void describe_pictures(Json::Value& report, const Overlay& overlay) {
     block["shared"]=Json::UInt64(vulkan ? 0 : counts.named); block["vulkan"]=Json::UInt64(vulkan ? counts.named : 0);
     block["copied"]=Json::UInt64(counts.copied);
     block["unchanged_not_sent"]=Json::UInt64(counts.unchanged); block["device"]=said(pictures.device);
-    const char* asked=overlay.in_turn() ? kCopiesInTurn : pictures.asked;
+    const char* asked=overlay.turns_asked ? kCopiesInTurn : pictures.asked;
     block["busy"]=pictures.busy; block["asked"]=asked ? Json::Value(asked) : Json::Value();
-    // Of copies on two panels in turn: the pictures that the runtime said it had loaded before the panels changed places.
+    // Of copies on two panels in turn: the copies that the runtime said it had loaded, and those shown before it had said so.
     const auto loads=[&](double value) { return counts.loaded ? Json::Value(value/1e6) : Json::Value(); };
     block["in_turn"]=overlay.in_turn();
     block["loaded"]=Json::UInt64(counts.loaded); block["not_loaded_in_time"]=Json::UInt64(counts.not_loaded);

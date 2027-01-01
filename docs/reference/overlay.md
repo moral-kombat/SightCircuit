@@ -603,24 +603,31 @@ still, and not SteamVR's pictures of the boxes. The records lean to SteamVR and 
 
 ### Copies on two panels in turn
 
-`SIGHTCIRCUIT_PICTURES=copies-in-turn` (item L49) is for the flicker that the wearer saw with copies. By public reports
-a panel that is given a copy is empty until SteamVR has loaded it. **It has not run on the headset yet.**
+`SIGHTCIRCUIT_PICTURES=copies-in-turn` (item L49) is for the flicker that the wearer saw with copies. A public report
+says that a panel given copies disappears between them ([openvr
+#772](https://github.com/ValveSoftware/openvr/issues/772)). Our reading of it: the panel is empty until SteamVR has loaded
+the next one. **It has not run on the headset yet.**
 
-1. The bridge makes two panels in the same place. Both are shown at the same time. One has the picture; the other, the
-   spare one, is set to 0.4 % of its strength, which cannot be seen.
-2. Each new picture goes to the spare panel with `SetOverlayRaw`.
-3. The bridge waits until SteamVR says that this picture is loaded (`VREvent_ImageLoaded`).
-4. Then the panels change places: the new one is set to full strength, and right after it the old one to 0.4 %. For a
-   moment both can be seen, and never neither.
+1. The bridge makes two panels in the same place. Before anything is shown, both get a picture that is clear all over.
+2. Both are shown at the same time. One has the picture; the other, the spare one, is set to 0.4 % of its strength.
+3. Each new picture goes to the spare panel with `SetOverlayRaw`.
+4. The bridge waits until SteamVR says that this picture is loaded (`VREvent_ImageLoaded`).
+5. Then the panels change places: the new one is set to full strength, and right after it the old one to 0.4 %. For a
+   moment both can be seen.
 
-- **The wait is bounded.** After 60 ms, or when the picture that is up reaches its deadline, the panels change places all
-  the same. If SteamVR has said of none of the first five that it is loaded, each later one gets 25 ms.
-- **Everything else is one panel's.** A take-down hides both, and it counts as answered when SteamVR has answered for
-  both. So do the end of a run, a refused call and a signal. The 100 seconds of a run with copies count too.
-- **A picture costs one copy,** as with one panel. But one that is equal to the picture that is up is not copied again:
-  it only gets its new deadline (`unchanged_not_sent`). `ShowOverlay` is called only when a panel is not up.
-- **Why 0.4 % and not 0.** So that SteamVR keeps the spare panel's picture ready, should it leave out a panel that is
-  quite clear. Whether it does is not known.
+- **The wait is bounded.** After 250 ms, or when the picture that is up reaches its deadline, the panels change places all
+  the same. What is seen then, until the picture is loaded, is whatever SteamVR has in that panel. If SteamVR has never
+  said that a picture is loaded, the wait is 60 ms for the first five pictures and 25 ms for every later one.
+- **While it waits the bridge reads no input.** So a request to take the picture down can come later by that time. A
+  signal ends the wait at once, and nothing is shown after it.
+- **Everything else is one panel's.** A take-down hides both. It counts as answered when SteamVR has answered for both. So
+  do the end of a run and a refused call. The 100 seconds of a run with copies count too.
+- **A picture costs one copy,** as with one panel. But one that is equal to the picture that is up, and is known to be
+  loaded, is not copied again: it only gets its new deadline (`unchanged_not_sent`). With a new picture `ShowOverlay` is
+  called only when a panel is not up.
+- **Why 0.4 % and not 0.** So that SteamVR keeps the spare panel's picture ready and calls the panel visible, should it
+  leave out one that is quite clear. Whether it does is not known. What stands there at 0.4 % is the picture before.
+  Whether it can be seen in the dark, the wearer has to say.
 
 ### How shared pictures work
 
@@ -654,7 +661,8 @@ The final report has a `pictures` block:
 | --- | --- |
 | `asked`, `way` | The way asked for; the way in use at the end. Copies in turn are `copied` |
 | `in_turn` | Whether copies went to two panels in turn. The `ready` line then has `pictures_in_turn` |
-| `loaded`, `not_loaded_in_time`, `load_mean_ms`, `load_max_ms` | With two panels: the pictures that SteamVR said it had loaded before they were shown, those it did not in time, and how long the first took |
+| `loaded`, `not_loaded_in_time` | With two panels: the copies that SteamVR said it had loaded, also later than it was waited for; and the pictures that were shown before it had said so |
+| `load_mean_ms`, `load_max_ms` | How long it took until the bridge read that a copy was loaded |
 | `not_shared_reason` | Why copies were used, also when Vulkan pictures were asked for. `not_asked_for` in a normal run |
 | `shared`, `vulkan`, `copied`, `unchanged_not_sent` | How many pictures went each way; how many did not need to |
 | `device` | With Vulkan pictures, the graphics driver's name |

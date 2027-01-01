@@ -91,12 +91,16 @@ void Overlay::visibility() {
         // A call that never returns still requires external containment.
         if (calibration_show_deadline_ns && monotonic_ns()>=calibration_show_deadline_ns)
             throw std::runtime_error("calibration_deadline_before_show");
-        each([&](Panel& one) { check(api->ShowOverlay(one.handle), "ShowOverlay"); });
-        note_show_call();
+        const auto seq = next_call_seq++;
+        each([&](Panel& one) { check(api->ShowOverlay(one.handle), "ShowOverlay"); one.note_show(seq); });
     }
     else {
         note_hide_call();
-        each([&](Panel& one) { check(api->HideOverlay(one.handle), "HideOverlay"); });  // A refusal ends the run.
+        auto said = vr::VROverlayError_None;
+        each([&](Panel& one) {  // Both, whatever the first one's says.
+            if (const auto error = api->HideOverlay(one.handle); error != vr::VROverlayError_None) said = error;
+        });
+        check(said, "HideOverlay");  // A refusal ends the run.
     }
 }
 void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
@@ -121,32 +125,55 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
         } else copies_from_now(std::string("SetOverlayTexture:")+api->GetOverlayErrorNameFromEnum(error));
     }
     if (!given) {
-        // In turn a copy goes to the spare panel. What that one still had to say of its copy before, the stream has read.
         const auto to = in_turn() ? spare.handle : panel.handle;
         check(api->SetOverlayRaw(to,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
         ++picture_counts.copied;
-        if (in_turn()) { fresh_on_spare = true; last_picture.assign(bytes,bytes+size); }
+        if (in_turn()) {
+            fresh_on_spare = true;
+            last_picture.assign(bytes,bytes+size);
+            expect_loaded(spare);
+        }
     }
     const auto took = monotonic_ns()-began;
     picture_counts.call_ns += took;
     picture_counts.call_max_ns = std::max(picture_counts.call_max_ns,took);
     if (in_turn()) await_loaded();
 }
+void Overlay::expect_loaded(Panel& one) {
+    const auto now = monotonic_ns();
+    while (!one.loading.empty() && now-one.loading.front() >= kLoadForgottenMs*1000000ULL) one.loading.pop_front();
+    one.loading.push_back(now);
+}
+void Overlay::clear_both() {
+    std::vector<std::uint8_t> clear(std::size_t(picture_width)*picture_height*contract::kRgbaBytes, 0);
+    each([&](Panel& one) {
+        check(api->SetOverlayRaw(one.handle,clear.data(),picture_width,picture_height,4), "SetOverlayRaw");
+        expect_loaded(one);
+    });
+    for (const auto until = monotonic_ns()+kPictureTrialMs*1000000ULL; monotonic_ns() < until && !stopping;) {
+        poll_overlay_events_quietly();  // events() ends the run if one could not be read.
+        if (all([](const Panel& one) { return one.loading.empty(); })) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    picture_counts.loaded = picture_counts.load_ns = picture_counts.load_max_ns = 0;  // The run's own pictures alone are counted.
+}
 void Overlay::await_loaded() {
     auto& counts = picture_counts;
     const auto began = monotonic_ns();
-    std::uint64_t bound = began + (counts.loaded || counts.not_loaded < kLoadsAsked ? kLoadBoundMs : kLoadPauseMs)*1000000ULL;
+    std::uint64_t bound = began + (says_loaded ? kLoadBoundMs : counts.not_loaded < kLoadsAsked ? kLoadAskedMs : kLoadPauseMs)*1000000ULL;
     if (up_until_ns) bound = std::min(bound,std::max(began,up_until_ns));  // What is up is not up for longer than it may be.
     for (vr::VREvent_t e{};;) {
         while (next_event(spare,e)) {
-            if (e.eventType != vr::VREvent_ImageLoaded) { deferred_events.push_back({e,spare.handle}); continue; }
-            const auto took = monotonic_ns()-began;
-            ++counts.loaded;
-            counts.load_ns += took;
-            counts.load_max_ns = std::max(counts.load_max_ns,took);
+            if (e.eventType == vr::VREvent_ImageFailed) throw std::runtime_error("overlay_image_failed");  // It is not shown first.
+            if (e.eventType != vr::VREvent_ImageLoaded) deferred_events.push_back({e,spare.handle});
+        }
+        if (stopping) throw Stopped{};  // Nothing is shown after a signal.
+        if (spare.loading.empty()) return;  // Every copy this panel was given is loaded, this one last.
+        if (monotonic_ns() >= bound) {
+            ++counts.not_loaded;
+            last_picture.clear();  // Perhaps it is not there: the same picture is copied again.
             return;
         }
-        if (stopping || monotonic_ns() >= bound) { ++counts.not_loaded; return; }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }

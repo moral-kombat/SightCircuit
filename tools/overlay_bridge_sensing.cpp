@@ -139,10 +139,6 @@ void Panel::note_reading(bool visible) noexcept {
         latest_hide_api_ns = monotonic_ns();  // The latest hide's second answer.
     }
 }
-void Overlay::note_show_call() noexcept {
-    const auto seq = next_call_seq++;
-    each([&](Panel& one) { one.note_show(seq); });
-}
 std::uint64_t Overlay::note_hide_call() noexcept {
     const auto seq = next_call_seq++;
     each([&](Panel& one) { one.note_hide(seq); });
@@ -163,6 +159,14 @@ bool Overlay::next_event(Panel& from, vr::VREvent_t& e) noexcept {
     if (!api->PollNextOverlayEvent(from.handle,&e,sizeof(e))) return false;
     if (e.eventType == vr::VREvent_OverlayShown) overlay_shown_event_seen = true;
     if (e.eventType == vr::VREvent_OverlayHidden) overlay_hidden_event_seen = true;
+    if (e.eventType == vr::VREvent_ImageLoaded && !from.loading.empty()) {  // Of the copies a panel was given, in order.
+        const auto took = monotonic_ns()-from.loading.front();
+        from.loading.pop_front();
+        says_loaded = true;
+        ++picture_counts.loaded;
+        picture_counts.load_ns += took;
+        picture_counts.load_max_ns = std::max(picture_counts.load_max_ns,took);
+    }
     from.note_event(e);
     return true;
 }
@@ -220,7 +224,8 @@ void Overlay::await_visibility(std::uint32_t cycle, bool hide, std::uint64_t req
 }
 void Overlay::settle_api_turn(std::uint64_t now, const char* forced) {
     if (!api_turn_pending) return;
-    if (api && panel.handle != vr::k_ulOverlayHandleInvalid && read_visible() == !api_turn_hide) {
+    // Of two panels a hide has turned both, and so has a show: one that is up alone may be the spare one.
+    if (api && panel.handle != vr::k_ulOverlayHandleInvalid && (api_turn_hide ? !read_visible() : read_all_visible())) {
         api_turn_pending = false;
         emit_visibility_api_reading(api_turn_hide, api_turn_cycle, api_turn_request_ns, monotonic_ns(), "turned",
                                     validation_only);
