@@ -176,7 +176,7 @@ REPORT_BLOCKS = {
     "physical_display_observed": None, "fields_withheld": None,
     "config": ("hud_config_id", "hud_config_sha256", "tile_px", "rows", "max_boxes", "box_look", "threshold",
                "directions", "orientation", "alignment", "max_fps", "max_frames", "seconds", "max_display_age_ms",
-               "keepalive_seconds", "update_bytes", "pictures_per_second", "glide", "box_sure"),
+               "keepalive_seconds", "update_bytes", "pictures_per_second", "glide", "box_sure", "box_strength"),
     # The region of view the detector was given (item L17): fractions of the native frame, the quarter turn, and
     # where that lay in the first frame. ``prepared`` says whether the frame went through ``region.prepare``.
     "view": ("region", "rotation", "whole_frame", "prepared", "box_coordinate_space", "source_space_px",
@@ -189,7 +189,10 @@ REPORT_BLOCKS = {
     # results the client accepted for the bridge and the boxes in them.
     "boxes": BOXES_BLOCK,
     "identities": ("frame_identity", "first_frame_id", "last_frame_id", "last_result_index", "source_id"),
-    "results": ("results", "results_with_rows", "results_without_rows", "results_too_old", "results_after_end"),
+    # ``on_old_pictures``: of the results, those whose camera picture was one that had come before, and
+    # ``old_in_a_row`` the most of them in a row (item L48, ``box_glide.PictureShift``); null where that is not looked at.
+    "results": ("results", "results_with_rows", "results_without_rows", "results_too_old", "results_after_end",
+                "on_old_pictures", "old_in_a_row"),
     # ``between``: of the pictures submitted, those drawn between two results (item L36).
     "frames": ("submitted", "between", "sent", "not_sent", "written_past_deadline", "acknowledged_presented",
                "acknowledged_refused", "refused_reasons", "unacknowledged", "bridge_received", "bridge_accepted",
@@ -212,7 +215,7 @@ REPORT_BLOCKS = {
     "source": ("report_kind", "schema_version", "kind", "source_id", "camera_index", "protocol", "status", "reason",
                "end_reason", "presence_ended", "retried", "limits", "frames_emitted", "frames_refused",
                "frames_after_stop", "cleanup_ok", "helper_exit_code", "helper_exit_ok", "images_saved",
-               "pixels_in_report", "timings", "export"),
+               "pixels_in_report", "timings", "pace", "export"),
     "bridge": (*CLOSE_REPORT_FIELDS, "started", "mode", "frames_submitted", "frames_replaced", "frames_withdrawn",
                "frames_expired_before_send", "frames_retransmitted", "take_downs", "shows", "keepalives",
                "visibility_requests", "settings_sent", "frames_presented", "frames_refused", "error", "lines",
@@ -908,7 +911,7 @@ class CameraHudStage:
     def __init__(self, source, detector, client, *, threshold=POC_THRESHOLD, directions=True, orientation="identity",
                  max_fps=5, max_frames=0, seconds=None, config=HUD_CONFIG, convert=to_bgr, target_label=None,
                  signalled=None, region=None, alignment=None, on_frame=None, watch=None, box_look=PLAIN,
-                 pictures_per_second=0, box_sure=None, glide=1.0):
+                 pictures_per_second=0, box_sure=None, glide=1.0, box_strength=False):
         if not isinstance(source, CameraHelperSource):
             raise ValueError("camera_hud_requires_camera_helper_source")
         if watch is not None and not watch_unused(watch):  # That exact type, unused, with the default waits.
@@ -933,6 +936,9 @@ class CameraHudStage:
         if box_sure is not None and not (pictures_per_second and sure_scores_valid(box_sure)):  # By a followed thing's score.
             raise ValueError("camera_hud_box_sure_invalid")
         self.box_sure = None if box_sure is None else tuple(box_sure)
+        if type(box_strength) is not bool or (box_strength and not pictures_per_second):  # A followed thing's too.
+            raise ValueError("camera_hud_box_strength_invalid")
+        self.box_strength = box_strength
         self.glide = _real(glide, "camera_hud_glide_invalid", low=SOFT[0], high=SOFT[1])
         if glide != 1 and not pictures_per_second:
             raise ValueError("camera_hud_glide_invalid")
@@ -968,7 +974,8 @@ class CameraHudStage:
             self._presenter = BoxPresenter(
                 config, self.threshold, sure_scores=self.box_sure, soft=self.glide, pictures_per_second=pictures_per_second,
                 scale=(alignment.scale_x, alignment.scale_y), names=plain_names, send=self._send_glided,
-                take_down=client.take_down, failed=self._presenter_failed, drawn=self.steps["draw"].add)
+                take_down=client.take_down, failed=self._presenter_failed, drawn=self.steps["draw"].add,
+                strength=box_strength)
         self.pictures_per_second = pictures_per_second
         self._presenter_error = None
         self._sequence, self._step = None, 0  # The last picture's camera frame, and its number among that frame's.
@@ -1781,6 +1788,8 @@ class CameraHudStage:
         presence_block = self._presence_block(end)
         native = (bridge or {}).get("native_report") or {}
         bridge_counts = {name: native.get(name) for name in BRIDGE_COUNTS}
+        pictures = None if self._presenter is None else self._presenter.shift
+        compared = pictures is not None and len(pictures.kept) > 0
         source_report = source.report()
         source_report.pop("observed_ns", None)  # A sentence about the clock; ``timings`` declares the timebases.
         pipeline_block = None
@@ -1831,15 +1840,18 @@ class CameraHudStage:
                        "update_bytes": self.config.width_px * self.config.height_px * RGBA_BYTES,
                        "pictures_per_second": self.pictures_per_second if self.boxed else None,
                        "glide": None if self._presenter is None else self.glide,
-                       "box_sure": None if self.box_sure is None else dict(zip(("unsure_under", "sure_from"), self.box_sure))},
+                       "box_sure": None if self.box_sure is None else dict(zip(("unsure_under", "sure_from"), self.box_sure)),
+                       "box_strength": None if self._presenter is None else self.box_strength},
             "view": view,
             "boxes": boxes,
             "identities": {"frame_identity": "camera_frame_sequence" if self._presenter is None else
                            f"camera_frame_sequence_x{STEPS_PER_FRAME}_plus_picture", "first_frame_id": self.first_frame_id,
                            "last_frame_id": self.last_frame_id, "last_result_index": self.last_result_index,
                            "source_id": _identifier(source.source_id, None)},
-            "results": {name: counts[name] for name in ("results", "results_with_rows", "results_without_rows",
-                                                        "results_too_old", "results_after_end")},
+            "results": {**{name: counts[name] for name in ("results", "results_with_rows", "results_without_rows",
+                                                           "results_too_old", "results_after_end")},
+                        "on_old_pictures": pictures.again if compared else None,
+                        "old_in_a_row": pictures.most_again if compared else None},
             "frames": {"submitted": counts["frames_queued"], "between": counts["frames_between"],
                        "sent": counts["frames_sent"],
                        "not_sent": counts["frames_not_sent"],

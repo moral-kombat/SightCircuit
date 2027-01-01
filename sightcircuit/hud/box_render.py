@@ -141,10 +141,13 @@ def within(rect, opened, band):
     return x0 + (0 if left else band), y0 + (0 if top else band), x1 - (0 if right else band), y1 - (0 if bottom else band)
 
 
-def name_drawn(label, config, max_px=None, lettering=None):
-    """The name as drawn: ``label``, or its longest prefix at most ``max_px`` (``name_max_px``) wide, no trailing space."""
+def name_drawn(label, config, max_px=None, lettering=None, tail=""):
+    """The name as drawn: ``label``, or its longest prefix at most ``max_px`` (``name_max_px``) wide, no trailing space.
+    ``tail`` is written after a whole name where there is room for both, and left out before a letter of the name is."""
     limit = config.name_max_px if max_px is None else min(max_px, config.name_max_px)
     width = (lettering or plain_lettering(config)).width
+    if tail and width(label + tail) <= limit:
+        return label + tail
     text = label
     while len(text) > 1 and width(text) > limit:
         text = text[:-1].rstrip()
@@ -159,18 +162,18 @@ def _touch(first, second):
     return first[0] < second[2] and second[0] < first[2] and first[1] < second[3] and second[1] < first[3]
 
 
-def plate_places(rect, opened, label, config, lettering=None):
+def plate_places(rect, opened, label, config, lettering=None, tail=""):
     """Every possible place for the name plate of the box drawn at ``rect``: ``(placement, text, plate)`` in order.
 
     Each plate lies whole on the panel and touches no part of the box's own
     outline: the first six are outside ``rect``, the last in the room inside
     its outline. ``lettering`` is a ``Lettering``, the plain look's unless
-    another is given.
+    another is given; ``tail`` is what is written after the name.
     """
     x0, y0, x1, y1 = rect
     lettering = lettering or plain_lettering(config)
     panel_width, panel_height = config.width_px, config.height_px
-    text = name_drawn(label, config, None, lettering)
+    text = name_drawn(label, config, None, lettering, tail)
     width, height = _plate(text, lettering)
     from_left, from_right = max(0, min(x0, panel_width - width)), max(0, min(x1 - width, panel_width - width))
     down = max(0, min(y0, panel_height - height))
@@ -185,7 +188,7 @@ def plate_places(rect, opened, label, config, lettering=None):
         places.append(("left", x0 - width, down))
     found = [(name, text, (left, top, left + width, top + height)) for name, left, top in places]
     ix0, iy0, ix1, iy1 = lettering.room(rect, opened)
-    inner = name_drawn(label, config, ix1 - ix0 - 2 * lettering.pad_px, lettering)
+    inner = name_drawn(label, config, ix1 - ix0 - 2 * lettering.pad_px, lettering, tail)
     inner_width, _height = _plate(inner, lettering)
     if inner_width <= ix1 - ix0 and height <= iy1 - iy0:
         found.append(("inside", inner, (ix0, iy0, ix0 + inner_width, iy0 + height)))
@@ -204,7 +207,7 @@ class BoxLayout:
     plate: tuple
 
 
-def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=()):
+def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=(), tails=()):
     """One ``BoxLayout`` per box, in the boxes' order. Pure integer geometry; nothing is drawn.
 
     ``boxes`` is at most ``config.max_boxes`` valid ``PanelBox`` values
@@ -215,7 +218,8 @@ def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=()):
     ``stood`` says, box by box, in which of ``PLACEMENTS`` its name stood in
     the picture before (or None): it stays there while it can stand there
     whole and clear of the names before it, so that a name does not change
-    sides whenever another place becomes a little better.
+    sides whenever another place becomes a little better. ``tails`` has for
+    each box what is written after its name (``name_drawn``).
     """
     _check_config(config)
     lettering = lettering(config)
@@ -230,7 +234,8 @@ def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=()):
         outlines.append((rect, opened, *outline_strips(rect, opened, config)))
     placed, plates = [], []
     for index, (box, (rect, opened, casing, core)) in enumerate(zip(boxes, outlines)):
-        places = plate_places(rect, opened, box.label, config, lettering)
+        tail = tails[index] if index < len(tails) else ""
+        places = plate_places(rect, opened, box.label, config, lettering, tail)
         others = [strip for other, outline in enumerate(outlines) if other != index for strip in outline[2]]
 
         def clear_of(plate, rects):
@@ -239,7 +244,7 @@ def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=()):
         def first_clear(places):
             return (next((place for place in places if clear_of(place[2], plates) and clear_of(place[2], others)), None)
                     or next((place for place in places if clear_of(place[2], plates)), None))
-        name = name_drawn(box.label, config, None, lettering)
+        name = name_drawn(box.label, config, None, lettering, tail)
         whole = [place for place in places if place[1] == name]
         before = stood[index] if index < len(stood) else None
         stays = next((place for place in whole if place[0] == before and clear_of(place[2], plates)), None)

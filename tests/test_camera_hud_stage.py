@@ -379,7 +379,8 @@ class CameraHudStageTests(StageCase):
         self.assertEqual({item["token"] for item in self.queued}, {("bottle",)})
         self.assert_deadlines_within_the_cap()
         self.assertEqual(report["results"], {"results": 8, "results_with_rows": 8, "results_without_rows": 0,
-                                             "results_too_old": 0, "results_after_end": 0})
+                                             "results_too_old": 0, "results_after_end": 0,
+                                             "on_old_pictures": None, "old_in_a_row": None})
         frames = report["frames"]
         sent = len(self.named("frame_sent"))
         self.assertEqual((frames["submitted"], frames["sent"] + frames["not_sent"], frames["sent"],

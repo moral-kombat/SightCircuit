@@ -6,9 +6,12 @@ includes any choices" and for "the 80s retro vibe", and decided that their
 press on Start is the approval of the run it starts. So:
 
 1. **The launch screen** (``LaunchPage``). How long, which colours, how the
-   boxes move, what the recogniser knows, and Start. The two approved lines
+   boxes move, whether a name says how strong its match is, what the
+   recogniser knows, and Start. The two approved lines
    (``camera.confirmation.LAUNCH_NOTICE``) stand under Start in full.
-   Nothing is launched and no record is written before that press.
+   Nothing is launched and no record is written before that press. After a
+   run with a display error Start rests for a while, and the page says so
+   (``launch.rests``, item L48).
 2. **Get ready, and the run** (``LaunchedWindow``). While the run comes up the
    page shows what is done and what is under way, and never more than that. Stop is there as
    soon as anything has been launched; before that, Cancel. Then the app's own run page.
@@ -203,10 +206,11 @@ def parts():
             self.refused, self.refused_at, self.attempt = None, 0.0, 0
             self.arrived = queue.Queue()
             self.reader = headset.Reader(launch.read)
-            self.choices = {}
+            self.rests, self.choices = launch.rests() > 0, {}
             for index, (_, key, offered, usual) in enumerate(launch.rows):
-                gap, top = 14, ROWS_FROM + index * ROW_STEP
-                wide = (ROW_WIDE - gap * (max(len(offered), 2) - 1)) / max(len(offered), 2)
+                gap, top, last = 14, ROWS_FROM + index * ROW_STEP, index == len(launch.rows) - 1
+                places = max(len(offered) + last, 2)  # The last place of the last row, the names', is the list's.
+                wide = (ROW_WIDE - gap * (places - 1)) / places
                 group = QtWidgets.QButtonGroup(self)
                 values = [value for _, _, value in offered]
                 on = values.index(self.chosen[key]) if self.chosen.get(key) in values else usual
@@ -218,10 +222,8 @@ def parts():
                     widget.setChecked(place == on)
                     group.addButton(widget)
                     self.choices[(key, value)] = widget
-            self.names_top = ROWS_FROM + len(launch.rows) * ROW_STEP
-            self.list_button = self.button((ROW_LEFT, self.names_top, ROW_WIDE, ROW_HIGH), f"{len(launch.knows)} THINGS",
-                                           f"{launch.model}: see the list", colour=look.MAGENTA, lit=28,
-                                           press=lambda: self.turn(KNOWS))
+            self.list_button = self.button((ROW_LEFT + ROW_WIDE - wide, top, wide, ROW_HIGH), f"{len(launch.knows)} THINGS",
+                                           "see the list", colour=look.MAGENTA, lit=28, press=lambda: self.turn(KNOWS))
             self.start = self.button((ROW_LEFT, 612, 560, 92), words.PRESS_START, colour=look.MAGENTA, size=42, tube=True,
                                      lit=50, press=self.press_start)
             self.quit = self.button((948, 624, 162, 68), words.LEAVE, colour=look.MAGENTA, size=22, lit=20,
@@ -293,8 +295,11 @@ def parts():
                 self.leave = True  # Nothing was launched; a record that was written stays unspent and runs out.
             if self.leave:
                 return
-            now = self.clock()
-            self.start.setEnabled(now - self.shown_at >= START_GUARD)
+            now, rested = self.clock(), self.rests
+            self.rests = self.launch.rests() > 0
+            if self.rests != rested:
+                self.update()
+            self.start.setEnabled(now - self.shown_at >= START_GUARD and not self.rests)
             while self.config is None:
                 try:
                     attempt, config, refusal = self.arrived.get_nowait()
@@ -332,19 +337,20 @@ def parts():
                 for index, name in enumerate(names):
                     column, row = divmod(index, high)
                     art.words(painter, (86 + column * 228, 142 + row * step, 226, step), name, 20, look.TEXT, left=True)
-                art.words(painter, (50, 646, 1180, 34), "Anything else gets no box, or the name of something like it.", 20,
-                          look.SOFT)
+                art.words(painter, (50, 646, 1180, 34), f"{self.launch.model} knows these. Anything else gets no box, or "
+                          "the name of something like it.", 20, look.SOFT)
                 return
             art.ground(painter, 306, (228, 182), page=page)
             strip(painter, "", items)
             art.shade(painter, 160, 145, soft=48)
             art.shade(painter, 326, 268, edge=0.09, soft=12, below=True)
             art.tube(painter, words.APP_NAME, retro.WIDE / 2, 164, 76, look.CYAN, 900)
-            if self.said:
-                art.words(painter, (120, 250, retro.WIDE - 240, 54), self.said, 21, look.AMBER, bold=True, wrap=True)
+            said = "\n".join(filter(None, (words.DISPLAY_RESTS if self.rests else "", self.said)))
+            if said:
+                art.words(painter, (120, 250, retro.WIDE - 240, 54), said, 21, look.AMBER, bold=True, wrap=True)
             else:
                 art.words(painter, (120, 262, retro.WIDE - 240, 36), words.LAUNCH_SLOGAN, 20, look.TEXT, bold=True, apart=5)
-            for index, name in enumerate((*(row[0] for row in self.launch.rows), "NAMES")):
+            for index, (name, *_) in enumerate(self.launch.rows):
                 art.words(painter, (NAME_LEFT, ROWS_FROM + index * ROW_STEP, 200, ROW_HIGH), name, 22, look.MAGENTA, bold=True,
                           apart=4, left=True)
             art.shade(painter, 720, 66, soft=8)

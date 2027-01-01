@@ -120,6 +120,16 @@ class PresenterTests(unittest.TestCase):
         self.assertEqual([(box.label, box.box_xyxy) for box in shown.boxes], [("cup", CUP)])
         self.assertTrue((image == draw_neon_boxes(shown.boxes, CONFIG)).all())
 
+    def test_a_name_has_the_strength_of_its_match_after_it_when_that_is_asked_for(self):
+        from sightcircuit.hud import box_neon
+        self.know(self.presenter(strength=True), "one", CUP)
+        self.until(self.sent, "a picture")
+        (_token, _first, shown, image), *_ = self.sent()
+        self.assertEqual((shown.boxes[0].label, shown.strengths), ("cup", (95,)))
+        placed = box_neon.neon_layout(shown.boxes, CONFIG, (), (95,))
+        self.assertEqual(placed[0].text, "cup 95%")
+        self.assertTrue((image == box_neon.painted(placed, CONFIG)).all())
+
     def test_a_name_stays_on_its_side_of_the_box_from_picture_to_picture(self):
         from sightcircuit.hud import box_neon
         presenter, places, real = self.presenter(), [], box_neon.neon_layout

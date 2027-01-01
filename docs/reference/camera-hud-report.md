@@ -12,7 +12,7 @@ the run was refused, and `cleanup.ok`.
 | Block | What to know |
 | --- | --- |
 | Top level | Always false: the four gate claims `production_live_input_enabled`, `production_camera_input_enabled`, `mapping_qualified` and `production_hud_enabled`, and also `images_saved`, `pixels_in_report` and `physical_display_observed` |
-| `config` | The layout, its digest and the run's limits. Null on the panel: `rows`, `directions`, `orientation`. Null on the strip: `max_boxes`, `alignment`, `box_look`, `pictures_per_second`. `glide` is null wherever the boxes do not glide, `box_sure` wherever every box has one colour |
+| `config` | The layout, its digest and the run's limits. Null on the panel: `rows`, `directions`, `orientation`. Null on the strip: `max_boxes`, `alignment`, `box_look`, `pictures_per_second`. `glide` and `box_strength` are null wherever the boxes do not glide, `box_sure` wherever every box has one colour |
 | `view` | Region, rotation, and where the region lay in the first frame. `geometry_constant` false: a later frame gave another place |
 | `boxes` | Panel only. `boxes_selected` were drawn, sent or not; [with gliding boxes](#a-run-with-gliding-boxes) they were only followed. `boxes_sent` and `results_sent` were taken by the client |
 | `results` | Results with and without something to show, too old, and after the end. The names say "rows" on the panel too |
@@ -20,14 +20,15 @@ the run was refused, and `cleanup.ok`.
 | `timings`, `steps_ms` | [Below](#timings-and-their-timebases). `steps_ms` is this side's own work: `map`, `select`, `draw`, `pack`, `queue` |
 | `frame_expired` | The count, the first 32 events, and the largest delays over all of them |
 | `labels` | [What was on display](#what-was-on-display) |
-| `source` | The helper's report: status, counts, digest, exit code and how it was supervised |
+| `source` | The helper's report: status, counts, digest, exit code and how it was supervised. `pace` says [how the camera went on](#whether-the-cameras-pictures-went-on) |
 | `bridge` | The client's counts, the bridge's own final report, `launched_ns`, `ready_ns` and [`visibility_latency`](overlay.md#visibility-requests-and-the-keepalive) |
 | `presence_watch` | [The presence watch](camera-hud.md#the-presence-watch) |
 | `cleanup` | `ok` needs `source_ok`, `bridge_ok` and the presence watcher's end. `sinks_ok` does not count. `bridge_ok` never says why a run ended |
 
 `identities`, `deadlines` and `pipeline` mean what they say.
 
-**Which build wrote a `camera_hud_stage` report:** one with `config.box_fade` comes from #209 to #211, where an unsure
+**Which build wrote a `camera_hud_stage` report:** one without `config.box_strength` comes from a build from before item
+L48, and its boxes show no numbers. One with `config.box_fade` comes from #209 to #211, where an unsure
 box was fainter and not white. One with neither that nor `config.box_sure` comes from a build from before #209, and
 all its boxes look equally sure. One without `config.pictures_per_second` comes from a build from before #207, and its
 boxes do not glide. One without `config.box_look` comes from before #204. Such a build draws plain boxes, and before
@@ -85,6 +86,7 @@ pictures, and others count results:
 | `config.pictures_per_second` | The most that are drawn a second. 0 means that each result is drawn once |
 | `config.glide` | How many times as long as built the boxes take [to their new places](box-panel.md#how-the-apps-boxes-move): 1 unless `--glide` was given |
 | `config.box_sure` | `unsure_under` and `sure_from`: the two scores that tell [unsure boxes from sure ones](box-panel.md#sure-and-unsure-boxes). Null means that every box has one colour, and then the next two are null too |
+| `config.box_strength` | Whether each name had the [strength of its match](box-panel.md#the-strength-of-a-match) after it. The numbers themselves are not in the report |
 | `boxes.boxes_sent_sure` | How many of the `boxes_sent` were sure |
 | `boxes.colour_changes` | How often a box that was up went from sure to unsure or back |
 | `config.threshold`, `boxes.threshold` | The run's threshold, and the lower one from which detections are looked at |
@@ -96,6 +98,20 @@ pictures, and others count results:
 | `output_age_ms`, `capture_to_display_age_ms` | Each result's first picture only. A later one of the same camera frame is older by design |
 | `processing_ms` | Ends when the boxes are selected, before they are drawn |
 | `steps_ms`: `draw`, `pack`, `queue` | One value for each picture |
+
+### Whether the camera's pictures went on
+
+With every way of handing over the box pictures but copies, old boxes stood still in the wearer's view
+([E122](../evidence/e122.md) to [E124](../evidence/e124.md)). No report of those sessions can say whether SteamVR showed
+old pictures of the boxes, or whether the camera's own pictures stood still. Reports of builds with item L48 can:
+
+| Field | What it says |
+| --- | --- |
+| `results.on_old_pictures` | The results whose camera picture had come before: its grey copy of 128 × 128 pixels was, to the last bit, one of the 64 before it. Two pictures that a camera takes nearly always differ a little, so a count near 0 is normal. Null where no such copy is made: without gliding boxes, or with a turned alignment |
+| `results.old_in_a_row` | The most of them in a row |
+| `source.pace.sets` | The frame sets that the helper was given between the first frame it sent and the last |
+| `source.pace.frame_ids` | How far the camera service's own frame numbers went on meanwhile. More than `sets`: the service made pictures that the helper was not given |
+| `source.pace.exposure_seconds` | How far the pictures' exposure times went on meanwhile, in seconds |
 
 ## Timings and their timebases
 

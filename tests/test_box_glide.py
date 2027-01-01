@@ -1,5 +1,5 @@
-"""How the app's boxes come, go and move between results, and which are sure (work-order items L36 and L40): the rules,
-on scripted sightings.
+"""How the app's boxes come, go and move between results, which are sure and how strong each match is (work-order items
+L36, L40 and L48): the rules, on scripted sightings.
 
 Times are written here and nothing sleeps. Cloud checks only: how it looks in the headset is the wearer's to say.
 """
@@ -423,6 +423,71 @@ class SureTests(unittest.TestCase):
             self.assertFalse(box_glide.sure_scores_valid(scores), scores)
 
 
+class StrengthTests(unittest.TestCase):
+    """The number a box shows for the strength of its match (work-order item L48)."""
+    SURE = (0.6, 0.75)
+
+    def numbers(self, *scores, name="cup", run=None):
+        """``(when its picture was taken, the number)`` of the cup's box after each of these scores, a look each."""
+        run, shown = run or Run(sure_scores=self.SURE), []
+        for score in scores:
+            run.see((name, score, CUP))
+            standing = run.glide.standing(run.told)
+            self.assertEqual(len(standing.strengths), len(standing.boxes))
+            shown += [(run.taken, number) for number in standing.strengths]
+        return shown
+
+    def test_it_is_the_score_in_per_cent_from_the_first_picture_on_and_never_a_certainty(self):
+        for score, number in ((0.55, 55), (0.704, 70), (0.87, 87), (0.994, 99), (1.0, 99)):
+            self.assertEqual({shown for _, shown in self.numbers(*[score] * 20)}, {number}, score)
+
+    def test_it_does_not_shake_with_the_detector(self):
+        for middle in (0.55, 0.675, 0.87):
+            rng = random.Random(9)
+            shown = self.numbers(*(middle + rng.uniform(-0.1, 0.1) for _ in range(480)))  # A minute.
+            changed = [(at, number, before) for (at, number), (_, before) in zip(shown[1:], shown) if number != before]
+            self.assertLessEqual(len(changed), 8, middle)
+            self.assertTrue(all(abs(number - 100 * middle) <= 10 for _, number in shown), middle)
+
+    def test_a_number_stands_until_the_score_is_clearly_away_from_it_and_for_a_second_at_least(self):
+        self.assertEqual({number for _, number in self.numbers(*[0.9] * 10, *[0.84] * 60)}, {90})
+        shown = self.numbers(*[0.9] * 10, *[0.5] * 60)  # Whatever is between, it goes down in steps to what is found now.
+        steps = [(at, number) for (at, number), (_, before) in zip(shown[1:], shown) if number != before]
+        numbers = [number for _, number in steps]
+        self.assertEqual(numbers, sorted(numbers, reverse=True))
+        self.assertLessEqual(abs(numbers[-1] - 50), 6)
+        self.assertLess(steps[-1][0] - shown[10][0], 3_000 * MS)
+        # A new number stands for a second, but where the colour changes with it.
+        changes = [at for at, number in steps]
+        sooner = [b for a, b in zip(changes, changes[1:]) if b - a < 1_000 * MS]
+        self.assertLessEqual(len(sooner), 1)
+
+    def test_a_new_name_and_a_new_colour_come_with_the_number_of_that_moment(self):
+        run = Run(sure_scores=self.SURE)
+        self.numbers(*[0.95] * 10, run=run)
+        seen = []
+        for _ in range(40):
+            run.see(("bowl", 0.9, CUP))
+            (thing,), (number,) = run.glide.standing(run.told).things, run.glide.standing(run.told).strengths
+            seen.append((thing.name, thing.sure is not None, number, round(100 * thing.scores[thing.name])))
+        for (name, sure, number, score), (old_name, old_sure, *_rest) in zip(seen[1:], seen):
+            if (name, sure) != (old_name, old_sure):
+                self.assertEqual(number, score)
+            self.assertLess(abs(number - score), 40)  # A new name's score climbs, and its number follows in steps.
+        self.assertEqual([name for name, *_rest in seen[-1:]], ["bowl"])
+        self.assertLessEqual(abs(seen[-1][2] - 90), 6)
+
+    def test_a_box_whose_thing_was_gone_has_the_number_of_what_is_found_then(self):
+        run = Run(sure_scores=self.SURE)
+        self.numbers(*[0.95] * 10, run=run)
+        while run.glide.things:
+            run.see()
+        self.assertEqual({number for _, number in self.numbers(*[0.7] * 6, run=run)}, {70})
+
+    def test_without_the_two_scores_there_is_a_number_too(self):
+        self.assertEqual({number for _, number in self.numbers(*[0.8] * 6, run=Run())}, {80})
+
+
 class MovingTests(unittest.TestCase):
     def test_a_box_that_only_shakes_in_the_detectors_eyes_hardly_moves(self):
         generator, run, drawn = random.Random(36), Run(), []
@@ -759,11 +824,29 @@ class PictureShiftTests(unittest.TestCase):
         wide = self.scene(side=1400)
         self.assertIsNone(self.told(wide[:500, :500], wide[:500, 250:750])[1])  # or further than is believed.
 
-    def test_only_a_small_grey_copy_is_kept(self):
+    def test_only_a_small_grey_copy_is_kept_and_a_number_of_each_before_it(self):
         shift = PictureShift()
-        shift.since_last(shift.small(self.scene()))
-        self.assertEqual(sorted(name for name, value in vars(shift).items() if value is not None), ["last"])
+        for _ in range(200):
+            shift.since_last(shift.small(self.scene()))
         self.assertEqual(shift.last.size, 128 * 128)
+        self.assertEqual((len(shift.kept), {type(one) for one in shift.kept}), (64, {int}))
+        self.assertEqual({name: value for name, value in vars(shift).items() if name not in ("last", "window", "kept")},
+                         {"again": 199, "most_again": 199, "in_a_row": 199})
+
+    def test_it_counts_the_pictures_that_had_come_before(self):
+        import numpy as np
+        rng, scene = np.random.default_rng(1), self.scene()[:500, :500]
+
+        def noisy():  # As a camera sees a room in which nothing moves: every picture differs by its noise.
+            return np.clip(scene + rng.normal(0, 3, scene.shape), 0, 255).astype(np.uint8)
+        one, two, three = noisy(), noisy(), noisy()
+        for pictures, again, most in (((noisy() for _ in range(40)), 0, 0), ((one, one, one, two), 2, 2),
+                                      ((one, two, three, one, two, three, one), 4, 4),  # Old ones in turn.
+                                      ((one, two, one, three, two, two), 3, 2)):
+            shift = PictureShift()
+            for picture in pictures:
+                shift.since_last(shift.small(picture))
+            self.assertEqual((shift.again, shift.most_again), (again, most))
 
 
 if __name__ == "__main__":

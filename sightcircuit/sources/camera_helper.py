@@ -608,6 +608,9 @@ PRESENCE_END_REASONS = ("headset_removed", "standby")  # The wearer is gone: ``p
 STOP_END_REASON = "stop_signal"  # The pipeline's stop (or a signal) reached the helper: a clean stop.
 ATTACH_SECONDS = 5.0  # How long each half waits for the other before giving up with nothing launched.
 PIPELINE_JOIN_SECONDS = 10.0  # ``drive``'s wait for the pipeline thread once the helper is gone.
+PACE_DEFINITION = (
+    "From the first emitted frame to the last, by the helper's headers: how many numbers the camera service's own frame "
+    "count went on, how many frame sets the helper was given, and how far the exposure times went on, in seconds")
 EXPOSURE_OFFSET = "exposure_minus_acquire_ms"
 EXPOSURE_OFFSET_DEFINITION = (
     "Each emitted frame's exposure_ns minus its monotonic_ns (the host clock at acquire), as the helper's headers "
@@ -713,9 +716,11 @@ class CameraHelperSource:
     Clocks: a frame's ``observed_ns`` stays the host monotonic time of its
     acquisition and ``exposure_ns`` stays in its metadata. Their difference is
     reported per run as the timing ``exposure_minus_acquire_ms`` (count, p50,
-    min, max); it is not a correction and nothing uses it. The report holds
-    counts, timings, the helper's identity and format metadata: no pixel, no
-    diagnostic line and no digest of the end packet.
+    min, max); it is not a correction and nothing uses it. ``pace`` says how
+    the camera went on meanwhile (``PACE_DEFINITION``): whether the service
+    made fewer pictures or the helper was given fewer of them (item L48). The
+    report holds counts, timings, the helper's identity and format metadata: no
+    pixel, no diagnostic line and no digest of the end packet.
     """
     kind = SOURCE_KIND
 
@@ -733,6 +738,8 @@ class CameraHelperSource:
         self.helper_exit_code = self.helper_exit_ok = None
         self.frames_emitted = self.frames_refused = self.frames_after_stop = 0
         self.offsets_ms = []  # One value per emitted frame; at most ``contract.LIMITS['max_frames']``.
+        self.first_header = self.last_header = None  # Of the emitted frames.
+        self.sets_since_first = 0  # Frame sets the helper was given after the first emitted frame's, up to the last's.
         self.export = None
         self._lock = threading.Lock()
         self._run_called = self._supervise_called = False
@@ -863,6 +870,11 @@ class CameraHelperSource:
             raise
         self.frames_emitted += 1
         self.offsets_ms.append((frame.metadata["exposure_ns"] - frame.observed_ns) / 1e6)
+        if self.first_header is None:
+            self.first_header = frame.metadata
+        else:
+            self.sets_since_first += frame.metadata["dropped_since_last"] + 1
+        self.last_header = frame.metadata
 
     def _on_end(self, end):
         """The end packet as the reader accepts it; the helper may still be alive."""
@@ -903,8 +915,18 @@ class CameraHelperSource:
         if status == "error" and self._failure is None:
             self._failure = failure if failure is not None else SightCircuitError(reason, error or reason)
 
+    def pace(self):
+        """How the camera went on during the run (``PACE_DEFINITION``); None before the second frame."""
+        if not self.sets_since_first:
+            return None
+        first, last = self.first_header, self.last_header
+        return {"frame_ids": last["frame_id"] - first["frame_id"], "sets": self.sets_since_first,
+                "exposure_seconds": round((last["exposure_ns"] - first["exposure_ns"]) / 1e9, 3),
+                "definition": PACE_DEFINITION}
+
     def report(self):
-        """The source's report: status, counts, the exposure offset timing and the export's counts; never a pixel."""
+        """The source's report: status, counts, the exposure offset timing, the pace and the export's counts; never a
+        pixel."""
         ordered = sorted(self.offsets_ms)
 
         def ms(value):
@@ -924,7 +946,7 @@ class CameraHelperSource:
                                                 "max": ms(ordered[-1] if ordered else None),
                                                 "percentile_method": PERCENTILE_METHOD,
                                                 "definition": EXPOSURE_OFFSET_DEFINITION}},
-                  "export": None}
+                  "pace": self.pace(), "export": None}
         export = self.export
         if export is not None:
             stream, logged, helper = export.get("stream") or {}, export.get("diagnostics") or {}, export.get("helper")

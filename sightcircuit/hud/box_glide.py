@@ -43,7 +43,13 @@ where. It holds no clock, no thread and no picture: it is told times and boxes i
   calls the thing something else speaks against that name. Between the two scores it stays what it was, so that it
   seldom changes, and then one colour melts into the other. A new box comes on within a moment, and one whose thing is
   no longer found fades before it goes.
+* **A box can say how strong its match is, as a number** (work-order item L48). The owner on 2027-01-01, after session 7
+  (E124): "Maybe it'd be nice to see a number that showed how strong our recognition was." It is the same evened-out
+  score, in per cent. The detector's score shakes from look to look, and a number that shook with it could not be read: a
+  number stands until the score is ``FURTHER`` away from it, and then for ``STANDS_NS`` at least. The name and the colour
+  never go with a number that was another's: when either changes, the number is the score of that moment.
 """
+import collections
 from dataclasses import dataclass
 import math
 
@@ -105,6 +111,10 @@ EVENS_OUT = 0.8 * SECOND
 # ``GOES_AT`` at ``HOLD_NS``.
 SETTLES_LIGHT, FADES_FROM = 0.1 * SECOND, 0.15 * SECOND
 COMES_ON, GOES_AT = 0.4, 0.2
+# The number a box shows, in per cent: a new one when the score is so many of them away from it, and not sooner than so
+# long after the last. A box changes its number every two to three seconds so (twice as often with 4 and half a second),
+# and when a match gets much weaker the number has followed after one to two. Never 100: no score is a certainty.
+FURTHER, STANDS_NS, MOST_PERCENT = 7, 1_000_000_000, 99
 
 
 def sprung(left, goes, after, settles):
@@ -137,7 +147,7 @@ def sure_scores_valid(scores):
 class Thing:
     """One thing followed from result to result."""
     __slots__ = ("boxed", "goes", "left", "light", "name", "names", "off", "rect", "scores", "seen_ns", "settles", "stood",
-                 "sure", "sure_ns", "up_ns", "was_light")
+                 "strength", "strength_ns", "strength_of", "sure", "sure_ns", "up_ns", "was_light")
 
     def __init__(self, box, seen_ns):
         self.name, self.names = box.label, {}  # The name shown, and the belief in each name it was found under.
@@ -152,6 +162,8 @@ class Thing:
         self.up_ns = None  # Since which result its name is believed enough to be shown; None when it is not.
         self.boxed = False  # Whether it had one of the panel's boxes when the last result came.
         self.stood = None  # Where beside its box its name stood in the last picture: the presenter's note.
+        self.strength = self.strength_of = None  # The number it shows, and the name and the colour that is the number of.
+        self.strength_ns = seen_ns  # Since which result's picture it shows that number.
 
     @property
     def belief(self):
@@ -161,12 +173,14 @@ class Thing:
 
 @dataclass(frozen=True)
 class Shown:
-    """What one picture shows: the boxes, the ``Thing`` behind each, when the one seen longest ago was seen, and each
-    box's light: its colour, from 0 for an unsure box to 1 for a sure one, and how much of it is there, 0 to 1."""
+    """What one picture shows: the boxes, the ``Thing`` behind each, when the one seen longest ago was seen, each box's
+    light (its colour, from 0 for an unsure box to 1 for a sure one, and how much of it is there, 0 to 1), and how strong
+    each match is, in per cent."""
     boxes: tuple
     things: tuple
     seen_ns: int
     lights: tuple
+    strengths: tuple
 
 
 class Glide:
@@ -221,6 +235,7 @@ class Glide:
             if thing.belief < GONE:
                 thing.up_ns = None
             self.judge(thing, thing in lights)
+            self.weigh(thing)
             thing.light = self.light(thing)
             thing.was_light = lights.get(thing, (thing.light[0], COMES_ON))
         self.drawn = None  # A new result is always drawn: it renews how long the picture may stand.
@@ -334,6 +349,13 @@ class Glide:
         thing.sure = thing.name if thing.scores[thing.name] >= (unsure if was == thing.name else sure) else None
         self.turned += stood and (was is None) != (thing.sure is None)
 
+    def weigh(self, thing):
+        """Say how strong ``thing``'s match is: the score of the name shown, or the number it shows while that is near."""
+        now, of = min(MOST_PERCENT, round(100 * thing.scores[thing.name])), (thing.name, thing.sure is None)
+        if of != thing.strength_of or (abs(now - thing.strength) >= FURTHER and
+                                       self.taken_ns - thing.strength_ns >= STANDS_NS):
+            thing.strength, thing.strength_of, thing.strength_ns = now, of, self.taken_ns
+
     def light(self, thing):
         """The light ``thing``'s box is to have (``Shown.lights``), by whether it is sure and by when it was last found."""
         lost = max(0, self.taken_ns - thing.seen_ns - FADES_FROM) / (HOLD_NS - FADES_FROM)
@@ -367,7 +389,8 @@ class Glide:
                 kept[thing] = x0, y0, x1, y1
         up = tuple(thing for thing in up if thing in kept)
         return Shown(tuple(PanelBox(thing.name, thing.belief / MOST, kept[thing]) for thing in up), up,
-                     min((thing.seen_ns for thing in up), default=now_ns), tuple(self.lit(thing, now_ns) for thing in up))
+                     min((thing.seen_ns for thing in up), default=now_ns), tuple(self.lit(thing, now_ns) for thing in up),
+                     tuple(thing.strength for thing in up))
 
     def picture(self, now_ns):
         """What to draw at ``now_ns``, or None when it is what was last drawn as far as can be seen."""
@@ -392,14 +415,19 @@ class PictureShift:
     """How far the camera's picture moved between two results, from the pictures alone (phase correlation).
 
     Of each picture only a grey copy of ``SIDE`` x ``SIDE`` is kept, in memory, until the next result's; what comes out
-    is two numbers.
+    is two numbers. And it counts the pictures that came ``again``: whose grey copy is, to the last bit, one of the
+    ``KEPT`` before it, of which only a number each is kept. A camera's pictures always differ a little, so a picture that
+    comes again is an old one. (With three ways of handing the boxes to SteamVR old boxes stood still in the headset,
+    sessions 5 to 7, and no report could say whether it was the camera's pictures that stood still: item L48.)
     """
-    SIDE = 128
+    SIDE, KEPT = 128, 64
     SURE = 0.2  # How much of the picture must agree on one movement: the same picture gives about 1, another about 0.
     FAR = 0.35  # A movement by more than this part of the picture is not believed.
 
     def __init__(self):
         self.window = self.last = None
+        self.kept = collections.deque(maxlen=self.KEPT)
+        self.again = self.most_again = self.in_a_row = 0  # So many pictures; the most of them in a row; and now.
 
     @classmethod
     def small(cls, image):
@@ -415,6 +443,10 @@ class PictureShift:
         what the next is compared with."""
         import cv2
 
+        known = hash(small.tobytes())
+        self.in_a_row = self.in_a_row + 1 if known in self.kept else 0
+        self.again, self.most_again = self.again + (self.in_a_row > 0), max(self.most_again, self.in_a_row)
+        self.kept.append(known)
         last, self.last = self.last, small
         if last is None:
             return None

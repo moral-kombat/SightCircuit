@@ -29,7 +29,7 @@ if hud_tests.NUMPY_CV2:
 REGION, ALIGNMENT = "0.07,0.33,0.93,0.97", "1.093121,0.874402,0.01231,-0.031077,0"
 VIEW = {"region": [0.07, 0.33, 0.93, 0.97], "rotation": 90,
         "alignment": {"scale_x": 1.093121, "scale_y": 0.874402, "offset_x": 0.01231, "offset_y": -0.031077, "turn": 0}}
-CHOICE = {"seconds": 100, "one_colour": False, "glide": 1.0}
+CHOICE = {"seconds": 100, "one_colour": False, "glide": 0.5, "no_strength": False}
 
 
 def reading(compositor="11-100", server="12-100", **changes):
@@ -161,12 +161,13 @@ class ScreenTests(LaunchCase):
                                  ("TIME", "seconds", seconds, usual))
                 self.assertEqual(choices, words.time_choices(seconds[-1]))
 
-    def test_the_colours_the_moves_and_what_the_model_knows(self):
+    def test_the_colours_the_moves_the_names_and_what_the_model_knows(self):
         launch = self.launch()
         self.assertEqual(launch.rows[1:], (
             ("COLOURS", "one_colour", (("CYAN + WHITE", "sure and not sure", False), ("ALL CYAN", "one colour", True)), 0),
-            ("MOVES", "glide", words.MOVES, 1)))
-        self.assertEqual([value for _, _, value in words.MOVES], [0.5, 1.0, 2.0])
+            ("MOVES", "glide", words.MOVES, 0),
+            ("NAMES", "no_strength", (("CAT 87%", "how strong a match", False), ("CAT", "the name alone", True)), 0)))
+        self.assertEqual([(name, value) for name, _, value in words.MOVES], [("SNAPPY", 0.5), ("SMOOTH", 1.0), ("DREAMY", 2.0)])
         self.assertEqual((launch.model, len(launch.knows), launch.knows[:2]), ("YOLOX-NANO", 80, ("person", "bicycle")))
         other = self.launch("--detector", "mobilenet-ssd")
         self.assertEqual(other.model, "MOBILENET-SSD")
@@ -239,6 +240,7 @@ class ScreenTests(LaunchCase):
                 (("--report", "r.json"), "no --report"), (("--window",), "no --window"), (("--step", "LIVE"), "no --step"),
                 (("--watch-seconds", 30), "no --watch-seconds"), (("--hold-start", "go"), "no --hold-start"),
                 (("--glide", 2), "no --glide"), (("--one-colour",), "no --one-colour"), (("--fps", 5), "no --fps"),
+                (("--no-strength",), "no --no-strength"),
                 (("--names-only",), "no --directions or --names-only"), (("--cue", "3:in_view"), "no --cue"),
                 (("--allow-hud-output",), "no --allow-hud-output"), (("--camera",), "not allowed with"),
                 (("--pictures", "none"), "invalid choice"),
@@ -275,7 +277,7 @@ class StartTests(LaunchCase):
     def test_a_press_writes_its_record_and_gives_the_run_that_the_record_is_for(self):
         launch = self.launch("--pictures", "shared")
         with mock.patch.object(signal, "signal", side_effect=AssertionError("only the main thread may")):
-            config, refusal, shown = self.start(launch, seconds=300, one_colour=True, glide=2.0)
+            config, refusal, shown = self.start(launch, seconds=300, one_colour=True, glide=2.0, no_strength=True)
         self.assertEqual((refusal, shown), (None, ""))
         record_path = self.runs / "run-20261227T080001Z-record.json"
         self.assertEqual((self.files(), self.ledger()), ([record_path.name], []))  # Written, and unspent.
@@ -294,10 +296,10 @@ class StartTests(LaunchCase):
         # What the run's own process is told, prepared there as it does it.
         parser = camera_hud.build_parser()
         args = parser.parse_args(config.spec["argv"])
-        self.assertEqual((args.camera, args.step, args.seconds, args.glide, args.one_colour, args.detector, args.region,
-                          args.rotation, args.alignment, args.scope_record, args.manifest, args.report, args.window,
-                          args.app),
-                         (True, "LIVE", 300, 2.0, True, "yolox-nano", REGION, 90, ALIGNMENT, record_path, self.path, None,
+        self.assertEqual((args.camera, args.step, args.seconds, args.glide, args.one_colour, args.no_strength, args.detector,
+                          args.region, args.rotation, args.alignment, args.scope_record, args.manifest, args.report,
+                          args.window, args.app),
+                         (True, "LIVE", 300, 2.0, True, True, "yolox-nano", REGION, 90, ALIGNMENT, record_path, self.path, None,
                           False, False))
         run = camera_hud.prepare(parser, args)
         self.assertIsNone(run.make_scope().check())
@@ -372,7 +374,8 @@ class StartTests(LaunchCase):
 
     def test_only_what_the_screen_offers_is_prepared_and_never_a_longer_run_with_copies(self):
         launch = self.launch()
-        for choice in ({"seconds": 300}, {"seconds": 101}, {"seconds": "100"}, {"glide": 3.0}, {"one_colour": "yes"}):
+        for choice in ({"seconds": 300}, {"seconds": 101}, {"seconds": "100"}, {"glide": 3.0}, {"one_colour": "yes"},
+                       {"no_strength": None}):
             with self.subTest(choice=choice):
                 config, refusal, shown = self.start(launch, **choice)
                 self.assertEqual((config, refusal), (None, "next_run_not_prepared"))
@@ -382,6 +385,8 @@ class StartTests(LaunchCase):
         self.assertEqual(self.files(), [])
         config, _, _ = self.start(launch)
         self.assertEqual((config.plan_seconds, config.worker_env), (100, {"SIGHTCIRCUIT_PICTURES": "copies"}))
+        said = camera_hud.build_parser().parse_args(config.spec["argv"])  # What the screen starts with.
+        self.assertEqual((said.glide, said.one_colour, said.no_strength), (0.5, False, False))
 
     def test_whatever_is_in_the_way_is_a_name_and_the_detail_is_on_the_terminal(self):
         def failing(target, name, error):
@@ -436,6 +441,29 @@ class StartTests(LaunchCase):
         config.after(self.ended())
         for _, later, now in cases:
             self.assertEqual((launch.refusal(now), config.again(now, False)), (later, later), now)
+
+    def test_after_a_run_with_a_display_error_start_rests_for_two_minutes_and_nothing_else_does(self):
+        launch, clock = self.launch(), mock.Mock(return_value=1000.0)
+        launch.read()
+
+        def ended(noticed, ended_run):
+            report = self.ended()
+            report["window"]["run_guard"] = dict(zip(run_guard.KEYS, (True, True, noticed, 38.4, ended_run)))
+            return report
+        with mock.patch.object(camera_hud.time, "monotonic", clock), contextlib.redirect_stderr(io.StringIO()):
+            for report in (self.ended(), ended(None, None), ended("memory", "memory"), {"command": {"exit_code": 0}}):
+                launch.after(self.runs / "run-x.json", report)
+                self.assertEqual((launch.rests(), launch.refusal(reading())), (0, None))
+            for ended_run in ("display_error", None):  # Also where the run was at its end already.
+                launch.after(self.runs / "run-x.json", ended("display_error", ended_run))
+                self.assertEqual((launch.rests(), camera_hud.APP_RESTS_SECONDS), (120, 120))
+                self.assertEqual(launch.refusal(reading()), "display_rests")
+                self.assertIsNone(launch.again(reading(), True))  # The launch screen can be gone back to.
+                self.assertEqual(launch.refusal(reading(compositor="99-1")), "steamvr_restarted")
+                clock.return_value += 119.9
+                self.assertEqual(launch.refusal(reading()), "display_rests")
+                clock.return_value += 0.1
+                self.assertEqual((launch.rests(), launch.refusal(reading())), (0, None))
 
     def test_steamvr_not_found_as_the_app_opened_does_not_hold_the_first_start_but_a_later_one(self):
         self.now = reading(compositor="", throttled=None)
@@ -534,7 +562,7 @@ class MainTests(LaunchCase):
 class WordTests(unittest.TestCase):
     def test_every_name_start_can_be_refused_by_has_words(self):
         for name in ("scope_manifest_not_verified", "scope_record_path_invalid", "steamvr_restarted", "steamvr_not_read",
-                     "headset_throttled", "helper_digest_mismatch", "presence_watcher_range_too_short"):
+                     "headset_throttled", "display_rests", "helper_digest_mismatch", "presence_watcher_range_too_short"):
             with self.subTest(name=name):
                 said = words.start_refused(name)
                 self.assertNotEqual(said, words.own_start(" ".join(words.UNKNOWN)))

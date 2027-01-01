@@ -33,14 +33,15 @@ class BoxPresenter:
     ``drawn(milliseconds)`` with what each picture took to draw. All are called on this object's own thread. ``names``
     gives the boxes the names that are written. ``scale`` is how much larger the camera's picture is on the panel,
     across and down (the wearer's alignment), ``sure_scores`` the two that part sure boxes from unsure ones, and ``soft``
-    how softly the boxes glide (``Glide``).
+    how softly the boxes glide (``Glide``). With ``strength`` each name has the strength of its match after it, in per cent.
     """
 
     def __init__(self, config, threshold, *, pictures_per_second, scale, names, send, take_down, failed, drawn,
-                 sure_scores=None, soft=1.0):
+                 sure_scores=None, soft=1.0, strength=False):
         self.config, self.glide, self.shift = config, Glide(config, threshold, sure_scores, soft), PictureShift()
         self.period_ns, self.scale, self.names = round(1e9 / pictures_per_second), scale, names
         self.send, self.take_down, self.failed, self.drawn = send, take_down, failed, drawn
+        self.strength = strength
         self.wake = threading.Condition()  # Over everything below.
         self.token = None  # The last result's.
         self.fresh = False  # A result, or a clearing, that no picture has been made for yet.
@@ -114,7 +115,8 @@ class BoxPresenter:
                     self.take_down()
             return
         started = time.perf_counter()
-        placed = box_neon.neon_layout(self.names(shown.boxes), self.config, [thing.stood for thing in shown.things])
+        placed = box_neon.neon_layout(self.names(shown.boxes), self.config, [thing.stood for thing in shown.things],
+                                      shown.strengths if self.strength else ())
         image = box_neon.painted(placed, self.config, shown.lights)
         self.drawn((time.perf_counter() - started) * 1e3)
         for thing, box in zip(shown.things, placed):

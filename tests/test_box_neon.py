@@ -79,6 +79,33 @@ class NeonLayoutTests(unittest.TestCase):
             (box,) = neon_layout((PanelBox(name, 0.9, (150, 200, 350, 300)),), CONFIG)
             self.assertEqual(box.text, name)
 
+    def test_the_strength_of_a_match_stands_after_its_name_and_gives_way_before_a_letter_does(self):
+        without = []
+        for name in NAMES:
+            (box,) = neon_layout((PanelBox(name, 0.9, (150, 200, 350, 300)),), CONFIG, (), (88,))
+            self.assertIn(box.text, (name, f"{name} 88%"))
+            without += [name] * (box.text == name)
+        self.assertEqual(without, ["baseball glove"])  # It is wider with the number than any name may be.
+        written = box_neon.lettering(CONFIG)
+        for wide in range(20, 220):  # Inside a box that fills the panel's height, ever wider.
+            (box,) = neon_layout((PanelBox("potted plant", 0.9, (4, 0, 4 + wide, H)),), CONFIG, ("inside",), (7,))
+            name, _, number = box.text.partition(" 7%")
+            self.assertTrue("potted plant".startswith(name) and (not number or name == "potted plant"), box.text)
+            if box.placement == "inside" and box.text == "potted plant":
+                self.assertGreater(written.width("potted plant 7%"), box.rect[2] - box.rect[0] - 2 * (BAND + 6) - 12)
+
+    def test_plates_with_numbers_keep_to_the_rules_for_random_scenes(self):
+        generator, numbered = random.Random(48), 0
+        for _ in range(1_000):
+            boxes = random_boxes(generator, names=NAMES)
+            strengths = [generator.randint(1, 99) for _ in boxes]
+            for box, source, strength in zip(neon_layout(boxes, CONFIG, (), strengths), boxes, strengths):
+                self.assertTrue(0 <= box.plate[0] < box.plate[2] <= W and 0 <= box.plate[1] < box.plate[3] <= H)
+                self.assertFalse(any(touch(box.plate, strip) for strip in box.casing), (boxes, box))
+                self.assertTrue(source.label.startswith(box.text) or box.text == f"{source.label} {strength}%", box.text)
+                numbered += box.text.endswith("%")
+        self.assertGreater(numbered, 2_500)
+
     def test_a_name_too_long_for_its_place_is_cut_by_these_letters(self):
         for rect, expected in (((150, 200, 350, 300), ("W" * 12, "above", (150, 181, 341, 200))),
                                ((190, 5, 322, 500), ("W" * 6, "inside", (194, 9, 295, 28)))):

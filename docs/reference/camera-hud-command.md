@@ -74,8 +74,10 @@ A synthetic mode checks only the bridge, and for the picture also the picture.
 - `--glide` is 0.25 to 4, by default 1: how many times as long as built a box takes to its new place. The more, the
   softer it glides and the further it trails. With `--pictures-per-second 0` only 1 is allowed.
 - `--one-colour` draws every box in cyan, and so does `--pictures-per-second 0`. Otherwise a box is white when the
-  recognizer is [not sure of its name](box-panel.md#sure-and-unsure-boxes). `--one-colour` and `--glide` are refused
-  in the same places as `--pictures-per-second`.
+  recognizer is [not sure of its name](box-panel.md#sure-and-unsure-boxes).
+- `--no-strength` writes the names alone. Otherwise each has the [strength of its
+  match](box-panel.md#the-strength-of-a-match) after it, but not with `--pictures-per-second 0`. This option,
+  `--one-colour` and `--glide` are refused in the same places as `--pictures-per-second`.
 - `--detector` is `yolox-nano` by default in step `LIVE`, by [the owner's choice](../poc-scope.md#the-detector), and
   `mobilenet-ssd` in every other step.
 - **The run asks its record for** the step, layout, region, rotation, alignment and presence watch. No option names a
@@ -378,7 +380,9 @@ app writes no record and launches nothing.
 **A press on Start** goes through these checks:
 
 1. The headset's readings. `steamvr_restarted` and `headset_throttled` refuse, `steamvr_not_read` only after a run, a
-   missing charger never.
+   missing charger never. Then `display_rests`: for 120 seconds (`APP_RESTS_SECONDS`) after a run whose `run_guard`
+   noticed a display error, whether that ended it or not. The page asks for the rest as well (`AppLaunch.rests`) and
+   keeps Start dark meanwhile. The rest is not written down, so an app that is opened anew knows nothing of it.
 2. The run's own command line. Then the record is written, and `RunScope.check` says what it would be answered, which
    spends nothing. Then the pinned helper and watcher are checked. Cancel leaves what was made unused.
 3. Only then does the run's process start. It verifies and spends the record as it does a staged one.

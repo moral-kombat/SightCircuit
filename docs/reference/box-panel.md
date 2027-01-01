@@ -492,6 +492,23 @@ The report has the two scores in `config.box_sure`, how many of the boxes sent w
 and how often a box that was up changed its colour in `boxes.colour_changes`. All three are null where every box has
 one colour.
 
+### The strength of a match
+
+The owner after session 7: "Maybe it'd be nice to see a number that showed how strong our recognition was"
+([E124](../evidence/e124.md)). So in step `LIVE`, while the boxes glide, the number stands after the name: "CAT 87%".
+
+| Rule | How it works |
+| --- | --- |
+| It is the score that the colour goes by | The detector's score for the name shown, evened out over the last looks, in per cent. 87% is no probability: [what a score is worth](detection.md#what-a-score-is-worth) was counted on photographs |
+| It stands still while it is nearly right | The detector's score shakes from look to look. A new number comes when the score is 7 or more away from the one shown, and not sooner than a second after the last. Worked out on a made-up room, a box changes its number every two to three seconds, and a match that gets much weaker has its number after one to two |
+| A new name or a new colour brings its own number | At that moment the number is the score, so the number never belongs to the name before |
+| Never 100% | The most is 99% |
+| The name comes first | Where there is no room for both, the number is left out before a letter of the name is. Of the names that the recognizers know only "baseball glove" is too long for a number |
+| Names alone on request | With `--no-strength`. So it is with `--pictures-per-second 0`, and in every other step |
+
+The numbers come with the results, so they cause no pictures of their own. `config.box_strength` in the report says
+whether they were drawn.
+
 **How green a half-clear line still looks** was tried on 182 photographs of rooms, with a line that is 40 % opaque.
 Without the blue it would have looked plainly green in 14 places of 100. Now it does in 2, in front of things of a
 strong yellow.

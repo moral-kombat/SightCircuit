@@ -78,6 +78,9 @@ For a camera run:
   `--pictures-per-second 0`. A checkout from before #213 still says "cyan is sure, white is not": tell the wearer that
   this does not hold. Without either option, a box is [white when the recognizer is not sure of its
   name](../reference/box-panel.md#sure-and-unsure-boxes).
+- `--no-strength` belongs there too. Without it, each name has [the strength of its
+  match](../reference/box-panel.md#the-strength-of-a-match) after it in per cent, as in "CAT 87%". With it, or with
+  `--pictures-per-second 0`, the name stands alone.
 - `--detector` names the recognizer. Without it step `LIVE` uses `yolox-nano`, which knows 80 kinds of things, and the
   other steps `mobilenet-ssd`. The lowest score (`--threshold`) is 0.5.
 - Only the left camera is used, and only the three programs that the manifest lists are started. No option names
@@ -470,8 +473,9 @@ replaces them.
 | --- | --- |
 | TIME: 100 SEC, 5 MIN, 10 MIN, OPEN | How long the run lasts. OPEN is until the wearer stops it, 30 minutes at most. With copies only 100 SEC is there. With any other way the longest on offer is chosen when the app opens |
 | COLOURS: CYAN + WHITE, ALL CYAN | Cyan for a sure name and white for an unsure one, or [every box in cyan](../reference/box-panel.md#sure-and-unsure-boxes) |
-| MOVES: SNAPPY, SMOOTH, DREAMY | How softly the boxes glide: `--glide` 0.5, 1 and 2. The softer, the further they trail |
-| NAMES: 80 THINGS | The recognizer, `yolox-nano`. A press lists the 80 things it knows. Anything else gets no box, or the name of something like it |
+| MOVES: SNAPPY, SMOOTH, DREAMY | How softly the boxes glide: `--glide` 0.5, 1 and 2. The softer, the further they trail. SNAPPY is chosen when the app opens, as the owner liked it best ([E124](../evidence/e124.md)) |
+| NAMES: CAT 87%, CAT | What stands on a box: the name and [how strong the match is](../reference/box-panel.md#the-strength-of-a-match), or the name alone |
+| NAMES: 80 THINGS | No choice, but a list: what the recognizer, `yolox-nano`, knows. Anything else gets no box, or the name of something like it |
 
 - The choices stay until the app is closed. The charger and the battery stand at the top.
 - Under Start stand two lines in place of the notices: "To stop: press Stop, or take the headset off for ten seconds."
@@ -517,6 +521,11 @@ At the first such message, or when the free memory has fallen by more than 1 GB,
 had come on and are confirmed gone, one page headed STOPPED EARLY says why, suggests resting the headset for a few
 minutes, and asks whether the room looks normal. The three answers are the same as above.
 
+**After a display error Start rests for two minutes,** because the next error often came soon after the last
+([E121](../evidence/e121.md), [E124](../evidence/e124.md)). YES, PLAY AGAIN still leads to the launch screen. Start is
+dark there, a line says why, and it lights up again by itself. Leave the app open for that: one that is opened anew
+knows nothing of the rest.
+
 - If the run had just come to its own end, the ordinary page stands, with one line more on what the headset reported.
 - If the kernel's messages cannot be followed, the run goes on, and its report says that it was not watched
   ([reference](../reference/camera-hud-command.md#what-the-app-watches-itself)).
@@ -533,6 +542,7 @@ notification on the desktop.
 | "The last run ended without a report. Press Stop at once if the view changes." | The same: something ended the app together with that run |
 | "SteamVR has restarted since the app opened. Press Quit and open the app again." or "The app could not check SteamVR. ..." | Press QUIT and open the app again |
 | "The headset is hot. Rest it off your head until it has cooled." | Rest it, then press Start again |
+| "The display had a problem and rests now. Start lights up again within two minutes." | Wait. What is chosen stays. If it happens in every run, tell the Frame manager |
 | "That was too quick for the app. Press Start once more." or "The app could not get the run ready. ..." | Press Start once more; if the second stays, tell the Frame manager |
 | "The app's files are not the ones that were checked. Ask the Frame manager to check the app." | The checkout, a program or the manifest has changed. The Frame manager writes a new manifest, on the owner's click |
 | "SightCircuit is already open." | Look for its window; only one can be open |

@@ -90,7 +90,8 @@ class BoxPanelStageTests(PanelCase, strip.CameraHudStageTests):
             "alignment": {"scale_x": 1.0, "scale_y": 1.0, "offset_x": 0.0, "offset_y": 0.0, "turn": 0},
             "max_fps": 10.0, "max_frames": 0, "seconds": None, "max_display_age_ms": report["config"]["max_display_age_ms"],
             "keepalive_seconds": report["config"]["keepalive_seconds"], "update_bytes": 1_048_576,
-            "pictures_per_second": 0, "glide": None, "box_sure": None})
+            "pictures_per_second": 0, "glide": None, "box_sure": None, "box_strength": None})
+        self.assertEqual((report["results"]["on_old_pictures"], report["results"]["old_in_a_row"]), (None, None))
         self.assertEqual(report["view"], {
             "region": {"x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0}, "rotation": 0, "whole_frame": True, "prepared": True,
             "box_coordinate_space": FRAME_PIXELS, "source_space_px": [64, 48], "crop_native_xyxy": [0, 0, 64, 48],
@@ -319,18 +320,24 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         send = CameraHudStage._send_glided
 
         def noted(stage, image, shown, result, first):
-            again = box_neon.neon_layout(plain_names(shown.boxes), PANEL, [thing.stood for thing in shown.things])
+            again = box_neon.neon_layout(plain_names(shown.boxes), PANEL, [thing.stood for thing in shown.things],
+                                         shown.strengths if stage.box_strength else ())
+            texts.update(box.text for box in again)
             made.append((image.tobytes(), box_neon.painted(again, PANEL, shown.lights).tobytes()))
             lights.update(shown.lights)
             return send(stage, image, shown, result, first)
-        for scores, colours in ((None, {1.0}), ((0.6, 0.75), {1.0}), ((0.92, 0.99), {0.0})):  # The bottle's is 0.9.
+        for scores, colours, strength in ((None, {1.0}, False), ((0.6, 0.75), {1.0}, True),
+                                          ((0.92, 0.99), {0.0}, False)):  # The bottle's is 0.9.
             with self.subTest(scores=scores):
-                made, lights = [], set()
+                made, lights, texts = [], set(), set()
                 with mock.patch.object(CameraHudStage, "_send_glided", noted):
-                    report = self.stage(Moving(), box_sure=scores).run()
-                self.assertEqual((report["status"], report["config"]["box_sure"]),
-                                 ("completed", scores and dict(zip(("unsure_under", "sure_from"), scores))))
+                    report = self.stage(Moving(), box_sure=scores, box_strength=strength).run()
+                self.assertEqual((report["status"], report["config"]["box_sure"], report["config"]["box_strength"]),
+                                 ("completed", scores and dict(zip(("unsure_under", "sure_from"), scores)), strength))
                 self.assertEqual({sure for sure, _there in lights}, colours)
+                self.assertEqual(texts, {"bottle 90%" if strength else "bottle"})
+                # The report and the bridge's lines know the name alone.
+                self.assertEqual([row["label"] for row in report["labels"]["rows"]], ["bottle"])
                 self.check_made(made)
                 sent = report["boxes"]["boxes_sent"]
                 self.assertEqual((report["boxes"]["boxes_sent_sure"], report["boxes"]["colour_changes"]),
@@ -363,6 +370,19 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         with mock.patch.object(PictureShift, "small", side_effect=AssertionError("read")):
             report = self.stage(Moving(), alignment=Alignment(turn=90)).run()
         self.assertEqual((report["status"], report["results"]["results_with_rows"]), ("completed", 7))
+        self.assertIsNone(report["results"]["on_old_pictures"])  # Nothing was compared: no count, and not a nought.
+
+    def test_the_report_counts_the_results_whose_picture_had_come_before(self):
+        import numpy as np
+        from sightcircuit.hud.camera_stage import CameraHudStage
+        self.still.stop()
+        small = [np.full((128, 128), shade, np.float32) for shade in (10, 20, 20, 10, 30, 40, 40, 40)]
+        with mock.patch.object(CameraHudStage, "_grey", side_effect=small):
+            stage = self.stage(Moving())
+            with mock.patch.object(stage, "prime", return_value=0.0):
+                report = stage.run()
+        self.assertEqual((report["status"], report["results"]["results"]), ("completed", 8))
+        self.assertEqual((report["results"]["on_old_pictures"], report["results"]["old_in_a_row"]), (4, 2))
 
     def test_a_picture_with_a_box_that_was_missed_stands_no_longer_than_that_boxs_own_second(self):
         self.stage(Moving(cup_in=(3, 4))).run()
@@ -387,7 +407,7 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         with mock.patch.object(stage, "_send", side_effect=lambda frame_id, *_rest: sent.append(divmod(frame_id, 64)) or True):
             # The second result's own picture showed nothing and was not sent, nor was the fourth's.
             for sequence, first in ((1, True), (1, False), (1, False), (2, False), (2, False), (3, True), (4, False)):
-                stage._send_glided(None, Shown((), (), now, ()), (sequence, now, now + 10**9), first)
+                stage._send_glided(None, Shown((), (), now, (), ()), (sequence, now, now + 10**9), first)
         self.assertEqual(sent, [(1, 0), (1, 1), (1, 2), (2, 1), (2, 2), (3, 0), (4, 1)])
 
     def test_weaker_sightings_are_looked_at_but_never_everything_a_detector_has(self):
@@ -529,6 +549,15 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
                 self.stage(box_sure=scores, **options)
         self.assertEqual([self.stage(box_sure=scores).box_sure for scores in (None, (0.6, 0.75), [0, 1])],
                          [None, (0.6, 0.75), (0, 1)])
+
+    def test_only_a_gliding_box_says_how_strong_its_match_is(self):
+        for asked, options in ((None, {}), (1, {}), ("yes", {}), (True, {"pictures_per_second": 0}),
+                               (True, {"box_look": "plain", "pictures_per_second": 0})):
+            with self.subTest(asked=asked, options=options), \
+                    self.assertRaisesRegex(ValueError, "camera_hud_box_strength_invalid"):
+                self.stage(box_strength=asked, **options)
+        self.assertEqual([self.stage(box_strength=asked)._presenter.strength for asked in (True, False)], [True, False])
+        self.assertFalse(self.stage().box_strength)
 
 
 @unittest.skipUnless(strip.RUNNABLE and strip.fake_vrclient.available(), "Needs the bridge, its SDK checkout and g++")

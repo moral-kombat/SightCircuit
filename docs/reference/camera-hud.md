@@ -169,6 +169,7 @@ rules. To the client, the bridge and the report, each such picture is a frame li
 | Deadline | The camera frame's, for every picture made from it, or earlier: no box is up for longer than a second after its own thing was last seen. A picture whose deadline has passed is not sent |
 | Which detections are looked at | Those from 0.2 under the threshold, but not under 0.05 unless the threshold is lower. Up to 16 things a result are followed, and five are drawn |
 | Which boxes are sure | `box_sure` holds two scores: a box is unsure and white under the first, sure and cyan from the second ([rules](box-panel.md#sure-and-unsure-boxes)). Null means that every box has one colour, as with `--one-colour`. Without gliding boxes it has to be null (`camera_hud_box_sure_invalid`) |
+| How strong a match is | With `box_strength` each name has [that number](box-panel.md#the-strength-of-a-match) after it, in per cent. It is only drawn: the account of what was on display and the report know the names alone. Without gliding boxes it has to be false (`camera_hud_box_strength_invalid`) |
 | How softly they glide | `glide` is how many times as long as built a box takes [to its new place](box-panel.md#how-the-apps-boxes-move): 0.25 to 4, and 1 unless given. Without gliding boxes it has to be 1 (`camera_hud_glide_invalid`) |
 | A result with nothing to show | Does not take the panel down by itself. What is up stays as long as its rules keep it. When nothing is left, the panel is taken down once |
 | Order | One thread sends everything. A picture made for one result is dropped if the next result, a clearing or the end came before it was sent. A clearing (standby, a stall, the end) forgets every thing and takes the panel down |
@@ -265,7 +266,8 @@ helper's presence end, a signal, an error of the source, a limit, the presence w
   `camera_hud_requires_camera_helper_source`, `camera_hud_requires_observed_frame_client`,
   `camera_hud_config_not_fixed`, `camera_hud_layout_mismatch`, `camera_hud_region_invalid`,
   `camera_hud_alignment_invalid`, `camera_hud_presence_watch_invalid`, `camera_hud_box_look_invalid`,
-  `camera_hud_pictures_per_second_invalid`, `camera_hud_box_sure_invalid`, `camera_hud_glide_invalid`,
+  `camera_hud_pictures_per_second_invalid`, `camera_hud_box_sure_invalid`, `camera_hud_box_strength_invalid`,
+  `camera_hud_glide_invalid`,
   `camera_hud_target_label_invalid`, `camera_hud_limits_invalid`, `hud_threshold_invalid`,
   `hud_camera_directions_invalid`, `hud_camera_orientation_invalid`.
 
