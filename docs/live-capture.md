@@ -75,6 +75,8 @@ tested in the cloud, and has not run there. What is new:
 - **Fewer pictures are sent.** One is drawn only when something in it can be seen to have changed,
   and at least about every half second while results come. Worked out in the cloud, that makes 12
   pictures a second in place of 18 when the wearer looks around.
+- **A box no longer dims** when the detector misses its thing once or twice. That was part of the
+  flicker, as far as the cloud can tell.
 - **After a display error Start rests** for two minutes.
 - **The report counts more,** to find out why old boxes stick: results on a camera picture that had
   come before, how far the camera's picture moved, box pictures that repeat the one before, and the

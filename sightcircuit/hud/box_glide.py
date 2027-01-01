@@ -112,9 +112,11 @@ EVENS_OUT = 0.8 * SECOND
 # A box's light: its colour, from 0 for an unsure box to 1 for a sure one, and how much of it is there while it comes and
 # goes, 0 to 1. What a look changes is drawn as fast as ``SETTLES_LIGHT``: a third is left of it then, a twentieth after
 # three times that. A new box begins with ``COMES_ON`` of it, in its own colour. One not found again fades from
-# ``FADES_FROM`` after the last picture it was found in, so not for one missed look at 7 looks a second or more, to
-# ``GOES_AT`` at ``HOLD_NS``.
-SETTLES_LIGHT, FADES_FROM = 0.1 * SECOND, 0.15 * SECOND
+# ``FADES_FROM`` after the last picture it was found in to ``GOES_AT`` at ``HOLD_NS``: not for two missed looks in a row
+# at 8 looks a second, or for one at 4. (From 0.15 s on, a box dimmed at the second missed look and lit up again at the
+# next, up to 26 times a minute in a made-up room. The owner in session 7, E124: "There was a little bit of flickering
+# of the labels".)
+SETTLES_LIGHT, FADES_FROM = 0.1 * SECOND, 0.25 * SECOND
 COMES_ON, GOES_AT = 0.4, 0.2
 # The number a box shows, in per cent: a new one when the score is so many of them away from it, and not sooner than so
 # long after the last. A box changes its number every two to three seconds so (twice as often with 4 and half a second),

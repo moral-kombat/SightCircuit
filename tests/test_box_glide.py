@@ -361,23 +361,34 @@ class SureTests(unittest.TestCase):
         self.assertEqual({one for one in self.looks(*[0.65] * 6, run=run) if one is not None}, {False})
         self.assertEqual(run.glide.turned, turned)  # Nothing that was up changed its colour.
 
-    def test_a_new_box_comes_on_and_one_that_is_lost_fades_before_it_goes_but_not_for_one_missed_look(self):
+    def test_a_new_box_comes_on_and_one_that_is_lost_fades_before_it_goes(self):
         run = Run(sure_scores=self.SURE)
         run.know(("cup", 0.9, CUP))
         self.assertEqual(run.light(), (1.0, box_glide.COMES_ON))
         self.assertGreater(run.light(200 * MS)[1], 0.9)
         run.see(("cup", 0.9, CUP))
-        run.see()
-        self.assertGreater(run.light(self.SETTLED)[1], 0.95)
         there = []
         while run.see() and run.names():
             there.append(run.light(self.SETTLED)[1])
-        self.assertEqual(len(there), 2)
-        self.assertTrue(0.85 > there[0] > there[1] + 0.2 > 0.4, there)
+        self.assertEqual(len(there), 3)  # Missed once, twice and three times in a row.
+        self.assertGreater(min(there[:2]), 0.95)
+        self.assertTrue(0.4 < there[2] < 0.7, there)
         # Found again it comes back.
         run.see(("cup", 0.9, CUP))
         run.see(("cup", 0.9, CUP))
         self.assertGreater(run.light(300 * MS)[1], 0.95)
+
+    def test_a_box_that_stays_up_does_not_dim_when_its_thing_is_missed_now_and_then(self):
+        # Found, and then missed so many times in a row, at 8 looks a second and at 4.
+        for after, missed in ((EIGHTH, 1), (EIGHTH, 2), (2 * EIGHTH, 1)):
+            run, seen = Run(sure_scores=self.SURE), ("cup", 0.95, CUP)
+            for _ in range(6):
+                run.see(seen, after=after)
+            least = 1.0
+            for look in range(40):
+                self.assertEqual(run.see(*([] if look % (missed + 1) else [seen]), after=after), ("cup",), (after, missed, look))
+                least = min(least, *(run.light(later * MS)[1] for later in range(0, after // MS, 25)))
+            self.assertGreater(least, 0.95, (after, missed))
 
     def test_a_box_that_waited_for_its_place_comes_on_like_any_other(self):
         six = [(f"thing{index}", 0.95, moved((10, 300, 90, 480), 100 * index)) for index in range(5)] + [("cup", 0.95, CUP)]
