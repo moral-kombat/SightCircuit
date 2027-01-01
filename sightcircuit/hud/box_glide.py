@@ -120,8 +120,10 @@ SETTLES_LIGHT, FADES_FROM = 0.1 * SECOND, 0.25 * SECOND
 COMES_ON, GOES_AT = 0.4, 0.2
 # The number a box shows, in per cent: a new one when the score is so many of them away from it, and not sooner than so
 # long after the last. A box changes its number every two to three seconds so (twice as often with 4 and half a second),
-# and when a match gets much weaker the number has followed after one to two. Never 100: no score is a certainty.
-FURTHER, STANDS_NS, MOST_PERCENT = 7, 1_000_000_000, 99
+# and when a match gets much weaker the number has followed after one to two. One that is ``FAR`` off is corrected after
+# ``FAR_NS``: so the number of a thing that has just got another name, low at first (the looks before it said something
+# else), climbs while the looks go on. Never 100: no score is a certainty.
+FURTHER, STANDS_NS, FAR, FAR_NS, MOST_PERCENT = 7, 1_000_000_000, 20, 350_000_000, 99
 
 
 def sprung(left, goes, after, settles):
@@ -363,8 +365,9 @@ class Glide:
     def weigh(self, thing):
         """Say how strong ``thing``'s match is: the score of the name shown, or the number it shows while that is near."""
         now, of = min(MOST_PERCENT, round(100 * thing.scores[thing.name])), (thing.name, thing.sure is None)
-        if of != thing.strength_of or (abs(now - thing.strength) >= FURTHER and
-                                       self.taken_ns - thing.strength_ns >= STANDS_NS):
+        off = abs(now - (thing.strength or 0))
+        stands = STANDS_NS if off < FAR else FAR_NS
+        if of != thing.strength_of or (off >= FURTHER and self.taken_ns - thing.strength_ns >= stands):
             thing.strength, thing.strength_of, thing.strength_ns = now, of, self.taken_ns
 
     def light(self, thing):

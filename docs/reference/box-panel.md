@@ -416,8 +416,9 @@ Some details:
   found contradict it. With a turned alignment it is not read.
 - **The one-second limit stands.** Every picture made from a camera frame has that frame's deadline, and no box is up
   longer than a second after its thing was last seen. If the detector stops, the panel goes down.
-- **Only the grey copy is kept,** in memory, until the next result, a clearing or the end. Nothing of it is drawn,
-  saved or sent.
+- **Of a camera picture two things are kept,** in memory alone: its grey copy until the next result, a clearing or the
+  end, and for the last 64 pictures a number that stands for that copy (its hash), to count pictures that come again.
+  Nothing of either is drawn, saved or sent.
 
 [The stage's side of it](camera-hud.md#gliding-boxes-step-live) says how these pictures are sent and counted.
 
@@ -504,7 +505,7 @@ unsure ([E121](../evidence/e121.md)).
 | The score is evened out | What was before a look counts for a third after 0.8 seconds. A look that calls the thing something else counts as a score of nothing for the name shown. So a corrected name has to earn its cyan, for a second or two |
 | The name has the colour too | Its letters, and the rim of its plate and the light on it. Only where a line runs through a smaller box is it magenta, whichever colour its box has |
 | One colour melts into the other | In about a third of a second, by eight steps. Even so a box is one or the other: how sure it is within its colour is not shown |
-| A box comes on, and fades before it goes | A new box begins at 40 % of its light and has all of it about a fifth of a second later. A box whose thing is missed fades from the third miss in a row on, at 8 results a second, and from the second at 4. Before item L48 it did so one miss earlier, and a box that stayed up dimmed and lit up again, up to 26 times a minute in a made-up room. [The rules above](#how-the-apps-boxes-move) say when it goes. At any other time it is solid |
+| A box comes on, and fades before it goes | A new box begins at 40 % of its light and has all of it about a fifth of a second later. A box whose thing is missed fades from the third miss in a row on, at 8 results a second; at 4 or fewer it can go without. Before item L48 it did so one miss earlier, and a box that stayed up dimmed and lit up again, up to 26 times a minute in a made-up room. [The rules above](#how-the-apps-boxes-move) say when it goes. At any other time it is solid |
 | Never green | In front of wood, cardboard or cream paint a half-clear cyan line looks pale green, the colour at which the wearer stops. So while a box comes or goes its cyan is bluer |
 | One colour on request | With `--one-colour` every box is cyan and whole at once. So it is with `--pictures-per-second 0`. The other steps draw all their boxes green, in the plain look |
 
@@ -520,14 +521,15 @@ The owner after session 7: "Maybe it'd be nice to see a number that showed how s
 | Rule | How it works |
 | --- | --- |
 | It is the score that the colour goes by | The detector's score for the name shown, evened out over the last looks, in per cent. 87% is no probability: [what a score is worth](detection.md#what-a-score-is-worth) was counted on photographs |
-| It stands still while it is nearly right | The detector's score shakes from look to look. A new number comes when the score is 7 or more away from the one shown, and not sooner than a second after the last. Worked out on a made-up room, a box changes its number every two to three seconds, and a match that gets much weaker has its number after one to two |
-| A new name or a new colour brings its own number | At that moment the number is the score, so the number never belongs to the name before |
+| It stands still while it is nearly right | The detector's score shakes from look to look. A new number comes when the score is 7 or more away from the one shown, and not sooner than a second after the last, or 0.35 seconds when it is 20 or more away. Worked out on a made-up room, a box changes its number every two to three seconds, and a match that gets much weaker has its number after one to two |
+| A new name or a new colour brings its own number | At that moment the number is the score, so the number never belongs to the name before. That of a new name is low at first, because the looks before it said something else, and it climbs: for a thing then found at 0.9 in every look 34, 55, 76 and 86 % within two seconds |
 | Never 100% | The most is 99% |
-| The name comes first | Where there is no room for both, the number is left out before a letter of the name is. Of the names that the recognizers know only "baseball glove" is too long for a number |
+| The name comes first | Where name and number have no place together, the name stands without its number, and only where it has no place either does it lose letters. A neighbour's number can still be in its way, but seldom is. Of the names that the recognizers know only "baseball glove" is too long for a number |
 | Names alone on request | With `--no-strength`. So it is with `--pictures-per-second 0`, and in every other step |
 
-The numbers come with the results, so they cause no pictures of their own. `config.box_strength` in the report says
-whether they were drawn.
+A new number is drawn with the result that brings it, and that makes a few pictures more: in a made-up room 4.4 a second
+in place of 3.9 with the head at rest, and 12.4 in place of 12.0 when looking around. `config.box_strength` in the
+report says whether numbers were drawn.
 
 **How green a half-clear line still looks** was tried on 182 photographs of rooms, with a line that is 40 % opaque.
 Without the blue it would have looked plainly green in 14 places of 100. Now it does in 2, in front of things of a

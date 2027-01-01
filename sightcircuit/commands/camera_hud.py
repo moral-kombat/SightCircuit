@@ -2033,7 +2033,7 @@ class AppLaunch:
     (``read``), and calls ``prepare`` once for each press on Start. That press is the approval of the one run it
     starts (the owner's decision of 2026-12-27), so ``prepare`` alone writes a scope record: one a press, for exactly
     the run whose window configuration it returns. Nothing else here writes, and nothing here launches a run. ``rests``
-    says for how long Start is to rest: ``APP_RESTS_SECONDS`` after a run with a display error.
+    says for how long Start is to rest: until ``APP_RESTS_SECONDS`` after a display error in a run.
     """
 
     def __init__(self, parser, args):
@@ -2151,21 +2151,25 @@ class AppLaunch:
         if refusal is not None:
             raise SightCircuitError(refusal, "the run's own check of its record")
         pinned_preflight(parser, args, prepared, pinned(manifest.CAMERA_HELPER), None, "the camera run")
+        watched = run_guard.RunGuard()
         config = window_config(
             prepared, display_guide.FLOW_LIVE, worker_arguments(raw, display_guide.FLOW_LIVE),
             env={"SIGHTCIRCUIT_PICTURES": self.pictures}, read_headset=self.read,
-            after=functools.partial(self.after, report), again=self.again, one_colour=prepared.one_colour,
-            watch_seconds=APP_WATCH_SECONDS, run_guard=run_guard.RunGuard())
+            after=functools.partial(self.after, report, watched=watched), again=self.again,
+            one_colour=prepared.one_colour, watch_seconds=APP_WATCH_SECONDS, run_guard=watched)
         # The owner approved these two lines, on the page with Start, in place of the notices' pages.
         return replace(config, notices=("\n".join(confirmation.LAUNCH_NOTICE),))
 
-    def after(self, path, report):
+    def after(self, path, report, watched=None):
         """Save the ended run's report at ``path``; whether it was saved. It is printed only when it was not, on stderr
-        (the icon's log), so that it is not lost."""
+        (the icon's log), so that it is not lost. ``watched`` is the run's guard: after a display error Start rests from
+        when that was noticed, however long the wearer then takes to answer the page after the run."""
         self.ended += 1
-        noticed = ((report.get("window") or {}).get("run_guard") or {}).get("noticed")
-        if noticed == run_guard.DISPLAY_ERROR:
-            self.rests_until = time.monotonic() + APP_RESTS_SECONDS
+        window = report.get("window")
+        said = window.get("run_guard") if isinstance(window, dict) else None
+        if isinstance(said, dict) and said.get("noticed") == run_guard.DISPLAY_ERROR:
+            noticed_at = getattr(watched, "noticed_at", None)
+            self.rests_until = (time.monotonic() if noticed_at is None else noticed_at) + APP_RESTS_SECONDS
         note = start_note(path, report)
         self.note = self.note if note is None else note  # A start that spent nothing leaves what the run before it left.
         saved = save_report(path, report)

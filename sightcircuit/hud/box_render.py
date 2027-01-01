@@ -219,7 +219,9 @@ def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=(), 
     the picture before (or None): it stays there while it can stand there
     whole and clear of the names before it, so that a name does not change
     sides whenever another place becomes a little better. ``tails`` has for
-    each box what is written after its name (``name_drawn``).
+    each box what is written after its name (``name_drawn``), if name and
+    tail have a place together. If they have none, the name is placed as if
+    it had no tail: it does not lose a letter for its own.
     """
     _check_config(config)
     lettering = lettering(config)
@@ -234,8 +236,6 @@ def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=(), 
         outlines.append((rect, opened, *outline_strips(rect, opened, config)))
     placed, plates = [], []
     for index, (box, (rect, opened, casing, core)) in enumerate(zip(boxes, outlines)):
-        tail = tails[index] if index < len(tails) else ""
-        places = plate_places(rect, opened, box.label, config, lettering, tail)
         others = [strip for other, outline in enumerate(outlines) if other != index for strip in outline[2]]
 
         def clear_of(plate, rects):
@@ -244,11 +244,16 @@ def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=(), 
         def first_clear(places):
             return (next((place for place in places if clear_of(place[2], plates) and clear_of(place[2], others)), None)
                     or next((place for place in places if clear_of(place[2], plates)), None))
-        name = name_drawn(box.label, config, None, lettering, tail)
-        whole = [place for place in places if place[1] == name]
         before = stood[index] if index < len(stood) else None
-        stays = next((place for place in whole if place[0] == before and clear_of(place[2], plates)), None)
-        choice = stays or first_clear(whole if lettering.whole_first else []) or first_clear(places) or places[0]
+        for tail in dict.fromkeys((*tails[index:index + 1], "")):
+            places = plate_places(rect, opened, box.label, config, lettering, tail)
+            name = name_drawn(box.label, config, None, lettering, tail)
+            whole = [place for place in places if place[1] == name]
+            stays = next((place for place in whole if place[0] == before and clear_of(place[2], plates)), None)
+            choice = stays or first_clear(whole if lettering.whole_first else places)
+            if choice:
+                break
+        choice = choice or first_clear(places) or places[0]
         plates.append(choice[2])
         placed.append(BoxLayout(rect, opened, casing, core, choice[1], choice[0], choice[2]))
     return tuple(placed)

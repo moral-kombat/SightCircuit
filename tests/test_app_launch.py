@@ -327,6 +327,20 @@ class LaunchPageTests(unittest.TestCase):
         self.later(page)
         self.assertFalse(page.start.isEnabled())
 
+    def test_the_rest_alone_is_said_too_and_the_page_is_drawn_anew_when_it_begins_and_ends_and_not_between(self):
+        launch = Launch()
+        launch.rest = 120
+        page, place = self.page(launch), (120, 250, 1040, 54)
+        self.assertEqual(page.said, "")
+        self.assertGreater(self.inked(self.picture(page), place, look.AMBER), 300)
+        with mock.patch.object(page, "update") as update:
+            for rest, drawn in ((119, 0), (60, 0), (0, 1), (0, 0), (5, 1), (4, 0), (0, 1)):
+                launch.rest = rest
+                update.reset_mock()
+                self.later(page, 0.1)
+                self.assertEqual(update.call_count, drawn, rest)
+        self.assertEqual(self.inked(self.picture(page), place, look.AMBER), 0)
+
     def test_a_crash_in_the_last_run_is_said_before_the_next_start(self):
         self.assertEqual(self.page(Launch(note=words.AFTER_CRASH)).said, words.AFTER_CRASH)
         self.assertEqual(self.page().said, "")

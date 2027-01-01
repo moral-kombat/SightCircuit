@@ -380,9 +380,9 @@ app writes no record and launches nothing.
 **A press on Start** goes through these checks:
 
 1. The headset's readings. `steamvr_restarted` and `headset_throttled` refuse, `steamvr_not_read` only after a run, a
-   missing charger never. Then `display_rests`: for 120 seconds (`APP_RESTS_SECONDS`) after a run whose `run_guard`
-   noticed a display error, whether that ended it or not. The page asks for the rest as well (`AppLaunch.rests`) and
-   keeps Start dark meanwhile. The rest is not written down, so an app that is opened anew knows nothing of it.
+   missing charger never. Then `display_rests`: until 120 seconds (`APP_RESTS_SECONDS`) after a display error that a
+   run's `run_guard` noticed, whether that ended the run or not. The page asks for the rest as well (`AppLaunch.rests`)
+   and keeps Start dark meanwhile. The rest is not written down, so an app that is opened anew knows nothing of it.
 2. The run's own command line. Then the record is written, and `RunScope.check` says what it would be answered, which
    spends nothing. Then the pinned helper and watcher are checked. Cancel leaves what was made unused.
 3. Only then does the run's process start. It verifies and spends the record as it does a staged one.

@@ -319,6 +319,16 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         self.assert_both_children_closed(report)
         self.assert_no_gate_opened(report)
 
+    def test_a_still_things_picture_is_sent_again_only_to_renew_it_and_the_report_counts_that(self):
+        report = self.stage(Moving(step=0)).run()
+        self.assertEqual((report["status"], report["results"]["results_with_rows"]), ("completed", 7))
+        pictures = [item["rgba"] for item in self.queued]
+        again = sum(one == before for before, one in zip(pictures, pictures[1:]))
+        # Eight results in a second and a half: the first picture, and one about every half second after it.
+        self.assertEqual((again, report["frames"]["submitted"]), (len(pictures) - 1, len(pictures)))
+        self.assertTrue(1 <= again <= 6, again)  # Three on a machine that keeps the pace.
+        self.assertEqual((report["frames"]["repeated"], report["frames"]["between"]), (again, 0))
+
     def test_every_picture_is_what_its_boxes_look_like_and_nothing_of_the_cameras(self):
         # With the movement read from the camera's pictures, as on the headset: two numbers are all that comes of them.
         from sightcircuit.hud import box_neon
@@ -386,7 +396,7 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         from sightcircuit.hud.camera_stage import CameraHudStage
         self.still.stop()
         small = [np.full((128, 128), shade, np.float32) for shade in (10, 20, 20, 10, 30, 40, 40, 40)]
-        real, moved = PictureShift.since_last, iter((None, (0.0, 0.0), (0.0005, 0.0), (0.03, 0.04), None, (0.0, -0.01), (0.0, 0.0), None))
+        real, moved = PictureShift.since_last, iter((None, (0.0, 0.0), (0.0005, 0.0), (0.03, 0.04), None, (0.0, -0.002), (0.0, 0.0), None))
 
         def scripted(shift, picture):  # It counts as it does; how far the picture moved is written here.
             real(shift, picture)
@@ -397,7 +407,7 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
                 report = stage.run()
         self.assertEqual((report["status"], report["results"]["results"]), ("completed", 8))
         self.assertEqual((report["results"]["on_old_pictures"], report["results"]["old_in_a_row"]), (4, 2))
-        # In panel pixels: 0, 0.256, 25.6, 5.12 and 0.
+        # In panel pixels: 0, 0.256, 25.6, 1.024 and 0.
         self.assertEqual(report["results"]["picture_moves"], {"read": 5, "still": 3, "p50_px": 0.3, "p95_px": 25.6})
 
     def test_a_picture_with_a_box_that_was_missed_stands_no_longer_than_that_boxs_own_second(self):

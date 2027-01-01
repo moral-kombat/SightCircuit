@@ -86,13 +86,53 @@ class NeonLayoutTests(unittest.TestCase):
             self.assertIn(box.text, (name, f"{name} 88%"))
             without += [name] * (box.text == name)
         self.assertEqual(without, ["baseball glove"])  # It is wider with the number than any name may be.
-        written = box_neon.lettering(CONFIG)
-        for wide in range(20, 220):  # Inside a box that fills the panel's height, ever wider.
+        written, inside = box_neon.lettering(CONFIG), 0
+        for wide in range(20, 220):  # A box that fills the panel's height, ever wider: inside it as soon as both have room.
             (box,) = neon_layout((PanelBox("potted plant", 0.9, (4, 0, 4 + wide, H)),), CONFIG, ("inside",), (7,))
-            name, _, number = box.text.partition(" 7%")
-            self.assertTrue("potted plant".startswith(name) and (not number or name == "potted plant"), box.text)
-            if box.placement == "inside" and box.text == "potted plant":
-                self.assertGreater(written.width("potted plant 7%"), box.rect[2] - box.rect[0] - 2 * (BAND + 6) - 12)
+            left, _top, right, _bottom = written.room(box.rect, box.opened)
+            fits = written.width("potted plant 7%") + 2 * written.pad_px <= right - left
+            self.assertEqual((box.text, box.placement), ("potted plant 7%", "inside" if fits else "right"))
+            inside += fits
+        self.assertTrue(0 < inside < 200)
+
+    def test_a_name_without_room_for_its_number_keeps_its_letters_and_then_its_place(self):
+        dog, cat = PanelBox("dog", 0.9, (221, 17, 511, 497)), PanelBox("cat", 0.9, (68, 7, 107, 505))
+        for boxes, strengths, expected in (
+                ((dog, cat), (87, 72), [("dog 87%", "right"), ("cat", "right")]),  # Beside the dog: no number, and no "C".
+                ((PanelBox("potted plant", 0.9, (176, 0, 331, 512)),), (64,), [("potted plant", "inside")]),
+                ((PanelBox("cat", 0.9, (0, 0, W, H)),), (64,), [("cat 64%", "inside")])):
+            placed = neon_layout(boxes, CONFIG, (), strengths)
+            found = [(box.text, box.placement) for box in placed]
+            self.assertEqual([text for text, _ in found], [text for text, _ in expected], found)
+            # It stays where it stood, though another place would be as good, with its number or without.
+            for place in ("inside", "right", "left", "above", "below"):
+                again = neon_layout(boxes, CONFIG, [place] * len(boxes), strengths)
+                once_more = neon_layout(boxes, CONFIG, [box.placement for box in again], strengths)
+                self.assertEqual([box.plate for box in once_more], [box.plate for box in again])
+
+    def test_a_number_costs_no_letter_and_hardly_a_place_in_random_scenes(self):
+        generator, cut, moved, numbered = random.Random(49), [0, 0], [0, 0], 0
+        for _ in range(600):
+            boxes = []
+            for _ in range(generator.randint(1, 5)):  # Many of them tall, with no room above or below.
+                wide, high = generator.choice(((30, 110), (110, 400))), generator.choice(((60, 300), (430, 510)))
+                wide, high = generator.randint(*wide), generator.randint(*high)
+                x0, y0 = generator.randint(1, W - 1 - wide), generator.randint(1, H - 1 - high)
+                boxes.append(PanelBox(generator.choice(NAMES), 0.9, (x0, y0, x0 + wide, y0 + high)))
+            strengths, stood = [generator.randint(40, 99) for _ in boxes], [None, None]
+            for _ in range(4):  # The boxes shake by a pixel.
+                shaken = [PanelBox(box.label, box.confidence, tuple(side + generator.randint(-1, 1) for side in box.box_xyxy))
+                          for box in boxes]
+                for way, numbers in enumerate(((), strengths)):
+                    placed = neon_layout(shaken, CONFIG, stood[way] or (), numbers)
+                    cut[way] += sum(box.text not in (source.label, f"{source.label} {number}%")
+                                    for box, source, number in zip(placed, shaken, strengths))
+                    moved[way] += sum(was != box.placement for was, box in zip(stood[way] or (), placed))
+                    stood[way] = [box.placement for box in placed]
+                    numbered += way and sum(box.text.endswith("%") for box in placed)
+        self.assertGreater(numbered, 6_000)
+        self.assertLessEqual(cut[1], cut[0] + 2)  # A neighbour's number can still be in the way; its own never is.
+        self.assertLess(moved[1], 2 * moved[0])
 
     def test_plates_with_numbers_keep_to_the_rules_for_random_scenes(self):
         generator, numbered = random.Random(48), 0

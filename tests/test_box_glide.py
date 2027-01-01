@@ -7,6 +7,7 @@ import importlib.util
 import math
 import random
 import unittest
+from unittest import mock
 
 from sightcircuit.hud import box_glide
 from sightcircuit.hud.box_glide import (COASTS, HOLD_NS, RENEWS_NS, SEEN_LIGHT, SEEN_PX, TWINS, Glide, PictureShift, overlap,
@@ -475,10 +476,40 @@ class StrengthTests(unittest.TestCase):
         self.assertEqual(numbers, sorted(numbers, reverse=True))
         self.assertLessEqual(abs(numbers[-1] - 50), 6)
         self.assertLess(steps[-1][0] - shown[10][0], 3_000 * MS)
-        # A new number stands for a second, but where the colour changes with it.
+        # A new number stands for a second, but where the colour changes with it or it is far off.
         changes = [at for at, number in steps]
         sooner = [b for a, b in zip(changes, changes[1:]) if b - a < 1_000 * MS]
         self.assertLessEqual(len(sooner), 1)
+        # Six from it is not away from it, seven is.
+        for found, number in ((0.84, 90), (0.83, 83), (0.96, 90), (0.97, 97)):
+            self.assertEqual(self.numbers(*[0.9] * 10, *[found] * 60)[-1][1], number, found)
+
+    def test_each_box_has_the_number_of_its_own_thing(self):
+        run, cat = Run(sure_scores=self.SURE, strength=True), (10, 300, 200, 480)
+        for _ in range(4):
+            run.see(("tv", 0.66, TV), ("cup", 0.92, CUP))
+        for _ in range(4):
+            run.see(("cat", 0.81, cat), ("cup", 0.92, CUP), ("tv", 0.66, TV))  # Found in another order than they came up in.
+        shown = run.glide.standing(run.told)
+        self.assertEqual(len(shown.boxes), 3)
+        self.assertEqual({box.label: number for box, number in zip(shown.boxes, shown.strengths)}, {"tv": 66, "cup": 92, "cat": 81})
+
+    def test_a_new_name_has_its_own_number_though_the_colour_stays_and_it_climbs_soon(self):
+        run, seen = Run(sure_scores=self.SURE, strength=True), []
+        self.numbers(*[0.58] * 10, run=run)  # Unsure, and so is what it turns out to be.
+        for _ in range(16):
+            run.see(("bowl", 0.58, CUP))
+            (thing,), (number,) = run.glide.standing(run.told).things, run.glide.standing(run.told).strengths
+            self.assertIsNone(thing.sure)
+            seen.append((run.taken, thing.name, number, round(100 * thing.scores[thing.name])))
+        named = [look for look in seen if look[1] == "bowl"]
+        self.assertEqual([look[1] for look in seen], ["cup"] * (len(seen) - len(named)) + ["bowl"] * len(named))
+        (since, _name, number, score), *rest = named
+        self.assertEqual(number, score)  # Not what the cup had.
+        self.assertLess(number, 30)
+        # It does not stand for a second at a number that is plainly wrong by then.
+        for taken, _name, number, score in rest:
+            self.assertLess(abs(number - score), 20 if taken - since >= 3 * EIGHTH else 30)
 
     def test_a_new_name_and_a_new_colour_come_with_the_number_of_that_moment(self):
         run = Run(sure_scores=self.SURE, strength=True)
@@ -504,6 +535,23 @@ class StrengthTests(unittest.TestCase):
 
     def test_without_the_two_scores_there_is_a_number_too(self):
         self.assertEqual({number for _, number in self.numbers(*[0.8] * 6, run=Run(strength=True))}, {80})
+
+
+class PictureTests(unittest.TestCase):
+    """What is worth a picture (``Glide.picture``, work-order item L48)."""
+
+    @mock.patch.object(box_glide, "RENEWS_NS", 10 ** 12)  # None is drawn for its age alone.
+    def test_another_name_is_one_at_once_with_numbers_and_without(self):
+        for strength in (False, True):
+            run = Run(strength=strength)
+            for _ in range(8):
+                run.see(("cup", 0.9, CUP))
+                run.glide.picture(run.told)
+            while run.see(("bowl", 0.9, CUP)) == ("cup",):
+                run.glide.picture(run.told)
+            shown = run.glide.picture(run.told)
+            self.assertIsNotNone(shown, strength)
+            self.assertEqual([box.label for box in shown.boxes], ["bowl"])
 
 
 class MovingTests(unittest.TestCase):

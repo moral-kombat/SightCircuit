@@ -451,7 +451,8 @@ class StartTests(LaunchCase):
             report["window"]["run_guard"] = dict(zip(run_guard.KEYS, (True, True, noticed, 38.4, ended_run)))
             return report
         with mock.patch.object(camera_hud.time, "monotonic", clock), contextlib.redirect_stderr(io.StringIO()):
-            for report in (self.ended(), ended(None, None), ended("memory", "memory"), {"command": {"exit_code": 0}}):
+            for report in (self.ended(), ended(None, None), ended("memory", "memory"), {"command": {"exit_code": 0}},
+                           {**self.ended(), "window": "display_error"}):
                 launch.after(self.runs / "run-x.json", report)
                 self.assertEqual((launch.rests(), launch.refusal(reading())), (0, None))
             for ended_run in ("display_error", None):  # Also where the run was at its end already.
@@ -462,8 +463,27 @@ class StartTests(LaunchCase):
                 self.assertEqual(launch.refusal(reading(compositor="99-1")), "steamvr_restarted")
                 clock.return_value += 119.9
                 self.assertEqual(launch.refusal(reading()), "display_rests")
-                clock.return_value += 0.1
-                self.assertEqual((launch.rests(), launch.refusal(reading())), (0, None))
+                for later in (0.1, 1, 3_000):
+                    clock.return_value += later
+                    self.assertEqual((launch.rests(), launch.refusal(reading())), (0, None))
+
+    def test_the_rest_counts_from_the_error_and_the_page_after_the_run_leads_back_during_it(self):
+        launch, clock = self.launch(), mock.Mock(return_value=1000.0)
+        launch.read()
+        config, _, _ = self.start(launch)
+        config.run_guard.started_ns, config.run_guard.journal = 0, mock.Mock(error=True, followed=True)
+        with mock.patch.object(camera_hud.time, "monotonic", clock), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(config.run_guard.look(7_000_000_000), "display_error")
+            clock.return_value += 50  # So long the wearer leaves the page's question unanswered.
+            report = self.ended()
+            report["window"]["run_guard"] = config.run_guard.report()
+            config.after(report)
+            self.assertEqual(launch.rests(), camera_hud.APP_RESTS_SECONDS - 50)
+            self.assertEqual(launch.refusal(reading()), "display_rests")
+            # What the page asks before it offers PLAY AGAIN knows nothing of the rest: the launch screen waits for it.
+            self.assertEqual((config.again(reading(), True), config.again(reading(), False)), (None, None))
+            clock.return_value += camera_hud.APP_RESTS_SECONDS
+            self.assertEqual((launch.rests(), launch.refusal(reading())), (0, None))
 
     def test_steamvr_not_found_as_the_app_opened_does_not_hold_the_first_start_but_a_later_one(self):
         self.now = reading(compositor="", throttled=None)
