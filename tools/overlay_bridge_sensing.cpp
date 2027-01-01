@@ -74,35 +74,33 @@ void Overlay::view_record(Json::Value& connect, Json::Value& record) {
     record["set_calls_made"] = false;
     record["unknowns"]["mirror_carries_headset_view"] = "unknown: not established for /dev/video99";
 }
-void Overlay::note_show_call() noexcept {
+void Panel::note_show(std::uint64_t seq) noexcept {
     // A show on an overlay answered visible, with nothing outstanding, changes nothing: no event or reading is
     // owed to it (a frame presented over a frame), so it is not outstanding.
     if (outstanding.empty() && known_visible) {  // Its event, if the runtime sends one, is owed (at most one).
         if (!owed_shown_events) owed_shown_events = 1;
         return;
     }
-    last_show_seq = next_call_seq;
-    outstanding.push_back({true, next_call_seq++});
+    last_show_seq = seq;
+    outstanding.push_back({true, seq});
 }
-std::uint64_t Overlay::note_hide_call() noexcept {
-    latest_hide_seq = next_call_seq++;
+void Panel::note_hide(std::uint64_t seq) noexcept {
+    latest_hide_seq = seq;
     latest_hide_api_ns = latest_hide_event_ns = 0;
     // A hide on an overlay answered hidden, with nothing outstanding, changes nothing: it is answered at once
     // (already not visible; the caller records that state), and no event or reading is awaited for it.
     latest_hide_answered = outstanding.empty() && !known_visible;
     if (!latest_hide_answered) outstanding.push_back({false, latest_hide_seq});
     else if (!owed_hidden_events) owed_hidden_events = 1;  // Its event, if the runtime sends one (at most one owed).
-    return latest_hide_seq;
 }
-void Overlay::forget_last_call() noexcept {
+void Panel::forget_hide() noexcept {
     // The refused hide (only hides are forgotten): out of the record if it was entered, and no longer the latest.
     if (!outstanding.empty() && !outstanding.back().show && outstanding.back().seq == latest_hide_seq) outstanding.pop_back();
     latest_hide_seq = 0; latest_hide_answered = false;
 }
-void Overlay::note_overlay_event(const vr::VREvent_t& e) noexcept {
+void Panel::note_event(const vr::VREvent_t& e) noexcept {
     const bool shown = e.eventType == vr::VREvent_OverlayShown;
     if (!shown && e.eventType != vr::VREvent_OverlayHidden) return;
-    (shown ? overlay_shown_event_seen : overlay_hidden_event_seen) = true;
     // The latest hide's second answer: recorded beside its first while nothing has been called since.
     const auto second_answer = [&] {
         if (!shown && latest_hide_answered && outstanding.empty() && last_show_seq < latest_hide_seq && !latest_hide_event_ns)
@@ -123,11 +121,9 @@ void Overlay::note_overlay_event(const vr::VREvent_t& e) noexcept {
     known_visible = shown;
     readings_caught_up = false;  // The reading may lag this answer.
 }
-bool Overlay::read_visible() noexcept {
-    if (!api || handle == vr::k_ulOverlayHandleInvalid) return false;
-    const bool visible = api->IsOverlayVisible(handle);
+void Panel::note_reading(bool visible) noexcept {
     if (visible == known_visible) readings_caught_up = true;  // The reading shows the last answered state again.
-    if (!readings_caught_up) return visible;  // A lagging reading answers nothing and changes nothing.
+    if (!readings_caught_up) return;  // A lagging reading answers nothing and changes nothing.
     // The reading answers the calls at the front that asked for this state; only their events are owed now (an
     // owed event of an earlier call is dropped, so no-op hides answered by readings cannot pile owed events up).
     unsigned answered = 0;
@@ -142,15 +138,40 @@ bool Overlay::read_visible() noexcept {
     } else if (!visible && latest_hide_answered && outstanding.empty() && last_show_seq < latest_hide_seq && !latest_hide_api_ns) {
         latest_hide_api_ns = monotonic_ns();  // The latest hide's second answer.
     }
-    return visible;
+}
+void Overlay::note_show_call() noexcept {
+    const auto seq = next_call_seq++;
+    each([&](Panel& one) { one.note_show(seq); });
+}
+std::uint64_t Overlay::note_hide_call() noexcept {
+    const auto seq = next_call_seq++;
+    each([&](Panel& one) { one.note_hide(seq); });
+    return seq;
+}
+unsigned Overlay::read_panels() noexcept {
+    unsigned up = 0;
+    if (api && panel.handle != vr::k_ulOverlayHandleInvalid) each([&](Panel& one) {
+        const bool visible = api->IsOverlayVisible(one.handle);
+        one.note_reading(visible);
+        up += visible;
+    });
+    return up;
+}
+bool Overlay::read_visible() noexcept { return read_panels() > 0; }
+bool Overlay::read_all_visible() noexcept { return read_panels() == (in_turn() ? 2U : 1U); }
+bool Overlay::next_event(Panel& from, vr::VREvent_t& e) noexcept {
+    if (!api->PollNextOverlayEvent(from.handle,&e,sizeof(e))) return false;
+    if (e.eventType == vr::VREvent_OverlayShown) overlay_shown_event_seen = true;
+    if (e.eventType == vr::VREvent_OverlayHidden) overlay_hidden_event_seen = true;
+    from.note_event(e);
+    return true;
 }
 void Overlay::poll_overlay_events_quietly() noexcept {
-    if (!api || handle == vr::k_ulOverlayHandleInvalid) return;
+    if (!api || panel.handle == vr::k_ulOverlayHandleInvalid) return;
     vr::VREvent_t e{};
-    while (api->PollNextOverlayEvent(handle,&e,sizeof(e))) {
-        note_overlay_event(e);
-        deferred_events.push_back(e);  // events() still sees it: the visibility lines, quit, closed, failed.
-    }
+    each([&](Panel& one) {
+        while (next_event(one,e)) deferred_events.push_back({e,one.handle});  // events() still sees it: the visibility lines, quit, closed, failed.
+    });
 }
 void Overlay::events() {
     if (!system) return;
@@ -160,16 +181,18 @@ void Overlay::events() {
             system->AcknowledgeQuit_Exiting(); throw Stopped{};
         }
     }
-    std::vector<vr::VREvent_t> queued;
+    poll_overlay_events_quietly();  // What was read earlier is first in the list, then the queues'.
+    std::vector<PanelEvent> queued;
     queued.swap(deferred_events);
-    std::size_t next = 0;
-    // The events read earlier (their bookkeeping is done), then the queue's.
-    while (next < queued.size() || api->PollNextOverlayEvent(handle,&e,sizeof(e))) {
-        const bool fresh = next >= queued.size();
-        if (!fresh) e = queued[next++];
-        else note_overlay_event(e);
+    for (const auto& one : queued) {
+        e = one.event;
         if (visibility_pending &&
                 e.eventType == (visibility_pending_hide ? vr::VREvent_OverlayHidden : vr::VREvent_OverlayShown)) {
+            // Of two panels both must have said so.
+            if (in_turn() && (visibility_said == vr::k_ulOverlayHandleInvalid || visibility_said == one.from)) {
+                visibility_said = one.from;
+                continue;
+            }
             // The event confirms the pending request; observed_ns is the poll time, on the same clock as
             // request_ns. Without a pending request an event is a flag only (the marker report).
             emit_visibility_event(visibility_pending_hide, visibility_cycle, monotonic_ns(), validation_only);
@@ -188,7 +211,7 @@ void Overlay::events() {
 void Overlay::await_visibility(std::uint32_t cycle, bool hide, std::uint64_t request_ns) {
     settle_api_turn(request_ns, "superseded");
     settle_visibility(request_ns, true);  // A still pending hide is reported missing: its event can no longer be told apart.
-    visibility_pending = true; visibility_pending_hide = hide;
+    visibility_pending = true; visibility_pending_hide = hide; visibility_said = vr::k_ulOverlayHandleInvalid;
     visibility_cycle = cycle; visibility_request_ns = request_ns;
     if (!validation_only && api) {  // In validation there is no runtime to read.
         api_turn_pending = true; api_turn_hide = hide; api_turn_cycle = cycle; api_turn_request_ns = request_ns;
@@ -197,7 +220,7 @@ void Overlay::await_visibility(std::uint32_t cycle, bool hide, std::uint64_t req
 }
 void Overlay::settle_api_turn(std::uint64_t now, const char* forced) {
     if (!api_turn_pending) return;
-    if (api && handle != vr::k_ulOverlayHandleInvalid && read_visible() == !api_turn_hide) {
+    if (api && panel.handle != vr::k_ulOverlayHandleInvalid && read_visible() == !api_turn_hide) {
         api_turn_pending = false;
         emit_visibility_api_reading(api_turn_hide, api_turn_cycle, api_turn_request_ns, monotonic_ns(), "turned",
                                     validation_only);
@@ -459,6 +482,7 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
                 // returns, before any show: the old tile's, which is recorded under its own deadline, and the
                 // new frame's, which is committed only if it has not passed.
                 settle(monotonic_ns(), true);  // Its pixels take the old tile's place: the wait ends here.
+                overlay.up_until_ns = overlay.has_image ? deadline.expiry : 0;
                 overlay.upload(w, h, frame.rgba);
                 const auto now = monotonic_ns();
                 const bool late = frame.expiry <= now;

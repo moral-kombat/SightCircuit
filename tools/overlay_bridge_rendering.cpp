@@ -76,10 +76,12 @@ void Overlay::configure(const Settings& s) {
     vr::HmdMatrix34_t matrix{};
     matrix.m[0][0] = matrix.m[1][1] = matrix.m[2][2] = 1;
     matrix.m[0][3] = s.x; matrix.m[1][3] = s.y; matrix.m[2][3] = -s.distance;
-    check(api->SetOverlayWidthInMeters(handle,s.width), "SetOverlayWidthInMeters");
-    check(api->SetOverlayAlpha(handle,s.alpha), "SetOverlayAlpha");
-    check(api->SetOverlayTransformTrackedDeviceRelative(handle,vr::k_unTrackedDeviceIndex_Hmd,&matrix),
-          "SetOverlayTransformTrackedDeviceRelative");
+    each([&](Panel& one) {
+        check(api->SetOverlayWidthInMeters(one.handle,s.width), "SetOverlayWidthInMeters");
+        check(api->SetOverlayAlpha(one.handle,&one == &spare ? kSpareAlpha : s.alpha), "SetOverlayAlpha");
+        check(api->SetOverlayTransformTrackedDeviceRelative(one.handle,vr::k_unTrackedDeviceIndex_Hmd,&matrix),
+              "SetOverlayTransformTrackedDeviceRelative");
+    });
     visibility();
 }
 void Overlay::visibility() {
@@ -89,18 +91,21 @@ void Overlay::visibility() {
         // A call that never returns still requires external containment.
         if (calibration_show_deadline_ns && monotonic_ns()>=calibration_show_deadline_ns)
             throw std::runtime_error("calibration_deadline_before_show");
-        check(api->ShowOverlay(handle), "ShowOverlay");
+        each([&](Panel& one) { check(api->ShowOverlay(one.handle), "ShowOverlay"); });
         note_show_call();
     }
-    else { note_hide_call(); check(api->HideOverlay(handle), "HideOverlay"); }  // A refusal ends the run.
+    else {
+        note_hide_call();
+        each([&](Panel& one) { check(api->HideOverlay(one.handle), "HideOverlay"); });  // A refusal ends the run.
+    }
 }
 void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
     if (retirement_attempted) throw std::runtime_error("upload_after_retirement");  // Nothing after it began.
     const auto* bytes = static_cast<const std::uint8_t*>(rgba);
     const std::size_t size = std::size_t(w)*h*contract::kRgbaBytes;
-    // A shared picture that is up already (has_image: not withdrawn since) is not given again; its deadline is the
-    // stream's. Copies go as they always have, and so does every way that shows each.
-    if (pictures->ready() && !pictures->show_each && has_image && last_picture.size()==size && !std::memcmp(last_picture.data(),bytes,size)) {
+    // A picture that is up already (has_image: not withdrawn since) is not given again, shared or as a copy in turn; its
+    // deadline is the stream's. Copies to one panel go as they always have, and so does every way that shows each.
+    if (given_once() && has_image && last_picture.size()==size && !std::memcmp(last_picture.data(),bytes,size)) {
         ++picture_counts.unchanged;
         return;
     }
@@ -109,19 +114,41 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
     if (pictures->ready()) {
         vr::Texture_t texture{};
         if (!pictures->write(rgba,texture)) copies_from_now(std::string(pictures->reason));
-        else if (const auto error = api->SetOverlayTexture(handle,&texture); error == vr::VROverlayError_None) {
+        else if (const auto error = api->SetOverlayTexture(panel.handle,&texture); error == vr::VROverlayError_None) {
             given = true;
             ++picture_counts.named;
             last_picture.assign(bytes,bytes+size);
         } else copies_from_now(std::string("SetOverlayTexture:")+api->GetOverlayErrorNameFromEnum(error));
     }
     if (!given) {
-        check(api->SetOverlayRaw(handle,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
+        // In turn a copy goes to the spare panel. What that one still had to say of its copy before, the stream has read.
+        const auto to = in_turn() ? spare.handle : panel.handle;
+        check(api->SetOverlayRaw(to,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
         ++picture_counts.copied;
+        if (in_turn()) { fresh_on_spare = true; last_picture.assign(bytes,bytes+size); }
     }
     const auto took = monotonic_ns()-began;
     picture_counts.call_ns += took;
     picture_counts.call_max_ns = std::max(picture_counts.call_max_ns,took);
+    if (in_turn()) await_loaded();
+}
+void Overlay::await_loaded() {
+    auto& counts = picture_counts;
+    const auto began = monotonic_ns();
+    std::uint64_t bound = began + (counts.loaded || counts.not_loaded < kLoadsAsked ? kLoadBoundMs : kLoadPauseMs)*1000000ULL;
+    if (up_until_ns) bound = std::min(bound,std::max(began,up_until_ns));  // What is up is not up for longer than it may be.
+    for (vr::VREvent_t e{};;) {
+        while (next_event(spare,e)) {
+            if (e.eventType != vr::VREvent_ImageLoaded) { deferred_events.push_back({e,spare.handle}); continue; }
+            const auto took = monotonic_ns()-began;
+            ++counts.loaded;
+            counts.load_ns += took;
+            counts.load_max_ns = std::max(counts.load_max_ns,took);
+            return;
+        }
+        if (stopping || monotonic_ns() >= bound) { ++counts.not_loaded; return; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
 }
 void Overlay::stop_sharing(const std::string& why) {
     pictures->stop(why);
@@ -132,9 +159,9 @@ void Overlay::copies_from_now(const std::string& why) {
     emit_pictures_copied(why);
 }
 std::string Overlay::runtime_size() noexcept {
-    if (!api || handle == vr::k_ulOverlayHandleInvalid) return {};
+    if (!api || panel.handle == vr::k_ulOverlayHandleInvalid) return {};
     std::uint32_t w = 0, h = 0;
-    const auto error = api->GetOverlayTextureSize(handle,&w,&h);
+    const auto error = api->GetOverlayTextureSize(panel.handle,&w,&h);
     return error == vr::VROverlayError_None ? std::to_string(w)+"x"+std::to_string(h) : api->GetOverlayErrorNameFromEnum(error);
 }
 void Overlay::try_pictures() {
@@ -143,7 +170,7 @@ void Overlay::try_pictures() {
     for (unsigned at = 0; at < 2*NamedPictures::kCount; ++at) {
         vr::Texture_t texture{};
         if (!pictures->write(clear.data(),texture)) { stop_sharing(std::string(pictures->reason)); return; }
-        const auto error = api->SetOverlayTexture(handle,&texture);
+        const auto error = api->SetOverlayTexture(panel.handle,&texture);
         if (error != vr::VROverlayError_None) {
             stop_sharing(std::string("SetOverlayTexture:")+api->GetOverlayErrorNameFromEnum(error));
             return;
@@ -153,7 +180,7 @@ void Overlay::try_pictures() {
     for (const auto until = monotonic_ns()+kPictureTrialMs*1000000ULL; monotonic_ns() < until && !stopping;) {
         poll_overlay_events_quietly();
         const auto failed = std::remove_if(deferred_events.begin(), deferred_events.end(),
-                                           [](const vr::VREvent_t& e) { return e.eventType == vr::VREvent_ImageFailed; });
+                                           [](const PanelEvent& one) { return one.event.eventType == vr::VREvent_ImageFailed; });
         if (failed != deferred_events.end()) {  // One of the six or all of them.
             deferred_events.erase(failed, deferred_events.end());
             stop_sharing("image_failed");
@@ -164,11 +191,18 @@ void Overlay::try_pictures() {
     picture_counts.size_after_trial = runtime_size();
 }
 void Overlay::present() {
+    if (fresh_on_spare) {
+        // The new picture first, then the old one's going: for a moment both may be seen, and never neither.
+        check(api->SetOverlayAlpha(spare.handle,config.alpha), "SetOverlayAlpha");
+        check(api->SetOverlayAlpha(panel.handle,kSpareAlpha), "SetOverlayAlpha");
+        std::swap(panel,spare);
+        fresh_on_spare = false;
+    }
     has_image = true;
     // Over a picture that is up, answered and read to be up just now, a shared picture needs no show: naming the texture
-    // was all. (A show for each would be a call and an event for each, up to thirty times a second.)
-    if (pictures->ready() && !pictures->show_each && config.visible && outstanding.empty() && known_visible && read_visible() && outstanding.empty())
-        return;
+    // was all. (A show for each would be a call and an event for each, up to thirty times a second.) Nor does a copy on
+    // the spare panel, which is up as well.
+    if (given_once() && config.visible && known_up() && read_all_visible() && known_up()) return;
     visibility();
 }
 void Overlay::frame(std::uint32_t w, std::uint32_t h, const void* rgba) {
@@ -183,19 +217,21 @@ Withdrawal Overlay::withdraw() noexcept {
     result.already_not_visible = nothing_outstanding_and_hidden();
     result.hide_seq = note_hide_call();  // Only a reading or an event that belongs to this hide settles it.
     result.hide_called_ns = monotonic_ns();
-    const auto hidden = api->HideOverlay(handle);
-    result.hide_returned_ns = monotonic_ns();
-    result.hide_ok = hidden == vr::VROverlayError_None;
-    if (!result.hide_ok) {
+    result.hide_ok = true;
+    each([&](Panel& one) {  // Both, whatever the first one's says.
+        const auto hidden = api->HideOverlay(one.handle);
+        if (hidden == vr::VROverlayError_None) return;
+        result.hide_ok = false;
         result.hide_error = api->GetOverlayErrorNameFromEnum(hidden);
-        forget_last_call();  // A refused hide is not outstanding: nothing will answer it.
-    }
+        one.forget_hide();  // A refused hide is not outstanding: nothing will answer it.
+    });
+    result.hide_returned_ns = monotonic_ns();
     // The return code alone is not the tile being down: ask the runtime (the instant answer is kept, and is
     // settling only when it answers this hide: hidden, with no show called before it still unanswered). The texture is no longer cleared
     // here (L23 review: no texture call microseconds after a hide during a run): nothing is shown without a
     // fresh upload (has_image), and the retirement clears it, paced.
     result.visible_after = read_visible();
-    if (result.hide_ok && result.hide_seq == latest_hide_seq) result.api_hidden_ns = latest_hide_api_ns;
+    if (result.hide_ok && latest_hide_is(result.hide_seq)) result.api_hidden_ns = latest_hide(&Panel::latest_hide_api_ns);
     result.texture_cleared = false;
     return result;
 }
@@ -204,8 +240,8 @@ bool Overlay::settle_withdrawal(Withdrawal& withdrawal, std::uint64_t now) noexc
     read_visible();
     poll_overlay_events_quietly();
     if (answers_hide(withdrawal.hide_seq)) {
-        if (!withdrawal.api_hidden_ns) withdrawal.api_hidden_ns = latest_hide_api_ns;
-        if (!withdrawal.hidden_event_ns) withdrawal.hidden_event_ns = latest_hide_event_ns;
+        if (!withdrawal.api_hidden_ns) withdrawal.api_hidden_ns = latest_hide(&Panel::latest_hide_api_ns);
+        if (!withdrawal.hidden_event_ns) withdrawal.hidden_event_ns = latest_hide(&Panel::latest_hide_event_ns);
     }
     return (withdrawal.api_hidden_ns && withdrawal.hidden_event_ns) ||
            now >= withdrawal.hide_returned_ns + contract::kVisibilityEventBoundNs;

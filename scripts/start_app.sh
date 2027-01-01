@@ -61,7 +61,7 @@ read_settings() {
             REGION) region_fits "$value" || return 1; region="$value" ;;
             ROTATION) [[ $value =~ ^(0|90|180|270)$ ]] || return 1; rotation="$value" ;;
             ALIGNMENT) alignment_fits "$value" || return 1; alignment="$value" ;;
-            PICTURES) [[ $value =~ ^(copies|shared|shared-shown|vulkan)$ ]] || return 1; pictures="$value" ;;
+            PICTURES) [[ $value =~ ^(copies|copies-in-turn|shared|shared-shown|vulkan)$ ]] || return 1; pictures="$value" ;;
             LONGEST)
                 [[ $value =~ ^[1-9][0-9]{2,3}$ ]] && ((value <= 1800)) || return 1
                 longest="$value" ;;
@@ -72,7 +72,7 @@ read_settings() {
         [[ $seen == *" $key "* ]] || return 1
     done
     # A run on copied pictures, which is also the app's default, is at most 100 seconds.
-    if [ -n "$longest" ] && ((longest > 100)) && [[ -z $pictures || $pictures = copies ]]; then
+    if [ -n "$longest" ] && ((longest > 100)) && [[ -z $pictures || $pictures = copies* ]]; then
         wrong=LONGEST
         return 1
     fi

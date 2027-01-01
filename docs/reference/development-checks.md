@@ -94,7 +94,7 @@ and the branch. Tick "pacing" there for the [pacing run](#the-pacing-run).
 | --- | --- | --- |
 | `native` | Builds every native program, then runs the whole suite without Python packages | 40 minutes |
 | `decoder` | Two test modules with only the video decoder installed | 15 minutes |
-| `replay` | The seed run and the whole suite, with the full window environment | 75 minutes |
+| `replay` | The seed run and the whole suite, with the full window environment | 85 minutes |
 | `replay-pacing` | Times the replay of a generated clip. Only on demand, on ARM64 | 25 minutes |
 
 - **`native`** also checks shell syntax and both C++ headers, and on x86_64 runs `ruff`. The camera

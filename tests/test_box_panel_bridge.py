@@ -606,7 +606,7 @@ class BoxPanelNativeContractTests(unittest.TestCase):
         # The pixels of a frame go to SetOverlayRaw as they arrived: one upload site, four bytes a pixel.
         rendering = self.units["overlay_bridge_rendering.cpp"]
         self.assertEqual(re.findall(r'api->SetOverlayRaw\((.*?)\), "SetOverlayRaw"\)', rendering),
-                         ["handle,const_cast<void*>(rgba),w,h,4"])
+                         ["to,const_cast<void*>(rgba),w,h,4"])
 
 
 class BoxPanelClientTests(unittest.TestCase):

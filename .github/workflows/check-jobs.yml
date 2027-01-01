@@ -198,7 +198,8 @@ jobs:
             tests/test_arcturus_sdk_headers.py tests/test_camera_helper.py tests/test_camera_helper_boundaries.py \
             tests/test_camera_export.py \
             tests/test_camera_contract.py tests/test_camera_export_reader.py tests/test_camera_helper_source.py \
-            tests/test_camera_marks.py tests/test_fixed_hud_runtime.py tests/test_shared_pictures.py tests/test_vulkan_pictures.py \
+            tests/test_camera_marks.py tests/test_fixed_hud_runtime.py tests/test_pictures_in_turn.py \
+            tests/test_shared_pictures.py tests/test_vulkan_pictures.py \
             tests/test_vulkan_pictures_driver.py tests/test_observed_frame_client.py \
             tests/test_presence_watcher_native.py
       - name: Upload the dependency-free suite's module times (also when the suite failed or went over budget)
@@ -236,10 +237,10 @@ jobs:
     # minutes, moved to the decoder job in T3): tests/time_budget.json allows the
     # budgeted run alone 1500 s. At 30 minutes the job was cancelled in that run on
     # x86_64 for main at 5346e9d and 1eec70b (2026-11-29), and took 29 min 44 s and
-    # 29 min 55 s on ARM64. It was left at 60 minutes. 75 since 2026-12-28, above the 4060 s that
-    # tests/time_budget.json allows, so that a run over its budget is reported and not cancelled.
+    # 29 min 55 s on ARM64. It was left at 60 minutes. 75 from 2026-12-28, and 85 since 2027-01-01, above the
+    # 4530 s that tests/time_budget.json allows, so that a run over its budget is reported and not cancelled.
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -282,7 +283,8 @@ jobs:
             tests/test_seed_pin.py tests/test_observer_scene_seed.py \
             tests/test_camera_contract.py tests/test_camera_export_reader.py tests/test_camera_helper_source.py \
             tests/test_camera_marks.py \
-            tests/test_camera_recognize.py tests/test_still_panel.py tests/test_fixed_hud_runtime.py tests/test_shared_pictures.py tests/test_vulkan_pictures.py \
+            tests/test_camera_recognize.py tests/test_still_panel.py tests/test_fixed_hud_runtime.py tests/test_pictures_in_turn.py \
+            tests/test_shared_pictures.py tests/test_vulkan_pictures.py \
             tests/test_observed_frame_client.py tests/test_camera_hud_stage.py tests/test_scope_record.py \
             tests/test_camera_hud_command.py tests/test_camera_guide.py \
             tests/test_presence_watch.py tests/test_camera_guide_presence.py tests/test_presence_watcher_native.py \

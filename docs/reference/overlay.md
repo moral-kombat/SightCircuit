@@ -568,8 +568,8 @@ one to `visibility_events_missing`. That is expected: one good run had 33 (E112)
 ## How the pictures reach SteamVR: copies, shared or Vulkan
 
 **Copies are the standard.** Each picture goes to SteamVR with `SetOverlayRaw`, and `ShowOverlay` follows. Another way
-is tried only when `SIGHTCIRCUIT_PICTURES` in the environment of the command asks for it: `shared` or `shared-shown`, or
-[`vulkan`](#vulkan-pictures-2026-12-28).
+is tried only when `SIGHTCIRCUIT_PICTURES` in the environment of the command asks for it:
+[`copies-in-turn`](#copies-in-turn-2027-01-01), `shared` or `shared-shown`, or [`vulkan`](#vulkan-pictures-2026-12-28).
 
 **A camera run with copies ends after 100 seconds,** whatever longer limit it was given (`COPIED_PICTURES_SECONDS`). The
 Python client counts from the `ready` line or, if copies take over later, from the `pictures_copied` line. The synthetic
@@ -598,6 +598,29 @@ movement "really, really positive". Why old boxes stay with the other ways is no
 also given fewer frame sets, 31 to 34 a second in place of 47 to 59. So it may be that the camera's pictures stand
 still, and not SteamVR's pictures of the boxes. The records lean to SteamVR and do not decide it
 ([E124](../evidence/e124.md)). All three ways stay only as a request.
+
+<a id="copies-in-turn-2027-01-01"></a>
+
+### Copies on two panels in turn
+
+`SIGHTCIRCUIT_PICTURES=copies-in-turn` (item L49) is for the flicker that the wearer saw with copies. By public reports
+a panel that is given a copy is empty until SteamVR has loaded it. **It has not run on the headset yet.**
+
+1. The bridge makes two panels in the same place. Both are shown at the same time. One has the picture; the other, the
+   spare one, is set to 0.4 % of its strength, which cannot be seen.
+2. Each new picture goes to the spare panel with `SetOverlayRaw`.
+3. The bridge waits until SteamVR says that this picture is loaded (`VREvent_ImageLoaded`).
+4. Then the panels change places: the new one is set to full strength, and right after it the old one to 0.4 %. For a
+   moment both can be seen, and never neither.
+
+- **The wait is bounded.** After 60 ms, or when the picture that is up reaches its deadline, the panels change places all
+  the same. If SteamVR has said of none of the first five that it is loaded, each later one gets 25 ms.
+- **Everything else is one panel's.** A take-down hides both, and it counts as answered when SteamVR has answered for
+  both. So do the end of a run, a refused call and a signal. The 100 seconds of a run with copies count too.
+- **A picture costs one copy,** as with one panel. But one that is equal to the picture that is up is not copied again:
+  it only gets its new deadline (`unchanged_not_sent`). `ShowOverlay` is called only when a panel is not up.
+- **Why 0.4 % and not 0.** So that SteamVR keeps the spare panel's picture ready, should it leave out a panel that is
+  quite clear. Whether it does is not known.
 
 ### How shared pictures work
 
@@ -629,7 +652,9 @@ The final report has a `pictures` block:
 
 | Field | Meaning |
 | --- | --- |
-| `asked`, `way` | The way asked for; the way in use at the end |
+| `asked`, `way` | The way asked for; the way in use at the end. Copies in turn are `copied` |
+| `in_turn` | Whether copies went to two panels in turn. The `ready` line then has `pictures_in_turn` |
+| `loaded`, `not_loaded_in_time`, `load_mean_ms`, `load_max_ms` | With two panels: the pictures that SteamVR said it had loaded before they were shown, those it did not in time, and how long the first took |
 | `not_shared_reason` | Why copies were used, also when Vulkan pictures were asked for. `not_asked_for` in a normal run |
 | `shared`, `vulkan`, `copied`, `unchanged_not_sent` | How many pictures went each way; how many did not need to |
 | `device` | With Vulkan pictures, the graphics driver's name |
@@ -784,6 +809,7 @@ are in the evidence records named above.
 | `tests/test_hud_contract.py` | Packet layouts and limits, in Python and in the header |
 | `tests/test_fixed_hud_runtime.py` | `--fixed-hud` with the edge strip: expiry, hides, ends, refusals, keepalive |
 | `tests/test_box_panel_bridge.py` | The same suite on the box panel, and the panel's own cases |
+| `tests/test_pictures_in_turn.py` | Copies on two panels in turn, and every test of `test_fixed_hud_runtime.py` again with them |
 | `tests/test_shared_pictures.py` | Copies as the standard, and shared pictures with a pretend graphics driver |
 | `tests/test_vulkan_pictures.py` | Vulkan pictures with a pretend Vulkan library |
 | `tests/test_vulkan_pictures_driver.py` | Vulkan pictures with a real driver that draws in software |

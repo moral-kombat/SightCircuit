@@ -51,6 +51,14 @@ constexpr unsigned kWatchdogCleanupSeconds = 5;
 constexpr int kWithdrawalPollMs = 10;
 // How long the trial of the shared or Vulkan pictures, before anything is shown, waits for the runtime to say that it cannot read one.
 constexpr std::uint64_t kPictureTrialMs = 100;
+// Copies on two panels in turn (Overlay::spare): how long after a copy's return the runtime may take to say that its picture
+// is loaded (VREvent_ImageLoaded); then the panels change places all the same. A runtime that said so of none of the first
+// kLoadsAsked is given the shorter time from then on. The spare panel is not quite clear, so that a runtime that leaves a
+// clear one out has its picture ready too: a 250th of the boxes' light is not seen.
+constexpr std::uint64_t kLoadBoundMs = 60, kLoadPauseMs = 25;
+constexpr unsigned kLoadsAsked = 5;
+constexpr float kSpareAlpha = 0.004f;
+constexpr const char* kCopiesInTurn = "copies-in-turn";  // What asks for it in SIGHTCIRCUIT_PICTURES.
 // How long after the change to copies a "could not read an image" is still taken for one of the shared pictures named
 // before it: a runtime may say it once for each. A copy that cannot be read is then noticed that much later.
 constexpr std::uint64_t kLateFailureMs = 2000;
@@ -204,23 +212,17 @@ struct PictureCounts {
     std::uint64_t named = 0, copied = 0, unchanged = 0;   // SetOverlayTexture, SetOverlayRaw, and neither.
     std::uint64_t call_ns = 0, call_max_ns = 0;           // Writing the picture and the runtime's call together.
     std::uint64_t made_ns = 0;                            // Making the buffers or images, or finding that it cannot be done.
+    // Of copies in turn: how many the runtime said it had loaded, how many it did not within the bound, and how long the
+    // first took from the copy's return until it said so.
+    std::uint64_t loaded = 0, not_loaded = 0, load_ns = 0, load_max_ns = 0;
     // What the runtime says the overlay's picture is, "WIDTHxHEIGHT" or an error's name, after the trial and at the end:
     // a reading for the report, judged by nothing. (That a call succeeded does not say that the picture is there.)
     std::string size_after_trial, size_at_end;
 };
 
-// The one overlay and its connection. The state is shared; the member
-// functions are defined in the unit named beside each group.
-class Overlay {
-public:
-    vr::IVRSystem* system = nullptr;
-    vr::IVROverlay* api = nullptr;
+// One panel (an overlay of the runtime's) and the record of what was asked of it and what was answered (sensing unit).
+struct Panel {
     vr::VROverlayHandle_t handle = vr::k_ulOverlayHandleInvalid;
-    bool active = false, probe_active = false, has_image = false;
-    bool retirement_attempted = false, shutdown_returned = false;
-    sightcircuit_overlay::Retirement retirement;
-    RetirementTimes retirement_times;
-    bool overlay_shown_event_seen = false, overlay_hidden_event_seen = false;
     // What the runtime has answered, so that a reading or an event is counted only for the call it belongs to (L23
     // native review). Every show and hide is outstanding, in call order, until answered: a true reading answers
     // the shows at the front, a false reading the hides at the front, an event the calls of its kind at the front
@@ -234,7 +236,7 @@ public:
     // still recorded after the first while nothing is outstanding.
     struct Call { bool show; std::uint64_t seq; };
     std::deque<Call> outstanding;
-    std::uint64_t next_call_seq = 1, latest_hide_seq = 0, latest_hide_api_ns = 0, latest_hide_event_ns = 0;
+    std::uint64_t latest_hide_seq = 0, latest_hide_api_ns = 0, latest_hide_event_ns = 0;
     std::uint64_t last_show_seq = 0;
     // A later hide with no show called since answers an earlier one too (a no-image keepalive hides again).
     bool answers_hide(std::uint64_t seq) const noexcept { return seq && seq <= latest_hide_seq && last_show_seq < seq; }
@@ -256,7 +258,53 @@ public:
     void hides_waited_out() noexcept {
         for (const auto& call : outstanding) if (!call.show) hides_waited_out_through = std::max(hides_waited_out_through, call.seq);
     }
-    std::vector<vr::VREvent_t> deferred_events;  // Read for the bookkeeping, before events() reports them.
+    void note_show(std::uint64_t seq) noexcept;
+    void note_hide(std::uint64_t seq) noexcept;
+    void forget_hide() noexcept;                   // one the runtime refused: nothing will answer it
+    void note_event(const vr::VREvent_t& event) noexcept;
+    void note_reading(bool visible) noexcept;      // what IsOverlayVisible said just now
+};
+// An event that was read for the record, before events() reports it, and the panel it came from.
+struct PanelEvent { vr::VREvent_t event; vr::VROverlayHandle_t from; };
+
+// The one overlay and its connection. The state is shared; the member
+// functions are defined in the unit named beside each group.
+class Overlay {
+public:
+    vr::IVRSystem* system = nullptr;
+    vr::IVROverlay* api = nullptr;
+    Panel panel;  // The one there is, or of two the one that shows.
+    // Copies on two panels in turn (work-order item L49), when SIGHTCIRCUIT_PICTURES is "copies-in-turn". By public
+    // reports a panel that is given a copy (SetOverlayRaw) is empty until the runtime has loaded it, and the wearer saw
+    // the boxes flicker with copies and with no other way (E121, E123, E124). So there are two panels, in the same place
+    // and up at the same time. The spare one is as good as clear (kSpareAlpha): it is given the next picture, and when
+    // that is loaded the two change places. For the stream they are one panel: a show or a hide is of both, and a hide
+    // is answered when both have answered it.
+    Panel spare;
+    std::uint64_t next_call_seq = 1;  // Of the next show or hide, the same for both panels.
+    std::uint64_t up_until_ns = 0;  // The deadline of the picture that is up while the next one is handed over; 0: none.
+    bool fresh_on_spare = false;  // The spare panel has been given a picture that has not been shown.
+    bool in_turn() const noexcept { return spare.handle != vr::k_ulOverlayHandleInvalid; }
+    // Whether a picture that is up is not handed over, and a panel that is up is not shown, a second time.
+    bool given_once() const noexcept { return in_turn() || (pictures->ready() && !pictures->show_each); }
+    template <class Do> void each(Do&& what) { what(panel); if (in_turn()) what(spare); }
+    template <class Is> bool all(Is&& is) const { return is(panel) && (!in_turn() || is(spare)); }
+    bool known_up() const noexcept { return all([](const Panel& one) { return one.outstanding.empty() && one.known_visible; }); }
+    bool nothing_outstanding_and_hidden() const noexcept { return all([](const Panel& one) { return one.nothing_outstanding_and_hidden(); }); }
+    bool hide_outstanding() const noexcept { return !all([](const Panel& one) { return !one.hide_outstanding(); }); }
+    void hides_waited_out() noexcept { each([](Panel& one) { one.hides_waited_out(); }); }
+    bool answers_hide(std::uint64_t seq) const noexcept { return all([&](const Panel& one) { return one.answers_hide(seq); }); }
+    bool latest_hide_is(std::uint64_t seq) const noexcept { return all([&](const Panel& one) { return one.latest_hide_seq == seq; }); }
+    // When the latest hide was answered by a reading and by an event: 0 until every panel has answered it so, then the last one's.
+    std::uint64_t latest_hide(std::uint64_t Panel::*answered) const noexcept {
+        return !(panel.*answered) || (in_turn() && !(spare.*answered)) ? 0 : std::max(panel.*answered, spare.*answered);
+    }
+    bool active = false, probe_active = false, has_image = false;
+    bool retirement_attempted = false, shutdown_returned = false;
+    sightcircuit_overlay::Retirement retirement;
+    RetirementTimes retirement_times;
+    bool overlay_shown_event_seen = false, overlay_hidden_event_seen = false;
+    std::vector<PanelEvent> deferred_events;  // Read for the record, before events() reports them.
     bool withdrawal_pending = false;    // The input loop polls faster while a withdrawal awaits its settling.
     std::uint64_t calibration_show_deadline_ns = 0;
     Settings config;
@@ -266,13 +314,14 @@ public:
     NamedPictures* pictures = &shared_pictures;  // The way in question; init() chooses.
     PictureCounts picture_counts;
     std::uint64_t sharing_stopped_ns = 0;  // When the runtime stopped taking named pictures; 0 when it never took any.
-    std::vector<std::uint8_t> last_picture;  // The last picture named; the same again is not given again, unless each is shown.
+    std::vector<std::uint8_t> last_picture;  // The last picture named, or copied in turn: the same again is not given again.
     // The one visibility request (opcode visibility, stream or marker mode) whose runtime event is awaited, and
     // whether this run is validation-only (reported on every visibility line). Fallback item F1.
     bool validation_only = false;
     bool visibility_pending = false, visibility_pending_hide = false;
     std::uint32_t visibility_cycle = 0;
     std::uint64_t visibility_request_ns = 0;
+    vr::VROverlayHandle_t visibility_said = vr::k_ulOverlayHandleInvalid;  // Of two panels the one that has answered it.
     std::uint32_t visibility_events_missing = 0;
     // The API reading after a visibility request (item L23): IsOverlayVisible is read on every poll until it
     // answers the requested state, the bound passes, the next request supersedes it or the run ends; one
@@ -295,6 +344,7 @@ public:
     // picture, and nothing more: a texture named, or a copy (SetOverlayRaw) where that is not asked for or failed.
     void upload(std::uint32_t w, std::uint32_t h, const void* rgba);
     void present();
+    void await_loaded();  // In turn: until the runtime says that the spare panel's picture is loaded, or its bound passes.
     // Before anything is shown: every buffer or image named twice with a picture that is clear all over, so that a runtime that
     // does not take them says so while copies can still be chosen, and the ready line can say which way it is.
     void try_pictures();
@@ -314,10 +364,11 @@ public:
     void events();
     void note_show_call() noexcept;
     std::uint64_t note_hide_call() noexcept;  // its sequence number
-    void forget_last_call() noexcept;         // a call the runtime refused: nothing will answer it
-    void note_overlay_event(const vr::VREvent_t& event) noexcept;
-    bool read_visible() noexcept;  // IsOverlayVisible through the bookkeeping above
-    void poll_overlay_events_quietly() noexcept;  // the overlay's events into the bookkeeping; never throws
+    unsigned read_panels() noexcept;  // IsOverlayVisible, into the record: how many panels are up
+    bool read_visible() noexcept;      // the same: whether any is
+    bool read_all_visible() noexcept;  // the same: whether all are
+    bool next_event(Panel& from, vr::VREvent_t& event) noexcept;  // the panel's next one, into the record; false: there is none
+    void poll_overlay_events_quietly() noexcept;  // the panels' events into the record; never throws
     void view_record(Json::Value& connect, Json::Value& record);
     // Sensing: the awaited visibility event of a cycle. await_visibility() settles a still pending request
     // first; settle_visibility() reports a request (hide or show) whose matching event has not been polled
@@ -371,10 +422,10 @@ void describe_validation_layout(Json::Value& report, const sightcircuit_overlay:
 void describe_pictures(Json::Value& report, const Overlay& overlay);
 // layout is the layout named at launch, or null; the ready line then carries its name as layout_id. pictures is how
 // they reach the runtime ("shared", "vulkan" or "copied"), or null in validation, where none does; copied_reason says why
-// they go as copies though another way was asked for, and is empty otherwise.
+// they go as copies though another way was asked for, and is empty otherwise; in_turn, whether copies go to two panels.
 void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64_t marker_deadline_ns,
                 const sightcircuit_overlay::FixedLayout* layout = nullptr, const char* pictures = nullptr,
-                const std::string& copied_reason = {});
+                const std::string& copied_reason = {}, bool in_turn = false);
 void emit_frame_expired(const ExpiryRecord& record);
 // The pictures go as copies from now on, though the ready line named another way; the client shortens the run for it.
 void emit_pictures_copied(const std::string& reason);
