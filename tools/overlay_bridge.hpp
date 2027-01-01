@@ -53,9 +53,10 @@ constexpr int kWithdrawalPollMs = 10;
 constexpr std::uint64_t kPictureTrialMs = 100;
 // Copies on two panels in turn (Overlay::spare): how long after a copy's return the runtime may take to say that its picture
 // is loaded (VREvent_ImageLoaded); then the panels change places all the same. A runtime that has never said so of any is
-// given the second time for the first kLoadsAsked pictures, and the third for every later one. The words come in the order of
-// the copies. So a copy that has not been called loaded in the whole of the first time is given up when its panel gets the
-// next one: a word that never comes would else be missing for every later copy of that panel.
+// given the second time. After kLoadsAsked pictures in a row of which it has said nothing it is given the third, also one
+// that used to say it, until it says so again. The words come in the order of the copies. So a copy that has not been called
+// loaded in the whole of the first time is given up when its panel gets the next one: a word that never comes would else be
+// missing for every later copy of that panel.
 constexpr std::uint64_t kLoadBoundMs = 250, kLoadAskedMs = 60, kLoadPauseMs = 25;
 constexpr unsigned kLoadsAsked = 5;
 // The spare panel's strength: not nothing, so that a runtime that leaves a clear panel out keeps its picture ready too, and
@@ -215,8 +216,8 @@ struct PictureCounts {
     std::uint64_t named = 0, copied = 0, unchanged = 0;   // SetOverlayTexture, SetOverlayRaw, and neither.
     std::uint64_t call_ns = 0, call_max_ns = 0;           // Writing the picture and the runtime's call together.
     std::uint64_t made_ns = 0;                            // Making the buffers or images, or finding that it cannot be done.
-    // Of copies in turn: how many the runtime said it had loaded, also later than it was waited for; how many were shown
-    // before it had said so; and how long it took from the copy's return until that was read.
+    // Of copies in turn, the clear ones aside: how many the runtime said it had loaded, also later than it was waited for; how
+    // many were shown before it had said so; and how long it took from the copy's return until that was read.
     std::uint64_t loaded = 0, not_loaded = 0, load_ns = 0, load_max_ns = 0;
     // What the runtime says the overlay's picture is, "WIDTHxHEIGHT" or an error's name, after the trial and at the end:
     // a reading for the report, judged by nothing. (That a call succeeded does not say that the picture is there.)
@@ -226,7 +227,10 @@ struct PictureCounts {
 // One panel (an overlay of the runtime's) and the record of what was asked of it and what was answered (sensing unit).
 struct Panel {
     vr::VROverlayHandle_t handle = vr::k_ulOverlayHandleInvalid;
-    std::deque<std::uint64_t> loading;  // In turn: when each copy was handed over of which the runtime has not said that it is loaded.
+    // In turn: the copies of which the runtime has not said that they are loaded, when each was handed over, and whether it was
+    // one of the clear ones from before the run.
+    struct Load { std::uint64_t ns; bool clear; };
+    std::deque<Load> loading;
     // What the runtime has answered, so that a reading or an event is counted only for the call it belongs to (L23
     // native review). Every show and hide is outstanding, in call order, until answered: a true reading answers
     // the shows at the front, a false reading the hides at the front, an event the calls of its kind at the front
@@ -290,6 +294,7 @@ public:
     std::uint64_t up_until_ns = 0;  // The deadline of the picture that is up while the next one is handed over; 0: none.
     bool fresh_on_spare = false;  // The spare panel has been given a picture that has not been shown.
     bool turns_asked = false, says_loaded = false;  // Copies in turn were asked for; and the runtime has said of one that it is loaded.
+    unsigned silent = 0;  // So many pictures in a row were waited for, and it has said nothing of any copy since.
     bool in_turn() const noexcept { return spare.handle != vr::k_ulOverlayHandleInvalid; }
     // Whether a picture that is up is not handed over, and a panel that is up is not shown, a second time.
     bool given_once() const noexcept { return in_turn() || (pictures->ready() && !pictures->show_each); }
@@ -353,7 +358,7 @@ public:
     // In turn. Before anything is shown both panels get a picture that is clear all over: a runtime may not call a panel up that
     // has none, and it says then already whether it tells of loading.
     void clear_both();
-    void expect_loaded(Panel& one);  // It was given a copy just now.
+    void expect_loaded(Panel& one, bool clear = false);  // It was given a copy just now.
     // Until the runtime says that the spare panel's picture is loaded, or the bound passes. A signal ends the run here.
     void await_loaded();
     // Before anything is shown: every buffer or image named twice with a picture that is clear all over, so that a runtime that

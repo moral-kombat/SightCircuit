@@ -232,6 +232,39 @@ class InTurnTests(unittest.TestCase):
         waits = [(after["start_ns"] - one["end_ns"]) / MS for one, after in zip(calls, calls[1:]) if one["call"] == "SetOverlayRaw"]
         self.assertTrue(250 <= waits[2] < 290 and all(8 <= wait < 35 for wait in waits[:2] + waits[3:]), waits)
 
+    def test_a_runtime_that_stops_saying_so_does_not_hold_up_every_picture_and_is_heard_again(self):
+        # Of the clear ones it says it, then of seven nothing, then again; and the last four take longer than the short wait.
+        run = self.run_bridge(loads="0,0,0,0,0,0,0,8,8,8,8,8,40")
+        self.send(run, 7)
+        self.send(run, 9, first=8, pause=0.03)
+        block = self.finished(run)["pictures"]
+        calls = self.own(run, "SetOverlayRaw", "SetOverlayAlpha")
+        waits = [(after["start_ns"] - one["end_ns"]) / MS for one, after in zip(calls, calls[1:]) if one["call"] == "SetOverlayRaw"]
+        self.assertTrue(all(250 <= wait < 290 for wait in waits[:5]) and all(25 <= wait < 55 for wait in waits[5:7]), waits)
+        # The first words are taken for the copies before: a wait or two more, and then each picture has its own.
+        self.assertLess(sum(waits[7:12]), 2 * 290 + 3 * 35)
+        self.assertTrue(all(8 <= wait < 35 for wait in waits[10:12]) and all(40 <= wait < 70 for wait in waits[12:]), waits)
+        self.assertEqual((block["copied"], block["loaded"]), (16, 9))
+
+    def test_a_late_word_for_a_clear_picture_is_not_counted_for_the_runs_own(self):
+        run = Run(self, SIGHTCIRCUIT_PICTURES="copies-in-turn", FAKE_VR_LOADS_MS="160,160,8")  # The bridge waits 100 ms for them.
+        time.sleep(0.1)
+        self.send(run, 4, pause=0.02)
+        block = self.finished(run)["pictures"]
+        self.assertEqual((block["copied"], block["loaded"], block["not_loaded_in_time"]), (4, 4, 0))
+        self.assertTrue(8 <= block["load_mean_ms"] <= block["load_max_ms"] < 40, block)
+
+    def test_an_event_that_came_while_a_picture_was_waited_for_is_not_called_missing(self):
+        run = self.run_bridge(loads="8,0,8", FAKE_VR_EVENT_DELAY_MS="10")
+        self.send(run, 1)
+        run.send(visibility_packet(1, False))
+        run.send(tile(2, time.monotonic_ns(), LIFE, mark=2))  # Nothing is said of it: 250 ms in which nobody looks.
+        run.wait("frame_presented", 2)
+        hidden = run.wait("overlay_hidden")
+        self.assertGreaterEqual(hidden["observed_ns"] - run.named("hide_requested")[0]["request_ns"], 250 * MS)
+        report = self.finished(run)
+        self.assertEqual((run.named("visibility_event_missing"), report["visibility_events_missing"]), ([], 0))
+
     def test_what_is_up_is_not_up_for_longer_while_the_next_one_loads(self):
         run = self.run_bridge(loads="8,500")
         start = time.monotonic_ns()
@@ -277,6 +310,16 @@ class InTurnTests(unittest.TestCase):
                 self.assertEqual((code, report["error"]), (1, "HideOverlay:VROverlayError_RequestFailed"))
                 self.assertEqual(len(run.calls("HideOverlay")), 6)  # Both asked for, and both again at the end.
                 self.assertEqual((report["cleanup_ok"], report["retirement_hide_confirmed"]), (True, True))
+
+    def test_a_take_down_that_is_asked_for_is_asked_of_both_whatever_the_first_one_says(self):
+        for refused in ("3", "4"):  # The first two hides are those before anything is shown.
+            with self.subTest(refused=refused):
+                run = self.run_bridge(FAKE_VR_HideOverlay_FAIL=refused)
+                self.send(run, 1)
+                run.send(visibility_packet(1, False))
+                code, report = self.waited_out(run)
+                self.assertEqual((code, report["error"], report["cleanup_ok"]), (1, "HideOverlay:VROverlayError_RequestFailed", True))
+                self.assertEqual([one.get("panel") for one in run.calls("HideOverlay")[2:]], [SECOND, FIRST] * 2)
 
     def test_a_hide_that_one_panel_does_not_answer_is_not_answered(self):
         for stays in ("7", "8"):  # The one that is seen after the first picture is 8.

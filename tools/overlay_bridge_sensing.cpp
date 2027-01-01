@@ -159,13 +159,16 @@ bool Overlay::next_event(Panel& from, vr::VREvent_t& e) noexcept {
     if (!api->PollNextOverlayEvent(from.handle,&e,sizeof(e))) return false;
     if (e.eventType == vr::VREvent_OverlayShown) overlay_shown_event_seen = true;
     if (e.eventType == vr::VREvent_OverlayHidden) overlay_hidden_event_seen = true;
+    if (e.eventType == vr::VREvent_ImageLoaded) { says_loaded = true; silent = 0; }
     if (e.eventType == vr::VREvent_ImageLoaded && !from.loading.empty()) {  // Of the copies a panel was given, in order.
-        const auto took = monotonic_ns()-from.loading.front();
+        const auto one = from.loading.front();
         from.loading.pop_front();
-        says_loaded = true;
-        ++picture_counts.loaded;
-        picture_counts.load_ns += took;
-        picture_counts.load_max_ns = std::max(picture_counts.load_max_ns,took);
+        if (!one.clear) {
+            const auto took = monotonic_ns()-one.ns;
+            ++picture_counts.loaded;
+            picture_counts.load_ns += took;
+            picture_counts.load_max_ns = std::max(picture_counts.load_max_ns,took);
+        }
     }
     from.note_event(e);
     return true;
@@ -241,6 +244,10 @@ void Overlay::settle_visibility(std::uint64_t now, bool force) {
     settle_api_turn(now, force ? "run_ended" : nullptr);
     if (!visibility_pending) return;
     if (!force && now < visibility_request_ns + contract::kVisibilityEventBoundNs) return;
+    if (in_turn()) {  // While a picture was waited for nobody looked: its event may have come long ago.
+        events();
+        if (!visibility_pending) return;
+    }
     // Fail closed: a request without its matching event is reported once, so the Python side sees exactly one
     // terminal line per request; for a hide that means no admission window this cycle.
     emit_visibility_event_missing(visibility_cycle, now > visibility_request_ns ? now - visibility_request_ns : 0,

@@ -139,28 +139,27 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
     picture_counts.call_max_ns = std::max(picture_counts.call_max_ns,took);
     if (in_turn()) await_loaded();
 }
-void Overlay::expect_loaded(Panel& one) {
+void Overlay::expect_loaded(Panel& one, bool clear) {
     const auto now = monotonic_ns();
-    while (!one.loading.empty() && now-one.loading.front() >= kLoadBoundMs*1000000ULL) one.loading.pop_front();
-    one.loading.push_back(now);
+    while (!one.loading.empty() && now-one.loading.front().ns >= kLoadBoundMs*1000000ULL) one.loading.pop_front();
+    one.loading.push_back({now,clear});
 }
 void Overlay::clear_both() {
     std::vector<std::uint8_t> clear(std::size_t(picture_width)*picture_height*contract::kRgbaBytes, 0);
     each([&](Panel& one) {
         check(api->SetOverlayRaw(one.handle,clear.data(),picture_width,picture_height,4), "SetOverlayRaw");
-        expect_loaded(one);
+        expect_loaded(one,true);
     });
     for (const auto until = monotonic_ns()+kPictureTrialMs*1000000ULL; monotonic_ns() < until && !stopping;) {
         poll_overlay_events_quietly();  // events() ends the run if one could not be read.
         if (all([](const Panel& one) { return one.loading.empty(); })) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    picture_counts.loaded = picture_counts.load_ns = picture_counts.load_max_ns = 0;  // The run's own pictures alone are counted.
 }
 void Overlay::await_loaded() {
     auto& counts = picture_counts;
     const auto began = monotonic_ns();
-    std::uint64_t bound = began + (says_loaded ? kLoadBoundMs : counts.not_loaded < kLoadsAsked ? kLoadAskedMs : kLoadPauseMs)*1000000ULL;
+    std::uint64_t bound = began + (silent >= kLoadsAsked ? kLoadPauseMs : says_loaded ? kLoadBoundMs : kLoadAskedMs)*1000000ULL;
     if (up_until_ns) bound = std::min(bound,std::max(began,up_until_ns));  // What is up is not up for longer than it may be.
     for (vr::VREvent_t e{};;) {
         while (next_event(spare,e)) {
@@ -171,6 +170,7 @@ void Overlay::await_loaded() {
         if (spare.loading.empty()) return;  // Every copy this panel was given is loaded, this one last.
         if (monotonic_ns() >= bound) {
             ++counts.not_loaded;
+            ++silent;
             last_picture.clear();  // Perhaps it is not there: the same picture is copied again.
             return;
         }
@@ -219,7 +219,8 @@ void Overlay::try_pictures() {
 }
 void Overlay::present() {
     if (fresh_on_spare) {
-        // The new picture first, then the old one's going: for a moment both may be seen, and never neither.
+        // The new picture first, then the old one's going: for a moment both may be seen, and, once the new one is loaded, never
+        // neither.
         check(api->SetOverlayAlpha(spare.handle,config.alpha), "SetOverlayAlpha");
         check(api->SetOverlayAlpha(panel.handle,kSpareAlpha), "SetOverlayAlpha");
         std::swap(panel,spare);
