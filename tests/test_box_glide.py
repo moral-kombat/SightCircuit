@@ -858,7 +858,6 @@ class MovingTests(unittest.TestCase):
         self.assertTrue(all(math.isfinite(side) for side in run.rects(10**15)["cup"]))
 
 
-@unittest.skipUnless(NUMPY_CV2, "NumPy and OpenCV are required for pictures")
 class RoomTests(unittest.TestCase):
     """On a panel that stands in the room, where the headset was when the picture was taken (item L50)."""
 
@@ -953,6 +952,7 @@ class RoomTests(unittest.TestCase):
         self.assertEqual([round(side, 6) for side in run.rects(100 * MS)["cup"]], list(moved(CUP, 30)))
 
 
+@unittest.skipUnless(NUMPY_CV2, "NumPy and OpenCV are required for pictures")
 class PictureShiftTests(unittest.TestCase):
     """How far one picture moved against another, on pictures made here."""
 
