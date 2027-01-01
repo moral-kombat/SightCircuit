@@ -617,7 +617,8 @@ the next one. **It has not run on the headset yet.**
 
 - **The wait is bounded.** After 250 ms, or when the picture that is up reaches its deadline, the panels change places all
   the same. What is seen then, until the picture is loaded, is whatever SteamVR has in that panel. If SteamVR has never
-  said that a picture is loaded, the wait is 60 ms for the first five pictures and 25 ms for every later one.
+  said that a picture is loaded, the wait is 60 ms for the first five pictures and 25 ms for every later one. If its
+  word for one picture never comes, that picture alone is held up.
 - **While it waits the bridge reads no input.** So a request to take the picture down can come later by that time. A
   signal ends the wait at once, and nothing is shown after it.
 - **Everything else is one panel's.** A take-down hides both. It counts as answered when SteamVR has answered for both. So

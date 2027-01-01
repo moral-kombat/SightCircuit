@@ -53,9 +53,10 @@ constexpr int kWithdrawalPollMs = 10;
 constexpr std::uint64_t kPictureTrialMs = 100;
 // Copies on two panels in turn (Overlay::spare): how long after a copy's return the runtime may take to say that its picture
 // is loaded (VREvent_ImageLoaded); then the panels change places all the same. A runtime that has never said so of any is
-// given the second time for the first kLoadsAsked pictures, and the third for every later one. A copy of which nothing was
-// said for kLoadForgottenMs is not expected any more.
-constexpr std::uint64_t kLoadBoundMs = 250, kLoadAskedMs = 60, kLoadPauseMs = 25, kLoadForgottenMs = 1000;
+// given the second time for the first kLoadsAsked pictures, and the third for every later one. The words come in the order of
+// the copies. So a copy that has not been called loaded in the whole of the first time is given up when its panel gets the
+// next one: a word that never comes would else be missing for every later copy of that panel.
+constexpr std::uint64_t kLoadBoundMs = 250, kLoadAskedMs = 60, kLoadPauseMs = 25;
 constexpr unsigned kLoadsAsked = 5;
 // The spare panel's strength: not nothing, so that a runtime that leaves a clear panel out keeps its picture ready too, and
 // calls it up. What it shows at a 250th is the picture before.

@@ -141,7 +141,7 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
 }
 void Overlay::expect_loaded(Panel& one) {
     const auto now = monotonic_ns();
-    while (!one.loading.empty() && now-one.loading.front() >= kLoadForgottenMs*1000000ULL) one.loading.pop_front();
+    while (!one.loading.empty() && now-one.loading.front() >= kLoadBoundMs*1000000ULL) one.loading.pop_front();
     one.loading.push_back(now);
 }
 void Overlay::clear_both() {

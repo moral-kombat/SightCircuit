@@ -223,6 +223,15 @@ class InTurnTests(unittest.TestCase):
         waits = [(after["start_ns"] - one["end_ns"]) / MS for one, after in zip(calls, calls[1:]) if one["call"] == "SetOverlayRaw"]
         self.assertTrue(250 <= waits[0] < 290 and 8 <= waits[1] < 35 and 40 <= waits[2] < 70, waits)
 
+    def test_a_word_that_never_comes_holds_up_its_own_picture_and_no_other(self):
+        run = self.run_bridge(loads="8,8,0,8")  # Of the third nothing is ever said.
+        self.send(run, 9, pause=0.03)
+        block = self.finished(run)["pictures"]
+        self.assertEqual((block["copied"], block["loaded"], block["not_loaded_in_time"]), (9, 8, 1))
+        calls = self.own(run, "SetOverlayRaw", "SetOverlayAlpha")
+        waits = [(after["start_ns"] - one["end_ns"]) / MS for one, after in zip(calls, calls[1:]) if one["call"] == "SetOverlayRaw"]
+        self.assertTrue(250 <= waits[2] < 290 and all(8 <= wait < 35 for wait in waits[:2] + waits[3:]), waits)
+
     def test_what_is_up_is_not_up_for_longer_while_the_next_one_loads(self):
         run = self.run_bridge(loads="8,500")
         start = time.monotonic_ns()
