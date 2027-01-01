@@ -638,8 +638,8 @@ the next one. **It has not run on the headset yet.**
 
 `SIGHTCIRCUIT_PICTURES=copies-in-room` (item L50) is for boxes that stay on their things while the head turns. In every
 other way the panel goes with the head: a box then stands where its thing was when the camera took the picture, and
-comes after it. **It has not run on the headset.** It reads where the headset is and which way it points, and goes there
-only with the [owner's yes](../live-capture.md#decisions-still-needed-from-the-owner) to that.
+comes after it. **It has not run on the headset.** It reads where the headset is and which way it points, which the
+owner has [allowed](../poc-scope.md#the-heads-position-and-direction).
 
 It is copies in turn with one step more:
 
@@ -652,8 +652,8 @@ It is copies in turn with one step more:
 - **Nobody is told where the headset was.** The bridge keeps a little over a second of it in memory. It is in no line, no
   report and no file, and the Python side never has it. The report counts the pictures that were placed so
   (`placed_in_room`) and the others (`placed_with_head`).
-- **If the place is not known, the picture goes with the head,** as in the other ways. That is so when SteamVR had no
-  valid place for a tenth of a second or longer around that moment, and for a moment after its origin was set anew.
+- **If the place is not known, the picture goes with the head,** as in the other ways. That is so when there was no valid
+  answer for a tenth of a second or longer around that moment, and for a moment after SteamVR set its origin anew.
 - **The panel stands 2 m away, not 0.75 m,** and is larger by as much, so it looks the same size. That suits the things of
   a room: with one at 3 m both eyes see the box 0.6 degrees apart, and not 3.6, and a step to the side moves box and
   thing nearly alike. For things nearer than about 1.1 m it is worse than before: at 0.6 m it is 4.2 degrees, and not
@@ -662,8 +662,9 @@ It is copies in turn with one step more:
   shows while the head turns: at 60 degrees a second 20 ms make 1.2 degrees.
 - **The boxes no longer run on with a turn of the head** ([how they move](box-panel.md#how-the-apps-boxes-move)): the
   panel does that for them. A picture that is up is still right after a turn, so it is not drawn again, and there are
-  fewer pictures. The app knows this from the camera's picture alone, which says how far everything has moved. When that
-  cannot be read, a box stands at once where its thing was found, and a thing that was not found has no box until it is.
+  fewer pictures. How far everything has moved the app reads from the camera's picture or, when that cannot be read, from
+  the things that it finds again. When it finds none again, as in a quick glance to the side, the picture that is up
+  stays: it stands right. It goes when something new is to be shown, or when its things are given up after half a second.
 - **What goes along with the wearer trails in a turn,** a cup in the hand for example: its box stands in the room until
   the next picture. With the head it is the other way round.
 

@@ -487,6 +487,8 @@ class FixedHudModeTests(unittest.TestCase):
                 self.assertNotIn("VRCompositor", text, name)
                 self.assertNotIn("compositor->", text, name)
             self.assertEqual(text.count("TrackingPose("), int(name == "overlay_bridge_sensing.cpp"), name)
+            if name == "overlay_bridge.hpp":  # Where it was is kept as long as a frame may be up, and no longer.
+                self.assertIn("kKeptNs = contract::kMaxDisplayAgeNs+kCameraDelayMs*1000000ULL;", text)
             if name in ("overlay_bridge.cpp", "overlay_bridge_reporting.cpp"):
                 self.assertIsNone(re.search(r"\bplaces\.|HmdMatrix|DevicePose", text), name)
         self.assertEqual(calls, {

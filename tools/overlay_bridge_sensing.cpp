@@ -347,7 +347,7 @@ bool read_exact(std::uint8_t* data, std::size_t size, bool eof_allowed, Overlay&
         // As long a wait, in which the headset's place is looked at more often.
         else for (int left = overlay.withdrawal_pending ? kWithdrawalPollMs : 20; left > 0 && !available; left -= kRoomPollMs) {
             available = poll(&input,1,kRoomPollMs);
-            overlay.places.look(overlay.system);
+            if (!available) overlay.places.look(overlay.system);  // Not after an error: errno is poll's until it is read.
         }
         if (available < 0) {
             if (errno == EINTR) continue;
@@ -474,6 +474,7 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
         if (shows() && overlay.hide_outstanding()) {
             const auto until = monotonic_ns() + contract::kVisibilityEventBoundNs;
             for (;;) {
+                if (overlay.in_room) overlay.places.look(overlay.system);
                 overlay.read_visible();  // The reading first, then the events, as settle_withdrawal looks.
                 overlay.poll_overlay_events_quietly();  // events() still reports them.
                 if (!overlay.hide_outstanding()) break;

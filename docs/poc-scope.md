@@ -37,9 +37,9 @@ work](live-capture.md#what-comes-next) has the plan.
 
 ## Out of scope for now
 
-- Boxes that stay put while the head turns. They need the head's position and direction at the
-  moment of the picture. They come first in the next phase (24 November).
-- Labels fixed in the room, stereo depth and Gaussian splats.
+- Labels fixed in the room, stereo depth and Gaussian splats. Boxes that stay on their things while the
+  head turns are [allowed since 1 January 2027](#the-heads-position-and-direction). On 24 November
+  they had been kept for the next phase.
 - The capture provider, a layer of our own inside SteamVR. It is
   [paused](reference/capture-provider.md). Its Vulkan import code may be reused in the camera helper
   (9 November).
@@ -281,6 +281,14 @@ work](live-capture.md#the-running-program-2026-12-22) says whose each rule is.
   losing that performance." These words set the direction for work in the cloud. They approve nothing
   on the headset. That the number can be left out, on the launch screen or with `--no-strength`, is
   the coordinator's choice.
+<a id="the-heads-position-and-direction"></a>
+- **The head's position and direction** (1 January 2027). To "May the app use your head's position and
+  direction?" the owner answered "Use head movement". They had been told what it is for: boxes that
+  stay on their things while the head turns. They had also been told that the app uses it only in the
+  moment and never saves or sends it, and that a box on something they carry trails for a moment in a
+  turn. So the overlay bridge may ask SteamVR where the headset is, for [panels that stand in the
+  room](reference/overlay.md#copies-in-room-2027-01-01), and for nothing else. To put this version on
+  the headset still takes their click there.
 
 ### Camera and region
 
@@ -411,7 +419,7 @@ cloud uses stay. Programs mean this decision when they print "docs/poc-scope.md,
 ## Not decided yet
 
 [Current work](live-capture.md#decisions-still-needed-from-the-owner) lists what waits for the
-owner: the runs of session 8, whether the app may read the headset's direction, whether a small "on"
+owner: the runs of session 8, whether a small "on"
 mark may show in the headset, the next Arcturus update and whether updates are held again, the
 detector's rule for a bottle, whether the run of 12 December ([E116](evidence/e116.md)) meets row G9,
 when the stable version is taken up again, and more.

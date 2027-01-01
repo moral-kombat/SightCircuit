@@ -48,7 +48,7 @@
 //                            It turns to the left by so many thousandths of a degree a second since that time of
 //                            CLOCK_MONOTONIC, tilted up and to the left by so many, at 1.6 m and going 0.1 m a second to the
 //                            right. Unset, no place is valid. Each question is counted in the log (GetPoses) when
-//                            FAKE_VR_LOG_QUERIES is set
+//                            FAKE_VR_LOG_QUERIES is set, and leaves a number in errno, as any call may
 //   FAKE_VR_HEAD_LOST_MS     "from,to": no place is valid between these times after that start
 // For the presence watcher's tests (tools/presence_watcher.cpp), all relative to the first Init:
 //   FAKE_VR_EVENTS           comma-separated ms:eventType[:device[:button]] entries PollNextEvent hands out when due
@@ -63,6 +63,7 @@
 #include "ivrclientcore.h"
 #include "fake_vrclient_stubs.hpp"
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -506,6 +507,7 @@ struct System final : FakeSystemStubs {
     void GetDeviceToAbsoluteTrackingPose(vr::ETrackingUniverseOrigin origin, float ahead, vr::TrackedDevicePose_t* poses,
                                          uint32_t count) override {
         std::memset(poses, 0, count * sizeof *poses);
+        errno = ENOENT;
         const long start = nth("FAKE_VR_HEAD", 1);
         if (std::getenv("FAKE_VR_LOG_QUERIES")) log_system("GetPoses", "");
         if (!start || !count || origin != vr::TrackingUniverseStanding) return;

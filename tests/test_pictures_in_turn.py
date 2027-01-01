@@ -198,6 +198,7 @@ class InTurnTests(TwoPanelCase):
         expired = run.wait("frame_expired")
         self.assertEqual((expired["frame_id"], expired["deadline_ns"]), (3, at + 300 * MS))
         self.assertEqual([len(self.own(run, name)) for name in ("SetOverlayRaw", "SetOverlayAlpha")], [1, 2])
+        self.assertEqual(len(run.calls("SetOverlayTransformTrackedDeviceRelative", "SetOverlayTransformAbsolute")), 2)  # At connect.
         for number, mark in ((4, 5), (5, 6), (6, 5)):  # Taken down since, then another, then the first again: each is copied.
             run.send(tile(number, time.monotonic_ns(), LIFE, mark=mark))
             run.wait("frame_presented", number)
@@ -575,8 +576,54 @@ class InRoomTests(TwoPanelCase):
         block = self.finished(run)["pictures"]
         self.assertEqual((block["copied"], block["unchanged_not_sent"], block["placed_in_room"]), (1, 2, 3))
 
+    def test_an_equal_picture_is_placed_also_while_it_is_hidden_and_goes_with_the_head_when_the_place_is_not_known(self):
+        run = self.run_bridge(FAKE_VR_HEAD_LOST_MS="500,800")
+        self.at(150)
+        self.show(run, 1, 100, mark=5)
+        run.send(visibility_packet(1, False))
+        run.wait("overlay_hidden")
+        self.at(300)
+        self.assertEqual(self.show(run, 2, 250, mark=5), 2)
+        run.send(visibility_packet(2, True))
+        run.wait("overlay_shown")
+        self.assert_stands(self.placed(run)[-1], self.start + 250 * MS)  # And so it stands right when it is shown again.
+        self.at(680)
+        with_head = len(run.calls("SetOverlayTransformTrackedDeviceRelative"))
+        self.assertEqual(self.show(run, 3, 640, mark=5), 2)
+        self.assertEqual([one.get("panel") for one in run.calls("SetOverlayTransformTrackedDeviceRelative")[with_head:]], [SECOND])
+        block = self.finished(run)["pictures"]
+        self.assertEqual((block["copied"], block["unchanged_not_sent"], block["placed_in_room"], block["placed_with_head"]), (1, 2, 2, 1))
+
+    def test_a_picture_that_is_almost_too_old_to_be_shown_is_placed_all_the_same(self):
+        run = self.run_bridge()
+        self.at(1100)
+        self.assertEqual(self.show(run, 1, 170), 1)  # Observed 900 ms ago.
+        self.assert_stands(self.placed(run)[0], self.start + 170 * MS)
+        self.finished(run)
+
+    def test_the_headset_is_looked_at_also_while_a_show_waits_for_a_hide(self):
+        run = self.run_bridge(FAKE_VR_HIDE_LAG_MS="180")
+        self.at(150)
+        self.show(run, 1, 100)
+        asked = (time.monotonic_ns() - self.start) // MS
+        run.send(visibility_packet(1, False))
+        run.send(visibility_packet(2, True))  # It waits until the hide is answered.
+        run.wait("show_returned")
+        self.assertEqual(self.show(run, 2, asked + 90), 2)
+        self.assert_stands(self.placed(run)[-1], self.start + (asked + 90) * MS)
+        self.finished(run)
+
+    def test_a_signal_ends_the_run_in_order_whatever_a_call_leaves_behind(self):
+        runs = [self.run_bridge() for _ in range(5)]
+        time.sleep(0.15)
+        for number, run in enumerate(runs):  # Most of the time a bridge waits for input: there the signal finds it.
+            time.sleep(0.003 * number)
+            run.process.send_signal(signal.SIGTERM)
+        for run in runs:
+            self.assertEqual(self.finished(run, stop=False)["status"], "stopped")
+
     def test_when_the_runtime_measures_from_another_origin_what_was_known_is_forgotten(self):
-        for event in (801, 808):  # The place was set up anew; the standing origin was set anew.
+        for event in (801, 808, 103):  # The place was set up anew; the standing origin was set anew; and one of another kind.
             with self.subTest(event=event):
                 run = self.run_bridge(FAKE_VR_EVENTS=f"500:{event}")
                 time.sleep(0.15)
@@ -589,7 +636,7 @@ class InRoomTests(TwoPanelCase):
                     time.sleep(0.02)
                 block = self.finished(run)["pictures"]
                 self.assertEqual(block["placed_in_room"] + block["placed_with_head"], number)
-                self.assertTrue(1 <= block["placed_with_head"] <= 4, block)
+                self.assertTrue(1 <= block["placed_with_head"] <= 4 if event > 800 else block["placed_with_head"] == 0, block)
 
     def test_a_refused_place_ends_the_run_with_both_taken_down(self):
         run = self.run_bridge(FAKE_VR_SetOverlayTransformAbsolute_FAIL="2")
