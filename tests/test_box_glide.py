@@ -957,14 +957,23 @@ class RoomTests(unittest.TestCase):
         run.see(("bottle", 0.9, CUP), shift=(0, 0))
         self.assertEqual(run.names(), ["bottle"])
 
-    def test_a_thing_that_waits_has_no_say_in_whether_a_movement_is_believed(self):
-        run = self.run_in_room()
-        for _ in range(8):
-            run.see(("cup", 0.9, CUP), ("tv", 0.9, TV), shift=(0, 0))
-        run.see()
-        run.see(("tv", 0.9, TV), shift=(0, 0))  # The TV is found again, the cup is not.
-        run.see(("tv", 0.9, moved(TV, 40)), ("cup", 0.9, CUP), shift=(40, 0))  # The cup is now where it once stood.
-        self.assertEqual(run.rects(), {"tv": [float(side) for side in moved(TV, 40)], "cup": [float(side) for side in CUP]})
+    def test_a_thing_that_waits_does_not_say_how_far_everything_has_moved(self):
+        def waiting():
+            run = self.run_in_room()
+            for _ in range(8):
+                run.see(("cup", 0.9, CUP), ("tv", 0.9, TV), shift=(0, 0))
+            run.see()
+            run.see(("tv", 0.9, TV), shift=(0, 0))  # The TV is found again, the cup is not.
+            self.assertEqual(run.names(), ["tv"])
+            return run
+        cup = [float(side) for side in CUP]
+        for found in ((("tv", 0.9, moved(TV, 40)), ("cup", 0.9, CUP)), (("cup", 0.9, CUP),)):  # It is now where it once stood.
+            run = waiting()
+            run.see(*found, shift=(40, 0))
+            self.assertEqual(run.rects(), {"tv": [float(side) for side in moved(TV, 40)], "cup": cup}, found)
+        run = waiting()
+        run.see(("cup", 0.9, moved(CUP, 20)))  # Since it was last found the head has turned by nobody knows how much.
+        self.assertEqual(run.names(), ["cup"])  # So nobody knows where the TV is now.
 
     def test_what_a_thing_does_by_itself_is_glided_to_as_ever(self):
         with_head, in_room, still = Run(), self.run_in_room(), (0, 0)
