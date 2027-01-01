@@ -6,8 +6,9 @@ How to run a command on the headset: check that your terminal is on the headset,
 take a read-only inventory and choose a guide.
 
 **Camera runs and displayed steps are stopped between sessions.** Only the owner's click at the start of
-a session reopens them ([current work](live-capture.md#current-work-order)). A guide is a procedure, not a
-permission.
+a session reopens them ([current work](live-capture.md#current-work-order)). One exception: in [the app
+opened from its icon](guides/camera-hud.md#the-app-from-its-icon), which is installed on the headset, the
+wearer's press on Start approves that one run. A guide is a procedure, not a permission.
 
 ## Confirm where commands run
 

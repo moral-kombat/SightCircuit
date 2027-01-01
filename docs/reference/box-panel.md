@@ -16,10 +16,10 @@ From the detector to the view:
    look](#the-apps-look), many times a second, while [the boxes glide](#how-the-apps-boxes-move).
 3. The [overlay bridge](#the-bridge-and-the-panel) hands it to SteamVR.
 
-**Where it stands.** The headset has shown the panel in [twenty-five
-runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, nineteen of them with the camera.
-In the last eight the boxes glided, in the last seven in [two colours](#sure-and-unsure-boxes). No final alignment has
-been chosen.
+**Where it stands.** The headset has shown the panel in [thirty-one
+runs](../evidence/capability-notes.md#displayed-runs-so-far) since 28 November 2026, twenty-five of them with the
+camera. In the last fourteen the boxes glided, in the last thirteen in [two colours](#sure-and-unsure-boxes). No final
+alignment has been chosen.
 
 **Nothing on this page approves a run.** Every gate is closed. [Current work](../live-capture.md#current-work-order)
 says what is stopped and what comes next.
@@ -363,7 +363,9 @@ than 0.3 seconds, and the wearer clicked "Smooth" for how the boxes moved ([E120
 session they typed: "The gliding was better but it could also be a little more pronounced". So since #212 a box also
 sets off and settles gently. After that the wearer typed: "Glide seems okay, but they do flicker and seem a little bit
 jittery" ([E121](../evidence/e121.md)). Since #216 a box therefore rests while its thing does, and in session 5 the
-wearer clicked that boxes on still things stood still ([E122](../evidence/e122.md)).
+wearer clicked that boxes on still things stood still ([E122](../evidence/e122.md)). In session 7 they tried `--glide`
+0.5, 1 and 2, which the launch screen calls SNAPPY, SMOOTH and DREAMY: "Snappy was the best"
+([E124](../evidence/e124.md)).
 
 | Rule | How it works |
 | --- | --- |
@@ -616,7 +618,8 @@ compositor used 1.4 MB more memory after it than before, its server the same ([E
 2 it took about a millisecond from the write of a picture to the answer that it is up ([E119](../evidence/e119.md)).
 The cost in processor time and heat has not been measured. In session 4 a run made 10,050 updates in 7 min 54 s, none
 refused. Free memory fell by 0.9 GB in it, and SteamVR's compositor was killed at its end, neither shown to be the
-updates' doing ([E121](../evidence/e121.md)). How SteamVR takes such a rate for half an hour [is not
+updates' doing ([E121](../evidence/e121.md)). The kernel's display errors seem to go with the number of pictures sent as
+copies, about one for 4,150 ([E124](../evidence/e124.md)). How SteamVR takes such a rate for half an hour [is not
 known](../live-capture.md#risks).
 
 **In a cloud container**, writing one update took 1.5 ms, and `frame_presented` followed 1.6 ms after the start of the
@@ -781,8 +784,8 @@ millisecond](#one-megabyte-per-update). Still open there:
 
 - a final alignment, and matching with targets;
 - whether the names in the app's look can be read;
-- how to hand over the pictures so that the boxes neither flicker, as with copies, nor stay behind, as with shared
-  pictures ([E123](../evidence/e123.md));
+- how to hand over the pictures so that the boxes neither flicker, as with copies, nor stay behind, as with shared and
+  Vulkan pictures ([E123](../evidence/e123.md), [E124](../evidence/e124.md));
 - how SteamVR takes up to 30 updates a second for 10 minutes or more;
 - how the headset shows [a half-clear pixel](#sure-and-unsure-boxes), which a box has only while it comes or goes;
 - whether 0.75 m is comfortable;

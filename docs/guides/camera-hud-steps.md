@@ -18,7 +18,7 @@ On the box panel, the synthetic boxes (L-D3) and camera boxes have run on the Fr
 the alignment targets (B4) have not, and no step on the panel has been accepted. The acceptance run, L-D5, has not
 been made: the runs of 22 December only used that step's record and its limit of 100 seconds
 ([E118](../evidence/e118.md)). Those since 24 December were step `LIVE` ([E119](../evidence/e119.md) to
-[E122](../evidence/e122.md)).
+[E124](../evidence/e124.md)).
 
 ## What each step does
 

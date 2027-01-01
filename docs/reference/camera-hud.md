@@ -10,11 +10,12 @@ boxes are chosen, drawn and lined up with the view is on the [box panel page](bo
 **Nothing on this page is an approval.** Every camera run and every displayed step needs the owner's click, or in the
 app from its icon their press on Start, and all of them are [stopped now](../live-capture.md#current-work-order).
 
-- **Reported from the headset:** [twenty-five displayed runs](../evidence/capability-notes.md#displayed-runs-so-far)
-  of the box panel, with made-up boxes or camera boxes, the last fourteen in the app. In the last eight the boxes
-  [glided](#gliding-boxes-step-live). The longest run lasted 7 min 54 s.
-- **Checked in the cloud only:** the edge strip through this code, the pictures of steps L-D2 and B4, the alignment
-  solver, and [the app from its icon](camera-hud-command.md#the-app-from-its-icon).
+- **Reported from the headset:** [thirty-one displayed runs](../evidence/capability-notes.md#displayed-runs-so-far)
+  of the box panel, with made-up boxes or camera boxes, the last twenty in the app. In the last fourteen the boxes
+  [glided](#gliding-boxes-step-live). The last six were started in [the app from its
+  icon](camera-hud-command.md#the-app-from-its-icon). The longest run lasted 7 min 54 s.
+- **Checked in the cloud only:** the edge strip through this code, the pictures of steps L-D2 and B4, and the alignment
+  solver.
 
 | Part | File under `sightcircuit/` | What it does |
 | --- | --- | --- |
@@ -203,7 +204,8 @@ against 107 ms in session 2's run at the same rate. But looking and finding took
 with the other recognizer. So the time from frame to box fell only from 193 to 179 ms (medians,
 [E120](../evidence/e120.md)). In session 4, after #212, the recognizer's [calls were
 shorter](detection.md#how-long-a-call-takes), and the time from frame to box was 111 and 140 ms
-([E121](../evidence/e121.md)).
+([E121](../evidence/e121.md)). In session 7, with the app started from its icon, it was 54 to 70 ms
+([E124](../evidence/e124.md)).
 
 ### The order of a run
 

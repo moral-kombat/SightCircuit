@@ -57,7 +57,7 @@ The [helper reference](reference/camera-helper.md) says how SightCircuit uses th
 | Subject | Result | Record |
 | --- | --- | --- |
 | Format | NV12, 8 bit, compressed (Qualcomm UBWC), 2464 by 2464 pixels for each camera, two planes | [E97](evidence/e097.md) |
-| Rate | 60 sets a second. The two pictures of a set are less than a microsecond apart | [E97](evidence/e097.md) |
+| Rate | 60 sets a second. The two pictures of a set are less than a microsecond apart. In runs of the app the helper was given 47 to 59 a second while the box pictures went as copies, and 31 to 34 with the other ways; why is not known | [E97](evidence/e097.md), [E124](evidence/e124.md) |
 | Reading the pixels | Only through the GPU: a compressed buffer cannot be read as plain NV12. The driver refused our first way to import it and accepts the second | [E98](evidence/e098.md), [E99](evidence/e099.md) |
 | Orientation | The picture must be turned 90 degrees before detection | [E103](evidence/e103.md), [E105](evidence/e105.md) |
 | Exposure times | Ahead of the headset's own clock, so far by anything from 0.08 to 5.9 seconds. The gap differs from one start of the headset to the next and seems to grow while it runs. No delay can be worked out from these times | [E102](evidence/e102.md), [E107](evidence/e107.md), [E113](evidence/e113.md) |

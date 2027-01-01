@@ -357,7 +357,7 @@ last page (`tracking_restarted`). Whether the view is normal is for the wearer t
 
 The [guide](../guides/camera-hud.md#the-app-from-its-icon) says how to install it and what the wearer sees. The launch
 screen is in `hud/app_launch.py`, drawn by `hud/app_retro.py`. The record is written in `runtime/app_start.py`.
-Nothing of it has run on a headset.
+It ran on the headset for the first time in session 7, in six runs ([E124](../evidence/e124.md)).
 
 ```bash
 .venv-replay/bin/python scripts/camera_hud.py --app \
@@ -423,7 +423,8 @@ Only in runs of the app from its icon, from the run's start to its end (`runtime
 
 The first of them ends the run as Stop does. The report is then `cancelled` with the reason `display_error` or
 `memory`, also in `window.ended_by`. If the run was already at its own end, its result stands, and one line on the
-page names what was noticed. A watch that cannot be held ends no run.
+page names what was noticed. A watch that cannot be held ends no run. On the headset the journal could be followed in
+session 7, and two runs ended half a second after such a line ([E124](../evidence/e124.md)).
 
 The `window` block of these runs has one more key, `run_guard`:
 

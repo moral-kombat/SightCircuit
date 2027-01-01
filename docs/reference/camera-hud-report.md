@@ -151,9 +151,13 @@ nearest-rank.
 | 26 December, session 5, copies ([E122](../evidence/e122.md)) | 136 ms | 202 ms |
 | 28 December, session 6, shared pictures, two runs ([E123](../evidence/e123.md)) | 105 ms | 149 and 150 ms |
 | 28 December, session 6, copies ([E123](../evidence/e123.md)) | 138 ms | 204 ms |
+| 1 January 2027, session 7, Vulkan pictures, two runs ([E124](../evidence/e124.md)) | 54 and 55 ms | 61 and 62 ms |
+| 1 January 2027, session 7, copies, four runs ([E124](../evidence/e124.md)) | 60 to 70 ms | 69 to 82 ms |
 
 Those since session 3 have gliding boxes, so they count each result's first picture. All the others were made before
-#207, with a pipeline that [let each frame wait](camera-hud.md#each-frame-is-looked-at-when-it-arrives).
+#207, with a pipeline that [let each frame wait](camera-hud.md#each-frame-is-looked-at-when-it-arrives). In session 7
+the app was started from its icon, and [each call of the recognizer was
+shorter](detection.md#how-long-a-call-takes).
 
 ## What was on display
 

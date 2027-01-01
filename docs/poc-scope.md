@@ -4,12 +4,12 @@
 
 What this project tries to show, what it leaves out for now, and what its owner has decided.
 [Current work](live-capture.md) says what comes next and what is stopped. [Status](status.md) says
-what works. All dates here are in 2026.
+what works. Dates without a year are in 2026.
 
 **This page approves nothing.** A decision here opens no gate and proves nothing, and the approvals
 of earlier runs are used up. Between sessions every camera run and every displayed step is stopped.
 Only the owner's click at the start of a session, in the Frame manager's dialog, reopens them, and
-for that session alone.
+for that session alone. The [app opened from its icon](#approvals-and-sessions) is the one exception.
 
 <a id="decision"></a>
 
@@ -189,8 +189,9 @@ evidence records E111 to E117 they mean the list of [stable version
   coordinator's reading that holds for the app from its icon: after any end that still has a timed
   watch, it takes 5 seconds there. By the coordinator's call that app also [ends a run
   itself](guides/camera-hud.md#when-the-app-ends-the-run-itself) on a display error or falling
-  memory, and the one question after that has no timed watch either. The window opened with a
-  staged record keeps 10 and 30 seconds, because its approved notice names them, and that notice
+  memory, and the one question after that has no timed watch either. After a display error its Start
+  then rests for two minutes, also by the coordinator's call (1 January 2027). The window opened with
+  a staged record keeps 10 and 30 seconds, because its approved notice names them, and that notice
   changes only with the owner's approval. After a camera probe that hung, `watchdog_expired`, it
   lasts 30 seconds (1 December). It also lasts 30 seconds for a displayed step that has had no
   clean run since 2 December, because the way the overlay bridge ends had just been rebuilt then.
@@ -272,6 +273,14 @@ work](live-capture.md#the-running-program-2026-12-22) says whose each rule is.
     two apart too.
   - A box has one colour or the other, and no shade for how sure it is. When it changes, one melts
     into the other in about a third of a second.
+- **Snappy, and how strong a match is** (1 January 2027, after session 7). The owner typed: "Snappy
+  was the best", and "Maybe it'd be nice to see a number that showed how strong our recognition was"
+  ([E124](evidence/e124.md)). So the app opened from its icon now starts with SNAPPY, its briskest
+  way of gliding. And in step `LIVE` each box's name has the strength of its match after it, in per
+  cent. About "a little bit of flickering of the labels" they typed: "I'd rather deal with that than
+  losing that performance." These words set the direction for work in the cloud. They approve nothing
+  on the headset. That the number can be left out, on the launch screen or with `--no-strength`, is
+  the coordinator's choice.
 
 ### Camera and region
 
@@ -402,10 +411,10 @@ cloud uses stay. Programs mean this decision when they print "docs/poc-scope.md,
 ## Not decided yet
 
 [Current work](live-capture.md#decisions-still-needed-from-the-owner) lists what waits for the
-owner: the runs of session 7, whether a small "on" mark may show in the headset, the next Arcturus
-update and whether updates are held again, the detector's rule for a bottle, whether the run of 12
-December ([E116](evidence/e116.md)) meets row G9, when the stable version is taken up again, and
-more.
+owner: the runs of session 8, whether the app may read the headset's direction, whether a small "on"
+mark may show in the headset, the next Arcturus update and whether updates are held again, the
+detector's rule for a bottle, whether the run of 12 December ([E116](evidence/e116.md)) meets row G9,
+when the stable version is taken up again, and more.
 
 ## Suspended decisions
 
