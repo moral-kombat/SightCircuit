@@ -98,8 +98,13 @@ SETTLES, SETTLES_SHAKE, SOFT = 0.05 * SECOND, 0.11 * SECOND, (0.25, 4.0)
 # every error in it.
 COASTS, SWAY = 0.17 * SECOND, 25 / SECOND
 UNASKED_PX = 10.0  # A movement of the picture by less than this is taken without asking the boxes.
-SEEN_PX = 1.0  # A picture is worth drawing again when a side of a box is this far from where it was drawn,
-SEEN_LIGHT = 0.04  # or its light this much stronger or weaker.
+# A picture is worth drawing again when a side of a box is further than this from where it was drawn, or its light this much
+# stronger or weaker; and, whatever has changed, with the first result that comes so long after the camera picture in which
+# a thing in it was last seen, because a second after that it is taken down. Every picture costs: with copies the display
+# driver reported an error about once in 4,000 of them (E124). So fewer are drawn than when any two pixels, and every
+# result, were worth one (half as many at rest, two in three when looking around); at any moment a box is then 1 pixel
+# further from where it is to be.
+SEEN_PX, SEEN_LIGHT, RENEWS_NS = 2.0, 0.12, 400_000_000
 
 # Of a look's score so much is taken that what was before falls to a third in ``EVENS_OUT``: a box changes its colour
 # about twice a minute so, and four times a minute with half of it.
@@ -175,7 +180,7 @@ class Thing:
 class Shown:
     """What one picture shows: the boxes, the ``Thing`` behind each, when the one seen longest ago was seen, each box's
     light (its colour, from 0 for an unsure box to 1 for a sure one, and how much of it is there, 0 to 1), and how strong
-    each match is, in per cent."""
+    each match is, in per cent (none where that is not asked for)."""
     boxes: tuple
     things: tuple
     seen_ns: int
@@ -185,11 +190,13 @@ class Shown:
 
 class Glide:
     """Follows things from result to result; see the module's rules. ``threshold`` is the run's detection threshold,
-    ``sure_scores`` the two that part sure boxes from unsure ones (without them every box is sure, and there at once), and
-    ``soft`` how many times longer than the program's own times the boxes take to settle (``SOFT``)."""
+    ``sure_scores`` the two that part sure boxes from unsure ones (without them every box is sure, and there at once),
+    ``soft`` how many times longer than the program's own times the boxes take to settle (``SOFT``), and ``strength``
+    whether the boxes say how strong their matches are."""
 
-    def __init__(self, config, threshold, sure_scores=None, soft=1.0):
+    def __init__(self, config, threshold, sure_scores=None, soft=1.0, strength=False):
         self.config, self.threshold, self.sure_scores, self.soft = config, threshold, sure_scores, soft
+        self.strength = strength
         self.turned = 0  # How often a box that was up went from sure to unsure or back.
         self.clear()
 
@@ -199,7 +206,8 @@ class Glide:
         self.taken_ns = self.told_ns = None  # When the last result's picture was taken, and when the result came.
         self.speed = (0.0, 0.0)  # The picture's, in pixels a nanosecond.
         self.left = self.goes = (0.0, 0.0)  # What was left of the last turn to be drawn when that result came, and its speed.
-        self.drawn = None  # The names, the sides and the lights of the boxes last drawn.
+        # The names and numbers, the sides and the lights of the boxes last drawn; and when the one seen longest ago was seen.
+        self.drawn = self.drawn_seen_ns = None
 
     # -- a result ------------------------------------------------------------------------------------------------
 
@@ -238,7 +246,8 @@ class Glide:
             self.weigh(thing)
             thing.light = self.light(thing)
             thing.was_light = lights.get(thing, (thing.light[0], COMES_ON))
-        self.drawn = None  # A new result is always drawn: it renews how long the picture may stand.
+        if self.drawn is not None and now_ns - self.drawn_seen_ns >= RENEWS_NS:
+            self.drawn = None  # This result is drawn whatever it changes: it renews how long the picture may stand.
         shown = self.standing(now_ns)
         for thing in self.things:
             thing.boxed = thing in shown.things
@@ -390,19 +399,24 @@ class Glide:
         up = tuple(thing for thing in up if thing in kept)
         return Shown(tuple(PanelBox(thing.name, thing.belief / MOST, kept[thing]) for thing in up), up,
                      min((thing.seen_ns for thing in up), default=now_ns), tuple(self.lit(thing, now_ns) for thing in up),
-                     tuple(thing.strength for thing in up))
+                     tuple(thing.strength for thing in up) if self.strength else ())
 
     def picture(self, now_ns):
         """What to draw at ``now_ns``, or None when it is what was last drawn as far as can be seen."""
         shown = self.standing(now_ns)
-        drawn = [(box.label, box.box_xyxy, light) for box, light in zip(shown.boxes, shown.lights)]
-        if self.drawn is not None and [name for name, *_rest in drawn] == [name for name, *_rest in self.drawn] and all(
+        written = tuple(box.label for box in shown.boxes), shown.strengths
+        drawn = written, [(box.box_xyxy, light) for box, light in zip(shown.boxes, shown.lights)]
+        if self.drawn is not None and written == self.drawn[0] and all(
                 all(abs(new - old) <= SEEN_PX for new, old in zip(rect, was)) and
                 all(abs(new - old) <= SEEN_LIGHT for new, old in zip(light, was_light))
-                for (_name, rect, light), (_same, was, was_light) in zip(drawn, self.drawn)):
+                for (rect, light), (was, was_light) in zip(drawn[1], self.drawn[1])):
             return None
-        self.drawn = drawn
+        self.drawn, self.drawn_seen_ns = drawn, shown.seen_ns
         return shown
+
+    def not_sent(self):
+        """The picture last asked for did not get to the headset: the next is drawn whatever it changes."""
+        self.drawn = None
 
 
 def whole(low, high, end):

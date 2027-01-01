@@ -374,6 +374,7 @@ wearer clicked that boxes on still things stood still ([E122](../evidence/e122.m
 | A box rests while its thing does | If all its sides, evened out over some looks, are off by less than half of what the detector shakes by, the box does not move. So it can stand off its thing by that much: 2.6 pixels a side for a box of 120, 5.3 for one of 300. A thing that moves by itself slower than about 30 pixels a second is trailed by a few pixels more |
 | Everything moves with the picture | How far the camera's picture moved since the last result says how far the head turned. Every box moves by it, also one that the detector missed. It then goes on, slower and slower, until the next result: a third of the speed is left 0.17 seconds after the picture was taken |
 | Nothing jumps, and nothing darts | What a result changes is not drawn at once. A box goes to its new place as if a spring drew it: it sets off gently, settles gently, and takes its speed along from one result to the next |
+| A picture is drawn only when it looks different | When a side of a box is 3 pixels or more from where it was drawn (a third of a degree), when its light has changed by an eighth, or when a name or a number is another. Otherwise the picture stays up, but not for long: when a result finds what is up 0.4 seconds old, counted from the camera picture, it is drawn whatever it changes ([why](#fewer-pictures)) |
 
 So the score decides how soon a box comes up, at the usual threshold of 0.5 and at 8 results a second or fewer:
 
@@ -464,6 +465,23 @@ thing can be up to 70 ms later than before.
 - In a head turn a box still trails, by what the head did since the picture was taken.
 - A small thing that moves by itself about three quarters of its own width or more from one result to the next has no
   box while it does.
+
+### Fewer pictures
+
+With the pictures handed over as copies, the headset's display driver reported an error six times in some 27,000 of
+them, all in runs with more than 20 pictures a second ([E124](../evidence/e124.md)). If each picture carries the same
+small risk, fewer pictures make errors rarer, and never impossible. Until item L48 every result was drawn, and a
+picture between two results as soon as a side had moved by 2 pixels.
+
+Worked out on a made-up room, looked at by `yolox-nano` 8 times a second, with `--glide 0.5`:
+
+| | Before, pictures a second | Now | How far a box is from its place at any moment, 95 in 100 times |
+| --- | --- | --- | --- |
+| The head at rest | 9 | 4 | 2 pixels at most, 1 before |
+| Looking around | 18 | 12 | 4 pixels, 3 before |
+| A slow steady turn | 24 | 15 | 3 pixels, 2 before |
+
+It has not been seen on the headset.
 
 <a id="how-solid-a-box-is"></a>
 

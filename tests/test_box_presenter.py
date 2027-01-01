@@ -135,10 +135,12 @@ class PresenterTests(unittest.TestCase):
         presenter, places, real = self.presenter(), [], box_neon.neon_layout
         with mock.patch.object(box_neon, "neon_layout", side_effect=lambda *a: places.append(real(*a)) or places[-1]):
             self.see(presenter, "first look", (200, 24, 300, 104))
-            for top in (24, 10, 24, 40):  # At 10 there is no room above; once below, the name stays there.
-                self.see(presenter, top, (200, top, 300, top + 80))
+            for top in (24, 6, 24, 48):  # At 6 there is no room above; once below, the name stays there.
+                for _ in range(4):
+                    self.see(presenter, top, (200, top, 300, top + 80))
+                    time.sleep(0.12)
                 self.until(lambda: self.sent() and self.sent()[-1][0] == top, "its picture")
-                time.sleep(0.35)
+                self.assertLess(abs(self.sent()[-1][2].boxes[0].box_xyxy[1] - top), 4)
         self.assertEqual([place[0].placement for place in places],
                          sorted((place[0].placement for place in places), key=("above", "below").index))
         self.assertEqual((places[0][0].placement, places[-1][0].placement), ("above", "below"))

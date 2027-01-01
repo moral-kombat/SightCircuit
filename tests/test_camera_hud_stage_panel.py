@@ -237,6 +237,11 @@ class GlidingCase(PanelCase):
             found.setdefault(sequence, []).append(number)
         return found
 
+    def own(self):
+        """How many results had a picture of their own, drawn as they came. The others changed nothing that could be seen,
+        and a picture was up that had not stood for long (item L48)."""
+        return sum(0 in numbers for numbers in self.results().values())
+
     def sent(self):
         """The identities of the pictures that went to the bridge: all that were handed over, but for the few that on a
         busy machine still waited to be written when the next came and took their place, or when the panel went."""
@@ -283,17 +288,19 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         self.assertEqual((report["status"], report["reason"]), ("completed", "max_frames"))
         results = self.results()
         # A box comes up with the second result that finds its thing: the first of the eight shows nothing.
-        self.assertEqual((sorted(results), {numbers[0] for numbers in results.values()}), (list(range(2, 9)), {0}))
-        between = sum(len(numbers) - 1 for numbers in results.values())
+        self.assertEqual((sorted(results), results[2][0]), (list(range(2, 9)), 0))
+        own, between = self.own(), sum(len(numbers) for numbers in results.values()) - self.own()
+        self.assertTrue(2 <= own <= 7, results)
         self.assertGreater(between, 12)  # A box that moves 16 panel pixels a result takes a few steps for each.
         self.assert_glided_deadlines_within_the_cap()
         self.assertEqual({item["token"] for item in self.queued}, {("bottle",)})
         # What the report counts: every picture, how many of them lay between results, and each result once.
         sent = self.sent()
         self.assertEqual((report["frames"]["submitted"], report["frames"]["between"], report["frames"]["acknowledged_presented"],
-                          report["frames"]["unacknowledged"]), (7 + between, between, len(sent), 0))
+                          report["frames"]["unacknowledged"]), (own + between, between, len(sent), 0))
+        self.assertEqual(report["frames"]["repeated"], 0)  # None is drawn that looks as the one before.
         self.assertEqual([report["results"][name] for name in ("results", "results_with_rows", "results_without_rows")], [8, 7, 1])
-        self.assertEqual((report["boxes"]["results_counted"], report["boxes"]["results_sent"], report["boxes"]["boxes_sent"]), (8, 7, 7))
+        self.assertEqual((report["boxes"]["results_counted"], report["boxes"]["results_sent"], report["boxes"]["boxes_sent"]), (8, own, own))
         # The ages are the results' own: a picture between two of them shows an older observation on purpose.
         for name in ("output_age_ms", "capture_to_display_age_ms"):
             self.assertEqual(report["timings"][name]["count"], sum(frame_id % 64 == 0 for frame_id in sent), name)
@@ -302,7 +309,7 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         # Every picture the presenter hands over is sent. On a busy machine the next result can come while one is still
         # being drawn, one for each result at most: that one is not handed over (its own tests hold it to that).
         steps = {name: report["steps_ms"][name]["count"] for name in ("select", "draw", "pack")}
-        self.assertEqual((steps["select"], steps["pack"], len(handed)), (8, 7 + between, 7 + between))
+        self.assertEqual((steps["select"], steps["pack"], len(handed)), (8, own + between, own + between))
         self.assertTrue(0 <= steps["draw"] - len(handed) <= 8, steps)
         self.assertEqual((report["config"]["pictures_per_second"], report["config"]["glide"], report["config"]["threshold"],
                           report["boxes"]["threshold"]), (30, 1.0, 0.5, 0.3))
@@ -320,8 +327,8 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         send = CameraHudStage._send_glided
 
         def noted(stage, image, shown, result, first):
-            again = box_neon.neon_layout(plain_names(shown.boxes), PANEL, [thing.stood for thing in shown.things],
-                                         shown.strengths if stage.box_strength else ())
+            self.assertEqual(len(shown.strengths), len(shown.boxes) if stage.box_strength else 0)
+            again = box_neon.neon_layout(plain_names(shown.boxes), PANEL, [thing.stood for thing in shown.things], shown.strengths)
             texts.update(box.text for box in again)
             made.append((image.tobytes(), box_neon.painted(again, PANEL, shown.lights).tobytes()))
             lights.update(shown.lights)
@@ -355,8 +362,9 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
                             limits={"fps": 5, "max_seconds": 6, "max_frames": 8}).run()
         boxes = report["boxes"]
         self.assertEqual((report["status"], [row["label"] for row in report["labels"]["rows"]]), ("completed", ["bottle", "cup"]))
-        self.assertEqual((boxes["results_sent"], boxes["boxes_sent"], boxes["colour_changes"]), (7, 14, 1))  # The bottle's one,
-        self.assertTrue(3 <= boxes["boxes_sent_sure"] < 7, boxes)  # which was sure until then; the cup never was.
+        own = self.own()
+        self.assertEqual((boxes["results_sent"], boxes["boxes_sent"], boxes["colour_changes"]), (own, 2 * own, 1))  # The bottle's one,
+        self.assertTrue(0 < boxes["boxes_sent_sure"] < own, boxes)  # which was sure until then; the cup never was.
 
     def check_made(self, made):
         self.assertGreater(len(made), 8)
@@ -372,17 +380,25 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         self.assertEqual((report["status"], report["results"]["results_with_rows"]), ("completed", 7))
         self.assertIsNone(report["results"]["on_old_pictures"])  # Nothing was compared: no count, and not a nought.
 
-    def test_the_report_counts_the_results_whose_picture_had_come_before(self):
+    def test_the_report_says_whether_the_cameras_pictures_went_on_and_how_far_they_moved(self):
         import numpy as np
+        from sightcircuit.hud.box_glide import PictureShift
         from sightcircuit.hud.camera_stage import CameraHudStage
         self.still.stop()
         small = [np.full((128, 128), shade, np.float32) for shade in (10, 20, 20, 10, 30, 40, 40, 40)]
-        with mock.patch.object(CameraHudStage, "_grey", side_effect=small):
+        real, moved = PictureShift.since_last, iter((None, (0.0, 0.0), (0.0005, 0.0), (0.03, 0.04), None, (0.0, -0.01), (0.0, 0.0), None))
+
+        def scripted(shift, picture):  # It counts as it does; how far the picture moved is written here.
+            real(shift, picture)
+            return next(moved)
+        with mock.patch.object(CameraHudStage, "_grey", side_effect=small), mock.patch.object(PictureShift, "since_last", scripted):
             stage = self.stage(Moving())
             with mock.patch.object(stage, "prime", return_value=0.0):
                 report = stage.run()
         self.assertEqual((report["status"], report["results"]["results"]), ("completed", 8))
         self.assertEqual((report["results"]["on_old_pictures"], report["results"]["old_in_a_row"]), (4, 2))
+        # In panel pixels: 0, 0.256, 25.6, 5.12 and 0.
+        self.assertEqual(report["results"]["picture_moves"], {"read": 5, "still": 3, "p50_px": 0.3, "p95_px": 25.6})
 
     def test_a_picture_with_a_box_that_was_missed_stands_no_longer_than_that_boxs_own_second(self):
         self.stage(Moving(cup_in=(3, 4))).run()
@@ -418,10 +434,13 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
     def test_a_name_found_once_is_never_shown_and_what_was_found_is_still_counted(self):
         report = self.stage(Moving(cup_in=(4,), score=0.99)).run()
         self.assertEqual({item["token"] for item in self.queued}, {("bottle",)})
-        self.assertEqual((report["boxes"]["detections"], report["boxes"]["boxes_selected"], report["boxes"]["boxes_sent"]), (9, 9, 7))
+        self.assertEqual((report["boxes"]["detections"], report["boxes"]["boxes_selected"], report["boxes"]["boxes_sent"]),
+                         (9, 9, self.own()))
         report = self.stage(Moving(cup_in=(4, 5, 6, 7, 8), score=0.7)).run()  # Found again, it comes up.
-        self.assertEqual([item["token"] for item in self.queued if item["frame_id"] % 64 == 0],
-                         [("bottle",)] * 3 + [("bottle", "cup")] * 4)
+        # The cup's second sighting is the fifth call's: from that result's own picture on.
+        self.assertEqual([item["token"] for item in self.queued],
+                         [("bottle",) if item["frame_id"] < 5 * 64 else ("bottle", "cup") for item in self.queued])
+        self.assertIn(0, self.results()[5])
         self.assertEqual([(row["label"], row["spells"]) for row in report["labels"]["rows"]], [("bottle", 1), ("cup", 1)])
 
     def test_a_thing_that_is_gone_stays_for_a_moment_and_then_the_panel_is_taken_down_once(self):
@@ -438,7 +457,13 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         self.assertLess(down[0]["sent_ns"] - detector.returned_ns[gone - 1], strip.MARGIN_NS)
         self.assertEqual((report["results"]["results_with_rows"], report["results"]["results_without_rows"]),
                          (4 + len(kept), 8 - len(kept)))
-        self.assertEqual(sorted(self.results()), [2, 3, 4, *kept, 12])
+        # Not every result has a picture, when nothing in it has changed; but none stands for long without the next one.
+        shown = sorted(self.results())
+        self.assertLessEqual(set(shown), {2, 3, 4, *kept, 12})
+        self.assertEqual((shown[0], shown[-1]), (2, 12))
+        observed = {frame.sequence: frame.observed_ns for frame in self.frames}
+        for before, after in zip(shown[:-1], [*shown[1:-1], gone]):
+            self.assertLess(observed[after] - observed[before], 800_000_000)
         for item in self.queued:  # And no picture may stand longer than a second after its box was last seen.
             seen = min(item["frame_id"] // 64, 4) if item["frame_id"] < 7 * 64 else item["frame_id"] // 64
             self.assertEqual(item["expires_ns"], {frame.sequence: frame.observed_ns for frame in self.frames}[seen] +
@@ -556,7 +581,7 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
             with self.subTest(asked=asked, options=options), \
                     self.assertRaisesRegex(ValueError, "camera_hud_box_strength_invalid"):
                 self.stage(box_strength=asked, **options)
-        self.assertEqual([self.stage(box_strength=asked)._presenter.strength for asked in (True, False)], [True, False])
+        self.assertEqual([self.stage(box_strength=asked)._presenter.glide.strength for asked in (True, False)], [True, False])
         self.assertFalse(self.stage().box_strength)
 
 
@@ -601,14 +626,17 @@ class GlidingFixedHudStageTests(GlidingCase, strip.FixedHudStageTests):
         self.assert_both_children_closed(report)
 
     def test_an_end_while_the_boxes_glide_uploads_and_shows_nothing_after_the_final_hide(self):
-        # The end comes while the third picture is being packed: the fourth result's own, of a bottle at rest; or, of one
-        # that moves, a picture drawn after the second result, which is no result lost.
-        for detector, sent, after_end in ((None, [128, 192], 1), (Moving(), [128, 129], 0)):
+        # The end comes while the third picture is being packed. Of a bottle at rest that is a result's own, as the second
+        # was: the first result's that finds what is up 0.4 seconds old (5 results a second here). Of one that moves it is a
+        # picture drawn after the second result, which is no result lost.
+        for detector, second, after_end in ((None, (3 * 64, 4 * 64, 5 * 64), 1), (Moving(), (129,), 0)):
             with self.subTest(moves=detector is not None):
                 report, calls = self.run_with_the_end_during_the_third_conversion(detector)
                 self.assertEqual((report["status"], len(calls), report["results"]["results_after_end"]),
                                  ("stopped", 3, after_end))
-                self.assertEqual([fields["frame_id"] for fields in self.named("frame_sent")], sent)
+                sent = [fields["frame_id"] for fields in self.named("frame_sent")]
+                self.assertEqual((len(sent), sent[0]), (2, 128))
+                self.assertIn(sent[1], second)
                 end = report["end"]
                 hide = next(call for call in self.calls("HideOverlay") if call["start_ns"] >= end["ended_ns"])
                 self.assertLess(hide["start_ns"] - end["ended_ns"], strip.MARGIN_NS)

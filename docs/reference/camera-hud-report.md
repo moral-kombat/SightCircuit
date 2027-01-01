@@ -58,6 +58,7 @@ The command adds `command`, `scope_record`, `marks`, `timebase` and `target`:
 | --- | --- |
 | `submitted` | Handed to the client |
 | `between` | Of those, drawn between two results: only [with gliding boxes](#a-run-with-gliding-boxes) |
+| `repeated` | Of those, byte for byte the same as the one before. With copies they cost as much as any other |
 | `sent` | Written to the pipe |
 | `not_sent` | Replaced, withdrawn or expired before the write |
 | `written_past_deadline` | The write ended at or after the frame's deadline, by this side's clock |
@@ -91,11 +92,11 @@ pictures, and others count results:
 | `boxes.colour_changes` | How often a box that was up went from sure to unsure or back |
 | `config.threshold`, `boxes.threshold` | The run's threshold, and the lower one from which detections are looked at |
 | `boxes.detections`, `boxes.boxes_selected` | Counted from the lower threshold, with up to 16 things a result. They do not compare with a report from before #207 |
-| `boxes.boxes_sent`, `boxes.results_sent` | Each result's first picture only |
+| `boxes.boxes_sent`, `boxes.results_sent` | Only results with a picture of their own, drawn as they came. Since item L48 a result that [changes nothing to be seen](box-panel.md#fewer-pictures) has none, so these are fewer than in earlier reports |
 | `results.results_with_rows`, `results.results_without_rows` | Whether a box is up after the result, whatever that result found. A new thing has no box yet, and one that was missed can keep its box. They do not compare with a report from before #207 |
 | A result whose own picture came too late, or was overtaken by the next result | Is counted in `results.results_with_rows`, but in neither `boxes.results_sent` nor `results.results_after_end` |
 | `frames` | Every picture |
-| `output_age_ms`, `capture_to_display_age_ms` | Each result's first picture only. A later one of the same camera frame is older by design |
+| `output_age_ms`, `capture_to_display_age_ms` | Each result's own picture only, where it has one. A later one of the same camera frame is older by design |
 | `processing_ms` | Ends when the boxes are selected, before they are drawn |
 | `steps_ms`: `draw`, `pack`, `queue` | One value for each picture |
 
@@ -109,6 +110,7 @@ old pictures of the boxes, or whether the camera's own pictures stood still. Rep
 | --- | --- |
 | `results.on_old_pictures` | The results whose camera picture had come before: its grey copy of 128 × 128 pixels was, to the last bit, one of the 64 before it. Two pictures that a camera takes nearly always differ a little, so a count near 0 is normal. Null where no such copy is made: without gliding boxes, or with a turned alignment |
 | `results.old_in_a_row` | The most of them in a row |
+| `results.picture_moves` | How far the pictures moved from one result to the next, in panel pixels: `read`, in how many results that could be told; `still`, in how many of them it was less than half a pixel; `p50_px` and `p95_px` |
 | `source.pace.sets` | The frame sets that the helper was given between the first frame it sent and the last |
 | `source.pace.frame_ids` | How far the camera service's own frame numbers went on meanwhile. More than `sets`: the service made pictures that the helper was not given |
 | `source.pace.exposure_seconds` | How far the pictures' exposure times went on meanwhile, in seconds |

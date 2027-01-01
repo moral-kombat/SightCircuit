@@ -70,7 +70,8 @@ For a camera run:
 - `--fps` is how often the camera is looked at: 8 times a second in step `LIVE` and 5 times in the other steps, unless
   you give another number. The most is 10.
 - `--pictures-per-second` belongs to step `LIVE` on the box panel. It is how many pictures a second are drawn at most
-  while the boxes glide: 30, unless you give a number from 0 to 60. With 0 each result is drawn once, as before #207,
+  while the boxes glide: 30, unless you give a number from 0 to 60. Pictures in which [nothing can be seen to have
+  changed](../reference/box-panel.md#fewer-pictures) are left out. With 0 each result is drawn once, as before #207,
   and every box is cyan.
 - `--glide` belongs there too. It says how softly the boxes glide: 1.5 is softer than the usual 1, and 0.7 brisker. It
   takes 0.25 to 4. The softer, the further the boxes trail.

@@ -2,14 +2,16 @@
 
 ``BoxPresenter`` stands between the stage's pipeline and its client. The pipeline tells it each result; what is to be
 seen at any moment is ``box_glide.Glide``'s to say, and how it looks ``box_neon``'s. A result is drawn at once. For a
-short while after it the boxes still glide, and a new picture is drawn up to ``pictures_per_second`` times a second,
-each only when something in it has moved far enough to be seen; then nothing is drawn until the next result. When
-nothing is left to show, the panel is taken down.
+short while after it the boxes still glide, and a new picture is drawn up to ``pictures_per_second`` times a second;
+then nothing is drawn until the next result. A picture is drawn only when something in it has changed far enough to be
+seen (also a result's own, item L48), and two or three times a second at least while there are results. When nothing
+is left to show, the panel is taken down.
 
 Everything the app shows goes out through this one thread, so pictures cannot overtake each other and nothing is sent
 after the panel was taken down. A picture made for one result is dropped if the next has come, or if everything was
 cleared, before it could be sent. It knows no camera frame and no gate; what it calls is the stage's.
 """
+import math
 import threading
 import time
 
@@ -28,7 +30,8 @@ class BoxPresenter:
     """Draws what a ``Glide`` says and hands it on.
 
     ``send(image, shown, token, first)`` is called with each picture, the ``box_glide.Shown`` it was drawn from, the
-    ``token`` of the result it belongs to and whether it is that result's first picture; ``take_down()`` when there is
+    ``token`` of the result it belongs to and whether it is that result's own, drawn as it came, and not one drawn later;
+    it answers False when the picture was not handed on. ``take_down()`` is called when there is
     nothing to show any more; ``failed(error)`` once, if anything here raises: nothing more is drawn then; and
     ``drawn(milliseconds)`` with what each picture took to draw. All are called on this object's own thread. ``names``
     gives the boxes the names that are written. ``scale`` is how much larger the camera's picture is on the panel,
@@ -38,10 +41,10 @@ class BoxPresenter:
 
     def __init__(self, config, threshold, *, pictures_per_second, scale, names, send, take_down, failed, drawn,
                  sure_scores=None, soft=1.0, strength=False):
-        self.config, self.glide, self.shift = config, Glide(config, threshold, sure_scores, soft), PictureShift()
+        self.config, self.glide = config, Glide(config, threshold, sure_scores, soft, strength)
+        self.shift, self.moves = PictureShift(), []  # And how far each result's picture had moved, in panel pixels.
         self.period_ns, self.scale, self.names = round(1e9 / pictures_per_second), scale, names
         self.send, self.take_down, self.failed, self.drawn = send, take_down, failed, drawn
-        self.strength = strength
         self.wake = threading.Condition()  # Over everything below.
         self.token = None  # The last result's.
         self.fresh = False  # A result, or a clearing, that no picture has been made for yet.
@@ -69,6 +72,7 @@ class BoxPresenter:
             if moved is not None:
                 moved = tuple(part * size * by for part, size, by in zip(
                     moved, (self.config.width_px, self.config.height_px), self.scale))
+                self.moves.append(math.hypot(*moved))
             shown = self.glide.result(boxes, taken_ns, time.monotonic_ns(), moved)
             self._told(token)
         return shown
@@ -110,13 +114,15 @@ class BoxPresenter:
             return
         if not shown.boxes:
             with self.wake:
-                if self.up and turn == self.turn and not self.ended:
+                if turn != self.turn or self.ended:
+                    self.glide.not_sent()
+                elif self.up:
                     self.up = False
                     self.take_down()
             return
         started = time.perf_counter()
         placed = box_neon.neon_layout(self.names(shown.boxes), self.config, [thing.stood for thing in shown.things],
-                                      shown.strengths if self.strength else ())
+                                      shown.strengths)
         image = box_neon.painted(placed, self.config, shown.lights)
         self.drawn((time.perf_counter() - started) * 1e3)
         for thing, box in zip(shown.things, placed):
@@ -124,4 +130,6 @@ class BoxPresenter:
         with self.wake:  # Held while it is sent, so that no clearing falls between the question and the sending.
             if turn == self.turn and not self.ended:
                 self.up = True
-                self.send(image, shown, token, first)
+                if self.send(image, shown, token, first) is not False:
+                    return
+            self.glide.not_sent()

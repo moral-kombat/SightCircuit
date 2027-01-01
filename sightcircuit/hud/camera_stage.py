@@ -93,7 +93,7 @@ from ..gates import LIVE_CAMERA_INPUT
 from ..labels import canonical
 from ..observed_frames import BRIDGE_COUNTS, MAX_ACKNOWLEDGEMENTS, ObservedFrameClient
 from ..overlay import BRIDGE_INPUT_POLL_NS, CLOSE_REPORT_FIELDS, bridge_ended_cleanly, rgba_from_bgr
-from ..pipeline import PERCENTILE_METHOD, TIMINGS, Pipeline, TimingSample
+from ..pipeline import PERCENTILE_METHOD, TIMINGS, Pipeline, TimingSample, nearest_rank
 from ..runtime.manifest import CAMERA_HELPER as PINNED_HELPER
 from ..runtime.manifest import PRESENCE_WATCHER as PINNED_WATCHER
 from ..runtime.scope import CAMERA_INPUT, CAMERA_LEFT, WHOLE_FRAME, RunScope, pinned_binary, view_value
@@ -120,6 +120,7 @@ MAX_PICTURES_PER_SECOND = 60  # The most pictures a second that are drawn while 
 # With gliding boxes a picture's identity is its camera frame's sequence times this, plus its number among that frame's
 # pictures: 0 for the result's own, then those drawn before the next result comes.
 STEPS_PER_FRAME = 64
+STILL_PX = 0.5  # A picture that moved by less than this on the panel since the result before stood still.
 # And the lowest score looked at then: at 0 a detector can return every candidate it has, more than ``MAX_DETECTIONS``.
 LOOKS_FROM = 0.05
 WATCHER_JOIN_SECONDS = 5.0
@@ -189,12 +190,14 @@ REPORT_BLOCKS = {
     # results the client accepted for the bridge and the boxes in them.
     "boxes": BOXES_BLOCK,
     "identities": ("frame_identity", "first_frame_id", "last_frame_id", "last_result_index", "source_id"),
-    # ``on_old_pictures``: of the results, those whose camera picture was one that had come before, and
-    # ``old_in_a_row`` the most of them in a row (item L48, ``box_glide.PictureShift``); null where that is not looked at.
+    # ``on_old_pictures``: of the results, those whose camera picture was one that had come before, ``old_in_a_row`` the
+    # most of them in a row, and ``picture_moves`` how far the pictures moved from one result to the next (item L48,
+    # ``box_glide.PictureShift``); null where that is not looked at.
     "results": ("results", "results_with_rows", "results_without_rows", "results_too_old", "results_after_end",
-                "on_old_pictures", "old_in_a_row"),
-    # ``between``: of the pictures submitted, those drawn between two results (item L36).
-    "frames": ("submitted", "between", "sent", "not_sent", "written_past_deadline", "acknowledged_presented",
+                "on_old_pictures", "old_in_a_row", "picture_moves"),
+    # ``between``: of the pictures submitted, those drawn between two results (item L36). ``repeated``: those that were,
+    # byte for byte, the one submitted before.
+    "frames": ("submitted", "between", "repeated", "sent", "not_sent", "written_past_deadline", "acknowledged_presented",
                "acknowledged_refused", "refused_reasons", "unacknowledged", "bridge_received", "bridge_accepted",
                "retransmitted", "refused", "expired", "expired_in_upload"),
     "deadlines": ("cap_ms", "max_deadline_after_observation_ms", "within_cap"),
@@ -990,7 +993,8 @@ class CameraHudStage:
         self.counts = dict.fromkeys(("results", "results_with_rows", "results_without_rows", "results_too_old",
                                      "results_after_end", "frames_queued", "frames_sent", "frames_not_sent",
                                      "frames_written_past_deadline", "frames_presented", "frames_refused",
-                                     "frames_between"), 0)
+                                     "frames_between", "frames_repeated"), 0)
+        self._last_rgba = None  # The picture last submitted, to tell whether the next is another.
         self.first_frame_id = self.last_frame_id = self.last_result_index = None
         self.max_deadline_span_ns = 0
         self.output_age, self.display_age = TimingSample(), TimingSample()
@@ -1272,6 +1276,7 @@ class CameraHudStage:
         timer = time.perf_counter
         started = timer()
         width, height, rgba = self._pack(image)
+        repeated, self._last_rgba = rgba == self._last_rgba, rgba
         packed = timer()
         self.steps["pack"].add((packed - started) * 1e3)
         with self._lock:  # Before the frame can be answered: the bridge's line may be read before the write returns.
@@ -1283,6 +1288,7 @@ class CameraHudStage:
             with self._lock:
                 self.counts["frames_queued"] += 1
                 self.counts["frames_between"] += not first
+                self.counts["frames_repeated"] += repeated
                 if boxes is not None and first:
                     self._results_sent += 1
                     self._boxes_sent += boxes
@@ -1299,16 +1305,19 @@ class CameraHudStage:
 
     def _send_glided(self, image, shown, result, first):
         """The presenter's: send one of the pictures of ``result``, the camera frame's sequence, its observation and the
-        deadline. No box is up for longer after it was last seen itself than a result may be."""
+        deadline; whether it was handed on. No box is up for longer after it was last seen itself than a result may be."""
         sequence, observed_ns, expires_ns = result
         expires_ns = min(expires_ns, shown.seen_ns + MAX_DISPLAY_AGE_NS)
         self._step = 0 if first else 1 + (self._step if sequence == self._sequence else 0)
         self._sequence = sequence
-        if (time.monotonic_ns() < expires_ns and
-                not self._send(sequence * STEPS_PER_FRAME + self._step, observed_ns, expires_ns, image,
-                               tuple(dict.fromkeys(box.label for box in shown.boxes)), len(shown.boxes), first,
-                               sum(thing.sure is not None for thing in shown.things)) and first):
+        if time.monotonic_ns() >= expires_ns:
+            return False
+        sent = self._send(sequence * STEPS_PER_FRAME + self._step, observed_ns, expires_ns, image,
+                          tuple(dict.fromkeys(box.label for box in shown.boxes)), len(shown.boxes), first,
+                          sum(thing.sure is not None for thing in shown.things))
+        if first and not sent:
             self._count_after_end()
+        return sent
 
     def _presenter_failed(self, error):
         self._presenter_error = error
@@ -1790,6 +1799,7 @@ class CameraHudStage:
         bridge_counts = {name: native.get(name) for name in BRIDGE_COUNTS}
         pictures = None if self._presenter is None else self._presenter.shift
         compared = pictures is not None and len(pictures.kept) > 0
+        moves = sorted(self._presenter.moves) if compared else []
         source_report = source.report()
         source_report.pop("observed_ns", None)  # A sentence about the clock; ``timings`` declares the timebases.
         pipeline_block = None
@@ -1851,8 +1861,12 @@ class CameraHudStage:
             "results": {**{name: counts[name] for name in ("results", "results_with_rows", "results_without_rows",
                                                            "results_too_old", "results_after_end")},
                         "on_old_pictures": pictures.again if compared else None,
-                        "old_in_a_row": pictures.most_again if compared else None},
+                        "old_in_a_row": pictures.most_again if compared else None,
+                        "picture_moves": None if not compared else {
+                            "read": len(moves), "still": sum(move < STILL_PX for move in moves),
+                            **{f"p{rank}_px": round(nearest_rank(moves, rank), 1) if moves else None for rank in (50, 95)}}},
             "frames": {"submitted": counts["frames_queued"], "between": counts["frames_between"],
+                       "repeated": counts["frames_repeated"],
                        "sent": counts["frames_sent"],
                        "not_sent": counts["frames_not_sent"],
                        "written_past_deadline": counts["frames_written_past_deadline"],

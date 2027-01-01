@@ -9,7 +9,8 @@ import random
 import unittest
 
 from sightcircuit.hud import box_glide
-from sightcircuit.hud.box_glide import COASTS, HOLD_NS, SEEN_PX, TWINS, Glide, PictureShift, overlap, sprung
+from sightcircuit.hud.box_glide import (COASTS, HOLD_NS, RENEWS_NS, SEEN_LIGHT, SEEN_PX, TWINS, Glide, PictureShift, overlap,
+                                         sprung)
 from sightcircuit.hud.box_presenter import GLIDES_NS
 from sightcircuit.hud.contract import BOX_PANEL_CONFIG as CONFIG
 from sightcircuit.hud.contract import PanelBox, panel_box_valid
@@ -29,13 +30,13 @@ def moved(rect, right, down=0):
 class Run:
     """A ``Glide`` told one result after another, an eighth of a second apart unless said otherwise."""
 
-    def __init__(self, threshold=0.5, sure_scores=None, soft=1.0):
-        self.glide, self.taken = Glide(CONFIG, threshold, sure_scores, soft), START - EIGHTH
+    def __init__(self, threshold=0.5, sure_scores=None, soft=1.0, strength=False):
+        self.glide, self.taken = Glide(CONFIG, threshold, sure_scores, soft, strength), START - EIGHTH
 
-    def see(self, *boxes, shift=None, after=EIGHTH):
+    def see(self, *boxes, shift=None, after=EIGHTH, late=LATE):
         """One result: ``(name, score, rectangle)`` each; returns the names shown once it has been told."""
         self.taken += after
-        self.told = self.taken + LATE
+        self.told = self.taken + late
         return self.glide.result([PanelBox(*box) for box in boxes], self.taken, self.told, shift)
 
     def know(self, *boxes):
@@ -409,10 +410,16 @@ class SureTests(unittest.TestCase):
         run.know(("cup", 0.9, CUP))
         self.assertIsNotNone(run.glide.picture(run.told))
         self.assertIsNone(run.glide.picture(run.told + 1 * MS))
-        drawn = [run.glide.picture(run.told + after * MS) is not None for after in range(33, 1000, 33)]
-        self.assertTrue(all(drawn[:5]), drawn)  # It comes on,
+        light, drawn = run.light()[1], []
+        for after in range(33, 1000, 33):
+            drawn.append(run.glide.picture(run.told + after * MS) is not None)
+            if drawn[-1]:
+                self.assertGreater(run.light(after * MS)[1] - light, SEEN_LIGHT)
+                light = run.light(after * MS)[1]
+        self.assertGreaterEqual(sum(drawn), 3)  # It comes on,
         self.assertFalse(any(drawn[12:]), drawn)  # and then nothing changes any more.
-        run.glide.things[0].light = 0.9, 1.0  # But for its colour.
+        self.assertGreaterEqual(light, 1 - SEEN_LIGHT)  # What is left of it comes with the next picture.
+        run.glide.things[0].light = 0.85, 1.0  # But for its colour.
         self.assertIsNotNone(run.glide.picture(run.told + 1000 * MS))
 
     def test_only_two_scores_in_order_are_taken(self):
@@ -429,7 +436,7 @@ class StrengthTests(unittest.TestCase):
 
     def numbers(self, *scores, name="cup", run=None):
         """``(when its picture was taken, the number)`` of the cup's box after each of these scores, a look each."""
-        run, shown = run or Run(sure_scores=self.SURE), []
+        run, shown = run or Run(sure_scores=self.SURE, strength=True), []
         for score in scores:
             run.see((name, score, CUP))
             standing = run.glide.standing(run.told)
@@ -463,7 +470,7 @@ class StrengthTests(unittest.TestCase):
         self.assertLessEqual(len(sooner), 1)
 
     def test_a_new_name_and_a_new_colour_come_with_the_number_of_that_moment(self):
-        run = Run(sure_scores=self.SURE)
+        run = Run(sure_scores=self.SURE, strength=True)
         self.numbers(*[0.95] * 10, run=run)
         seen = []
         for _ in range(40):
@@ -478,14 +485,14 @@ class StrengthTests(unittest.TestCase):
         self.assertLessEqual(abs(seen[-1][2] - 90), 6)
 
     def test_a_box_whose_thing_was_gone_has_the_number_of_what_is_found_then(self):
-        run = Run(sure_scores=self.SURE)
+        run = Run(sure_scores=self.SURE, strength=True)
         self.numbers(*[0.95] * 10, run=run)
         while run.glide.things:
             run.see()
         self.assertEqual({number for _, number in self.numbers(*[0.7] * 6, run=run)}, {70})
 
     def test_without_the_two_scores_there_is_a_number_too(self):
-        self.assertEqual({number for _, number in self.numbers(*[0.8] * 6, run=Run())}, {80})
+        self.assertEqual({number for _, number in self.numbers(*[0.8] * 6, run=Run(strength=True))}, {80})
 
 
 class MovingTests(unittest.TestCase):
@@ -701,22 +708,60 @@ class MovingTests(unittest.TestCase):
         run = Run()
         for _ in range(10):
             run.see(("cup", 0.9, CUP))
-        self.assertIsNotNone(run.glide.picture(run.told))  # Every result is drawn: it renews the picture's deadline.
+        last, drawn = run.glide.picture(run.told).boxes[0].box_xyxy, 0
         self.assertTrue(all(run.glide.picture(run.told + after * MS) is None for after in range(1, 400, 7)))
         run.see(("cup", 0.9, moved(CUP, 40)))
-        last, drawn = run.glide.picture(run.told).boxes[0].box_xyxy, 0
-        for after in range(1, 400):
+        for after in range(400):
             shown = run.glide.picture(run.told + after * MS)
+            at = run.glide.standing(run.told + after * MS).boxes[0].box_xyxy
             if shown is not None:
-                rect = shown.boxes[0].box_xyxy
-                self.assertGreater(max(abs(a - b) for a, b in zip(rect, last)), SEEN_PX)
-                last, drawn = rect, drawn + 1
-        self.assertGreater(drawn, 8)
+                self.assertEqual(shown.boxes[0].box_xyxy, at)
+                self.assertGreater(max(abs(a - b) for a, b in zip(at, last)), SEEN_PX)
+                last, drawn = at, drawn + 1
+            self.assertLessEqual(max(abs(a - b) for a, b in zip(at, last)), SEEN_PX)  # What is up is never far off.
+        self.assertGreater(drawn, 5)
         for _ in range(8):
             run.see()
         shown = run.glide.picture(run.told)
         self.assertEqual((shown.boxes, shown.seen_ns), ((), run.told))
         self.assertIsNone(run.glide.picture(run.told + 1))
+
+    def test_a_result_that_changes_nothing_is_drawn_only_when_the_picture_has_stood_for_a_while(self):
+        for every, late in ((125, 100), (125, 65), (125, 300), (200, 100), (290, 100), (310, 100), (450, 100)):  # Milliseconds.
+            run, drawn = Run(), []
+            for _ in range(40):
+                run.see(("cup", 0.9, CUP), after=every * MS, late=late * MS)
+                # Whoever draws also asks between the results: then nothing is drawn, however old the picture is.
+                drawn += [run.told + after * MS for after in range(0, min(every, 400), 30)
+                          if run.glide.picture(run.told + after * MS) is not None]
+            self.assertTrue(all((at - run.told) % (every * MS) == 0 for at in drawn), every)
+            apart = {b - a for a, b in zip(drawn[1:], drawn[2:])}  # The first two are the empty panel and the box that comes.
+            self.assertEqual(apart, {max(1, math.ceil((RENEWS_NS - late * MS) / (every * MS))) * every * MS}, (every, late))
+            self.assertLess(late * MS + max(apart), 900 * MS)  # It may stand until a second after its camera picture was taken.
+
+    def test_a_picture_that_was_not_sent_is_drawn_again_with_the_next_result_or_moment(self):
+        run = Run()
+        run.know(("cup", 0.9, CUP))
+        self.assertIsNotNone(run.glide.picture(run.told))
+        self.assertIsNone(run.glide.picture(run.told + MS))
+        run.glide.not_sent()
+        self.assertIsNotNone(run.glide.picture(run.told + 2 * MS))
+        self.assertIsNone(run.glide.picture(run.told + 3 * MS))
+
+    def test_half_as_many_pictures_are_drawn_when_a_head_looks_around_as_when_every_pixel_and_every_result_counted(self):
+        from unittest import mock
+
+        def pictures():
+            run, drawn, turned = Run(), 0, 0.0
+            for look in range(80):  # Ten seconds: the head turns to and fro, never faster than 50 pixels a second.
+                by = 6.0 * math.sin(look / 6)
+                turned += by
+                run.see(("cup", 0.9, tuple(round(side) for side in moved(CUP, 100 + turned))), shift=(by, 0.0))
+                drawn += sum(run.glide.picture(run.told + at * MS) is not None for at in range(0, 125, 34))
+            return drawn
+        now = pictures()
+        with mock.patch.multiple(box_glide, SEEN_PX=1.0, SEEN_LIGHT=0.04, RENEWS_NS=0):
+            self.assertLess(now, 0.6 * pictures())
 
     def test_whatever_is_found_what_is_shown_can_be_drawn_and_is_the_same_every_time(self):
         def play(seed):
