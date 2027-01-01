@@ -328,8 +328,9 @@ window reads there.
 - **A box is cyan when the recognizer is sure of its name, and white when it is not**
   ([how](../reference/box-panel.md#sure-and-unsure-boxes)). In session 4 the wearer could tell them apart, and saw the
   boxes flicker ([E121](../evidence/e121.md)), as in session 6 with copies ([E123](../evidence/e123.md)). In session 7
-  they saw the labels flicker a little ([E124](../evidence/e124.md)). The names are plain words in capitals, such as
-  "TV". Where two boxes overlap, the larger one's line turns magenta where it runs through the smaller one. Nothing the
+  they saw the labels flicker a little ([E124](../evidence/e124.md)). The names are plain words in capitals, each with
+  the strength of its match, such as "TV 87%" ([how](../reference/box-panel.md#the-strength-of-a-match)); the numbers
+  are new and have not been seen on the headset. Where two boxes overlap, the larger one's line turns magenta where it runs through the smaller one. Nothing the
   app draws is green. The report keeps the detector's names.
 - **Cyan means sure, not certain.** On photographs seen as by a moving head, 1 in 100 of `yolox-nano`'s cyan boxes had
   a wrong name, and 18 in 100 of its white ones. When a box changes its colour, one colour melts into the other in a

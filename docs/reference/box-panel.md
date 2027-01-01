@@ -470,9 +470,9 @@ thing can be up to 70 ms later than before.
 
 ### Fewer pictures
 
-With the pictures handed over as copies, the headset's display driver reported an error six times in some 27,000 of
-them, all in runs with more than 20 pictures a second ([E124](../evidence/e124.md)). If each picture carries the same
-small risk, fewer pictures make errors rarer, and never impossible. Until item L48 every result was drawn, and a
+With the pictures handed over as copies, the headset's display driver reported an error about once in 4,150 of them,
+all in runs with more than 20 pictures a second ([E124](../evidence/e124.md)). If each picture carries the same small
+risk, fewer pictures make errors rarer, and never impossible. Until item L48 every result was drawn, and a
 picture between two results as soon as a side had moved by 2 pixels.
 
 Worked out on a made-up room, looked at by `yolox-nano` 8 times a second, with `--glide 0.5`:

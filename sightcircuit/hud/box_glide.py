@@ -101,7 +101,7 @@ UNASKED_PX = 10.0  # A movement of the picture by less than this is taken withou
 # A picture is worth drawing again when a side of a box is further than this from where it was drawn, or its light this much
 # stronger or weaker; and, whatever has changed, with the first result that comes so long after the camera picture in which
 # a thing in it was last seen, because a second after that it is taken down. Every picture costs: with copies the display
-# driver reported an error about once in 4,000 of them (E124). So fewer are drawn than when any two pixels, and every
+# driver reported an error about once in 4,150 of them (E124). So fewer are drawn than when any two pixels, and every
 # result, were worth one (half as many at rest, two in three when looking around); at any moment a box is then 1 pixel
 # further from where it is to be.
 SEEN_PX, SEEN_LIGHT, RENEWS_NS = 2.0, 0.12, 400_000_000
