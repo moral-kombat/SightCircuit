@@ -1,5 +1,5 @@
 """How the app's boxes come, go and move between results, which are sure and how strong each match is (work-order items
-L36, L40 and L48): the rules, on scripted sightings.
+L36, L40, L48 and L50): the rules, on scripted sightings.
 
 Times are written here and nothing sleeps. Cloud checks only: how it looks in the headset is the wearer's to say.
 """
@@ -859,6 +859,100 @@ class MovingTests(unittest.TestCase):
 
 
 @unittest.skipUnless(NUMPY_CV2, "NumPy and OpenCV are required for pictures")
+class RoomTests(unittest.TestCase):
+    """On a panel that stands in the room, where the headset was when the picture was taken (item L50)."""
+
+    def run_in_room(self, **options):
+        run = Run(**options)
+        run.glide.in_room()
+        return run
+
+    def turning(self, run, by, looks=40, every=125):
+        """The head turns steadily, the picture by ``by`` pixels a result: when a picture was drawn, in looks."""
+        drawn = []
+        for look in range(looks):
+            run.see(("cup", 0.9, moved(CUP, by * look)), shift=(by, 0) if look else None, after=every * MS)
+            drawn += [look for after in range(0, every, 30) if run.glide.picture(run.told + after * MS) is not None]
+        return drawn
+
+    def test_a_box_is_drawn_where_its_thing_was_in_the_picture_and_stays_there_however_the_head_turns(self):
+        run = self.run_in_room()
+        for look in range(8):
+            run.see(("cup", 0.9, moved(CUP, -25 * look + 200)), ("tv", 0.9, moved(TV, -25 * look)) if look < 6 else ("cup", 0.1, CUP),
+                    shift=(-25, 0) if look else None)
+            for after in (0, 20, 60, 124, 400):
+                rects = run.rects(after * MS)
+                for name, there in (("cup", moved(CUP, 200 - 25 * look)), ("tv", moved(TV, -25 * look))):  # The missed one too.
+                    if name in rects:
+                        self.assertEqual([round(side, 6) for side in rects[name]], list(there), (look, after, name))
+        self.assertEqual(sorted(run.rects()), ["cup", "tv"])
+
+    def test_a_picture_that_is_up_is_as_right_after_a_turn_of_the_head_as_before_it(self):
+        still = self.turning(self.run_in_room(), 0)
+        self.assertEqual(self.turning(self.run_in_room(), 7), still)
+        self.assertEqual(self.turning(self.run_in_room(), 1.5), still)
+        self.assertEqual(still, [0, 1, *range(4, 40, 3)])  # The empty panel, the box that comes; then one result in three.
+        self.assertGreater(len(self.turning(Run(), 7)), 4 * len(still))  # With the head each look needs several.
+
+    def test_a_box_that_the_turn_has_brought_whole_onto_the_panel_is_drawn(self):
+        run = self.run_in_room()
+        for _ in range(8):
+            run.see(("tv", 0.9, (420, 60, 512, 160)))  # The panel ends at 512, the thing at 560.
+        self.assertIsNotNone(run.glide.picture(run.told))
+        run.see(("tv", 0.9, (360, 60, 500, 160)), shift=(-60, 0))
+        self.assertTrue(any([run.glide.picture(run.told + after * MS) for after in (0, 50, 100)]))  # It glides on to it.
+
+    def test_when_nobody_can_tell_how_far_the_head_has_turned_the_picture_is_drawn_anew(self):
+        for shift, found in ((None, CUP), ((150, -140), CUP)):  # Not known, or said and contradicted by what is found.
+            run = self.run_in_room()
+            for _ in range(8):
+                run.see(("cup", 0.9, CUP), shift=(0, 0))
+            self.assertIsNotNone(run.glide.picture(run.told))
+            run.see(("cup", 0.9, CUP), shift=(0, 0))
+            self.assertIsNone(run.glide.picture(run.told))
+            run.see(("cup", 0.9, found), shift=shift)
+            self.assertIsNotNone(run.glide.picture(run.told), shift)
+
+    def test_then_what_was_found_stands_at_once_where_it_was_found_and_what_was_not_has_no_box_until_it_is(self):
+        run, still = self.run_in_room(sure_scores=(0.6, 0.75)), (0, 0)
+        for _ in range(8):
+            run.see(("cup", 0.9, CUP), ("tv", 0.9, TV), shift=still)
+        run.see(("cup", 0.9, moved(CUP, 30)))  # Nobody knows how far the head has turned.
+        for after in (0, 30, 200):
+            self.assertEqual(run.rects(after * MS), {"cup": [float(side) for side in moved(CUP, 30)]})
+        run.see(("cup", 0.9, moved(CUP, 32)), ("tv", 0.9, moved(TV, 31)), shift=still)
+        self.assertEqual(run.names(), ["cup", "tv"])  # Both were known well: one look brings the second back.
+        self.assertEqual([round(side, 6) for side in run.rects(1000 * MS)["tv"]], list(moved(TV, 31)))
+        run = Run()  # With the head it goes on as before: what was missed stays, and what was found is glided to.
+        for _ in range(8):
+            run.see(("cup", 0.9, CUP), ("tv", 0.9, TV), shift=still)
+        run.see(("cup", 0.9, moved(CUP, 30)))
+        self.assertEqual(run.names(), ["cup", "tv"])
+        self.assertEqual(run.rects()["cup"], [float(side) for side in CUP])
+
+    def test_what_a_thing_does_by_itself_is_glided_to_as_ever(self):
+        with_head, in_room, still = Run(), self.run_in_room(), (0, 0)
+        for run in (with_head, in_room):
+            for _ in range(8):
+                run.see(("cup", 0.9, CUP), shift=still)
+            run.see(("cup", 0.9, moved(CUP, 40)), shift=still)
+        for after in range(0, 400, 20):
+            self.assertEqual(with_head.rects(after * MS), in_room.rects(after * MS))
+        # And while the head turns as well: as far short of its thing at every moment.
+        with_head.see(("cup", 0.9, moved(CUP, 50)), shift=(0, 0))
+        in_room.see(("cup", 0.9, moved(CUP, 50 - 60)), shift=(-60, 0))
+        for after in range(0, 400, 20):
+            for here, there in zip(moved(in_room.rects(after * MS)["cup"], 60), with_head.rects(after * MS)["cup"]):
+                self.assertAlmostEqual(here, there, places=6)
+
+    def test_it_stays_so_after_a_clearing(self):
+        run = self.run_in_room()
+        run.glide.clear()
+        run.know(("cup", 0.9, CUP))
+        run.see(("cup", 0.9, moved(CUP, 30)), shift=(30, 0))
+        self.assertEqual([round(side, 6) for side in run.rects(100 * MS)["cup"]], list(moved(CUP, 30)))
+
+
 class PictureShiftTests(unittest.TestCase):
     """How far one picture moved against another, on pictures made here."""
 

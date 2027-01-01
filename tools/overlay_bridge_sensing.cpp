@@ -180,13 +180,55 @@ void Overlay::poll_overlay_events_quietly() noexcept {
         while (next_event(one,e)) deferred_events.push_back({e,one.handle});  // events() still sees it: the visibility lines, quit, closed, failed.
     });
 }
+vr::HmdMatrix34_t together(const vr::HmdMatrix34_t& first, const vr::HmdMatrix34_t& then) noexcept {
+    vr::HmdMatrix34_t both{};
+    for (unsigned row = 0; row < 3; ++row) for (unsigned column = 0; column < 4; ++column) {
+        both.m[row][column] = column == 3 ? first.m[row][3] : 0;
+        for (unsigned at = 0; at < 3; ++at) both.m[row][column] += first.m[row][at]*then.m[at][column];
+    }
+    return both;
+}
+void HeadPlaces::look(vr::IVRSystem* system) noexcept {
+    const auto now = monotonic_ns();
+    if (!system || (!looks.empty() && now < looks.back().ns+2000000ULL)) return;
+    vr::TrackedDevicePose_t pose{};
+    system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding,0,&pose,1);  // The first device is the headset.
+    while (!looks.empty() && now-looks.front().ns > kKeptNs) looks.pop_front();
+    if (pose.bPoseIsValid) looks.push_back({now,pose.mDeviceToAbsoluteTracking});  // Else there is a gap (kApartNs).
+}
+bool HeadPlaces::at(std::uint64_t ns, vr::HmdMatrix34_t& place) const noexcept {
+    const auto after = std::lower_bound(looks.begin(),looks.end(),ns,[](const Look& one, std::uint64_t when) { return one.ns < when; });
+    if (after == looks.end()) return false;
+    if (after->ns == ns) { place = after->place; return true; }
+    if (after == looks.begin() || after->ns-std::prev(after)->ns > kApartNs) return false;
+    const auto& before = *std::prev(after);
+    const float much = float(double(ns-before.ns)/double(after->ns-before.ns));
+    // A part of the way from one to the other, side by side; and the sides made square to each other again. Between two
+    // looks the headset turns by a few degrees at most.
+    for (unsigned row = 0; row < 3; ++row) for (unsigned column = 0; column < 4; ++column)
+        place.m[row][column] = before.place.m[row][column]+much*(after->place.m[row][column]-before.place.m[row][column]);
+    auto& m = place.m;
+    for (unsigned side = 0; side < 3; ++side) {
+        for (unsigned done = 0; done < side; ++done) {
+            const float along = m[0][side]*m[0][done]+m[1][side]*m[1][done]+m[2][side]*m[2][done];
+            for (unsigned row = 0; row < 3; ++row) m[row][side] -= along*m[row][done];
+        }
+        const float length = std::sqrt(m[0][side]*m[0][side]+m[1][side]*m[1][side]+m[2][side]*m[2][side]);
+        if (!(length > 0.5F)) return false;  // Two places that have nothing to do with each other.
+        for (unsigned row = 0; row < 3; ++row) m[row][side] /= length;
+    }
+    return true;
+}
 void Overlay::events() {
     if (!system) return;
+    if (in_room) places.look(system);
     vr::VREvent_t e{};
     while (system->PollNextEvent(&e,sizeof(e))) {
         if (e.eventType == vr::VREvent_Quit) {
             system->AcknowledgeQuit_Exiting(); throw Stopped{};
         }
+        if (e.eventType == vr::VREvent_ChaperoneUniverseHasChanged || e.eventType == vr::VREvent_StandingZeroPoseReset)
+            places.forget();
     }
     poll_overlay_events_quietly();  // What was read earlier is first in the list, then the queues'.
     std::vector<PanelEvent> queued;
@@ -298,9 +340,15 @@ bool read_exact(std::uint8_t* data, std::size_t size, bool eof_allowed, Overlay&
         overlay.events();
         if (Clock::now() >= deadline) throw std::runtime_error("stdin_timeout");
         pollfd input{STDIN_FILENO,POLLIN,0};
+        int available = 0;
         // A withdrawal awaiting its settling is looked at every 10 ms (kWithdrawalPollMs), so its times are
         // recorded finely; input is read as before in between, and nothing waits on it.
-        const auto available = overlay.withdrawal_pending ? poll(&input,1,kWithdrawalPollMs) : poll(&input,1,20);
+        if (!overlay.in_room) available = overlay.withdrawal_pending ? poll(&input,1,kWithdrawalPollMs) : poll(&input,1,20);
+        // As long a wait, in which the headset's place is looked at more often.
+        else for (int left = overlay.withdrawal_pending ? kWithdrawalPollMs : 20; left > 0 && !available; left -= kRoomPollMs) {
+            available = poll(&input,1,kRoomPollMs);
+            overlay.places.look(overlay.system);
+        }
         if (available < 0) {
             if (errno == EINTR) continue;
             throw std::runtime_error("stdin_poll_failed");
@@ -495,6 +543,7 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
                 // new frame's, which is committed only if it has not passed.
                 settle(monotonic_ns(), true);  // Its pixels take the old tile's place: the wait ends here.
                 overlay.up_until_ns = overlay.has_image ? deadline.expiry : 0;
+                overlay.taken_ns = frame.observed ? frame.observed_ns : 0;
                 overlay.upload(w, h, frame.rgba);
                 const auto now = monotonic_ns();
                 const bool late = frame.expiry <= now;

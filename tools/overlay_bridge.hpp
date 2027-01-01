@@ -63,6 +63,16 @@ constexpr unsigned kLoadsAsked = 5;
 // calls it up. What it shows at a 250th is the picture before.
 constexpr float kSpareAlpha = 0.004f;
 constexpr const char* kCopiesInTurn = "copies-in-turn";  // What asks for it in SIGHTCIRCUIT_PICTURES.
+// The same, and each panel stands in the room where the headset was when its picture's camera frame was taken.
+constexpr const char* kCopiesInRoom = "copies-in-room";
+// How long before a frame is observed (our helper is given it) the cameras took it. Of this delay only the changes can be
+// read on the headset, not the whole: a guess, to be tried there.
+constexpr std::uint64_t kCameraDelayMs = 30;
+// How far away such a panel stands, in metres; it is larger by as much, and so looks as large as where the layout has it. A
+// box is then about as far away as the things of a room are: a step to the side moves both alike, and both eyes see it at
+// the same place beside its thing (at 0.75 m, before a thing at 3 m, they see it 3.6 degrees apart).
+constexpr float kRoomDistanceM = 2.0f;
+constexpr int kRoomPollMs = 5;  // How often the headset's place is looked at when panels stand in the room. The events are not.
 // How long after the change to copies a "could not read an image" is still taken for one of the shared pictures named
 // before it: a runtime may say it once for each. A copy that cannot be read is then noticed that much later.
 constexpr std::uint64_t kLateFailureMs = 2000;
@@ -96,6 +106,24 @@ struct Settings {
           x = contract::kPanelDefaultX, y = contract::kPanelDefaultY, alpha = contract::kPanelDefaultOpacity;
     bool visible = contract::kPanelDefaultVisible;
 };
+
+// Where the headset was during the last moments, by the runtime's own tracking (sensing unit): only for placing a panel
+// where the headset was when a camera frame was taken. It is kept in this process's memory for a little over a second (no
+// frame is older when it is shown) and is never written anywhere: no line, no report and no file has a pose or anything made
+// from one.
+class HeadPlaces {
+public:
+    void look(vr::IVRSystem* system) noexcept;  // Where it is now, at most once in two milliseconds.
+    // Where it was at ns, between the looks before and after it. False when it was not known then.
+    bool at(std::uint64_t ns, vr::HmdMatrix34_t& place) const noexcept;
+    void forget() noexcept { looks.clear(); }  // The runtime measures from another origin now.
+private:
+    static constexpr std::uint64_t kKeptNs = contract::kMaxDisplayAgeNs+kCameraDelayMs*1000000ULL;
+    static constexpr std::uint64_t kApartNs = 100000000ULL;  // Two looks further apart say nothing of what lies between.
+    struct Look { std::uint64_t ns; vr::HmdMatrix34_t place; };
+    std::deque<Look> looks;
+};
+vr::HmdMatrix34_t together(const vr::HmdMatrix34_t& first, const vr::HmdMatrix34_t& then) noexcept;  // then, as seen from first
 
 // What withdraw() did and when (rendering unit); written on the frame_expired line.
 // One withdrawal of an expired tile. visible_after is the runtime's answer in the same instant the hide returned;
@@ -219,6 +247,8 @@ struct PictureCounts {
     // Of copies in turn, the clear ones aside: how many the runtime said it had loaded, also later than it was waited for; how
     // many were shown before it had said so; and how long it took from the copy's return until that was read.
     std::uint64_t loaded = 0, not_loaded = 0, load_ns = 0, load_max_ns = 0;
+    // Of panels that stand in the room: pictures that got their place there, and those that went with the head.
+    std::uint64_t in_room = 0, with_head = 0;
     // What the runtime says the overlay's picture is, "WIDTHxHEIGHT" or an error's name, after the trial and at the end:
     // a reading for the report, judged by nothing. (That a call succeeded does not say that the picture is there.)
     std::string size_after_trial, size_at_end;
@@ -292,6 +322,14 @@ public:
     Panel spare;
     std::uint64_t next_call_seq = 1;  // Of the next show or hide, the same for both panels.
     std::uint64_t up_until_ns = 0;  // The deadline of the picture that is up while the next one is handed over; 0: none.
+    // Panels that stand in the room: each is put where the headset was when its picture's camera frame was taken, and stays
+    // there until it gets another picture. So a box stays on its thing when the head turns. Where the headset was is not
+    // always known; such a picture goes with the head, as every picture does otherwise.
+    bool in_room = false;
+    HeadPlaces places;
+    std::uint64_t taken_ns = 0;  // When the camera frame of the picture that is handed over was observed; 0: it has none.
+    void place(Panel& one);
+    float farther() const noexcept { return in_room ? std::max(1.0f,kRoomDistanceM/config.distance) : 1.0f; }
     bool fresh_on_spare = false;  // The spare panel has been given a picture that has not been shown.
     bool turns_asked = false, says_loaded = false;  // Copies in turn were asked for; and the runtime has said of one that it is loaded.
     unsigned silent = 0;  // So many pictures in a row were waited for, and it has said nothing of any copy since.
@@ -437,10 +475,11 @@ void describe_validation_layout(Json::Value& report, const sightcircuit_overlay:
 void describe_pictures(Json::Value& report, const Overlay& overlay);
 // layout is the layout named at launch, or null; the ready line then carries its name as layout_id. pictures is how
 // they reach the runtime ("shared", "vulkan" or "copied"), or null in validation, where none does; copied_reason says why
-// they go as copies though another way was asked for, and is empty otherwise; in_turn, whether copies go to two panels.
+// they go as copies though another way was asked for, and is empty otherwise; in_turn, whether copies go to two panels, and
+// in_room, whether these stand in the room.
 void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64_t marker_deadline_ns,
                 const sightcircuit_overlay::FixedLayout* layout = nullptr, const char* pictures = nullptr,
-                const std::string& copied_reason = {}, bool in_turn = false);
+                const std::string& copied_reason = {}, bool in_turn = false, bool in_room = false);
 void emit_frame_expired(const ExpiryRecord& record);
 // The pictures go as copies from now on, though the ready line named another way; the client shortens the run for it.
 void emit_pictures_copied(const std::string& reason);

@@ -332,6 +332,7 @@ class ObservedFrameClient(OverlayClient):
         # How the bridge hands its pictures to the runtime ("shared", "vulkan" or "copied", its ready line, or its line when that changed); None before, and in
         # validation. From the first word of copies on, real output has at most ``copied_seconds`` left, if they are given.
         self.pictures, self.copied_seconds = None, copied_seconds
+        self.in_room = False  # Its pictures stand in the room, where the headset was when each was taken (its ready line).
         self.prerequisites = ()  # Callables the output site asks, each for a literal True, before it consumes.
         self.keepalive_seconds, self.listener = float(keepalive_seconds), listener
         self.scope = scope  # Read only by the two permission sites.
@@ -477,6 +478,7 @@ class ObservedFrameClient(OverlayClient):
             if message.get("layout_id") != (None if self._layout is None else self._layout.layout_id):
                 raise RuntimeError("overlay_bridge_layout_mismatch")
             if not self.validation_only:
+                self.in_room = message.get("pictures_in_room") is True
                 if message.get("pictures") in (SHARED, VULKAN):
                     self.pictures = message["pictures"]
                 else:  # Copies, or not said.

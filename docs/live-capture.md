@@ -104,9 +104,13 @@ does. If the wearer finds it worse, the icon goes back to plain copies.
 
 **The display errors seem to go with the number of pictures sent:** about one error in 4,150
 copies. That is an inference, not a proof. So fewer pictures would make errors rarer, not
-impossible. A version that sends far fewer pictures a second is being planned. It needs the owner's
-decision first, because it has to read the headset's direction
-([below](#decisions-still-needed-from-the-owner)).
+impossible.
+
+**Boxes that stay on their things while the head turns** (item L50) need fewer pictures too: in the
+made-up room 8 a second in place of 12 ([how](reference/overlay.md#copies-in-room-2027-01-01)). They
+are built and tested in the cloud, and used only when asked for. They read where the headset is and
+which way it points. So they go to the headset only with the [owner's
+yes](#decisions-still-needed-from-the-owner) to that.
 
 Before the session:
 
@@ -294,7 +298,7 @@ the Frame manager presses Ctrl-C. The guide has the
 | Session 8 (RP10), with the app's new version (L48) | The runs above | Owner, Frame manager | The set-up and the owner's click |
 | Copies on two panels in turn (L49) | A first run of 100 seconds on the headset, with the bridge built anew: whether the names still flicker. If it is good, it becomes the standard | Coordinator, then owner and Frame manager | The coordinator's page, and the owner's click for the session |
 | Old boxes with shared and Vulkan pictures | Whether SteamVR shows old pictures of the boxes, or the camera's pictures stand still. The records lean to SteamVR and do not decide it ([E124](evidence/e124.md)) | Coordinator, Frame manager | The Frame manager's closer look at the records. A test run after that needs the owner's click |
-| A version with far fewer pictures a second | The plan for it, to make the display errors rarer | Coordinator | The owner's decision on the headset's direction |
+| Boxes that stay on their things in a turn of the head (L50) | A first run of 100 seconds on the headset, with the bridge built anew: whether a box stays on its thing while the head turns, and with the head still sits as well as before; and how many pictures were sent | Coordinator, then owner and Frame manager | The owner's yes to reading the head's direction; then a good run with two panels in turn (L49) |
 | A long run (open since RP6) | A run of 10 minutes or more that the wearer ends | Owner, Frame manager | Box pictures without old boxes and with few display errors, or the owner's word on longer runs with copies |
 | Box check (L38) | Why the mirror gave one picture in 60 seconds. Then one check of 30 to 60 seconds during a run of the app. An alignment it names is tried only in a later run, and the wearer says whether it is better | Coordinator, then owner and Frame manager | The reason, then the owner's click |
 | Kills of the tracking service (L31) | Why it happens; whether it is a pattern that two of them came about 80 seconds after a run of ours had ended; whether our own code should watch for it. Sessions 2, 3 and 5 to 7 had none; before session 4 the service crashed twice with nothing of ours running | Coordinator | Nothing. Rule 4 covers it meanwhile |
@@ -322,11 +326,11 @@ the Frame manager presses Ctrl-C. The guide has the
   Without that, each needs another click.
 - The final alignment, from what the wearer sees.
 
-**For the version with far fewer pictures a second**
+**For boxes that stay on their things in a turn of the head** (L50)
 
-- May the app read the headset's direction? That version needs it, and it is not read today. Boxes
-  that stay on their things through a head turn, which need it too, were kept for the [next
-  phase](#held-and-later).
+- May the app read where the headset is and which way it points? Boxes that stay on their things need
+  it, and they were kept for the [next phase](#held-and-later). It is used only in the moment, and is
+  neither saved nor sent. Nothing that runs on the headset reads it today.
 
 **After session 8**
 
@@ -436,10 +440,9 @@ The full plan is in the [snapshot](history/live-capture-2026-12-24.md#stable-ver
 - **A smaller camera export** (N3), cropped or scaled down in the helper, is a candidate and not
   scheduled. A frame is about 18 MB today. It is the first thing to build if the runs' step times, the
   400 ms limit from capture to display, or heat call for it. It needs a rebuild and a review.
-- **Boxes that stay on their things while the head turns** come first in the next phase. They would
-  read the direction of the head, which the app does not do today, and need the owner's own word.
-  The version with far fewer pictures a second would read it earlier, if the owner agrees. Labels
-  fixed in the room and depth come later still.
+- **Boxes that stay on their things while the head turns** come first in the next phase. They read
+  the direction of the head, which needs the owner's own word. They are built (L50), and can come
+  earlier if the owner agrees. Labels fixed in the room and depth come later still.
 - **The camera's own calibration data stays unused**, by the owner's decision. The question comes back
   only if the measured error of the boxes calls for it.
 - **The capture-provider track** is [paused](reference/capture-provider.md).

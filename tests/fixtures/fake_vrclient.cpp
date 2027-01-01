@@ -44,6 +44,12 @@
 // Every setting of a panel's shows, hides, events and loads can be given for one panel alone: FAKE_VR_HIDE_LAG_MS_P8 is for
 // the second panel (the first is 7).
 //   FAKE_VR_HIDES_ITSELF_MS  the runtime takes the overlay down by itself so long after the first show, and says nothing
+//   FAKE_VR_HEAD             "start_ns,rate,pitch,roll": the headset's place by the runtime's tracking, in the standing place alone.
+//                            It turns to the left by so many thousandths of a degree a second since that time of
+//                            CLOCK_MONOTONIC, tilted up and to the left by so many, at 1.6 m and going 0.1 m a second to the
+//                            right. Unset, no place is valid. Each question is counted in the log (GetPoses) when
+//                            FAKE_VR_LOG_QUERIES is set
+//   FAKE_VR_HEAD_LOST_MS     "from,to": no place is valid between these times after that start
 // For the presence watcher's tests (tools/presence_watcher.cpp), all relative to the first Init:
 //   FAKE_VR_EVENTS           comma-separated ms:eventType[:device[:button]] entries PollNextEvent hands out when due
 //   FAKE_VR_ACTIVITY         comma-separated ms:level entries: the HMD's activity level from that time on (first: 0:1)
@@ -57,6 +63,7 @@
 #include "ivrclientcore.h"
 #include "fake_vrclient_stubs.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -317,6 +324,13 @@ struct Overlay final : FakeOverlayStubs {
         return done(call, handle, ",\"x\":" + std::to_string(m->m[0][3]) + ",\"y\":" + std::to_string(m->m[1][3]) +
                      ",\"z\":" + std::to_string(m->m[2][3]));
     }
+    vr::EVROverlayError SetOverlayTransformAbsolute(vr::VROverlayHandle_t handle, vr::ETrackingUniverseOrigin origin,
+                                                    const vr::HmdMatrix34_t* m) override {
+        Call call("SetOverlayTransformAbsolute");
+        std::string text = ",\"origin\":" + std::to_string(origin) + ",\"matrix\":[";
+        for (int at = 0; at < 12; ++at) text += (at ? "," : "") + std::to_string(m->m[at / 4][at % 4]);
+        return done(call, handle, text + "]");
+    }
     vr::EVROverlayError ShowOverlay(vr::VROverlayHandle_t handle) override {
         Call call("ShowOverlay");
         auto& one = at(handle);
@@ -489,6 +503,25 @@ struct System final : FakeSystemStubs {
     long level = vr::k_EDeviceActivityLevel_UserInteraction;
     long elapsed_ms() const { return static_cast<long>((now_ns() - init_ns) / 1000000ULL); }
     bool IsTrackedDeviceConnected(vr::TrackedDeviceIndex_t) override { return !std::getenv("FAKE_VR_HMD_DISCONNECTED"); }
+    void GetDeviceToAbsoluteTrackingPose(vr::ETrackingUniverseOrigin origin, float ahead, vr::TrackedDevicePose_t* poses,
+                                         uint32_t count) override {
+        std::memset(poses, 0, count * sizeof *poses);
+        const long start = nth("FAKE_VR_HEAD", 1);
+        if (std::getenv("FAKE_VR_LOG_QUERIES")) log_system("GetPoses", "");
+        if (!start || !count || origin != vr::TrackingUniverseStanding) return;
+        const double now = double(now_ns() - std::uint64_t(start)) / 1e9, since = now + double(ahead);
+        const long from = nth("FAKE_VR_HEAD_LOST_MS", 1), to = nth("FAKE_VR_HEAD_LOST_MS", 2);
+        if (to && now * 1e3 >= double(from) && now * 1e3 < double(to)) return;
+        const auto turned = [](unsigned index) { return double(nth("FAKE_VR_HEAD", index)) / 1e3 * 3.14159265358979323846 / 180; };
+        const double yaw = turned(2) * since, pitch = turned(3), roll = turned(4);
+        const double a = std::cos(yaw), b = std::sin(yaw), c = std::cos(pitch), d = std::sin(pitch), e = std::cos(roll), f = std::sin(roll);
+        const double turn[3][3] = {{a * e + b * d * f, b * d * e - a * f, b * c}, {c * f, c * e, -d}, {a * d * f - b * e, b * f + a * d * e, a * c}};
+        auto& m = poses[0].mDeviceToAbsoluteTracking.m;
+        for (int row = 0; row < 3; ++row) for (int column = 0; column < 3; ++column) m[row][column] = float(turn[row][column]);
+        m[0][3] = float(0.1 * since); m[1][3] = 1.6f;
+        poses[0].bPoseIsValid = poses[0].bDeviceIsConnected = true;
+        poses[0].eTrackingResult = vr::TrackingResult_Running_OK;
+    }
     bool PollNextEvent(vr::VREvent_t* event, uint32_t size) override {
         if (!blocks.empty() && elapsed_ms() >= blocks.front().field[0]) {
             const long ms = blocks.front().field[1];

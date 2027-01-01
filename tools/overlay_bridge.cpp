@@ -129,7 +129,8 @@ int main(int argc, char* argv[]) {
         if (stopping) throw Stopped{};
         emit_ready(mode,validate,marker,marker_deadline,layout,
                    fixed_hud ? (overlay.pictures->ready() ? overlay.pictures->way : "copied") : nullptr,
-                   fixed_hud && overlay.pictures->asked ? overlay.pictures->reason : std::string(), overlay.in_turn());
+                   fixed_hud && overlay.pictures->asked ? overlay.pictures->reason : std::string(), overlay.in_turn(),
+                   overlay.in_room);
         if (marker) {
             auto pixels=calibration_marker(report["marker"],overlay.config);
             report["generated_marker_frames"]=1U;

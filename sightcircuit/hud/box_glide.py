@@ -155,7 +155,7 @@ def sure_scores_valid(scores):
 
 class Thing:
     """One thing followed from result to result."""
-    __slots__ = ("boxed", "goes", "left", "light", "name", "names", "off", "rect", "scores", "seen_ns", "settles", "stood",
+    __slots__ = ("adrift", "boxed", "goes", "left", "light", "name", "names", "off", "rect", "scores", "seen_ns", "settles", "stood",
                  "strength", "strength_ns", "strength_of", "sure", "sure_ns", "up_ns", "was_light")
 
     def __init__(self, box, seen_ns):
@@ -170,6 +170,7 @@ class Thing:
         self.seen_ns = self.sure_ns = seen_ns  # When it was last found, and when at the threshold or above.
         self.up_ns = None  # Since which result its name is believed enough to be shown; None when it is not.
         self.boxed = False  # Whether it had one of the panel's boxes when the last result came.
+        self.adrift = False  # Whether the head has turned by nobody knows how much since it was last found (``in_room``).
         self.stood = None  # Where beside its box its name stood in the last picture: the presenter's note.
         self.strength = self.strength_of = None  # The number it shows, and the name and the colour that is the number of.
         self.strength_ns = seen_ns  # Since which result's picture it shows that number.
@@ -200,9 +201,17 @@ class Glide:
 
     def __init__(self, config, threshold, sure_scores=None, soft=1.0, strength=False):
         self.config, self.threshold, self.sure_scores, self.soft = config, threshold, sure_scores, soft
-        self.strength = strength
+        self.strength, self.room = strength, False  # ``room``: the panel stands in the room (``in_room``).
         self.turned = 0  # How often a box that was up went from sure to unsure or back.
         self.clear()
+
+    def in_room(self):
+        """From now on the panel stands in the room, where the headset was when the picture of the last result was taken
+        (item L50). The head's turns are then the runtime's affair: no box goes on with the picture, and a picture that is
+        up is still right after one, as far as the camera's picture says how far everything has moved. When that is not
+        known, a box stands at once where its thing was found, since where it came from cannot be said on the new panel; and
+        a thing that was not found has no box until it is."""
+        self.room = True
 
     def clear(self):
         """Forget everything: nothing is shown until something is found again."""
@@ -219,16 +228,22 @@ class Glide:
         """Take in one result: its ``PanelBox`` values, when its picture was taken and when it is told; and, if it is
         known, how far the picture moved since the last result's, in panel pixels. Returns the names now shown."""
         since = None if self.taken_ns is None else max(0, taken_ns - self.taken_ns)
-        moved = shift if shift is not None and since is not None and self.agree(boxes, shift) else (0.0, 0.0)
+        known = shift is not None and since is not None and self.agree(boxes, shift)
+        moved, adrift = shift if known else (0.0, 0.0), self.room and since is not None and not known
         # Where everything is drawn at this moment is where it glides on from, and as fast as it goes now.
         (going, heading), after = self.carried(now_ns), self.after(now_ns)
         lights = {thing: self.lit(thing, now_ns) for thing in self.standing(now_ns).things}
         speed = (moved[0] / since, moved[1] / since) if since else (0.0, 0.0)
         self.speed = speed if math.hypot(*speed) >= SWAY else (0.0, 0.0)
         self.taken_ns, self.told_ns, self.left, self.goes = taken_ns, now_ns, (0.0, 0.0), (0.0, 0.0)
-        ahead, sets_off = self.carried(now_ns)
-        self.left = tuple(was - by - now for was, by, now in zip(going, moved, ahead))
-        self.goes = tuple(was - now for was, now in zip(heading, sets_off))
+        if self.room:
+            if self.drawn is not None:  # What is up is seen where the head's turn has put it, if that is known.
+                self.drawn = (self.drawn[0], [(tuple(side + moved[index % 2] for index, side in enumerate(rect)), light)
+                                              for rect, light in self.drawn[1]]) if known else None
+        else:
+            ahead, sets_off = self.carried(now_ns)
+            self.left = tuple(was - by - now for was, by, now in zip(going, moved, ahead))
+            self.goes = tuple(was - now for was, now in zip(heading, sets_off))
         faded = math.exp(-min(since or 0, APART) / FADES)
         for thing in self.things:
             thing.rect = [side + moved[index % 2] for index, side in enumerate(thing.rect)]
@@ -239,12 +254,17 @@ class Glide:
             if thing is None:
                 self.things.append(thing := Thing(box, taken_ns))
             else:
-                self.correct(thing, box.box_xyxy)
+                if adrift or thing.adrift:
+                    thing.rect, thing.adrift = [float(side) for side in box.box_xyxy], False
+                    thing.left, thing.goes, thing.off = [0.0] * 4, [0.0] * 4, [0.0] * 4
+                else:
+                    self.correct(thing, box.box_xyxy)
                 self.even_out(thing, box, taken_ns - thing.seen_ns)
             self.believe(thing, box, taken_ns)
         self.things = [thing for thing in self.things if taken_ns - thing.seen_ns <= HOLD_NS]
         for thing in self.things:
-            if thing.belief < GONE:
+            thing.adrift = thing.adrift or (adrift and thing.seen_ns < taken_ns)
+            if thing.belief < GONE or thing.adrift:
                 thing.up_ns = None
             self.judge(thing, thing in lights)
             self.weigh(thing)
@@ -338,7 +358,7 @@ class Glide:
     def carried(self, now_ns):
         """How far everything is drawn at ``now_ns`` from where it was in the last result's picture, and how fast it goes:
         two pairs, right and down."""
-        if self.taken_ns is None:
+        if self.taken_ns is None or self.room:
             return (0.0, 0.0), (0.0, 0.0)
         slower = math.exp(-max(0, now_ns - self.taken_ns) / COASTS)
         after, settles = self.after(now_ns), SETTLES * self.soft

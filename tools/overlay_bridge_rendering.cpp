@@ -71,13 +71,33 @@ Settings marker_settings() {
     // The marker is shown at the fixed HUD placement and never takes settings from stdin.
     return hud_settings();
 }
-void Overlay::configure(const Settings& s) {
-    config = s;
+namespace {
+// Where a panel is as seen from the headset: in front of it, unturned; so many times as far away as the settings say.
+vr::HmdMatrix34_t before_the_eyes(const Settings& s, float farther) {
     vr::HmdMatrix34_t matrix{};
     matrix.m[0][0] = matrix.m[1][1] = matrix.m[2][2] = 1;
-    matrix.m[0][3] = s.x; matrix.m[1][3] = s.y; matrix.m[2][3] = -s.distance;
+    matrix.m[0][3] = s.x*farther; matrix.m[1][3] = s.y*farther; matrix.m[2][3] = -s.distance*farther;
+    return matrix;
+}
+} // namespace
+void Overlay::place(Panel& one) {
+    vr::HmdMatrix34_t head{};
+    auto matrix = before_the_eyes(config,farther());
+    if (taken_ns > kCameraDelayMs*1000000ULL && places.at(taken_ns-kCameraDelayMs*1000000ULL,head)) {
+        matrix = together(head,matrix);
+        check(api->SetOverlayTransformAbsolute(one.handle,vr::TrackingUniverseStanding,&matrix), "SetOverlayTransformAbsolute");
+        ++picture_counts.in_room;
+    } else {
+        check(api->SetOverlayTransformTrackedDeviceRelative(one.handle,vr::k_unTrackedDeviceIndex_Hmd,&matrix),
+              "SetOverlayTransformTrackedDeviceRelative");
+        ++picture_counts.with_head;
+    }
+}
+void Overlay::configure(const Settings& s) {
+    config = s;
+    const auto matrix = before_the_eyes(s,farther());
     each([&](Panel& one) {
-        check(api->SetOverlayWidthInMeters(one.handle,s.width), "SetOverlayWidthInMeters");
+        check(api->SetOverlayWidthInMeters(one.handle,s.width*farther()), "SetOverlayWidthInMeters");
         check(api->SetOverlayAlpha(one.handle,&one == &spare ? kSpareAlpha : s.alpha), "SetOverlayAlpha");
         check(api->SetOverlayTransformTrackedDeviceRelative(one.handle,vr::k_unTrackedDeviceIndex_Hmd,&matrix),
               "SetOverlayTransformTrackedDeviceRelative");
@@ -111,6 +131,7 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
     // deadline is the stream's. Copies to one panel go as they always have, and so does every way that shows each.
     if (given_once() && has_image && last_picture.size()==size && !std::memcmp(last_picture.data(),bytes,size)) {
         ++picture_counts.unchanged;
+        if (in_room) place(panel);  // Of another camera frame: what it shows goes along with the head, or nothing has moved.
         return;
     }
     const auto began = monotonic_ns();
@@ -126,6 +147,7 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
     }
     if (!given) {
         const auto to = in_turn() ? spare.handle : panel.handle;
+        if (in_room) place(spare);  // It is not seen there until the panels change places.
         check(api->SetOverlayRaw(to,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
         ++picture_counts.copied;
         if (in_turn()) {
@@ -152,6 +174,7 @@ void Overlay::clear_both() {
     });
     for (const auto until = monotonic_ns()+kPictureTrialMs*1000000ULL; monotonic_ns() < until && !stopping;) {
         poll_overlay_events_quietly();  // events() ends the run if one could not be read.
+        if (in_room) places.look(system);
         if (all([](const Panel& one) { return one.loading.empty(); })) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -162,6 +185,7 @@ void Overlay::await_loaded() {
     std::uint64_t bound = began + (silent >= kLoadsAsked ? kLoadPauseMs : says_loaded ? kLoadBoundMs : kLoadAskedMs)*1000000ULL;
     if (up_until_ns) bound = std::min(bound,std::max(began,up_until_ns));  // What is up is not up for longer than it may be.
     for (vr::VREvent_t e{};;) {
+        if (in_room) places.look(system);
         while (next_event(spare,e)) {
             if (e.eventType == vr::VREvent_ImageFailed) throw std::runtime_error("overlay_image_failed");  // It is not shown first.
             if (e.eventType != vr::VREvent_ImageLoaded) deferred_events.push_back({e,spare.handle});

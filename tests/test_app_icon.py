@@ -208,7 +208,7 @@ class InstallTests(IconHarness):
             "--rotation": ("45", "-90", "90 ", "0\nLONGEST=300", "90;id", "360"),
             "--alignment": ("1,1,0,0", "9,1,0,0,0", "0.1,1,0,0,0", "1,1,1.5,0,0", "1,1,0,-1.01,0", "1,1,0,0,45",
                             "1,1,0,0,inf", "1,1,0,0,0'", "1,1,0,0,0&", "1,1,0,0,\n0"),
-            "--pictures": ("", "Shared", "shared,copies", "shared\nLONGEST=300", "shown", "Vulkan", "vulkan2", "copies-in", "copies-in-turns"),
+            "--pictures": ("", "Shared", "shared,copies", "shared\nLONGEST=300", "shown", "Vulkan", "vulkan2", "copies-in", "copies-in-turns", "copies-in-rooms"),
             "--longest": ("600", "101", "0", "99", "1801", "0600", "600.5", "-600", "1e3", "600|id", "99999999999999999999"),
         }
         for option, values in bad.items():
@@ -224,7 +224,8 @@ class InstallTests(IconHarness):
     def test_a_long_run_needs_shared_pictures(self):
         for pictures, longest, taken in (("copies", "100", True), (None, "100", True), ("shared", "1800", True),
                                          ("shared-shown", "101", True), ("vulkan", "1800", True), ("copies", "101", False), (None, "600", False),
-                                         ("copies-in-turn", "100", True), ("copies-in-turn", "101", False)):
+                                         ("copies-in-turn", "100", True), ("copies-in-turn", "101", False),
+                                         ("copies-in-room", "100", True), ("copies-in-room", "101", False)):
             chosen = ("--pictures", pictures) if pictures else ()
             for extra in ((*chosen, "--longest", longest), ("--longest", longest, *chosen)):
                 with self.subTest(extra=extra):
