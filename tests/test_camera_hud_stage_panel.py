@@ -223,6 +223,9 @@ class GlidingCase(PanelCase):
     def STAGE_OPTIONS(self):
         return {**super().STAGE_OPTIONS, "box_look": "neon", "pictures_per_second": 30}
 
+    # A run of eight results, and not of eight of the camera's pictures, of which a busy machine may skip some.
+    EIGHT = {"limits": {"fps": 5, "max_seconds": 20, "max_frames": 100}, "max_frames": 8}
+
     def setUp(self):
         super().setUp()
         # The stand-in camera's pictures have nothing to do with the scripted things: no movement is read from them.
@@ -387,8 +390,8 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
     def test_with_a_turned_panel_the_cameras_movement_is_not_read(self):
         from sightcircuit.hud.box_glide import PictureShift
         from sightcircuit.hud.boxes import Alignment
-        with mock.patch.object(PictureShift, "small", side_effect=AssertionError("read")):
-            report = self.stage(Moving(), alignment=Alignment(turn=90)).run()
+        with mock.patch.object(PictureShift, "small", side_effect=AssertionError("read")):  # Until eight results, whatever
+            report = self.stage(Moving(), alignment=Alignment(turn=90), **self.EIGHT).run()  # a busy machine skips of the camera's.
         self.assertEqual((report["status"], report["results"]["results_with_rows"]), ("completed", 7))
         self.assertIsNone(report["results"]["on_old_pictures"])  # Nothing was compared: no count, and not a nought.
 
@@ -404,7 +407,7 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
             real(shift, picture)
             return next(moved)
         with mock.patch.object(CameraHudStage, "_grey", side_effect=small), mock.patch.object(PictureShift, "since_last", scripted):
-            stage = self.stage(Moving())
+            stage = self.stage(Moving(), **self.EIGHT)
             with mock.patch.object(stage, "prime", return_value=0.0):
                 report = stage.run()
         self.assertEqual((report["status"], report["results"]["results"]), ("completed", 8))
