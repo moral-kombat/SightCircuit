@@ -1222,6 +1222,8 @@ class CameraHudStage:
         self.client.start()
         self.run_start_ns = time.monotonic_ns()
         if self._presenter is not None:
+            if getattr(self.client, "in_room", False):  # The bridge's ready line says so.
+                self._presenter.glide.in_room()
             self._presenter.start()
 
     def submit(self, processed):

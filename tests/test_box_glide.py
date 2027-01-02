@@ -1,5 +1,5 @@
 """How the app's boxes come, go and move between results, which are sure and how strong each match is (work-order items
-L36, L40 and L48): the rules, on scripted sightings.
+L36, L40, L48 and L50): the rules, on scripted sightings.
 
 Times are written here and nothing sleeps. Cloud checks only: how it looks in the headset is the wearer's to say.
 """
@@ -856,6 +856,146 @@ class MovingTests(unittest.TestCase):
         self.assertEqual((run.names(), run.glide.speed), (["cup"], (0.0, 0.0)))
         self.assertEqual(run.glide.standing(run.told - 10**12).boxes, run.glide.standing(run.told).boxes)
         self.assertTrue(all(math.isfinite(side) for side in run.rects(10**15)["cup"]))
+
+
+class RoomTests(unittest.TestCase):
+    """On a panel that stands in the room, where the headset was when the picture was taken (item L50)."""
+
+    def run_in_room(self, **options):
+        run = Run(**options)
+        run.glide.in_room()
+        return run
+
+    def turning(self, run, by, looks=40, every=125):
+        """The head turns steadily, the picture by ``by`` pixels a result: when a picture was drawn, in looks."""
+        drawn = []
+        for look in range(looks):
+            run.see(("cup", 0.9, moved(CUP, by * look)), shift=(by, 0) if look else None, after=every * MS)
+            drawn += [look for after in range(0, every, 30) if run.glide.picture(run.told + after * MS) is not None]
+        return drawn
+
+    def test_a_box_is_drawn_where_its_thing_was_in_the_picture_and_stays_there_however_the_head_turns(self):
+        run = self.run_in_room()
+        for look in range(8):
+            run.see(("cup", 0.9, moved(CUP, -25 * look + 200)), ("tv", 0.9, moved(TV, -25 * look)) if look < 6 else ("cup", 0.1, CUP),
+                    shift=(-25, 0) if look else None)
+            for after in (0, 20, 60, 124, 400):
+                rects = run.rects(after * MS)
+                for name, there in (("cup", moved(CUP, 200 - 25 * look)), ("tv", moved(TV, -25 * look))):  # The missed one too.
+                    if name in rects:
+                        self.assertEqual([round(side, 6) for side in rects[name]], list(there), (look, after, name))
+        self.assertEqual(sorted(run.rects()), ["cup", "tv"])
+
+    def test_a_picture_that_is_up_is_as_right_after_a_turn_of_the_head_as_before_it(self):
+        still = self.turning(self.run_in_room(), 0)
+        self.assertEqual(self.turning(self.run_in_room(), 7), still)
+        self.assertEqual(self.turning(self.run_in_room(), 1.5), still)
+        self.assertEqual(still, [0, 1, *range(4, 40, 3)])  # The empty panel, the box that comes; then one result in three.
+        self.assertGreater(len(self.turning(Run(), 7)), 4 * len(still))  # With the head each look needs several.
+
+    def test_a_box_that_the_turn_has_brought_whole_onto_the_panel_is_drawn(self):
+        run = self.run_in_room()
+        for _ in range(8):
+            run.see(("tv", 0.9, (420, 60, 512, 160)))  # The panel ends at 512, the thing at 560.
+        self.assertIsNotNone(run.glide.picture(run.told))
+        run.see(("tv", 0.9, (360, 60, 500, 160)), shift=(-60, 0))
+        self.assertTrue(any([run.glide.picture(run.told + after * MS) for after in (0, 50, 100)]))  # It glides on to it.
+
+    def test_when_the_cameras_picture_does_not_say_how_far_it_moved_the_things_found_again_do(self):
+        for said in (None, (150, -140)):  # It cannot be read, or what it says is contradicted by what is found.
+            run = self.run_in_room()
+            for _ in range(8):
+                run.see(("cup", 0.9, CUP), ("tv", 0.9, TV), shift=(0, 0))
+            run.glide.picture(run.told)
+            for turn in (1, 2, 3):  # The cup and then the TV are missed: they go along with what is found.
+                by = -30 * turn, 4 * turn
+                run.see(("cup", 0.9, moved(CUP, *by)) if turn == 1 else ("tv", 0.9, moved(TV, *by)), shift=said)
+                for after in (0, 30, 200):
+                    for name, there in (("cup", moved(CUP, *by)), ("tv", moved(TV, *by))):
+                        for side, one in zip(run.rects(after * MS)[name], there):
+                            self.assertAlmostEqual(side, one, places=6)
+                if turn < 3:  # Then it has stood for a while.
+                    self.assertIsNone(run.glide.picture(run.told), (said, turn))  # What is up stands right.
+
+    def test_a_side_on_the_panels_edge_does_not_say_how_far_it_went(self):
+        run = self.run_in_room()
+        for _ in range(8):
+            run.see(("cup", 0.9, (200, 300, 280, 400)), ("tv", 0.9, (10, 60, 170, 160)))
+        run.see(("tv", 0.9, (0, 60, 130, 160)))  # It is out by 30 pixels of its 160, and the cup was missed.
+        self.assertEqual([round(side, 6) for side in run.rects()["cup"]], [160, 300, 240, 400])
+
+    def test_when_nothing_was_found_again_what_is_up_stays_and_each_thing_waits_until_it_is_found(self):
+        run, still = self.run_in_room(sure_scores=(0.6, 0.75), strength=True), (0, 0)
+        for look in range(10):  # Sure from 0.75 on, and then a little under it: it stays sure, and its number stands.
+            run.see(("cup", 0.9 if look < 6 else 0.72, CUP), ("tv", 0.9, TV), shift=still)
+        before = run.glide.standing(run.told)
+        self.assertEqual([thing.sure for thing in before.things], ["cup", "tv"])
+        self.assertIsNotNone(run.glide.picture(run.told))
+        for _ in range(2):  # A quick glance: nothing is found, and nobody knows how far the head has turned.
+            run.see()
+            self.assertEqual(run.names(), [])
+            self.assertTrue(all(run.glide.picture(run.told + after * MS) is None for after in (0, 40, 120)))
+        run.see(("cup", 0.72, moved(CUP, 33)), shift=still)
+        self.assertEqual(run.rects()["cup"], [float(side) for side in moved(CUP, 33)])  # At once where it was found.
+        self.assertEqual(run.rects(100 * MS)["cup"], run.rects()["cup"])
+        after = run.glide.standing(run.told)
+        self.assertEqual([(box.label, thing.sure) for box, thing in zip(after.boxes, after.things)], [("cup", "cup")])
+        self.assertEqual(after.strengths, before.strengths[:1])
+        run.see(("cup", 0.72, moved(CUP, 33)), ("tv", 0.9, moved(TV, 200)), shift=still)  # Too far away to be the one before.
+        self.assertEqual(run.names(), ["cup"])
+        for _ in range(8):
+            run.see()
+        shown = run.glide.picture(run.told)  # Found no more: then the panel is taken down, and not before.
+        self.assertEqual(shown.boxes, ())
+
+    def test_then_something_else_where_a_thing_stood_does_not_get_its_name(self):
+        run = self.run_in_room()
+        for _ in range(8):
+            run.see(("cup", 0.9, CUP), shift=(0, 0))
+        run.see(("bottle", 0.9, CUP))  # The head has turned far, unread: a bottle is where the cup stood.
+        self.assertEqual(run.names(), [])
+        run.see(("bottle", 0.9, CUP), shift=(0, 0))
+        self.assertEqual(run.names(), ["bottle"])
+
+    def test_a_thing_that_waits_does_not_say_how_far_everything_has_moved(self):
+        def waiting():
+            run = self.run_in_room()
+            for _ in range(8):
+                run.see(("cup", 0.9, CUP), ("tv", 0.9, TV), shift=(0, 0))
+            run.see()
+            run.see(("tv", 0.9, TV), shift=(0, 0))  # The TV is found again, the cup is not.
+            self.assertEqual(run.names(), ["tv"])
+            return run
+        cup = [float(side) for side in CUP]
+        for found in ((("tv", 0.9, moved(TV, 40)), ("cup", 0.9, CUP)), (("cup", 0.9, CUP),)):  # It is now where it once stood.
+            run = waiting()
+            run.see(*found, shift=(40, 0))
+            self.assertEqual(run.rects(), {"tv": [float(side) for side in moved(TV, 40)], "cup": cup}, found)
+        run = waiting()
+        run.see(("cup", 0.9, moved(CUP, 20)))  # Since it was last found the head has turned by nobody knows how much.
+        self.assertEqual(run.names(), ["cup"])  # So nobody knows where the TV is now.
+
+    def test_what_a_thing_does_by_itself_is_glided_to_as_ever(self):
+        with_head, in_room, still = Run(), self.run_in_room(), (0, 0)
+        for run in (with_head, in_room):
+            for _ in range(8):
+                run.see(("cup", 0.9, CUP), shift=still)
+            run.see(("cup", 0.9, moved(CUP, 40)), shift=still)
+        for after in range(0, 400, 20):
+            self.assertEqual(with_head.rects(after * MS), in_room.rects(after * MS))
+        # And while the head turns as well: as far short of its thing at every moment.
+        with_head.see(("cup", 0.9, moved(CUP, 50)), shift=(0, 0))
+        in_room.see(("cup", 0.9, moved(CUP, 50 - 60)), shift=(-60, 0))
+        for after in range(0, 400, 20):
+            for here, there in zip(moved(in_room.rects(after * MS)["cup"], 60), with_head.rects(after * MS)["cup"]):
+                self.assertAlmostEqual(here, there, places=6)
+
+    def test_it_stays_so_after_a_clearing(self):
+        run = self.run_in_room()
+        run.glide.clear()
+        run.know(("cup", 0.9, CUP))
+        run.see(("cup", 0.9, moved(CUP, 30)), shift=(30, 0))
+        self.assertEqual([round(side, 6) for side in run.rects(100 * MS)["cup"]], list(moved(CUP, 30)))
 
 
 @unittest.skipUnless(NUMPY_CV2, "NumPy and OpenCV are required for pictures")

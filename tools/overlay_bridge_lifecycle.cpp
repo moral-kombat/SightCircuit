@@ -86,7 +86,8 @@ void Overlay::init(bool background_only, Json::Value& report) {
         check(api->SetOverlayTextureColorSpace(one.handle, vr::ColorSpace_Gamma), "SetOverlayTextureColorSpace");
     };
     create(panel, key);
-    turns_asked = wanted && !std::strcmp(wanted, kCopiesInTurn);
+    in_room = wanted && !std::strcmp(wanted, kCopiesInRoom);
+    turns_asked = in_room || (wanted && !std::strcmp(wanted, kCopiesInTurn));
     if (turns_asked) create(spare, key+".2");
     // Before anything is shown: the pictures' buffers or images, of the size this run is pinned to, if they are asked for. Without
     // them the pictures go as copies (SetOverlayRaw), and the report says so and why.

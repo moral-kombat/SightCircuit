@@ -463,8 +463,8 @@ replaces them.
 
 | Option | Meaning |
 | --- | --- |
-| `--pictures copies`, `copies-in-turn`, `shared`, `shared-shown` or `vulkan` | How the box pictures go to SteamVR. Without it, as copies. [In turn](../reference/overlay.md#copies-in-turn-2027-01-01) means copies on two panels, against the flicker; it has not run on the headset yet. Both [shared ways](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25) left old boxes in view in session 6 ([E123](../evidence/e123.md)), and [Vulkan pictures](../reference/overlay.md#vulkan-pictures-2026-12-28) did in session 7 ([E124](../evidence/e124.md)) |
-| `--longest SECONDS` | The longest run on offer. With copies, in turn or not, 100, and the script refuses more. With any other way 1,800, or the smaller number you give |
+| `--pictures copies`, `copies-in-turn`, `copies-in-room`, `shared`, `shared-shown` or `vulkan` | How the box pictures go to SteamVR. Without it, as copies. [In turn](../reference/overlay.md#copies-in-turn-2027-01-01) means copies on two panels, against the flicker; it has not run on the headset yet. [In the room](../reference/overlay.md#copies-in-room-2027-01-01) means that the boxes stay on their things in a turn of the head; it has not run on the headset yet. Both [shared ways](../reference/overlay.md#shared-pictures-work-order-item-l42-2026-12-25) left old boxes in view in session 6 ([E123](../evidence/e123.md)), and [Vulkan pictures](../reference/overlay.md#vulkan-pictures-2026-12-28) did in session 7 ([E124](../evidence/e124.md)) |
+| `--longest SECONDS` | The longest run on offer. With copies of any kind 100, and the script refuses more. With any other way 1,800, or the smaller number you give |
 
 - The script starts nothing and needs no network. It writes the settings, the icon and the menu entry "SightCircuit"
   under Utilities. It leaves a file that is not its own alone.

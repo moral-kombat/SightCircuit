@@ -17,6 +17,8 @@ own, also between one result and the next.
 
 Nothing here is a device, a display or SteamVR, and no time is a Frame's.
 """
+import math
+import time
 import unittest
 from unittest import mock
 
@@ -221,6 +223,9 @@ class GlidingCase(PanelCase):
     def STAGE_OPTIONS(self):
         return {**super().STAGE_OPTIONS, "box_look": "neon", "pictures_per_second": 30}
 
+    # A run of eight results, and not of eight of the camera's pictures, of which a busy machine may skip some.
+    EIGHT = {"limits": {"fps": 5, "max_seconds": 20, "max_frames": 100}, "max_frames": 8}
+
     def setUp(self):
         super().setUp()
         # The stand-in camera's pictures have nothing to do with the scripted things: no movement is read from them.
@@ -385,8 +390,8 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
     def test_with_a_turned_panel_the_cameras_movement_is_not_read(self):
         from sightcircuit.hud.box_glide import PictureShift
         from sightcircuit.hud.boxes import Alignment
-        with mock.patch.object(PictureShift, "small", side_effect=AssertionError("read")):
-            report = self.stage(Moving(), alignment=Alignment(turn=90)).run()
+        with mock.patch.object(PictureShift, "small", side_effect=AssertionError("read")):  # Until eight results, whatever
+            report = self.stage(Moving(), alignment=Alignment(turn=90), **self.EIGHT).run()  # a busy machine skips of the camera's.
         self.assertEqual((report["status"], report["results"]["results_with_rows"]), ("completed", 7))
         self.assertIsNone(report["results"]["on_old_pictures"])  # Nothing was compared: no count, and not a nought.
 
@@ -402,7 +407,7 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
             real(shift, picture)
             return next(moved)
         with mock.patch.object(CameraHudStage, "_grey", side_effect=small), mock.patch.object(PictureShift, "since_last", scripted):
-            stage = self.stage(Moving())
+            stage = self.stage(Moving(), **self.EIGHT)
             with mock.patch.object(stage, "prime", return_value=0.0):
                 report = stage.run()
         self.assertEqual((report["status"], report["results"]["results"]), ("completed", 8))
@@ -669,6 +674,32 @@ class GlidingFixedHudStageTests(GlidingCase, strip.FixedHudStageTests):
         self.assert_glided_deadlines_within_the_cap()
         self.assert_nothing_shown_past_its_deadline(report)
         self.assert_retired(report)
+        self.assert_both_children_closed(report)
+        self.assertFalse(self.the_stage._presenter.glide.room)
+
+    def test_on_panels_in_the_room_each_picture_stands_where_the_headset_was_when_its_camera_frame_was_taken(self):
+        from sightcircuit.hud.box_glide import PictureShift
+        seen = mock.patch.object(PictureShift, "since_last", return_value=(0.0, 0.0))  # The camera's own picture stands still.
+        seen.start()
+        self.addCleanup(seen.stop)
+        start, turns = time.monotonic_ns(), 20  # Degrees a second to the left.
+        stage = self.stage(Moving(), client=self.client(
+            SIGHTCIRCUIT_PICTURES="copies-in-room", FAKE_VR_LOADS_MS="1", FAKE_VR_HEAD=f"{start},{1000 * turns}"))
+        presenter, begun = stage._presenter, []
+        with mock.patch.object(presenter, "start", side_effect=lambda go=presenter.start: begun.append(presenter.glide.room) or go()):
+            report = stage.run()
+        self.assertEqual((report["status"], report["reason"]), ("completed", "max_frames"))
+        self.assertEqual(begun, [True])  # Before anything is drawn the boxes are told to leave the head's turns to the panels.
+        native, sent, placed = report["bridge"]["final_report"], self.sent(), self.calls("SetOverlayTransformAbsolute")
+        block = native["pictures"]
+        self.assertEqual((native["exit_code"], native["cleanup_ok"], block["in_room"], block["in_turn"]), (0, True, True, True))
+        self.assertEqual((len(placed), block["placed_in_room"], block["placed_with_head"]), (len(sent), len(sent), 0))
+        self.assertGreater(len(sent), 20)
+        observed = {frame.sequence: frame.observed_ns for frame in self.frames}
+        for frame_id, one in zip(sent, placed):  # The cameras took it 30 ms before it was observed (``kCameraDelayMs``).
+            turned = math.degrees(math.atan2(one["matrix"][2], one["matrix"][0]))
+            self.assertAlmostEqual(turned, turns * (observed[frame_id // 64] - 30 * strip.MS - start) / 1e9, delta=0.2)
+        self.assert_glided_deadlines_within_the_cap()
         self.assert_both_children_closed(report)
 
 

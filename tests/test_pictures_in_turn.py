@@ -5,12 +5,14 @@ the event that the header names. That the panel is empty until then is this file
 after public reports; whether it is so on the headset, and whether the wearer sees any of it, is not shown here.
 """
 import importlib.util
+import math
 import signal
 import tempfile
 import time
 import types
 import unittest
 
+from sightcircuit.hud.contract import HUD_CONFIG
 from sightcircuit.overlay import DEFAULT_BRIDGE, visibility_packet
 from tests import fake_vrclient, test_fixed_hud_runtime as strip
 from tests.test_fixed_hud_runtime import MS, Run, tile
@@ -44,7 +46,7 @@ def seen(calls, loads_ns):
 
 @unittest.skipUnless(DEFAULT_BRIDGE.is_file() and fake_vrclient.available(),
                      "Needs scripts/build_overlay_bridge.sh, its SDK checkout and g++")
-class InTurnTests(unittest.TestCase):
+class TwoPanelCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory()
@@ -91,6 +93,8 @@ class InTurnTests(unittest.TestCase):
         self.assert_taken_away(run)
         return code, report
 
+
+class InTurnTests(TwoPanelCase):
     def test_each_picture_goes_to_the_panel_that_is_not_seen_and_then_they_change_places(self):
         run = self.run_bridge()
         ready = run.wait("ready")
@@ -194,6 +198,7 @@ class InTurnTests(unittest.TestCase):
         expired = run.wait("frame_expired")
         self.assertEqual((expired["frame_id"], expired["deadline_ns"]), (3, at + 300 * MS))
         self.assertEqual([len(self.own(run, name)) for name in ("SetOverlayRaw", "SetOverlayAlpha")], [1, 2])
+        self.assertEqual(len(run.calls("SetOverlayTransformTrackedDeviceRelative", "SetOverlayTransformAbsolute")), 2)  # At connect.
         for number, mark in ((4, 5), (5, 6), (6, 5)):  # Taken down since, then another, then the first again: each is copied.
             run.send(tile(number, time.monotonic_ns(), LIFE, mark=mark))
             run.wait("frame_presented", number)
@@ -442,6 +447,245 @@ class InTurnTests(unittest.TestCase):
                 code, report = run.finish()
                 self.assertEqual((code, len(run.calls("CreateOverlay")), report["pictures"]["in_turn"], report["pictures"]["loaded"]), (0, 1, False, 0))
                 self.assertEqual([one["call"] for one in run.calls()][1:5], ["SetOverlayRaw", "ShowOverlay"] * 2)
+
+
+DELAY = 30 * MS  # ``kCameraDelayMs``: the camera frame was taken so long before it was observed.
+TURNS, TILTS = 100.0, (-15.0, 8.0)  # Degrees a second to the left; and the head looks down and hangs to the left.
+STANDS = 2.0  # ``kRoomDistanceM``: how far away the panel stands, and it is larger by as much.
+
+
+def times(a, b):
+    """Two 3 x 4 matrices, each a turn and a place, one after the other."""
+    return [[sum(a[row][at] * b[at][column] for at in range(3)) + (a[row][3] if column == 3 else 0) for column in range(4)] for row in range(3)]
+
+
+@unittest.skipUnless(DEFAULT_BRIDGE.is_file() and fake_vrclient.available(),
+                     "Needs scripts/build_overlay_bridge.sh, its SDK checkout and g++")
+class InRoomTests(TwoPanelCase):
+    """``copies-in-room`` (item L50): the same two panels, each where the headset was when its camera frame was taken."""
+
+    def run_bridge(self, loads="8", turns=TURNS, **fake):
+        self.start, self.turns = time.monotonic_ns(), turns
+        head = {} if turns is None else {"FAKE_VR_HEAD": ",".join(map(str, (self.start, *(round(1000 * one) for one in (turns, *TILTS)))))}
+        return super().run_bridge(loads, **{"SIGHTCIRCUIT_PICTURES": "copies-in-room", **head, **fake})
+
+    def head(self, at_ns):
+        """The headset's place at ``at_ns``: turned to the left, then tilted up, then to the left."""
+        since = (at_ns - self.start) / 1e9
+        a, b, c = (math.radians(one) for one in (self.turns * since, *TILTS))
+        yaw = [[math.cos(a), 0, math.sin(a), 0.1 * since], [0, 1, 0, 1.6], [-math.sin(a), 0, math.cos(a), 0]]
+        pitch = [[1, 0, 0, 0], [0, math.cos(b), -math.sin(b), 0], [0, math.sin(b), math.cos(b), 0]]
+        roll = [[math.cos(c), -math.sin(c), 0, 0], [math.sin(c), math.cos(c), 0, 0], [0, 0, 1, 0]]
+        return times(times(yaw, pitch), roll)
+
+    def assert_stands(self, one, taken_ns, delta=0.004):
+        """That the panel was put before that place of the headset: within a quarter of a degree, or four millimetres."""
+        farther = STANDS / HUD_CONFIG.distance_m
+        before = [[1, 0, 0, farther * HUD_CONFIG.x_m], [0, 1, 0, farther * HUD_CONFIG.y_m], [0, 0, 1, -STANDS]]
+        for value, wanted in zip(one["matrix"], sum(times(self.head(taken_ns), before), [])):
+            self.assertAlmostEqual(value, wanted, delta=delta)
+        sides = [[one["matrix"][4 * row + column] for row in range(3)] for column in range(3)]
+        for index, side in enumerate(sides):  # Three sides of length 1, square to each other.
+            for other, more in enumerate(sides):
+                self.assertAlmostEqual(sum(a * b for a, b in zip(side, more)), float(index == other), delta=1e-5)
+
+    def placed(self, run):
+        return run.calls("SetOverlayTransformAbsolute")
+
+    def at(self, ms):
+        """Sleep until so many milliseconds after the start."""
+        time.sleep(max(0, (self.start + ms * MS - time.monotonic_ns()) / 1e9))
+
+    def show(self, run, number, taken_ms, mark=None):
+        """Hand over a picture whose camera frame was taken so many milliseconds after the start; how many were placed so far."""
+        run.send(tile(number, self.start + taken_ms * MS + DELAY, LIFE, mark=number if mark is None else mark))
+        run.wait("frame_presented", number)
+        return len(self.placed(run))
+
+    def test_each_picture_stands_where_the_headset_was_when_its_camera_frame_was_taken(self):
+        run = self.run_bridge()
+        ready = run.wait("ready")
+        self.assertEqual((ready["pictures"], ready["pictures_in_turn"], ready["pictures_in_room"]), ("copied", True, True))
+        time.sleep(0.15)
+        observed = []
+        for number, age in ((1, 20), (2, 60), (3, 5), (4, 90)):  # So many milliseconds old when it is handed over.
+            observed.append(time.monotonic_ns() - age * MS)
+            run.send(tile(number, observed[-1], LIFE, mark=number))
+            run.wait("frame_presented", number)
+            time.sleep(0.1)
+        block = self.finished(run)["pictures"]
+        placed = self.placed(run)
+        self.assertEqual([(one.get("panel"), one["origin"]) for one in placed], [(SECOND, 1), (FIRST, 1), (SECOND, 1), (FIRST, 1)])
+        for one, at in zip(placed, observed):
+            self.assert_stands(one, at - DELAY)
+        # A panel is put in its new place before it is given its picture, and while it is not seen.
+        calls = [one["call"] for one in run.calls("SetOverlayTransformAbsolute", "SetOverlayRaw", "SetOverlayAlpha")][2 + CLEAR:]
+        self.assertEqual(calls, ["SetOverlayTransformAbsolute", "SetOverlayRaw", "SetOverlayAlpha", "SetOverlayAlpha"] * 4)
+        self.assertEqual((block["asked"], block["way"], block["in_turn"], block["in_room"], block["in_room_distance_m"],
+                          block["placed_in_room"], block["placed_with_head"]), ("copies-in-room", "copied", True, True, STANDS, 4, 0))
+        widths = run.calls("SetOverlayWidthInMeters")
+        self.assertEqual([one.get("panel") for one in widths], [FIRST, SECOND])
+        for one in widths:  # As far away as it stands, it looks as large as it would with the head.
+            self.assertAlmostEqual(one["value"], STANDS / HUD_CONFIG.distance_m * HUD_CONFIG.panel_width_m, places=5)
+
+    def test_without_a_place_of_the_headset_a_picture_goes_with_the_head(self):
+        run = self.run_bridge(turns=None)
+        self.send(run, 2)
+        block = self.finished(run)["pictures"]
+        self.assertEqual((self.placed(run), block["placed_in_room"], block["placed_with_head"]), ([], 0, 2))
+        with_head = run.calls("SetOverlayTransformTrackedDeviceRelative")
+        self.assertEqual(len(with_head), 4)  # Both at the start, and one for each picture.
+        for one in with_head:  # As far away too: it is as large.
+            for axis, value in (("x", HUD_CONFIG.x_m), ("y", HUD_CONFIG.y_m), ("z", -HUD_CONFIG.distance_m)):
+                self.assertAlmostEqual(one[axis], STANDS / HUD_CONFIG.distance_m * value, places=5)
+
+    def test_a_place_that_was_not_known_for_long_is_not_made_up(self):
+        run = self.run_bridge(FAKE_VR_HEAD_LOST_MS="300,500")
+        for number, taken, placed in ((1, 220, 1), (2, 370, 1), (3, 480, 1), (4, 670, 2)):
+            self.at(taken + 70)
+            self.assertEqual(self.show(run, number, taken), placed, number)
+        block = self.finished(run)["pictures"]
+        self.assertEqual((block["placed_in_room"], block["placed_with_head"]), (2, 2))
+
+    def test_a_moment_without_an_answer_takes_nothing_away_of_what_was_known(self):
+        run = self.run_bridge(FAKE_VR_HEAD_LOST_MS="300,360", turns=400.0)
+        self.at(390)
+        for number, taken in ((1, 280), (2, 330)):  # Before that moment, and in its middle: between the looks around it.
+            self.assertEqual(self.show(run, number, taken), number)
+            self.assert_stands(self.placed(run)[-1], self.start + taken * MS, delta=0.03)  # Half a turn a second and more.
+        self.finished(run)
+
+    def test_the_headset_is_looked_at_also_while_a_picture_is_waited_for(self):
+        run = self.run_bridge(loads="8,200,8")
+        self.at(150)
+        self.show(run, 1, 100)
+        taken = (time.monotonic_ns() - self.start) // MS + 100
+        self.show(run, 2, taken - 130)  # It is waited for until after the next camera frame was taken.
+        self.assertEqual(self.show(run, 3, taken), 3)
+        self.assert_stands(self.placed(run)[-1], self.start + taken * MS)
+        self.finished(run)
+
+    def test_an_equal_picture_of_a_newer_camera_frame_goes_to_its_place_without_a_copy(self):
+        """Its things have gone along with the head, or nothing has moved: either way that is where it belongs."""
+        run = self.run_bridge()
+        for number, taken in ((1, 120), (2, 220), (3, 320)):
+            self.at(taken + 50)
+            self.assertEqual(self.show(run, number, taken, mark=5), number)
+            self.assert_stands(self.placed(run)[-1], self.start + taken * MS)
+        self.assertEqual([one.get("panel") for one in self.placed(run)], [SECOND] * 3)  # The one that shows it.
+        block = self.finished(run)["pictures"]
+        self.assertEqual((block["copied"], block["unchanged_not_sent"], block["placed_in_room"]), (1, 2, 3))
+
+    def test_an_equal_picture_is_placed_also_while_it_is_hidden_and_goes_with_the_head_when_the_place_is_not_known(self):
+        run = self.run_bridge(FAKE_VR_HEAD_LOST_MS="500,800")
+        self.at(150)
+        self.show(run, 1, 100, mark=5)
+        run.send(visibility_packet(1, False))
+        run.wait("overlay_hidden")
+        self.at(300)
+        self.assertEqual(self.show(run, 2, 250, mark=5), 2)
+        run.send(visibility_packet(2, True))
+        run.wait("overlay_shown")
+        self.assert_stands(self.placed(run)[-1], self.start + 250 * MS)  # And so it stands right when it is shown again.
+        self.at(680)
+        with_head = len(run.calls("SetOverlayTransformTrackedDeviceRelative"))
+        self.assertEqual(self.show(run, 3, 640, mark=5), 2)
+        self.assertEqual([one.get("panel") for one in run.calls("SetOverlayTransformTrackedDeviceRelative")[with_head:]], [SECOND])
+        block = self.finished(run)["pictures"]
+        self.assertEqual((block["copied"], block["unchanged_not_sent"], block["placed_in_room"], block["placed_with_head"]), (1, 2, 2, 1))
+
+    def test_a_picture_that_is_almost_too_old_to_be_shown_is_placed_all_the_same(self):
+        run = self.run_bridge()
+        self.at(1100)
+        self.assertEqual(self.show(run, 1, 170), 1)  # Observed 900 ms ago.
+        self.assert_stands(self.placed(run)[0], self.start + 170 * MS)
+        self.finished(run)
+
+    def test_the_headset_is_looked_at_also_while_a_show_waits_for_a_hide(self):
+        run = self.run_bridge(FAKE_VR_HIDE_LAG_MS="180")
+        self.at(150)
+        self.show(run, 1, 100)
+        asked = (time.monotonic_ns() - self.start) // MS
+        run.send(visibility_packet(1, False))
+        run.send(visibility_packet(2, True))  # It waits until the hide is answered.
+        run.wait("show_returned")
+        self.assertEqual(self.show(run, 2, asked + 90), 2)
+        self.assert_stands(self.placed(run)[-1], self.start + (asked + 90) * MS)
+        self.finished(run)
+
+    def test_a_signal_ends_the_run_in_order_whatever_a_call_leaves_behind(self):
+        runs = [self.run_bridge() for _ in range(5)]
+        time.sleep(0.15)
+        for number, run in enumerate(runs):  # Most of the time a bridge waits for input: there the signal finds it.
+            time.sleep(0.003 * number)
+            run.process.send_signal(signal.SIGTERM)
+        for run in runs:
+            self.assertEqual(self.finished(run, stop=False)["status"], "stopped")
+
+    def test_when_the_runtime_measures_from_another_origin_what_was_known_is_forgotten(self):
+        for event in (801, 808, 103):  # The place was set up anew; the standing origin was set anew; and one of another kind.
+            with self.subTest(event=event):
+                run = self.run_bridge(FAKE_VR_EVENTS=f"500:{event}")
+                time.sleep(0.15)
+                end = time.monotonic() + 0.9
+                number = 0
+                while time.monotonic() < end:
+                    number += 1
+                    run.send(tile(number, time.monotonic_ns() - 30 * MS, LIFE, mark=number))  # Taken 60 ms ago.
+                    run.wait("frame_presented", number)
+                    time.sleep(0.02)
+                block = self.finished(run)["pictures"]
+                self.assertEqual(block["placed_in_room"] + block["placed_with_head"], number)
+                self.assertTrue(1 <= block["placed_with_head"] <= 4 if event > 800 else block["placed_with_head"] == 0, block)
+
+    def test_a_refused_place_ends_the_run_with_both_taken_down(self):
+        run = self.run_bridge(FAKE_VR_SetOverlayTransformAbsolute_FAIL="2")
+        time.sleep(0.1)
+        self.send(run, 1)
+        run.send(tile(2, time.monotonic_ns(), LIFE, mark=2))
+        code, report = self.waited_out(run)
+        self.assertEqual((code, report["error"], report["cleanup_ok"]), (1, "SetOverlayTransformAbsolute:VROverlayError_RequestFailed", True))
+
+    def test_no_line_and_no_report_says_where_the_headset_was(self):
+        def flat(value, name=""):
+            if isinstance(value, dict):
+                return [one for key, inner in value.items() for one in flat(inner, f"{name}.{key}")]
+            if isinstance(value, list):
+                return [one for index, inner in enumerate(value) for one in flat(inner, f"{name}[{index}]")]
+            return [(name, value)]
+        said = []
+        for turns in (TURNS, -37.0):  # Two heads that are never at one place.
+            run = self.run_bridge(turns=turns)
+            time.sleep(0.1)
+            for number in range(1, 4):
+                sent = time.monotonic_ns()
+                run.send(tile(number, sent, LIFE, mark=number))
+                line = run.wait("frame_presented", number)
+                for name, value in line.items():  # A time is a time, and not something else under its name.
+                    if name.endswith("_ns"):
+                        self.assertTrue(sent <= value <= sent + LIFE, (name, value - sent))
+            self.finished(run)
+            said.append([flat(line) for line in run.lines])
+        self.assertEqual([[name for name, _ in line] for line in said[0]], [[name for name, _ in line] for line in said[1]])
+        differ = {name for one, other in zip(*said) for (name, a), (_, b) in zip(one, other) if a != b}
+        self.assertEqual({name for name in differ if not name.endswith(("_ns", "_ms"))}, set())
+        self.assertLess({name for name in differ if name.startswith(".pictures")},
+                        {f".pictures.{name}_ms" for name in ("call_mean", "call_max", "load_mean", "load_max", "making", "another")})
+
+    def test_it_asks_often_enough_and_only_this_way_asks_and_the_events_are_read_no_oftener_than_in_turn(self):
+        polls = {}
+        for asked in ("copies-in-room", "copies-in-turn", "copies", "shared"):
+            with self.subTest(asked):
+                run = self.run_bridge(SIGHTCIRCUIT_PICTURES=asked, FAKE_VR_LOG_QUERIES="1", FAKE_VR_LOG_SYSTEM="1")
+                time.sleep(0.1)
+                self.send(run, 2)
+                before = len(run.calls("GetPoses")), len(run.calls("PollNextOverlayEvent"))
+                time.sleep(0.5)
+                looks, polls[asked] = len(run.calls("GetPoses")) - before[0], len(run.calls("PollNextOverlayEvent")) - before[1]
+                self.assertTrue(40 <= looks <= 110 if asked == "copies-in-room" else looks == 0, looks)  # Every 5 ms: 100.
+                code, _report = run.finish()
+                self.assertEqual((code, bool(self.placed(run))), (0, asked == "copies-in-room"))
+        self.assertLess(polls["copies-in-room"], 1.3 * polls["copies-in-turn"])
 
 
 def suite_on_two_panels():

@@ -468,8 +468,10 @@ class FixedHudModeTests(unittest.TestCase):
         self.assertLess(entry.index("overlay.config=hud_settings();"), entry.index("overlay.init("))
 
     def test_the_bridge_names_no_openvr_call_outside_the_present_set(self):
-        """Exactly these: the calls made before the mode, since item L42 the two for its shared pictures, and
-        for the Vulkan pictures the three that say which extensions and which device; these in their own unit alone."""
+        """Exactly these: the calls made before the mode, since item L42 the two for its shared pictures, for the Vulkan
+        pictures the three that say which extensions and which device, these in their own unit alone, and since item L50
+        the two for panels that stand in the room. Where the headset is, is asked at one place, and no unit that writes
+        lines or reports names it."""
         calls = set()
         for name, text in self.units.items():
             calls |= {f"IVROverlay::{call}" for call in re.findall(r"\bapi->(\w+)\(", text)}
@@ -484,12 +486,18 @@ class FixedHudModeTests(unittest.TestCase):
             if name != "overlay_bridge_vulkan.cpp":
                 self.assertNotIn("VRCompositor", text, name)
                 self.assertNotIn("compositor->", text, name)
+            self.assertEqual(text.count("TrackingPose("), int(name == "overlay_bridge_sensing.cpp"), name)
+            if name == "overlay_bridge.hpp":  # Where it was is kept as long as a frame may be up, and no longer.
+                self.assertIn("kKeptNs = contract::kMaxDisplayAgeNs+kCameraDelayMs*1000000ULL;", text)
+            if name in ("overlay_bridge.cpp", "overlay_bridge_reporting.cpp"):
+                self.assertIsNone(re.search(r"\bplaces\.|HmdMatrix|DevicePose", text), name)
         self.assertEqual(calls, {
             "VR_Init", "VR_Shutdown", "VR_GetVRInitErrorAsSymbol", "VROverlay", "VRHeadsetView",
             "IVROverlay::GetOverlayErrorNameFromEnum", "IVROverlay::CreateOverlay", "IVROverlay::SetOverlayInputMethod",
             "IVROverlay::SetOverlayTextureColorSpace",
             "IVROverlay::SetOverlayWidthInMeters", "IVROverlay::SetOverlayAlpha",
-            "IVROverlay::SetOverlayTransformTrackedDeviceRelative", "IVROverlay::ShowOverlay",
+            "IVROverlay::SetOverlayTransformTrackedDeviceRelative", "IVROverlay::SetOverlayTransformAbsolute",
+            "IVRSystem::GetDeviceToAbsoluteTrackingPose", "IVROverlay::ShowOverlay",
             "IVROverlay::HideOverlay", "IVROverlay::SetOverlayRaw", "IVROverlay::SetOverlayTexture",
             "IVROverlay::GetOverlayTextureSize",
             "IVROverlay::ClearOverlayTexture",

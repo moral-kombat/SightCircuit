@@ -415,6 +415,16 @@ class CopiesBoundTests(unittest.TestCase):
         self.assertEqual(self.left(None, pictures="copied"), ("copied", None))
         self.assertEqual(self.left(130, copied=None, pictures="copied"), ("copied", 130))  # A synthetic step's client.
 
+    def test_the_ready_line_says_whether_the_pictures_stand_in_the_room_and_they_are_copies_then(self):
+        for said, in_room in (({}, False), ({"pictures_in_turn": True}, False), ({"pictures_in_room": False}, False),
+                              ({"pictures_in_room": "yes"}, False), ({"pictures_in_turn": True, "pictures_in_room": True}, True)):
+            client = self.client(1800)
+            client._line({"event": "ready", "observed_frames_supported": True, "frame_expiry_supported": True,
+                          "fixed_hud": True, "pictures": "copied", **said})
+            self.assertEqual((client.in_room, client.pictures, round(client._output_deadline - time.monotonic())),
+                             (in_room, "copied", 100), said)
+        self.assertFalse(observed_frames.ObservedFrameClient().in_room)  # Before it has said so.
+
     def test_only_the_camera_runs_client_is_given_that_bound(self):
         made = []
         with mock.patch.object(camera_hud, "ObservedFrameClient", side_effect=lambda *_, **said: made.append(said) or 1 / 0):

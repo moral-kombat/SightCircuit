@@ -569,7 +569,8 @@ one to `visibility_events_missing`. That is expected: one good run had 33 (E112)
 
 **Copies are the standard.** Each picture goes to SteamVR with `SetOverlayRaw`, and `ShowOverlay` follows. Another way
 is tried only when `SIGHTCIRCUIT_PICTURES` in the environment of the command asks for it:
-[`copies-in-turn`](#copies-in-turn-2027-01-01), `shared` or `shared-shown`, or [`vulkan`](#vulkan-pictures-2026-12-28).
+[`copies-in-turn`](#copies-in-turn-2027-01-01), [`copies-in-room`](#copies-in-room-2027-01-01), `shared` or
+`shared-shown`, or [`vulkan`](#vulkan-pictures-2026-12-28).
 
 **A camera run with copies ends after 100 seconds,** whatever longer limit it was given (`COPIED_PICTURES_SECONDS`). The
 Python client counts from the `ready` line or, if copies take over later, from the `pictures_copied` line. The synthetic
@@ -631,6 +632,53 @@ the next one. **It has not run on the headset yet.**
   leave out one that is quite clear. Whether it does is not known. What stands there at 0.4 % is the picture before.
   Whether it can be seen in the dark, the wearer has to say.
 
+<a id="copies-in-room-2027-01-01"></a>
+
+### Panels that stand in the room
+
+`SIGHTCIRCUIT_PICTURES=copies-in-room` (item L50) is for boxes that stay on their things while the head turns. In every
+other way the panel goes with the head: a box then stands where its thing was when the camera took the picture, and
+comes after it. **It has not run on the headset.** It reads where the headset is and which way it points, which the
+owner has [allowed](../poc-scope.md#the-heads-position-and-direction).
+
+It is copies in turn with one step more:
+
+1. The bridge asks SteamVR about every 5 ms where the headset is (`GetDeviceToAbsoluteTrackingPose`).
+2. When a picture comes, it looks up where the headset was when that camera frame was taken.
+3. It puts the spare panel in front of that place (`SetOverlayTransformAbsolute`) and gives it the picture. Then the
+   panels change places. A picture that is equal to the one that is up is not copied; the panel that shows it is moved.
+4. That panel stays where it stands until the next picture. The head turns, and the box does not.
+
+- **Nobody is told where the headset was.** The bridge keeps a little over a second of it in memory. It is in no line, no
+  report and no file, and the Python side never has it. The report counts the pictures that were placed so
+  (`placed_in_room`) and the others (`placed_with_head`).
+- **If the place is not known, the picture goes with the head,** as in the other ways. That is so when there was no valid
+  answer for a tenth of a second or longer around that moment, and for a moment after SteamVR set its origin anew.
+- **The panel stands 2 m away, not 0.75 m,** and is larger by as much, so it looks the same size. That suits the things of
+  a room: with one at 3 m both eyes see the box 0.6 degrees apart, and not 3.6, and a step to the side moves box and
+  thing nearly alike. For things nearer than about 1.1 m it is worse than before: at 0.6 m it is 4.2 degrees, and not
+  1.2. This is arithmetic, not an observation.
+- **When the camera took a frame is a guess:** 30 ms before the helper was given it (`kCameraDelayMs`). A wrong guess
+  shows while the head turns: at 60 degrees a second 20 ms make 1.2 degrees.
+- **The boxes no longer run on with a turn of the head** ([how they move](box-panel.md#how-the-apps-boxes-move)): the
+  panel does that for them. A picture that is up is still right after a turn, so it is not drawn again, and there are
+  fewer pictures. How far everything has moved the app reads from the camera's picture or, when that cannot be read, from
+  the things that it finds again. When it finds none again, as in a quick glance to the side, the picture that is up
+  stays: it stands right. It goes when something new is to be shown, or when its things are given up after half a second.
+- **What goes along with the wearer trails in a turn,** a cup in the hand for example: its box stands in the room until
+  the next picture. With the head it is the other way round.
+
+Worked out with a made-up room and a made-up head that looks around in it and turns about its neck, for the app's Snappy
+at 8 looks a second. How far a box is from its thing, half of the time and nine tenths of the time, in degrees:
+
+| The head | The panel goes with it | The panel stands in the room |
+| --- | --- | --- |
+| At rest (under 3 degrees a second) | 0.3 and 0.7 | 0.2 and 0.6 |
+| Turns slowly | 0.9 and 1.2 | 0.4 and 0.8 |
+| Turns quickly (over 30 degrees a second) | 6.9 and 10.5 | 0.4 and 1.2 |
+| The same, with a guess that is 20 ms wrong | | 1.3 and 2.4 |
+| Pictures a second | 12.5 | 8.2 |
+
 ### How shared pictures work
 
 1. The bridge loads `libgbm.so.1`, a part of the graphics driver. It makes three linear buffers (`AB24`: R, G, B, A in
@@ -663,6 +711,8 @@ The final report has a `pictures` block:
 | --- | --- |
 | `asked`, `way` | The way asked for; the way in use at the end. Copies in turn are `copied` |
 | `in_turn` | Whether copies went to two panels in turn. The `ready` line then has `pictures_in_turn` |
+| `in_room`, `in_room_distance_m` | Whether the panels stood in the room, and how far from the headset. The `ready` line then has `pictures_in_room`. The size and distance in the `fixed_hud` block are then not what SteamVR was given |
+| `placed_in_room`, `placed_with_head` | How many pictures got their place there, and how many went with the head. Equal ones count too |
 | `loaded`, `not_loaded_in_time` | With two panels: the copies that SteamVR said it had loaded, also later than it was waited for; and the pictures that were shown before it had said so |
 | `load_mean_ms`, `load_max_ms` | How long it took until the bridge read that a copy was loaded |
 | `not_shared_reason` | Why copies were used, also when Vulkan pictures were asked for. `not_asked_for` in a normal run |
