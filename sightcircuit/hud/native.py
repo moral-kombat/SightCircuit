@@ -79,11 +79,16 @@ def _sections():
          _layout("ExpiringFramePrefix", contract.EXPIRING_FRAME_PREFIX_FIELDS) +
          _layout("Visibility", contract.VISIBILITY_FIELDS) +
          _layout("ObservedFramePrefix", contract.OBSERVED_FRAME_PREFIX_FIELDS) +
-         [("kOpcodeFrame", UINT32, contract.OPCODE_FRAME), ("kOpcodeSettings", UINT32, contract.OPCODE_SETTINGS),
+         _layout("ObservedBoxesPrefix", contract.OBSERVED_BOXES_PREFIX_FIELDS) +
+         _layout("BoxPlace", contract.BOX_PLACE_FIELDS) +
+         [("kBoxPlaced", UINT32, contract.BOX_PLACED), ("kBoxRests", UINT32, contract.BOX_RESTS),
+          ("kBoxStays", UINT32, contract.BOX_STAYS), ("kBoxAnother", UINT32, contract.BOX_ANOTHER),
+          ("kOpcodeFrame", UINT32, contract.OPCODE_FRAME), ("kOpcodeSettings", UINT32, contract.OPCODE_SETTINGS),
           ("kOpcodeStop", UINT32, contract.OPCODE_STOP),
           ("kOpcodeExpiringFrame", UINT32, contract.OPCODE_EXPIRING_FRAME),
           ("kOpcodeVisibility", UINT32, contract.OPCODE_VISIBILITY),
-          ("kOpcodeObservedFrame", UINT32, contract.OPCODE_OBSERVED_FRAME)]),
+          ("kOpcodeObservedFrame", UINT32, contract.OPCODE_OBSERVED_FRAME),
+          ("kOpcodeObservedBoxes", UINT32, contract.OPCODE_OBSERVED_BOXES)]),
         ("Limits: sightcircuit.hud.contract",
          [("kMarkerMinSeconds", "int", contract.MARKER_MIN_SECONDS),
           ("kMarkerMaxSeconds", "int", contract.MARKER_MAX_SECONDS),

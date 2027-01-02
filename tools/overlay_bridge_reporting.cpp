@@ -44,7 +44,8 @@ std::string usage_text() {
                  "--fixed-hud may end with --connect-as overlay (default) or --connect-as background,\n"
                  "which keeps the Background client and never connects as Overlay (device check, opt-in).\n"
                  "--fixed-hud takes 320x128 observed frames (opcode 6), visibility requests and stop; it hides the tile\n"
-                 "itself at each frame's deadline and refuses settings and every other frame.\n"
+                 "itself at each frame's deadline and refuses settings and every other frame. With a panel for each box\n"
+                 "(SIGHTCIRCUIT_PICTURES=copies-by-box, box panel only) it takes observed boxes (opcode 7) in their place.\n"
                  "--fixed-hud and --validate-stdin may be followed by --layout ID, one of:";
     for (const auto& layout : sightcircuit_overlay::kFixedLayouts)
         usage << " " << layout.id << " (" << layout.width << "x" << layout.height << ")";
@@ -126,7 +127,8 @@ void describe_pictures(Json::Value& report, const Overlay& overlay) {
     block["shared"]=Json::UInt64(vulkan ? 0 : counts.named); block["vulkan"]=Json::UInt64(vulkan ? counts.named : 0);
     block["copied"]=Json::UInt64(counts.copied);
     block["unchanged_not_sent"]=Json::UInt64(counts.unchanged); block["device"]=said(pictures.device);
-    const char* asked=overlay.in_room ? kCopiesInRoom : overlay.turns_asked ? kCopiesInTurn : pictures.asked;
+    const char* asked=overlay.by_box ? kCopiesByBox : overlay.in_room ? kCopiesInRoom :
+                      overlay.turns_asked ? kCopiesInTurn : pictures.asked;
     block["busy"]=pictures.busy; block["asked"]=asked ? Json::Value(asked) : Json::Value();
     // Of copies on two panels in turn: the copies that the runtime said it had loaded, and those shown before it had said so.
     const auto loads=[&](double value) { return counts.loaded ? Json::Value(value/1e6) : Json::Value(); };
@@ -134,6 +136,9 @@ void describe_pictures(Json::Value& report, const Overlay& overlay) {
     // Of panels that stand in the room: how many pictures were placed there, and how many went with the head. No place is said.
     block["in_room"]=overlay.in_room; block["in_room_distance_m"]=overlay.in_room ? Json::Value(kRoomDistanceM) : Json::Value();
     block["placed_in_room"]=Json::UInt64(counts.in_room); block["placed_with_head"]=Json::UInt64(counts.with_head);
+    // Of a panel for each box, the places are the boxes', of which only those with a new picture have a copy.
+    block["by_box"]=overlay.by_box; block["boxes_placed"]=Json::UInt64(counts.boxes);
+    block["copied_px"]=Json::UInt64(counts.pixels);
     block["loaded"]=Json::UInt64(counts.loaded); block["not_loaded_in_time"]=Json::UInt64(counts.not_loaded);
     block["load_mean_ms"]=loads(double(counts.load_ns)/double(std::max<std::uint64_t>(1,counts.loaded)));
     block["load_max_ms"]=loads(double(counts.load_max_ns));
@@ -149,7 +154,7 @@ void emit_pictures_copied(const std::string& reason) {
 }
 void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64_t marker_deadline_ns,
                 const sightcircuit_overlay::FixedLayout* layout, const char* pictures,
-                const std::string& copied_reason, bool in_turn, bool in_room) {
+                const std::string& copied_reason, bool in_turn, bool in_room, bool by_box) {
     Json::Value ready;
     ready["event"]="ready"; ready["validation_only"]=validate;
     // Expiry is honoured where the bridge clears the tile itself: validation and the fixed HUD, no other mode.
@@ -161,6 +166,7 @@ void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64
     if (!copied_reason.empty()) ready["pictures_copied_reason"]=copied_reason;
     if (in_turn) ready["pictures_in_turn"]=true;
     if (in_room) ready["pictures_in_room"]=true;
+    if (by_box) ready["pictures_by_box"]=true;
     ready["runtime_initialized"]=!validate; ready["overlay_interface"]=vr::IVROverlay_Version;
     if (marker) ready["display_deadline_ns"]=Json::UInt64(marker_deadline_ns);
     emit(ready);

@@ -54,7 +54,8 @@ stage is that pipeline's only sink.
 
 ## The observed-frame client
 
-`ObservedFrameClient` is the only sender of observed frames (opcode 6). It builds on `OverlayClient`: bounded writes
+`ObservedFrameClient` is the only sender of observed frames (opcode 6, or 7 where [each box has a panel of its
+own](overlay.md#copies-by-box-2027-01-02)). It builds on `OverlayClient`: bounded writes
 to the pipe, a thread that reads the bridge's lines, and a [stop that gets firmer in
 steps](overlay.md#how-a-run-ends).
 
@@ -67,6 +68,7 @@ strip's, and the bridge gets no `--layout`.
 | Packet | When |
 | --- | --- |
 | Observed frame | `submit_observed(frame_id, observed_ns, expires_ns, width, height, rgba)` |
+| Observed boxes, in its place | `submit_boxes(frame_id, observed_ns, expires_ns, boxes)`, where each box has a panel of its own |
 | Hide | `take_down()`. A frame still waiting is dropped |
 | Show | Right after the first frame that follows a take-down. Until then the bridge keeps the picture hidden |
 | Keepalive | After 2 s without a packet: the last hide or show once more. `keepalive_seconds` is at most 5 |
@@ -75,6 +77,9 @@ strip's, and the bridge gets no `--layout`.
 
 - **At most one frame waits.** A newer one replaces it. A frame whose deadline has passed when its turn comes is not
   written.
+- **Boxes never replace boxes that wait,** because those may have a picture that no later frame has. `submit_boxes` then
+  answers None, and the same is asked again a moment later. It also answers None after such a frame ran out before it was
+  written, until one has a picture for every box.
 - **Identities must rise.** A deadline may be at most one second after its observation.
 - **The keepalive is a show until the first take-down, and a hide while the picture is down.** A show would bring back a
   hidden picture that is still within its deadline. Without a keepalive the bridge
@@ -131,7 +136,9 @@ name, else `observed_frame_client_not_running`.
 
 The bridge judges every packet once more. A wrong packet ends the run. A late, old or repeated frame is only refused, and
 the run goes on: `stale`, `expired_on_arrival`, `retransmission` or `expired_before_show`. See
-[the observed frame](overlay.md#the-observed-frame-opcode-6).
+[the observed frame](overlay.md#the-observed-frame-opcode-6). Where [each box has a panel of its
+own](overlay.md#copies-by-box-2027-01-02), `submit_boxes` sends where the boxes are to be, and there is one reason more,
+`box_without_picture`.
 
 ## The stage
 

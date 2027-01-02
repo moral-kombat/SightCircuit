@@ -196,8 +196,9 @@ REPORT_BLOCKS = {
     "results": ("results", "results_with_rows", "results_without_rows", "results_too_old", "results_after_end",
                 "on_old_pictures", "old_in_a_row", "picture_moves"),
     # ``between``: of the pictures submitted, those drawn between two results (item L36). ``repeated``: those that were,
-    # byte for byte, the one submitted before.
-    "frames": ("submitted", "between", "repeated", "sent", "not_sent", "written_past_deadline", "acknowledged_presented",
+    # byte for byte, the one submitted before. ``box_pictures``: where each box has a panel of its own (item L51), how many
+    # of them got a new picture; the others were only given a place.
+    "frames": ("submitted", "between", "repeated", "box_pictures", "sent", "not_sent", "written_past_deadline", "acknowledged_presented",
                "acknowledged_refused", "refused_reasons", "unacknowledged", "bridge_received", "bridge_accepted",
                "retransmitted", "refused", "expired", "expired_in_upload"),
     "deadlines": ("cap_ms", "max_deadline_after_observation_ms", "within_cap"),
@@ -993,8 +994,9 @@ class CameraHudStage:
         self.counts = dict.fromkeys(("results", "results_with_rows", "results_without_rows", "results_too_old",
                                      "results_after_end", "frames_queued", "frames_sent", "frames_not_sent",
                                      "frames_written_past_deadline", "frames_presented", "frames_refused",
-                                     "frames_between", "frames_repeated"), 0)
+                                     "frames_between", "frames_repeated", "box_pictures"), 0)
         self._last_rgba = None  # The picture last submitted, to tell whether the next is another.
+        self._whole_id = None  # Where each box has a panel of its own: the last frame that had a picture for every box.
         self.first_frame_id = self.last_frame_id = self.last_result_index = None
         self.max_deadline_span_ns = 0
         self.output_age, self.display_age = TimingSample(), TimingSample()
@@ -1222,7 +1224,9 @@ class CameraHudStage:
         self.client.start()
         self.run_start_ns = time.monotonic_ns()
         if self._presenter is not None:
-            if getattr(self.client, "in_room", False):  # The bridge's ready line says so.
+            if getattr(self.client, "by_box", False):  # The bridge's ready line says so.
+                self._presenter.by_box()
+            elif getattr(self.client, "in_room", False):
                 self._presenter.glide.in_room()
             self._presenter.start()
 
@@ -1305,6 +1309,37 @@ class CameraHudStage:
             raise RuntimeError(self.client.error or "observed_frame_client_not_running")
         return False
 
+    def _send_boxes(self, frame_id, observed_ns, expires_ns, boxes, labels, first, sure):
+        """As ``_send``, where each box has a panel of its own: where every box is to be, and the new pictures there are."""
+        started = time.perf_counter()
+        with self._lock:
+            if len(self._queued) >= MAX_ACKNOWLEDGEMENTS:
+                del self._queued[next(iter(self._queued))]
+            self._queued[frame_id] = (labels, observed_ns, expires_ns)
+        queued = self.client.submit_boxes(frame_id, observed_ns, expires_ns, boxes, token=labels)
+        if queued:
+            self.steps["queue"].add((time.perf_counter() - started) * 1e3)
+            with self._lock:
+                pictures = sum(box.image is not None for box in boxes)
+                if pictures == len(boxes):  # Said now and not before: a loss that is heard of meanwhile is made good twice, and
+                    self._whole_id = frame_id  # one that is not taken makes none good.
+                self.counts["frames_queued"] += 1
+                self.counts["frames_between"] += not first
+                self.counts["box_pictures"] += pictures
+                if first:
+                    self._results_sent += 1
+                    self._boxes_sent += len(boxes)
+                    self._boxes_sent_sure += sure
+            return True
+        with self._lock:
+            self._queued.pop(frame_id, None)
+        if queued is None:
+            return None  # The one before still waits to be written. These are made anew in a moment.
+        if not (self._ended.is_set() or self.client.final):
+            self._note_bridge_end()
+            raise RuntimeError(self.client.error or "observed_frame_client_not_running")
+        return False
+
     def _send_glided(self, image, shown, result, first):
         """The presenter's: send one of the pictures of ``result``, the camera frame's sequence, its observation and the
         deadline; whether it was handed on. No box is up for longer after it was last seen itself than a result may be."""
@@ -1314,10 +1349,14 @@ class CameraHudStage:
         self._sequence = sequence
         if time.monotonic_ns() >= expires_ns:
             return False
-        sent = self._send(sequence * STEPS_PER_FRAME + self._step, observed_ns, expires_ns, image,
-                          tuple(dict.fromkeys(box.label for box in shown.boxes)), len(shown.boxes), first,
-                          sum(thing.sure is not None for thing in shown.things))
-        if first and not sent:
+        labels = tuple(dict.fromkeys((*(box.label for box in shown.boxes), *(thing.name for thing in shown.waiting))))
+        sure = sum(thing.sure is not None for thing in (*shown.things, *shown.waiting))
+        frame_id = sequence * STEPS_PER_FRAME + self._step
+        if self._presenter.panels is not None:  # ``image``: what is to be handed to the boxes' own panels.
+            sent = self._send_boxes(frame_id, observed_ns, expires_ns, image, labels, first, sure)
+        else:
+            sent = self._send(frame_id, observed_ns, expires_ns, image, labels, len(shown.boxes), first, sure)
+        if first and sent is False:
             self._count_after_end()
         return sent
 
@@ -1367,8 +1406,15 @@ class CameraHudStage:
                 if sent_ns >= expires_ns:
                     self.counts["frames_written_past_deadline"] += 1
             elif event == "frame_not_sent":
+                self._boxes_lost(fields["frame_id"])
                 self.counts["frames_not_sent"] += 1
                 self._queued.pop(fields["frame_id"], None)
+
+    def _boxes_lost(self, frame_id):
+        """What was handed on with this frame did not get to the boxes' panels, or they are empty again. A frame with a picture
+        for every box that was handed on since has made it good already, or will."""
+        if self._presenter is not None and (self._whole_id is None or frame_id is None or frame_id >= self._whole_id):
+            self._presenter.lost = True
 
     def _on_line(self, line):
         """One of the bridge's lines, in its order: the only source of what the ledger books."""
@@ -1384,9 +1430,11 @@ class CameraHudStage:
             else:  # Not this side's to book (not possible within MAX_ACKNOWLEDGEMENTS); nothing starts from a replace.
                 self.ledger.unqueued()
         elif event == "frame_refused":
+            self._boxes_lost(line["frame_id"])
             self.counts["frames_refused"] += 1
             self._queued.pop(line["frame_id"], None)
         elif event == "frame_expired":
+            self._boxes_lost(line.get("frame_id"))
             at = line.get("hide_returned_ns", line.get("observed_ns"))
             if type(at) is int:  # A tile replaced inside the next upload was never taken down (``replaced``).
                 (self.ledger.replaced if line.get("outcome") == "replaced" else self.ledger.expired)(at)
@@ -1868,7 +1916,7 @@ class CameraHudStage:
                             "read": len(moves), "still": sum(move < STILL_PX for move in moves),
                             **{f"p{rank}_px": round(nearest_rank(moves, rank), 1) if moves else None for rank in (50, 95)}}},
             "frames": {"submitted": counts["frames_queued"], "between": counts["frames_between"],
-                       "repeated": counts["frames_repeated"],
+                       "repeated": counts["frames_repeated"], "box_pictures": counts["box_pictures"],
                        "sent": counts["frames_sent"],
                        "not_sent": counts["frames_not_sent"],
                        "written_past_deadline": counts["frames_written_past_deadline"],

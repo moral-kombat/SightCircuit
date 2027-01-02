@@ -91,12 +91,33 @@ constexpr std::uint32_t kObservedFramePrefixExpiresNsOffset = 16;
 constexpr std::uint32_t kObservedFramePrefixWidthOffset = 24;
 constexpr std::uint32_t kObservedFramePrefixHeightOffset = 28;
 constexpr std::uint32_t kObservedFramePrefixBytes = 32;
+constexpr std::uint32_t kObservedBoxesPrefixFrameIdOffset = 0;
+constexpr std::uint32_t kObservedBoxesPrefixObservedNsOffset = 8;
+constexpr std::uint32_t kObservedBoxesPrefixExpiresNsOffset = 16;
+constexpr std::uint32_t kObservedBoxesPrefixCountOffset = 24;
+constexpr std::uint32_t kObservedBoxesPrefixBytes = 28;
+constexpr std::uint32_t kBoxPlaceSlotOffset = 0;
+constexpr std::uint32_t kBoxPlaceLeftOffset = 4;
+constexpr std::uint32_t kBoxPlaceTopOffset = 8;
+constexpr std::uint32_t kBoxPlaceRightOffset = 12;
+constexpr std::uint32_t kBoxPlaceBottomOffset = 16;
+constexpr std::uint32_t kBoxPlaceAlphaOffset = 20;
+constexpr std::uint32_t kBoxPlaceGreenOffset = 24;
+constexpr std::uint32_t kBoxPlaceHowOffset = 28;
+constexpr std::uint32_t kBoxPlaceWidthOffset = 32;
+constexpr std::uint32_t kBoxPlaceHeightOffset = 36;
+constexpr std::uint32_t kBoxPlaceBytes = 40;
+constexpr std::uint32_t kBoxPlaced = 0;
+constexpr std::uint32_t kBoxRests = 1;
+constexpr std::uint32_t kBoxStays = 2;
+constexpr std::uint32_t kBoxAnother = 3;
 constexpr std::uint32_t kOpcodeFrame = 1;
 constexpr std::uint32_t kOpcodeSettings = 2;
 constexpr std::uint32_t kOpcodeStop = 3;
 constexpr std::uint32_t kOpcodeExpiringFrame = 4;
 constexpr std::uint32_t kOpcodeVisibility = 5;
 constexpr std::uint32_t kOpcodeObservedFrame = 6;
+constexpr std::uint32_t kOpcodeObservedBoxes = 7;
 
 // Limits: sightcircuit.hud.contract
 constexpr int kMarkerMinSeconds = 1;
@@ -127,5 +148,5 @@ constexpr float kPanelDefaultOpacity = 0.95f;
 constexpr bool kPanelDefaultVisible = true;
 
 // SHA-256 of every value above; --render-calibration-marker reports it.
-constexpr char kContractDigest[] = "8192f6451d50b1966cca48e0f3a1b580fc2db6c0610661170a742b13b5860531";
+constexpr char kContractDigest[] = "acc258468761e33f800071cc1d5aae5bcae4308b16b0e3625dc70d67d7f9d5fa";
 } // namespace sightcircuit_contract

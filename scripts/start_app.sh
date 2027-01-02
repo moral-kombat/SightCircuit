@@ -61,7 +61,7 @@ read_settings() {
             REGION) region_fits "$value" || return 1; region="$value" ;;
             ROTATION) [[ $value =~ ^(0|90|180|270)$ ]] || return 1; rotation="$value" ;;
             ALIGNMENT) alignment_fits "$value" || return 1; alignment="$value" ;;
-            PICTURES) [[ $value =~ ^(copies|copies-in-turn|copies-in-room|shared|shared-shown|vulkan)$ ]] || return 1; pictures="$value" ;;
+            PICTURES) [[ $value =~ ^(copies|copies-in-turn|copies-in-room|copies-by-box|shared|shared-shown|vulkan)$ ]] || return 1; pictures="$value" ;;
             LONGEST)
                 [[ $value =~ ^[1-9][0-9]{2,3}$ ]] && ((value <= 1800)) || return 1
                 longest="$value" ;;

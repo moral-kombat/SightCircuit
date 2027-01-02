@@ -42,7 +42,7 @@ import time
 from .gates import LIVE_HUD_OUTPUT
 from .hud.contract import (BRIDGE_READY_WAIT_SECONDS, COPIED, FIXED_LAYOUTS, HUD_CONFIG,
                            OPCODE_STOP, RGBA_BYTES, SHARED, VISIBILITY_EVENT_BOUND_NS, VULKAN, config_digest)
-from .overlay import (DEFAULT_BRIDGE, OverlayClient, bridge_closed_cleanly, observed_frame_packet, packet,
+from .overlay import (DEFAULT_BRIDGE, OverlayClient, bridge_closed_cleanly, observed_boxes_packet, observed_frame_packet, packet,
                       visibility_packet)
 from .runtime.manifest import BRIDGE as PINNED_BRIDGE
 from .runtime.scope import HUD_OUTPUT, RunScope, pinned_binary
@@ -79,7 +79,7 @@ VISIBILITY_KINDS = {"hide_requested": "hide", "show_requested": "show"}
 VISIBILITY_EVENTS = {"overlay_hidden": "hide", "overlay_shown": "show"}
 # The bridge's answer to each observed frame: presented (its calls returned) or refused, with the reason.
 PRESENTED_LINE, REFUSED_LINE = "frame_presented", "frame_refused"
-REFUSAL_REASONS = ("stale", "expired_on_arrival", "retransmission", "expired_before_show")
+REFUSAL_REASONS = ("stale", "expired_on_arrival", "retransmission", "expired_before_show", "box_without_picture")
 # Presented and refused lines kept, each: the first of a run, which is at most 18000 results (step LIVE; 1000 before
 # item L32) and, with gliding boxes, some 57000 pictures (item L36). ``presented_count``, ``refused_count`` and
 # ``refused_reasons`` count every line.
@@ -311,6 +311,8 @@ class ObservedFrameClient(OverlayClient):
     must not call back into the client.
     """
 
+    _boxes_missing = False  # A frame of boxes ran out here unsent, and with it pictures that no later one may have.
+
     def __init__(self, binary=DEFAULT_BRIDGE, *, validation_only=True, env=None, keepalive_seconds=KEEPALIVE_SECONDS,
                  listener=None, scope=None, max_output_seconds=None, layout=None, copied_seconds=None):
         if type(validation_only) is not bool:
@@ -333,6 +335,7 @@ class ObservedFrameClient(OverlayClient):
         # validation. From the first word of copies on, real output has at most ``copied_seconds`` left, if they are given.
         self.pictures, self.copied_seconds = None, copied_seconds
         self.in_room = False  # Its pictures stand in the room, where the headset was when each was taken (its ready line).
+        self.by_box = False  # Each box has a panel of its own (its ready line): it takes ``submit_boxes`` and no whole frame.
         self.prerequisites = ()  # Callables the output site asks, each for a literal True, before it consumes.
         self.keepalive_seconds, self.listener = float(keepalive_seconds), listener
         self.scope = scope  # Read only by the two permission sites.
@@ -479,6 +482,7 @@ class ObservedFrameClient(OverlayClient):
                 raise RuntimeError("overlay_bridge_layout_mismatch")
             if not self.validation_only:
                 self.in_room = message.get("pictures_in_room") is True
+                self.by_box = message.get("pictures_by_box") is True
                 if message.get("pictures") in (SHARED, VULKAN):
                     self.pictures = message["pictures"]
                 else:  # Copies, or not said.
@@ -623,7 +627,26 @@ class ObservedFrameClient(OverlayClient):
                 or (width, height) != (self._layout.width_px, self._layout.height_px)
                 or len(rgba) != width * height * RGBA_BYTES):
             raise ValueError("observed_frame_not_layout_size")
-        data = observed_frame_packet(frame_id, observed_ns, expires_ns, width, height, rgba)
+        return self._queue(observed_frame_packet(frame_id, observed_ns, expires_ns, width, height, rgba),
+                           frame_id, observed_ns, expires_ns, token)
+
+    def submit_boxes(self, frame_id, observed_ns, expires_ns, boxes, *, token=None):
+        """As ``submit_observed`` where each box has a panel of its own (``by_box``): ``boxes`` are all that are up
+        (``overlay.observed_boxes_packet``). None, and nothing is queued, while the frame before still waits to be written:
+        it may have a picture that no later one has, so it is never replaced. None too when such a frame ran out before it was
+        written, until one has a picture for every box: the bridge never heard of it, and would take the picture before it for
+        the newest."""
+        if not hasattr(self._layout, "max_boxes"):
+            raise ValueError("observed_boxes_need_a_layout_of_boxes")
+        data = observed_boxes_packet(frame_id, observed_ns, expires_ns, boxes, self._layout)
+        with self.condition:
+            missing = self._boxes_missing and any(box.image is None for box in boxes)
+            if (self._pending_observed is not None or missing) and self._running() and not self.final:
+                return None
+            self._boxes_missing = False
+            return self._queue(data, frame_id, observed_ns, expires_ns, token)
+
+    def _queue(self, data, frame_id, observed_ns, expires_ns, token):
         with self.condition:
             if self.final or not self._running():
                 return False
@@ -698,6 +721,8 @@ class ObservedFrameClient(OverlayClient):
                     if bound:  # The client's own bound on real output: as ``end``, then the stop packet below.
                         self.output_bound_reached = self.final = self._want_hidden = True
                     frame, self._pending_observed = self._pending_observed, None
+                    late = frame is not None and time.monotonic_ns() >= frame[3]
+                    self._boxes_missing = self._boxes_missing or late
                     hide = self._want_hidden
                 if bound and frame is not None:
                     self._notify("frame_not_sent", frame_id=frame[1], reason="output_bound_reached", token=frame[4])
@@ -721,7 +746,7 @@ class ObservedFrameClient(OverlayClient):
                     break
                 if frame is not None:
                     data, frame_id, observed_ns, expires_ns, token = frame
-                    if time.monotonic_ns() >= expires_ns:  # Never sent: the bridge would refuse it on arrival.
+                    if late:  # Never sent: the bridge would refuse it on arrival.
                         self.frames_expired_before_send += 1
                         self._notify("frame_not_sent", frame_id=frame_id, reason="expired_before_send", token=token)
                     else:

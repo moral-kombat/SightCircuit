@@ -166,7 +166,8 @@ In the table, the streams are `--fixed-hud` and `--validate-stdin`. The marker i
 | 3 | Stop | Empty | Both streams |
 | 4 | Expiring frame | uint64 deadline; uint32 width, height; RGBA bytes | `--validate-stdin` |
 | 5 | [Visibility request](#visibility-requests-and-the-keepalive) | uint32 cycle; uint32 visible | Both streams and the marker |
-| 6 | [Observed frame](#the-observed-frame) | uint64 frame identity, observation time, deadline; uint32 width, height; RGBA bytes | Both streams. The only frame of `--fixed-hud` |
+| 6 | [Observed frame](#the-observed-frame) | uint64 frame identity, observation time, deadline; uint32 width, height; RGBA bytes | Both streams. The only frame of `--fixed-hud`, but for the next row |
+| 7 | Observed boxes | uint64 frame identity, observation time, deadline; uint32 how many boxes. For each: uint32 slot; float32 left, top, right, bottom, strength, green; uint32 how, width, height. Then the RGBA bytes of the boxes with a new picture | `--fixed-hud` with [a panel for each box](#copies-by-box-2027-01-02), which takes no other frame |
 
 - A frame's sides are 1 to 512 pixels, four bytes a pixel.
 - `visible` is 0 or 1.
@@ -184,6 +185,8 @@ Layouts and limits are defined once, in `sightcircuit/hud/contract.py`. The sett
 | `invalid_packet_header` | Unknown opcode, or a payload longer than any packet may have |
 | `invalid_packet_size` | The payload length does not fit the opcode |
 | `invalid_rgba_frame` | A side is 0 or over 512, or the bytes do not match the sides |
+| `invalid_boxes_frame` | No box or more than five, a slot twice or unknown, a number outside its range or not finite, a first picture that is missing or one that may not be there, or bytes that do not match |
+| `boxes_need_a_panel_each`, `a_panel_each_requires_boxes` | A packet of opcode 7 without a panel for each box; one of opcode 6 with them |
 | `expiring_frames_validation_only` | A packet of opcode 4 is too short to hold its own numbers |
 | `panel_setting_out_of_range` | A setting is outside its range or not a finite number |
 | `invalid_visibility` | `visible` is neither 0 nor 1 |
@@ -227,10 +230,11 @@ when it passes.
 
 | In this mode | Rule |
 | --- | --- |
-| Placement | Compiled in and applied once, when the bridge connects. No packet can move, resize or fade the picture |
+| Placement | Compiled in and applied once, when the bridge connects. No packet can move, resize or fade the picture. There are two exceptions: panels that [stand in the room](#copies-in-room-2027-01-01) are put in their places anew, and [boxes with a panel each](#copies-by-box-2027-01-02) too |
 | Settings (opcode 2) | The run ends: `fixed_hud_refuses_settings` |
 | Frames of opcodes 1 and 4 | The run ends: `fixed_hud_requires_observed_frame` |
 | Observed frames (opcode 6) | Taken at the layout's exact size only |
+| Observed boxes (opcode 7) | Taken, and opcode 6 refused, where [each box has a panel of its own](#copies-by-box-2027-01-02). The large panel's placement is compiled in then too |
 | Visibility requests and stop | Taken |
 
 The first line is `ready`. It has `frame_expiry_supported: true`, `observed_frames_supported: true` and `fixed_hud:
@@ -316,7 +320,8 @@ Both also have `validation_only`.
 
 - **`presented_ns` is when SteamVR's calls returned. It is never a display time.**
 - `visible` is false when a hide request has taken the picture down and no show has followed.
-- `reason` is one of the three names above or `expired_before_show`: the deadline passed during the upload. Such a frame
+- `reason` is one of the three names above, or `box_without_picture` ([a panel for each box](#copies-by-box-2027-01-02)),
+  or `expired_before_show`: the deadline passed during the upload. Such a frame
   also gets a `frame_expired` line, once its hide is settled.
 
 Only a new frame renews a deadline, and never beyond one second after its own observation. So a sender that outlives its
@@ -496,7 +501,9 @@ It also holds:
 
 - counters: `frames_received`, `frames_submitted`, `settings_received`, `expiring_frames_received`,
   `observed_frames_received`, `expired_frames`, `stale_frames_dropped`, `frames_retransmitted`,
-  `frames_expired_in_upload`, `visibility_requests_received`, `visibility_events_missing`
+  `frames_expired_in_upload`, `visibility_requests_received`, `visibility_events_missing`,
+  `boxes_without_a_picture` (frames refused as `box_without_picture`, [with a panel for each
+  box](#copies-by-box-2027-01-02) only)
 - each cleanup step: `overlay_retirement_attempted`, `hide_returned_ok`, `clear_texture_returned_ok`,
   `destroy_returned_ok`, `runtime_shutdown_returned`, `watchdog_armed_for_cleanup`
 - `retirement_times`: when each step was called and returned, `hide_confirmed_by` (`api_reading`, `hidden_event`,
@@ -569,8 +576,8 @@ one to `visibility_events_missing`. That is expected: one good run had 33 (E112)
 
 **Copies are the standard.** Each picture goes to SteamVR with `SetOverlayRaw`, and `ShowOverlay` follows. Another way
 is tried only when `SIGHTCIRCUIT_PICTURES` in the environment of the command asks for it:
-[`copies-in-turn`](#copies-in-turn-2027-01-01), [`copies-in-room`](#copies-in-room-2027-01-01), `shared` or
-`shared-shown`, or [`vulkan`](#vulkan-pictures-2026-12-28).
+[`copies-in-turn`](#copies-in-turn-2027-01-01), [`copies-in-room`](#copies-in-room-2027-01-01),
+[`copies-by-box`](#copies-by-box-2027-01-02), `shared` or `shared-shown`, or [`vulkan`](#vulkan-pictures-2026-12-28).
 
 **A camera run with copies ends after 100 seconds,** whatever longer limit it was given (`COPIED_PICTURES_SECONDS`). The
 Python client counts from the `ready` line or, if copies take over later, from the `pictures_copied` line. The synthetic
@@ -633,9 +640,17 @@ the next one. **It has not run on the headset yet.**
   0.4 % of its strength. A public report says that SteamVR on the Frame lets panels hide each other by how near they are,
   whatever order they are given ([SteamVR for Linux
   #1039](https://github.com/ValveSoftware/SteamVR-for-Linux/issues/1039)). Then a panel that is not to be seen could hide
-  the one that is. Out of the view it cannot, whichever SteamVR draws first. None of it has been seen on this headset.
-- **Whether SteamVR loads a picture as quickly for a panel out of the view** is not known. The report's counts show it
-  (`loaded`, `load_mean_ms`, `not_loaded_in_time`).
+  the one that is. Out of the view it cannot, whichever SteamVR draws first. Only for the moment of a change could a part
+  of a box be missing. None of it has been seen on this headset.
+- **Whether SteamVR loads a picture as quickly for a panel out of the view** is not known. The report's counts show when
+  SteamVR said that it had (`loaded`, `load_mean_ms`, `not_loaded_in_time`). Whether the picture is there when the panel
+  comes into the view, the wearer has to say.
+- **Whether SteamVR calls a panel out of the view visible** is not known either. OpenVR's header says "visible to someone".
+  If it does not, it never answers the show of the panel behind the head, nor the hide after it. Then a run can end with
+  `overlay_visible_after_hide`, or its report can say `retirement_hide_unconfirmed`, although nothing is up. It is told by
+  `api_visible_after_hide: false` beside `withdrawal_settled: false` in the `frame_expired` line. Copies to one panel do
+  not have this: on the headset their hides were answered about 10 ms after the call ([E110](../evidence/e110.md),
+  [E112](../evidence/e112.md)).
 
 <a id="copies-in-room-2027-01-01"></a>
 
@@ -649,17 +664,18 @@ owner has [allowed](../poc-scope.md#the-heads-position-and-direction).
 It is copies in turn with one step more:
 
 1. The bridge asks SteamVR about every 5 ms where the headset is (`GetDeviceToAbsoluteTrackingPose`).
-2. When a picture comes, it looks up where the headset was when that camera frame was taken.
-3. The spare panel gets the picture behind the head, as above. When it is loaded, the bridge puts that panel in front of
-   the place where the headset was (`SetOverlayTransformAbsolute`), and the old one goes behind the head. A picture that
-   is equal to the one that is up is not copied; the panel that shows it is moved.
+2. When a picture comes, the spare panel gets it behind the head, as above.
+3. When it is loaded, the bridge looks up where the headset was when that camera frame was taken. It puts the panel in
+   front of that place (`SetOverlayTransformAbsolute`), and the old one goes behind the head. A picture that is equal to the
+   one that is up is not copied; the panel that shows it is moved.
 4. That panel stays where it stands until the next picture. The head turns, and the box does not.
 
 - **Nobody is told where the headset was.** The bridge keeps a little over a second of it in memory. It is in no line, no
   report and no file, and the Python side never has it. The report counts the pictures that were placed so
   (`placed_in_room`) and the others (`placed_with_head`).
 - **If the place is not known, the picture goes with the head,** as in the other ways. That is so when there was no valid
-  answer for a tenth of a second or longer around that moment, and for a moment after SteamVR set its origin anew.
+  answer for a tenth of a second or longer around that moment, and for a moment after SteamVR set its origin anew. (A
+  picture that is loading just then is placed by the old origin; the next one is not.)
 - **The panel stands 2 m away, not 0.75 m,** and is larger by as much, so it looks the same size. That suits the things of
   a room: with one at 3 m both eyes see the box 0.6 degrees apart, and not 3.6, and a step to the side moves box and
   thing nearly alike. For things nearer than about 1.1 m it is worse than before: at 0.6 m it is 4.2 degrees, and not
@@ -684,6 +700,83 @@ at 8 looks a second. How far a box is from its thing, half of the time and nine 
 | Turns quickly (over 30 degrees a second) | 6.9 and 10.5 | 0.4 and 1.2 |
 | The same, with a guess that is 20 ms wrong | | 1.3 and 2.4 |
 | Pictures a second | 12.5 | 8.2 |
+
+<a id="copies-by-box-2027-01-02"></a>
+
+### A panel for each box
+
+`SIGHTCIRCUIT_PICTURES=copies-by-box` (item L51) is against the display driver's errors. They seem to go with the
+number of copies, and the app ends its run at each. In every other way one panel holds all boxes: whenever one of them
+moves or fades, a picture as large as the view is drawn and copied, a megabyte each time. But SteamVR can move a panel,
+draw it out or make it fainter without a new picture. **It has not run on the headset.** It is for the app's box panel
+alone.
+
+1. Each of the five boxes there can be has two panels of its own. They stand in the room, as
+   [above](#copies-in-room-2027-01-01), and it reads where the headset is for that. All ten are shown with the first box
+   and hidden together. One that has nothing to show stands behind the wearer's head.
+2. For each result, and up to 30 times a second while boxes glide, the app sends where every box is to be: a few numbers
+   each, from back to front. The list is complete, so a box that is not in it is gone at once.
+3. The bridge puts each box's panel there (`SetOverlayTransformAbsolute`), and tells SteamVR its width, its shape
+   (`SetOverlayTexelAspect`) and its strength only when they have changed.
+4. Only a box that would look different gets a new picture, as large as the box and its name. It goes to the panel of its
+   two that is behind the head. The bridge goes on meanwhile: until SteamVR says that the picture is loaded, the old one
+   stays where it stands. Then the two change places. The bounds are the same as above, and pictures that come while one
+   is waited for do not make the wait longer.
+
+A box gets a new picture when:
+
+- it is new, or has another name;
+- its number has changed and is two seconds old;
+- it has become sure or unsure;
+- its name moves to another side of it;
+- another box reaches into it at another place than before, because its line is magenta there;
+- its picture would have to be drawn out by more than a tenth, its letters too. Two pixels more or less are not drawn out
+  at all: the picture is put where the middles agree. Otherwise a narrow box that trembles by one pixel would make its
+  name, which can be seven times as wide, go to and fro by seven.
+
+- **A box whose thing rests stays where it stands in the room** while that is right within two pixels, a quarter of a
+  degree, at each of its corners, or while it is not known where the headset was. The app says that the thing rests and
+  where its box belongs. The bridge alone knows where the headset was, so the bridge decides. Put in its place anew with
+  every look, a box would tremble by as much as the looks differ.
+- **No number in a report is worked out from where the headset was.** `placed_in_room` counts every box whose place was
+  given while it was known where the headset was, whether it was put there anew or left standing: which of the two depends
+  on the head's movement. How many pictures and places there were does differ with how much the camera's view changes, as in
+  every way of sending pictures.
+- **Where the camera's picture does not say how far the head has turned,** and nothing that was found again does, a box
+  waits where it stands in the room until its thing is found again or given up. It fades as every other does that is
+  missed. A new thing of the same name takes its box over and goes on with its strength.
+- **Of two boxes that cover a part of the same, the one in front is nearer** at each corner of that part, by 1.5 % of the
+  distance, and looks as large. A public report says that SteamVR on the Frame lets the nearer panel hide the other
+  ([SteamVR for Linux #1039](https://github.com/ValveSoftware/SteamVR-for-Linux/issues/1039)); on the headset nobody has
+  looked. If one of the two stays where it stands, a tenth of that is enough; if it is not that much, both get their
+  places anew. A box that waits for its thing goes nearer or further away instead, and is as much smaller or larger: so it
+  is seen as before. If that would have to be twice as far or half as near, or if it is not wholly before the wearer any
+  more, it is taken out of view.
+- **OpenVR's header says that panels are drawn by distance,** and not how that is measured. Measured by their middles, two
+  boxes could be the other way round. Then the larger one's line runs over the smaller box, and not under it.
+- **A name belongs to its box's picture.** Where it has no free place, or stays where it stood, the line or the name of a
+  nearer box can run over it. On one panel all names lie over all lines. In made-up rooms that do not move that was so in
+  3 scenes of 100, and in the photographs in 8 results of 100, over a tenth of the name at most.
+- **A box that comes or goes** is less green while it is faint (`SetOverlayColor`), for the same reason as [its
+  drawing](box-panel.md#the-apps-look).
+- **A word that does not get through is made good.** If a frame is refused or comes too late, the next one has a picture
+  for every box again. Until that one comes the bridge refuses every frame with a box that has none
+  (`box_without_picture`), because a panel could show another name than the app believes. With that frame the old boxes
+  go at once, and come again when their pictures are loaded. A box that only waited for its thing is dropped.
+- **SteamVR's own windows lie behind the boxes,** by the same public report, wherever they stand. That would be so for
+  every way of sending pictures. Nobody has looked at it on this headset.
+
+For Snappy, in the same made-up room, and in 24 public photographs of rooms in which a view looks about:
+
+| | One panel, with the head | One panel in the room | A panel for each box |
+| --- | --- | --- | --- |
+| Looking around: new pictures a second | 12.4 | 8.3 | 3.8 |
+| The same in megabytes | 12.4 | 8.3 | 0.24 |
+| At rest: pictures and megabytes a second | 4.2, 4.2 | 4.2, 4.2 | 1.6, 0.1 |
+| In the photographs, where many boxes are large | | 9.2, 9.2 | 3.1, 1.0 |
+
+Copies to one panel went to SteamVR 21 to 30 times a second in sessions 3 to 7. Whether the errors go with the number of
+copies, with their size or with something else is not known.
 
 ### How shared pictures work
 
@@ -718,7 +811,9 @@ The final report has a `pictures` block:
 | `asked`, `way` | The way asked for; the way in use at the end. Copies in turn are `copied` |
 | `in_turn` | Whether copies went to two panels in turn. The `ready` line then has `pictures_in_turn` |
 | `in_room`, `in_room_distance_m` | Whether the panels stood in the room, and how far from the headset. The `ready` line then has `pictures_in_room`. The size and distance in the `fixed_hud` block are then not what SteamVR was given |
-| `placed_in_room`, `placed_with_head` | How many pictures got their place there, and how many went with the head. Equal ones count too |
+| `placed_in_room`, `placed_with_head` | How many pictures got their place there, and how many went with the head. Equal ones count too. With a panel for each box: how many places |
+| `by_box`, `boxes_placed` | Whether each box had a panel of its own, and how often one was given its place or its strength. The `ready` line then has `pictures_by_box` |
+| `copied_px` | How many pixels all copies had together |
 | `loaded`, `not_loaded_in_time` | With two panels: the copies that SteamVR said it had loaded, also later than it was waited for; and the pictures that were shown before it had said so |
 | `load_mean_ms`, `load_max_ms` | How long it took until the bridge read that a copy was loaded |
 | `not_shared_reason` | Why copies were used, also when Vulkan pictures were asked for. `not_asked_for` in a normal run |
@@ -839,12 +934,13 @@ stream. `MarkerClient.request_visibility` sends them.
 
 ## Source layout
 
-The bridge is one program built from seven units and a shared header in `tools/`:
+The bridge is one program built from eight units and a shared header in `tools/`:
 
 | File | Holds |
 | --- | --- |
 | `overlay_bridge.cpp` | The entry point: arguments, then connect, run, cleanup, report |
 | `overlay_bridge_lifecycle.cpp` | Connecting, the watchdog's phases, the retirement |
+| `overlay_bridge_boxes.cpp` | A panel for each box: where it stands, its next picture, and when its two panels change places |
 | `overlay_bridge_pictures.cpp` | The buffers shared with SteamVR: making, handing over, writing, letting go |
 | `overlay_bridge_rendering.cpp` | Settings and their limits, placement, upload, show and hide, the marker |
 | `overlay_bridge_reporting.cpp` | Every JSON line and report field |
@@ -876,6 +972,7 @@ are in the evidence records named above.
 | `tests/test_fixed_hud_runtime.py` | `--fixed-hud` with the edge strip: expiry, hides, ends, refusals, keepalive |
 | `tests/test_box_panel_bridge.py` | The same suite on the box panel, and the panel's own cases |
 | `tests/test_pictures_in_turn.py` | Copies on two panels in turn, and every test of `test_fixed_hud_runtime.py` again with them |
+| `tests/test_box_panels.py` | A panel for each box: when one gets a new picture, its packet, and where its panels stand, in which order and for how long |
 | `tests/test_shared_pictures.py` | Copies as the standard, and shared pictures with a pretend graphics driver |
 | `tests/test_vulkan_pictures.py` | Vulkan pictures with a pretend Vulkan library |
 | `tests/test_vulkan_pictures_driver.py` | Vulkan pictures with a real driver that draws in software |

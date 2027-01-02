@@ -77,6 +77,7 @@ void Overlay::view_record(Json::Value& connect, Json::Value& record) {
 void Panel::note_show(std::uint64_t seq) noexcept {
     // A show on an overlay answered visible, with nothing outstanding, changes nothing: no event or reading is
     // owed to it (a frame presented over a frame), so it is not outstanding.
+    asked_ns = monotonic_ns();
     if (outstanding.empty() && known_visible) {  // Its event, if the runtime sends one, is owed (at most one).
         if (!owed_shown_events) owed_shown_events = 1;
         return;
@@ -85,6 +86,7 @@ void Panel::note_show(std::uint64_t seq) noexcept {
     outstanding.push_back({true, seq});
 }
 void Panel::note_hide(std::uint64_t seq) noexcept {
+    asked_ns = monotonic_ns();
     latest_hide_seq = seq;
     latest_hide_api_ns = latest_hide_event_ns = 0;
     // A hide on an overlay answered hidden, with nothing outstanding, changes nothing: it is answered at once
@@ -142,6 +144,7 @@ void Panel::note_reading(bool visible) noexcept {
 std::uint64_t Overlay::note_hide_call() noexcept {
     const auto seq = next_call_seq++;
     each([&](Panel& one) { one.note_hide(seq); });
+    seen_up_ns = asked_up_ns = 0;
     return seq;
 }
 unsigned Overlay::read_panels() noexcept {
@@ -154,7 +157,7 @@ unsigned Overlay::read_panels() noexcept {
     return up;
 }
 bool Overlay::read_visible() noexcept { return read_panels() > 0; }
-bool Overlay::read_all_visible() noexcept { return read_panels() == (in_turn() ? 2U : 1U); }
+bool Overlay::read_all_visible() noexcept { return read_panels() == panels(); }
 bool Overlay::next_event(Panel& from, vr::VREvent_t& e) noexcept {
     if (!api->PollNextOverlayEvent(from.handle,&e,sizeof(e))) return false;
     if (e.eventType == vr::VREvent_OverlayShown) overlay_shown_event_seen = true;
@@ -176,7 +179,10 @@ bool Overlay::next_event(Panel& from, vr::VREvent_t& e) noexcept {
 void Overlay::poll_overlay_events_quietly() noexcept {
     if (!api || panel.handle == vr::k_ulOverlayHandleInvalid) return;
     vr::VREvent_t e{};
+    const auto now = monotonic_ns();
     each([&](Panel& one) {
+        if (by_box && one.quiet(now) && now < one.polled_ns+kQuietPollMs*1000000ULL) return;  // Nothing is awaited of it.
+        one.polled_ns = now;
         while (next_event(one,e)) deferred_events.push_back({e,one.handle});  // events() still sees it: the visibility lines, quit, closed, failed.
     });
 }
@@ -227,8 +233,10 @@ void Overlay::events() {
         if (e.eventType == vr::VREvent_Quit) {
             system->AcknowledgeQuit_Exiting(); throw Stopped{};
         }
-        if (e.eventType == vr::VREvent_ChaperoneUniverseHasChanged || e.eventType == vr::VREvent_StandingZeroPoseReset)
+        if (e.eventType == vr::VREvent_ChaperoneUniverseHasChanged || e.eventType == vr::VREvent_StandingZeroPoseReset) {
             places.forget();
+            each([](Panel& one) { one.told.at.room = false; });  // Nor is it known where a box stands by the new one.
+        }
     }
     poll_overlay_events_quietly();  // What was read earlier is first in the list, then the queues'.
     std::vector<PanelEvent> queued;
@@ -237,11 +245,10 @@ void Overlay::events() {
         e = one.event;
         if (visibility_pending &&
                 e.eventType == (visibility_pending_hide ? vr::VREvent_OverlayHidden : vr::VREvent_OverlayShown)) {
-            // Of two panels both must have said so.
-            if (in_turn() && (visibility_said == vr::k_ulOverlayHandleInvalid || visibility_said == one.from)) {
-                visibility_said = one.from;
-                continue;
-            }
+            // Of several panels all must have said so.
+            if (std::find(visibility_said.begin(),visibility_said.end(),one.from) == visibility_said.end())
+                visibility_said.push_back(one.from);
+            if (visibility_said.size() < panels()) continue;
             // The event confirms the pending request; observed_ns is the poll time, on the same clock as
             // request_ns. Without a pending request an event is a flag only (the marker report).
             emit_visibility_event(visibility_pending_hide, visibility_cycle, monotonic_ns(), validation_only);
@@ -260,7 +267,7 @@ void Overlay::events() {
 void Overlay::await_visibility(std::uint32_t cycle, bool hide, std::uint64_t request_ns) {
     settle_api_turn(request_ns, "superseded");
     settle_visibility(request_ns, true);  // A still pending hide is reported missing: its event can no longer be told apart.
-    visibility_pending = true; visibility_pending_hide = hide; visibility_said = vr::k_ulOverlayHandleInvalid;
+    visibility_pending = true; visibility_pending_hide = hide; visibility_said.clear();
     visibility_cycle = cycle; visibility_request_ns = request_ns;
     if (!validation_only && api) {  // In validation there is no runtime to read.
         api_turn_pending = true; api_turn_hide = hide; api_turn_cycle = cycle; api_turn_request_ns = request_ns;
@@ -323,6 +330,7 @@ bool Overlay::visibility_request(const std::vector<std::uint8_t>& payload, bool 
             emit_visibility_returned(hide, cycle, monotonic_ns(), false, call, error.what(), validate);
             throw;
         }
+        if (hide && by_box) forget_boxes();
     }
     emit_visibility_returned(hide, cycle, monotonic_ns(), ok, call, ok ? "" : "no_image", validate);
     await_visibility(cycle, hide, request_ns);
@@ -337,6 +345,7 @@ bool read_exact(std::uint8_t* data, std::size_t size, bool eof_allowed, Overlay&
         lifecycle::rearm_watchdog(kWatchdogStallSeconds);
         if (stopping) throw Stopped{};
         expire();
+        if (overlay.by_box) overlay.turn_boxes();
         overlay.events();
         if (Clock::now() >= deadline) throw std::runtime_error("stdin_timeout");
         pollfd input{STDIN_FILENO,POLLIN,0};
@@ -347,7 +356,9 @@ bool read_exact(std::uint8_t* data, std::size_t size, bool eof_allowed, Overlay&
         // As long a wait, in which the headset's place is looked at more often.
         else for (int left = overlay.withdrawal_pending ? kWithdrawalPollMs : 20; left > 0 && !available; left -= kRoomPollMs) {
             available = poll(&input,1,kRoomPollMs);
-            if (!available) overlay.places.look(overlay.system);  // Not after an error: errno is poll's until it is read.
+            if (available) break;  // Also after an error: errno is poll's until it is read.
+            overlay.places.look(overlay.system);
+            if (overlay.by_box) overlay.turn_boxes();
         }
         if (available < 0) {
             if (errno == EINTR) continue;
@@ -498,9 +509,12 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
         } else if (kind == contract::kOpcodeVisibility) {
             visible = overlay.visibility_request(payload, validate, report);
         } else {
-            const auto frame = sightcircuit_overlay::decode_frame(kind, payload);
-            sightcircuit_overlay::check_frame_size(mode, frame);
-            const auto w = frame.width, h = frame.height;
+            const bool boxes = kind == contract::kOpcodeObservedBoxes;
+            const auto view = boxes ? sightcircuit_overlay::decode_boxes(payload) :
+                                      sightcircuit_overlay::BoxesView{sightcircuit_overlay::decode_frame(kind, payload), {}};
+            const auto& frame = view.frame;
+            if (!boxes) sightcircuit_overlay::check_frame_size(mode, frame);
+            const auto w = boxes ? overlay.picture_width : frame.width, h = boxes ? overlay.picture_height : frame.height;
             const bool expiring = kind != contract::kOpcodeFrame;
             // The frame is observed here. Anything but Present is refused before a pixel is uploaded, and the
             // frame already presented keeps its own deadline.
@@ -511,6 +525,7 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
             // An observed frame that is not presented is answered with the reason, so its sender never has to
             // assume what became of it.
             const auto refused = [&](const char* reason, std::uint64_t at) {
+                overlay.boxes_missed = boxes;
                 if (frame.observed) emit_frame_refused(frame.frame_id, frame.observed_ns, reason, at, validate);
             };
             if (arrival == Arrival::Retransmission) {
@@ -519,6 +534,10 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
             if (arrival != Arrival::Present) {
                 count("stale_frames_dropped");
                 refused(arrival == Arrival::Stale ? "stale" : "expired_on_arrival", judged_ns);
+                continue;
+            }
+            if (boxes && !overlay.have_pictures(view.boxes)) {  // Before anything is changed.
+                count("boxes_without_a_picture"); refused("box_without_picture", monotonic_ns());
                 continue;
             }
             count("frames_received");
@@ -545,7 +564,8 @@ void stream(Overlay& overlay, StreamMode mode, Json::Value& report) {
                 settle(monotonic_ns(), true);  // Its pixels take the old tile's place: the wait ends here.
                 overlay.up_until_ns = overlay.has_image ? deadline.expiry : 0;
                 overlay.taken_ns = frame.observed ? frame.observed_ns : 0;
-                overlay.upload(w, h, frame.rgba);
+                if (boxes) overlay.arrange(view.boxes, frame.expiry);
+                else overlay.upload(w, h, frame.rgba);
                 const auto now = monotonic_ns();
                 const bool late = frame.expiry <= now;
                 if (const auto passed = deadline.due(now)) expired(passed, now, "replaced", false);

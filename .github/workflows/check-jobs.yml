@@ -62,7 +62,7 @@ jobs:
       - name: Build the native overlay bridge
         run: bash scripts/build_overlay_bridge.sh
       - name: Check the bridge source under -Werror
-        run: g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -I.cache/openvr/headers -I.cache/openvr/src -I.cache/vulkan-headers/include -fsyntax-only tools/overlay_bridge.cpp tools/overlay_bridge_lifecycle.cpp tools/overlay_bridge_pictures.cpp tools/overlay_bridge_rendering.cpp tools/overlay_bridge_reporting.cpp tools/overlay_bridge_sensing.cpp tools/overlay_bridge_vulkan.cpp
+        run: g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -I.cache/openvr/headers -I.cache/openvr/src -I.cache/vulkan-headers/include -fsyntax-only tools/overlay_bridge.cpp tools/overlay_bridge_boxes.cpp tools/overlay_bridge_lifecycle.cpp tools/overlay_bridge_pictures.cpp tools/overlay_bridge_rendering.cpp tools/overlay_bridge_reporting.cpp tools/overlay_bridge_sensing.cpp tools/overlay_bridge_vulkan.cpp
       - name: Build the presence watcher (its unit under -Werror; presence signals only, no SteamVR call here)
         run: |
           bash scripts/build_presence_watcher.sh
@@ -237,10 +237,10 @@ jobs:
     # minutes, moved to the decoder job in T3): tests/time_budget.json allows the
     # budgeted run alone 1500 s. At 30 minutes the job was cancelled in that run on
     # x86_64 for main at 5346e9d and 1eec70b (2026-11-29), and took 29 min 44 s and
-    # 29 min 55 s on ARM64. It was left at 60 minutes. 75 from 2026-12-28, and 85 since 2027-01-01, above the
-    # 4530 s that tests/time_budget.json allows, so that a run over its budget is reported and not cancelled.
+    # 29 min 55 s on ARM64. It was left at 60 minutes. 75 from 2026-12-28, 85 from 2027-01-01, and 90 since 2027-01-02, above
+    # the 4790 s that tests/time_budget.json allows, so that a run over its budget is reported and not cancelled.
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 85
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -289,6 +289,7 @@ jobs:
             tests/test_camera_hud_command.py tests/test_camera_guide.py \
             tests/test_presence_watch.py tests/test_camera_guide_presence.py tests/test_presence_watcher_native.py \
             tests/test_hud_box_panel.py tests/test_box_neon.py tests/test_box_glide.py tests/test_box_presenter.py \
+            tests/test_box_panels.py \
             tests/test_box_check.py tests/test_box_check_command.py \
             tests/test_hud_camera_boxes.py tests/test_box_panel_bridge.py \
             tests/test_camera_hud_stage_panel.py tests/test_synthetic_picture.py tests/test_display_window.py \

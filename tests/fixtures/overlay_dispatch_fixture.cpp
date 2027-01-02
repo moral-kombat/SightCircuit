@@ -69,7 +69,7 @@ int main() {
         assert(refusal(mode, contract::kOpcodeFrame, contract::kFramePrefixBytes + 4) ==
                (fixed ? "fixed_hud_requires_observed_frame" : ""));
         // Malformed headers keep their names in every mode, ahead of the mode's own refusals.
-        assert(refusal(mode, 0, 0) == "invalid_packet_header" && refusal(mode, 7, 0) == "invalid_packet_header");
+        assert(refusal(mode, 0, 0) == "invalid_packet_header" && refusal(mode, 8, 0) == "invalid_packet_header");
         assert(refusal(mode, contract::kOpcodeObservedFrame, kMaxPayloadBytes + 1) == "invalid_packet_header");
         assert(refusal(mode, contract::kOpcodeSettings, 4) == "invalid_packet_size");
         assert(refusal(mode, contract::kOpcodeFrame, 4) == "invalid_packet_size");
@@ -78,6 +78,16 @@ int main() {
         assert(refusal(mode, contract::kOpcodeExpiringFrame, 8) ==
                (fixed ? "fixed_hud_requires_observed_frame" : "expiring_frames_validation_only"));
         assert(refusal(mode, contract::kOpcodeObservedFrame, 8) == "invalid_packet_size");
+        // Frames of boxes (work-order item L51): only where each box has a panel of its own, and then no other frame.
+        assert(refusal(mode, contract::kOpcodeObservedBoxes, contract::kObservedBoxesPrefixBytes) == "boxes_need_a_panel_each");
+        a_panel_each = true;
+        assert(refusal(mode, contract::kOpcodeObservedBoxes, contract::kObservedBoxesPrefixBytes) == (fixed ? "" : "boxes_need_a_panel_each"));
+        assert(refusal(mode, contract::kOpcodeObservedFrame, contract::kObservedFramePrefixBytes + pixels) ==
+               (fixed ? "a_panel_each_requires_boxes" : ""));
+        if (fixed) for (const auto size : {contract::kObservedBoxesPrefixBytes - 1, kMaxBoxesPayloadBytes + 1})
+            assert(refusal(mode, contract::kOpcodeObservedBoxes, size) == "invalid_packet_size");
+        assert(refusal(mode, contract::kOpcodeStop, 0).empty());
+        a_panel_each = false;
     }
     // The fixed HUD presents the contract's tile size only; the other modes keep every valid size.
     const FrameView tile{contract::kHudWidthPx, contract::kHudHeightPx, deadline, nullptr};

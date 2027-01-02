@@ -1,6 +1,6 @@
 ---
 description: The split overlay bridge units follow the Frame service lifecycle constraints
-applyTo: 'tools/overlay_bridge.hpp,tools/overlay_bridge_lifecycle.cpp,tools/overlay_bridge_pictures.cpp,tools/overlay_bridge_rendering.cpp,tools/overlay_bridge_reporting.cpp,tools/overlay_bridge_sensing.cpp,tools/overlay_bridge_vulkan.cpp'
+applyTo: 'tools/overlay_bridge.hpp,tools/overlay_bridge_boxes.cpp,tools/overlay_bridge_lifecycle.cpp,tools/overlay_bridge_pictures.cpp,tools/overlay_bridge_rendering.cpp,tools/overlay_bridge_reporting.cpp,tools/overlay_bridge_sensing.cpp,tools/overlay_bridge_vulkan.cpp'
 ---
 
 These files are the units of the native overlay bridge. They were split from `tools/overlay_bridge.cpp` on 8 November 2026.

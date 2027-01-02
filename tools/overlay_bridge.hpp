@@ -1,6 +1,7 @@
 // Internal interface of the overlay bridge: the state and declarations its
 // units share. overlay_bridge.cpp holds main() (argument parsing and the
-// connect, run, cleanup, report sequence); the six units are
+// connect, run, cleanup, report sequence); the seven units are
+//   overlay_bridge_boxes.cpp      a panel for each box: which panel gets its next picture, where it stands, and when the two change places
 //   overlay_bridge_lifecycle.cpp  the stop flag, the watchdog phases, connect and close
 //   overlay_bridge_pictures.cpp   the shared pictures: buffers made once, given to the runtime once and written in turn
 //   overlay_bridge_rendering.cpp  settings decoding, the marker image, upload, show and hide
@@ -18,6 +19,7 @@
 #include "overlay_frame.hpp"
 #include "overlay_lifecycle.hpp"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
@@ -62,6 +64,20 @@ constexpr unsigned kLoadsAsked = 5;
 constexpr const char* kCopiesInTurn = "copies-in-turn";  // What asks for it in SIGHTCIRCUIT_PICTURES.
 // The same, and each panel stands in the room where the headset was when its picture's camera frame was taken.
 constexpr const char* kCopiesInRoom = "copies-in-room";
+// The same, and each box has two panels of its own (Overlay::stands).
+constexpr const char* kCopiesByBox = "copies-by-box";
+constexpr unsigned kStands = sightcircuit_overlay::kMostBoxes;
+// Of two boxes that cover a part of the same, the one in front stands nearer by this part of the distance, and is smaller by as
+// much: so it looks as large. That is three centimetres, which move it by a tenth of a pixel for each eye. Of two of which
+// one stands there from before, a tenth of it is enough.
+constexpr float kNearer = 0.015f, kInFront = 0.0015f;
+// A box whose thing is lost goes as many times as far away, or as near, as that order asks for; but less than so many.
+constexpr float kAsFar = 2.0f;
+// A box whose thing rests is left where it stands while that is right within so many of the panel's pixels (a quarter of a
+// degree): put there anew with every look it would tremble by as much as the looks differ.
+constexpr float kRestsPx = 2.0f;
+// Ten panels are not all listened to and looked at every time: one of which nothing is awaited, so often.
+constexpr std::uint64_t kQuietPollMs = 200;
 // How long before a frame is observed (our helper is given it) the cameras took it. Of this delay only the changes can be
 // read on the headset, not the whole: a guess, to be tried there.
 constexpr std::uint64_t kCameraDelayMs = 30;
@@ -246,10 +262,15 @@ struct PictureCounts {
     std::uint64_t loaded = 0, not_loaded = 0, load_ns = 0, load_max_ns = 0;
     // Of panels that stand in the room: pictures that got their place there, and those that went with the head.
     std::uint64_t in_room = 0, with_head = 0;
+    std::uint64_t pixels = 0;  // Of all copies.
+    std::uint64_t boxes = 0;   // A panel for each box: so many places were given to boxes, with a new picture or without.
     // What the runtime says the overlay's picture is, "WIDTHxHEIGHT" or an error's name, after the trial and at the end:
     // a reading for the report, judged by nothing. (That a call succeeded does not say that the picture is there.)
     std::string size_after_trial, size_at_end;
 };
+
+// Where a panel stands, in the room or as seen from the headset, and how large it is, in metres.
+struct Placing { vr::HmdMatrix34_t matrix{}; bool room = false; float wide = 0, high = 0; };
 
 // One panel (an overlay of the runtime's) and the record of what was asked of it and what was answered (sensing unit).
 struct Panel {
@@ -258,6 +279,16 @@ struct Panel {
     // one of the clear ones from before the run.
     struct Load { std::uint64_t ns; bool clear; };
     std::deque<Load> loading;
+    // A panel for each box: the size of the picture it was given last, and what the runtime was last told of it, so that
+    // nothing is said twice. Below 0: nothing yet. It is ``in_view`` from when it is put there until it is put behind the head.
+    std::uint32_t wide = 0, high = 0;
+    struct Told { float width = -1, aspect = -1, alpha = -1, green = -1; Placing at; bool in_view = false; } told;
+    std::uint64_t polled_ns = 0, asked_ns = 0;  // When its events were last asked for; and when it was last shown or hidden.
+    // Whether nothing is awaited of it. The event of a call that changed nothing may never come: it is awaited as long as any.
+    bool quiet(std::uint64_t now) const noexcept {
+        return loading.empty() && outstanding.empty() &&
+               ((!owed_shown_events && !owed_hidden_events) || now >= asked_ns+contract::kVisibilityEventBoundNs);
+    }
     // What the runtime has answered, so that a reading or an event is counted only for the call it belongs to (L23
     // native review). Every show and hide is outstanding, in call order, until answered: a true reading answers
     // the shows at the front, a false reading the hides at the front, an event the calls of its kind at the front
@@ -322,7 +353,7 @@ public:
     std::uint64_t next_call_seq = 1;  // Of the next show or hide, the same for both panels.
     std::uint64_t up_until_ns = 0;  // The deadline of the picture that is up while the next one is handed over; 0: none.
     // Panels that stand in the room: each is put where the headset was when its picture's camera frame was taken, and stays
-    // there until it gets another picture. So a box stays on its thing when the head turns. Where the headset was is not
+    // there until the next picture is seen. So a box stays on its thing when the head turns. Where the headset was is not
     // always known; such a picture goes with the head, as every picture does otherwise.
     bool in_room = false;
     HeadPlaces places;
@@ -331,13 +362,42 @@ public:
     void with_head(Panel& one, const vr::HmdMatrix34_t& matrix);  // There as seen from the headset, and it goes along with it.
     float farther() const noexcept { return in_room ? std::max(1.0f,kRoomDistanceM/config.distance) : 1.0f; }
     bool fresh_on_spare = false;  // The spare panel has been given a picture that has not been shown.
+    // A panel for each box (work-order item L51), when SIGHTCIRCUIT_PICTURES is "copies-by-box". The display driver's errors
+    // seem to go with the copies handed over (E124), and most pictures differ from the one before only in where a box is, or
+    // in how much of it is there. That a runtime can change without a new picture. So each box has two panels of its own, in
+    // the room as above. A new picture, no larger than the box and its name, goes to the one that is not seen; nobody waits
+    // for it: until it is loaded the old one stays where it stands. Then the two change places. For the stream all of them
+    // are one panel, as the two in turn are. The first two are ``panel`` and ``spare``, the others are in ``others``.
+    bool by_box = false;
+    std::vector<Panel> others;
+    struct Stand {
+        bool used = false;   // It has a box of the last frame.
+        bool shown = false;  // A picture of it is seen, on the panel ``on`` of its two.
+        unsigned on = 0;
+        std::uint64_t since_ns = 0;  // Since when a picture on the other one is waited for; 0: none is.
+        std::uint64_t until_ns = 0;  // So long the picture that is seen may be: the last deadline it was named with as the newest.
+        Placing at;                  // Where the box belongs, how much of it is there, and how much of its green.
+        float alpha = 1, green = 1;
+    };
+    std::array<Stand,kStands> stands;
+    std::uint64_t boxes_until_ns = 0;  // The last frame's deadline.
+    // A frame of boxes was refused. Its sender takes its pictures for handed over until it hears of that. So until a frame
+    // has a picture for every box none without is taken: the name on a panel could be another's.
+    bool boxes_missed = false;
+    std::uint64_t seen_up_ns = 0;  // When all panels were last read to be up; and when they were last asked to come up: 0
+    std::uint64_t asked_up_ns = 0;  // once they were asked to go.
+    Panel& of_stand(unsigned slot, unsigned which) noexcept {
+        const auto at = 2*slot+which;
+        return at == 0 ? panel : at == 1 ? spare : others[at-2];
+    }
+    unsigned panels() const noexcept { return 1U+(in_turn() ? 1U : 0U)+unsigned(others.size()); }
     bool turns_asked = false, says_loaded = false;  // Copies in turn were asked for; and the runtime has said of one that it is loaded.
     unsigned silent = 0;  // So many pictures in a row were waited for, and it has said nothing of any copy since.
     bool in_turn() const noexcept { return spare.handle != vr::k_ulOverlayHandleInvalid; }
     // Whether a picture that is up is not handed over, and a panel that is up is not shown, a second time.
     bool given_once() const noexcept { return in_turn() || (pictures->ready() && !pictures->show_each); }
-    template <class Do> void each(Do&& what) { what(panel); if (in_turn()) what(spare); }
-    template <class Is> bool all(Is&& is) const { return is(panel) && (!in_turn() || is(spare)); }
+    template <class Do> void each(Do&& what) { what(panel); if (in_turn()) what(spare); for (auto& one : others) what(one); }
+    template <class Is> bool all(Is&& is) const { return is(panel) && (!in_turn() || is(spare)) && std::all_of(others.begin(),others.end(),is); }
     bool known_up() const noexcept { return all([](const Panel& one) { return one.outstanding.empty() && one.known_visible; }); }
     bool nothing_outstanding_and_hidden() const noexcept { return all([](const Panel& one) { return one.nothing_outstanding_and_hidden(); }); }
     bool hide_outstanding() const noexcept { return !all([](const Panel& one) { return !one.hide_outstanding(); }); }
@@ -346,7 +406,8 @@ public:
     bool latest_hide_is(std::uint64_t seq) const noexcept { return all([&](const Panel& one) { return one.latest_hide_seq == seq; }); }
     // When the latest hide was answered by a reading and by an event: 0 until every panel has answered it so, then the last one's.
     std::uint64_t latest_hide(std::uint64_t Panel::*answered) const noexcept {
-        return !(panel.*answered) || (in_turn() && !(spare.*answered)) ? 0 : std::max(panel.*answered, spare.*answered);
+        std::uint64_t last = 0;
+        return all([&](const Panel& one) { last = std::max(last,one.*answered); return one.*answered != 0; }) ? last : 0;
     }
     bool active = false, probe_active = false, has_image = false;
     bool retirement_attempted = false, shutdown_returned = false;
@@ -370,7 +431,7 @@ public:
     bool visibility_pending = false, visibility_pending_hide = false;
     std::uint32_t visibility_cycle = 0;
     std::uint64_t visibility_request_ns = 0;
-    vr::VROverlayHandle_t visibility_said = vr::k_ulOverlayHandleInvalid;  // Of two panels the one that has answered it.
+    std::vector<vr::VROverlayHandle_t> visibility_said;  // Of several panels those that have answered it.
     std::uint32_t visibility_events_missing = 0;
     // The API reading after a visibility request (item L23): IsOverlayVisible is read on every poll until it
     // answers the requested state, the bound passes, the next request supersedes it or the run ends; one
@@ -399,6 +460,20 @@ public:
     void expect_loaded(Panel& one, bool clear = false);  // It was given a copy just now.
     // Until the runtime says that the spare panel's picture is loaded, or the bound passes. A signal ends the run here.
     void await_loaded();
+    // A panel for each box. Whether every box of a frame has a picture, in the frame or from before.
+    bool have_pictures(const std::vector<sightcircuit_overlay::BoxPlace>& boxes) noexcept;
+    // Every box of a frame gets its place and, if it has one, its next picture. The list is complete, so a box that is not in
+    // it goes; and it goes from back to front.
+    void arrange(const std::vector<sightcircuit_overlay::BoxPlace>& boxes, std::uint64_t until_ns);
+    // The panels whose pictures are loaded, or were waited for long enough, change places with those that are seen.
+    void turn_boxes();
+    void put(Panel& one, const Stand& stand);    // Where the box belongs, and as it is to look.
+    void light(Panel& one, const Stand& stand);  // As much of it as is there, and nothing more.
+    void away(Panel& one);                       // Behind the wearer's head, if it is in view.
+    void leave(unsigned slot);                   // The box is gone: nothing of it is seen.
+    void put_away();                             // Every panel in view that none of the last frame's boxes is seen on.
+    void forget_boxes() noexcept;  // After a hide: no box has a picture. The panels that are in view still are not seen.
+    std::uint64_t load_bound() const noexcept;  // How long the next loading is waited for, in nanoseconds.
     // Before anything is shown: every buffer or image named twice with a picture that is clear all over, so that a runtime that
     // does not take them says so while copies can still be chosen, and the ready line can say which way it is.
     void try_pictures();
@@ -450,6 +525,8 @@ struct MarkerInput {
 void watchdog(const std::string& mode, const char* phase, unsigned seconds);
 
 // Rendering (overlay_bridge_rendering.cpp).
+// Where a panel stands that is not to be seen: as far behind the head as the settings say, or so many times as far.
+vr::HmdMatrix34_t behind_the_head(const Settings& s, float farther);
 Settings settings(const std::vector<std::uint8_t>& b);
 Settings hud_settings();
 // The placement of a named fixed layout, from the generated contract alone (item B3).
@@ -475,11 +552,11 @@ void describe_validation_layout(Json::Value& report, const sightcircuit_overlay:
 void describe_pictures(Json::Value& report, const Overlay& overlay);
 // layout is the layout named at launch, or null; the ready line then carries its name as layout_id. pictures is how
 // they reach the runtime ("shared", "vulkan" or "copied"), or null in validation, where none does; copied_reason says why
-// they go as copies though another way was asked for, and is empty otherwise; in_turn, whether copies go to two panels, and
-// in_room, whether these stand in the room.
+// they go as copies though another way was asked for, and is empty otherwise; in_turn, whether copies go to two panels,
+// in_room, whether these stand in the room, and by_box, whether each box has two of its own.
 void emit_ready(const std::string& mode, bool validate, bool marker, std::uint64_t marker_deadline_ns,
                 const sightcircuit_overlay::FixedLayout* layout = nullptr, const char* pictures = nullptr,
-                const std::string& copied_reason = {}, bool in_turn = false, bool in_room = false);
+                const std::string& copied_reason = {}, bool in_turn = false, bool in_room = false, bool by_box = false);
 void emit_frame_expired(const ExpiryRecord& record);
 // The pictures go as copies from now on, though the ready line named another way; the client shortens the run for it.
 void emit_pictures_copied(const std::string& reason);

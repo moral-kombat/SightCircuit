@@ -390,7 +390,8 @@ class CameraHudStageTests(StageCase):
         # The bridge answered for every frame written: one frame_presented line each, none refused, none unanswered.
         self.assertEqual((frames["acknowledged_presented"], frames["acknowledged_refused"], frames["unacknowledged"],
                           frames["refused_reasons"]),
-                         (sent, 0, 0, {"stale": 0, "expired_on_arrival": 0, "retransmission": 0, "expired_before_show": 0}))
+                         (sent, 0, 0, {"stale": 0, "expired_on_arrival": 0, "retransmission": 0, "expired_before_show": 0,
+                                       "box_without_picture": 0}))
         self.assertEqual([line["frame_id"] for line in self.bridge_lines if line["event"] == "frame_presented"],
                          [fields["frame_id"] for fields in self.named("frame_sent")])
         self.assertEqual(report["identities"], {"frame_identity": "camera_frame_sequence", "first_frame_id": 1,

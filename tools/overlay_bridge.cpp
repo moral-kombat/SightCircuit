@@ -111,6 +111,9 @@ int main(int argc, char* argv[]) {
         if (layout) overlay.config=layout_settings(*layout);
         const auto* shape=sightcircuit_overlay::layout_in_force(StreamMode::FixedHud);
         overlay.picture_width=shape->width; overlay.picture_height=shape->height;
+        // A panel for each box: where the layout's picture is of boxes, and nowhere else.
+        const char* wanted=std::getenv("SIGHTCIRCUIT_PICTURES");
+        sightcircuit_overlay::a_panel_each=wanted && !std::strcmp(wanted,kCopiesByBox) && sightcircuit_overlay::holds_boxes(*shape);
         describe_fixed_hud(report,*sightcircuit_overlay::layout_in_force(StreamMode::FixedHud),overlay.config);
     } else if (layout) describe_validation_layout(report,*layout);
     describe_connect(report,view_record,validate,background_only);
@@ -130,7 +133,7 @@ int main(int argc, char* argv[]) {
         emit_ready(mode,validate,marker,marker_deadline,layout,
                    fixed_hud ? (overlay.pictures->ready() ? overlay.pictures->way : "copied") : nullptr,
                    fixed_hud && overlay.pictures->asked ? overlay.pictures->reason : std::string(), overlay.in_turn(),
-                   overlay.in_room);
+                   overlay.in_room,overlay.by_box);
         if (marker) {
             auto pixels=calibration_marker(report["marker"],overlay.config);
             report["generated_marker_frames"]=1U;

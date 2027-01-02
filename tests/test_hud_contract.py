@@ -536,10 +536,12 @@ class NativeContractTests(unittest.TestCase):
         self.assertEqual((messages[-1]["frames_received"], messages[-1]["settings_received"],
                           messages[-1]["visibility_requests_received"]), (2, 2 * len(PANEL_LIMITS), 2))
         opcodes = (contract.OPCODE_FRAME, contract.OPCODE_SETTINGS, contract.OPCODE_STOP,
-                   contract.OPCODE_EXPIRING_FRAME, contract.OPCODE_VISIBILITY, contract.OPCODE_OBSERVED_FRAME)
+                   contract.OPCODE_EXPIRING_FRAME, contract.OPCODE_VISIBILITY, contract.OPCODE_OBSERVED_FRAME,
+                   contract.OPCODE_OBSERVED_BOXES)
         rejected = [(frame(contract.MAX_SIDE + 1, 1), "invalid_rgba_frame"),
                     (frame(1, contract.MAX_SIDE + 1), "invalid_rgba_frame"),
                     (packet(max(opcodes) + 1), "invalid_packet_header"), (packet(0), "invalid_packet_header"),
+                    (packet(contract.OPCODE_OBSERVED_BOXES), "boxes_need_a_panel_each"),  # Validation shows nothing of a box.
                     (packet(contract.OPCODE_SETTINGS, bytes(struct.calcsize(contract.SETTINGS_FORMAT) - 1)),
                      "invalid_packet_size"),
                     (packet(contract.OPCODE_VISIBILITY, bytes(struct.calcsize(contract.VISIBILITY_FORMAT) - 1)),

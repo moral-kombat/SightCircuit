@@ -59,6 +59,7 @@ The command adds `command`, `scope_record`, `marks`, `timebase` and `target`:
 | `submitted` | Handed to the client |
 | `between` | Of those, drawn between two results: only [with gliding boxes](#a-run-with-gliding-boxes) |
 | `repeated` | Of those, byte for byte the same as the one before. With copies they cost as much as any other |
+| `box_pictures` | With [a panel for each box](overlay.md#copies-by-box-2027-01-02): how many boxes got a new picture. Otherwise 0. `submitted` then counts how often all boxes were given their places |
 | `sent` | Written to the pipe |
 | `not_sent` | Replaced, withdrawn or expired before the write |
 | `written_past_deadline` | The write ended at or after the frame's deadline, by this side's clock |
@@ -92,7 +93,7 @@ pictures, and others count results:
 | `boxes.colour_changes` | How often a box that was up went from sure to unsure or back |
 | `config.threshold`, `boxes.threshold` | The run's threshold, and the lower one from which detections are looked at |
 | `boxes.detections`, `boxes.boxes_selected` | Counted from the lower threshold, with up to 16 things a result. They do not compare with a report from before #207 |
-| `boxes.boxes_sent`, `boxes.results_sent` | Only results with a picture of their own, drawn as they came. Since item L48 a result that [changes nothing to be seen](box-panel.md#fewer-pictures) has none, so these are fewer than in earlier reports |
+| `boxes.boxes_sent`, `boxes.results_sent` | Only results with a picture of their own, drawn as they came. Since item L48 a result that [changes nothing to be seen](box-panel.md#fewer-pictures) has none, so these are fewer than in earlier reports. With [a panel for each box](overlay.md#copies-by-box-2027-01-02) every result with boxes gives them their places and counts, and boxes that wait for their thing count as the others |
 | `results.results_with_rows`, `results.results_without_rows` | Whether a box is up after the result, whatever that result found. A new thing has no box yet, and one that was missed can keep its box. They do not compare with a report from before #207 |
 | A result whose own picture came too late, or was overtaken by the next result | Is counted in `results.results_with_rows`, but in neither `boxes.results_sent` nor `results.results_after_end` |
 | `frames` | Every picture |

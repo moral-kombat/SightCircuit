@@ -861,10 +861,19 @@ class MovingTests(unittest.TestCase):
 class RoomTests(unittest.TestCase):
     """On a panel that stands in the room, where the headset was when the picture was taken (item L50)."""
 
-    def run_in_room(self, **options):
+    def run_in_room(self, apart=False, **options):
         run = Run(**options)
-        run.glide.in_room()
+        run.glide.in_room(apart)
         return run
+
+    def test_a_box_rests_when_it_has_arrived(self):
+        run = self.run_in_room()
+        run.know(("cup", 0.9, CUP))
+        run.see(("cup", 0.9, moved(CUP, 30)), shift=(0.0, 0.0))  # The cup was moved.
+        rests = [run.glide.standing(run.told + after * MS).rests for after in (0, 50, 100, 1000)]
+        self.assertEqual(rests, [(False,), (False,), (False,), (True,)])
+        shown = run.glide.standing(run.told + 1000 * MS)
+        self.assertEqual(shown.boxes[0].box_xyxy, tuple(round(side) for side in shown.sides[0]))
 
     def turning(self, run, by, looks=40, every=125):
         """The head turns steadily, the picture by ``by`` pixels a result: when a picture was drawn, in looks."""
@@ -947,6 +956,48 @@ class RoomTests(unittest.TestCase):
             run.see()
         shown = run.glide.picture(run.told)  # Found no more: then the panel is taken down, and not before.
         self.assertEqual(shown.boxes, ())
+
+    def test_where_each_box_has_a_panel_of_its_own_one_that_waits_fades_as_any_other_that_is_missed(self):
+        """It is seen where it stands. Begun again with every result it would flicker: 1.0, 0.4, 0.8, 0.4."""
+        def strengths(shift, of):
+            run, found = self.run_in_room(apart=True, sure_scores=(0.6, 0.75)), []
+            for _ in range(12):
+                run.see(("cup", 0.9, CUP), shift=(0, 0))
+            for _ in range(5):  # Missed; and nobody knows how far the head has turned, or it has not.
+                run.see(shift=shift)
+                found += [of(run.glide, run.told + after * MS) for after in (0, 33, 66, 99)]
+            return found
+        for apart in (False, True):  # Shown they are still. On one panel they go with the next picture; else each has its own.
+            run = self.run_in_room(apart=apart)
+            run.know(("cup", 0.9, CUP), ("tv", 0.9, TV))
+            self.assertEqual((run.see(), run.names()), (("cup", "tv"), []))
+            self.assertEqual(run.see(("tv", 0.9, TV), shift=(0, 0)), ("tv", "cup") if apart else ("tv",))
+        waits = strengths(None, lambda glide, now: [light for _thing, light in glide.waiting(now)])
+        missed = strengths((0, 0), lambda glide, now: list(glide.standing(now).lights))
+        self.assertEqual(waits, missed)
+        there = [round(light[0][1], 5) for light in waits if light]
+        self.assertEqual((there[0], there), (1.0, sorted(there, reverse=True)))
+        self.assertLess(there[-1], 0.9)
+
+    def test_a_thing_found_again_as_a_new_one_goes_on_with_the_light_of_the_box_it_takes_over(self):
+        elsewhere = moved(CUP, 250)
+        for apart, name, looks, takes_over in ((True, "cup", 1, True), (True, "cup", 2, True), (True, "bowl", 1, False), (False, "cup", 1, False)):
+            with self.subTest(apart=apart, name=name, looks=looks):
+                run = self.run_in_room(apart=apart, sure_scores=(0.6, 0.75))
+                for _ in range(12):
+                    run.see(("cup", 0.9, CUP), shift=(0, 0))
+                for _ in range(looks):  # It was not found for so long, or is at once.
+                    run.see(*([(name, 0.9, elsewhere)] if looks == 1 else []))
+                while name not in run.names():
+                    (_old, waits), = run.glide.waiting(run.told + EIGHTH)  # As it is when the next result comes.
+                    run.see((name, 0.9, elsewhere), shift=(0, 0))
+                self.assertEqual(run.light(), waits if takes_over else (1.0, box_glide.COMES_ON))
+                self.assertEqual((len(run.glide.things), waits[1] > 0.99), (2, looks == 1))
+        # A second cup beside one that is up takes nothing over, and comes on as every new box does.
+        run = self.run_in_room(apart=True, sure_scores=(0.6, 0.75))
+        for look in range(14):
+            run.see(("cup", 0.9, CUP), *([("cup", 0.9, elsewhere)] if look > 11 else []), shift=(0, 0))
+        self.assertEqual([round(there, 3) for _sure, there in run.glide.standing(run.told).lights], [1.0, box_glide.COMES_ON])
 
     def test_then_something_else_where_a_thing_stood_does_not_get_its_name(self):
         run = self.run_in_room()

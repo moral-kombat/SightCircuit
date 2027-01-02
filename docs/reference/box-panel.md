@@ -320,7 +320,8 @@ read there and did not answer.
 | Where a name stands | On the side of its box where it stood in the picture before, while it can stand there whole and clear of the names before it (`layout(stood=…)`). So a gliding box's name does not jump from side to side |
 
 **Which box is in front depends on size, not on confidence**, because the confidence changes from one result to the
-next. Of two gliding boxes of one size, the one that came up first is in front; two of nearly one size can still swap.
+next. Of two gliding boxes of one size, the one that came up first is in front. Two of nearly one size keep their order:
+each counts as large as before until it is more than a tenth larger or smaller than that.
 A box inside another, clear of its line, crosses nothing, and both keep their colour.
 
 **The cyan of a sure name must stay this pale.** Otherwise the [box check](mirror.md#checking-the-apps-boxes) would look
@@ -466,7 +467,8 @@ thing can be up to 70 ms later than before.
   a [better recognizer](detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) helps, and since #212 the app has
   one.
 - In a head turn a box still trails, by what the head did since the picture was taken. Against that there is a
-  [panel that stands in the room](overlay.md#copies-in-room-2027-01-01), which has not run on the headset yet.
+  [panel that stands in the room](overlay.md#copies-in-room-2027-01-01), which has not run on the headset yet, and
+  [one for each box](overlay.md#copies-by-box-2027-01-02), which has not either.
 - A small thing that moves by itself about three quarters of its own width or more from one result to the next has no
   box while it does.
 
@@ -570,11 +572,13 @@ counts as `invalid`. None of these counts says that a person saw a box.
 `--fixed-hud --layout head-fixed-box-panel-v1` makes the bridge show the panel; `--fixed-hud` alone is the strip. The
 layout is chosen at launch and never changes in a run.
 
-The bridge places the panel once, from the numbers compiled in. No packet can move it. It takes pictures of exactly
+The bridge places the panel once, from the numbers compiled in. No packet can move it, but where it [stands in the
+room](overlay.md#copies-in-room-2027-01-01) the bridge puts it there anew with every picture. It takes pictures of exactly
 512 × 512 and hands their bytes to SteamVR unchanged, [as copies unless asked
-otherwise](overlay.md#shared-pictures-work-order-item-l42-2026-12-25). The [overlay
-reference](overlay.md#the-two-layouts) has the rest, which is the same for both layouts: packets, expiry, refusals and
-report lines.
+otherwise](overlay.md#shared-pictures-work-order-item-l42-2026-12-25). Where [each box has a panel of its
+own](overlay.md#copies-by-box-2027-01-02) the packets are others: they move the boxes, and carry a picture for each box
+that needs one. The [overlay reference](overlay.md#the-two-layouts) has the rest, which is the same for both layouts:
+packets, expiry, refusals and report lines.
 
 No line and no report holds a pixel, a count of drawn pixels or a digest of a picture. `config_digest` is a digest of
 the geometry's fields.
@@ -613,8 +617,10 @@ A difference in any of them is refused as `fixed_hud_layout_not_approved`, every
 
 ### One megabyte per update
 
-One picture is 512 × 512 × 4 = 1,048,576 bytes (`update_bytes`): the largest a packet can carry, and 6.4 times the
-strip's. With its header and prefix it is 1,048,620 bytes on the pipe, or 5.2 MB a second at five updates.
+One picture is 512 × 512 × 4 = 1,048,576 bytes (`update_bytes`): the largest there can be, and 6.4 times the strip's.
+With its header and prefix it is 1,048,620 bytes on the pipe, or 5.2 MB a second at five updates. (A packet for [a panel
+for each box](overlay.md#copies-by-box-2027-01-02) could carry five of them, 5,243,120 bytes; in the made-up room
+it carried 13,000 in the mean.)
 
 **On the headset**, one run with gliding boxes made 2,458 updates in 100 seconds, and none was refused. SteamVR's
 compositor used 1.4 MB more memory after it than before, its server the same ([E120](../evidence/e120.md)). In session

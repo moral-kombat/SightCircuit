@@ -62,8 +62,9 @@ UPDATE_BYTES = W * H * RGBA_BYTES
 MS = 1_000_000
 ORIENTATION_SCENE_SHA256 = "b4219d8d90e6de1fe25d40b0a100e0eb30ac09406a40bbb92fb13bd320198d0e"
 # The generated header's digest with the box panel in it. Before item B3 it was
-# 70663bdcb8b2fecb0f653666852142b2eaf2ff342e24874b53e11c66b04f6c98 (the strip, marker, packets and limits alone).
-HEADER_CONTRACT_DIGEST = "8192f6451d50b1966cca48e0f3a1b580fc2db6c0610661170a742b13b5860531"
+# 70663bdcb8b2fecb0f653666852142b2eaf2ff342e24874b53e11c66b04f6c98 (the strip, marker, packets and limits alone), and before
+# item L51, which added the packet of opcode 7, 8192f6451d50b1966cca48e0f3a1b580fc2db6c0610661170a742b13b5860531.
+HEADER_CONTRACT_DIGEST = "acc258468761e33f800071cc1d5aae5bcae4308b16b0e3625dc70d67d7f9d5fa"
 FIXED_HUD_KEYS = {"config_id", "config_digest", "width", "height", "panel_width_m", "distance_m", "x_m", "y_m",
                   "opacity", "max_display_age_ns", "observation_future_tolerance_ns", "settings_accepted",
                   "frames_without_deadline_accepted", "frames_without_observation_accepted"}
@@ -134,7 +135,7 @@ class BoxPanelRuntimeTests(strip_suite.FixedHudRuntimeTests):
             (tile(2, now, 500 * MS, width=1, height=1), "fixed_hud_frame_size"),
             (tile(2, now, 500 * MS, width=STRIP.width_px, height=STRIP.height_px), "frame_for_other_layout"),
             (packet(6, bytes(8)), "invalid_packet_size"),
-            (packet(7), "invalid_packet_header"),
+            (packet(8), "invalid_packet_header"), (packet(7), "boxes_need_a_panel_each"),
             (visibility_packet(1, True)[:-4] + bytes([2, 0, 0, 0]), "invalid_visibility"),
         )
         for data, error in refused:
@@ -604,10 +605,14 @@ class BoxPanelNativeContractTests(unittest.TestCase):
             if name not in ("hud_contract.hpp", "overlay_frame.hpp"):
                 self.assertNotIn("kBoxPanel", text, name)
         # The pixels of a frame go to SetOverlayRaw as they arrived: one upload site, four bytes a pixel. The second call is
-        # no frame's: two panels in turn each get a picture that is clear all over before anything is shown (item L49).
-        rendering = self.units["overlay_bridge_rendering.cpp"]
-        self.assertEqual(re.findall(r'api->SetOverlayRaw\((.*?)\), "SetOverlayRaw"\)', rendering),
-                         ["to,const_cast<void*>(rgba),w,h,4", "one.handle,clear.data(),picture_width,picture_height,4"])
+        # no frame's: two panels in turn each get a picture that is clear all over before anything is shown (item L49), as
+        # large as the panel, or a small one where each box has panels of its own. The third is such a box's picture, as it
+        # arrived and as large as the frame says (item L51).
+        calls = {name: re.findall(r'api->SetOverlayRaw\((.*?)\), "SetOverlayRaw"\)', text) for name, text in self.units.items()}
+        self.assertEqual({name: found for name, found in calls.items() if found}, {
+            "overlay_bridge_rendering.cpp": ["to,const_cast<void*>(rgba),w,h,4", "one.handle,clear.data(),w,h,4"],
+            "overlay_bridge_boxes.cpp": ["next.handle,const_cast<std::uint8_t*>(box.rgba),box.width,box.height,4"]})
+        self.assertIn("const auto w = by_box ? 16U : picture_width, h = by_box ? 16U : picture_height;", self.units["overlay_bridge_rendering.cpp"])
 
 
 class BoxPanelClientTests(unittest.TestCase):

@@ -48,7 +48,8 @@ class Run:
     def __init__(self, case, **fake):
         self.case = case
         Run.count += 1
-        self.log = Path(case.directory.name) / f"calls-{Run.count}.jsonl"
+        # This source is loaded under other names too, each with a count of its own, and a case may use two of them.
+        self.log = Path(case.directory.name) / f"calls-{__name__}-{Run.count}.jsonl"
         env = {**os.environ, **case.runtime_env, "FAKE_VR_LOG": str(self.log), **fake}
         # Unbuffered, as the product's client opens it (``sightcircuit.overlay``): a refused packet's bytes then
         # stay in no buffer, which ``close()`` would flush into the broken pipe and raise for (CPython 3.14).
@@ -986,7 +987,7 @@ class FixedHudRuntimeTests(unittest.TestCase):
             (tile(2, now, 500 * MS, width=HEIGHT, height=WIDTH), "fixed_hud_frame_size"),
             (tile(2, now, 500 * MS, width=WIDTH, height=HEIGHT - 1), "fixed_hud_frame_size"),
             (packet(6, bytes(8)), "invalid_packet_size"),
-            (packet(7), "invalid_packet_header"),
+            (packet(8), "invalid_packet_header"), (packet(7), "boxes_need_a_panel_each"),
             (visibility_packet(1, True)[:-4] + bytes([2, 0, 0, 0]), "invalid_visibility"),
         )
         for data, error in refused:

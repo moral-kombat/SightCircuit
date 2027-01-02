@@ -369,7 +369,7 @@ It ran on the headset for the first time in session 7, in six runs ([E124](../ev
 | Option | Meaning |
 | --- | --- |
 | `--manifest`, `--region`, `--rotation`, `--alignment` | Required, the same for every run |
-| `--pictures copies`, `copies-in-turn`, `copies-in-room`, `shared`, `shared-shown` or `vulkan` | The way of the pictures ([in turn](overlay.md#copies-in-turn-2027-01-01), [in the room](overlay.md#copies-in-room-2027-01-01), [shared](overlay.md#shared-pictures-work-order-item-l42-2026-12-25), [Vulkan](overlay.md#vulkan-pictures-2026-12-28)), for the run's process. Copies unless given |
+| `--pictures copies`, `copies-in-turn`, `copies-in-room`, `copies-by-box`, `shared`, `shared-shown` or `vulkan` | The way of the pictures ([in turn](overlay.md#copies-in-turn-2027-01-01), [in the room](overlay.md#copies-in-room-2027-01-01), [a panel for each box](overlay.md#copies-by-box-2027-01-02), [shared](overlay.md#shared-pictures-work-order-item-l42-2026-12-25), [Vulkan](overlay.md#vulkan-pictures-2026-12-28)), for the run's process. Copies unless given |
 | `--longest SECONDS` | The longest time on offer, 100 to 1,800. Unless given, and at most: 100 with copies of any kind, and 1,800 with any other way |
 | `--runs DIR` | Where records and reports go: `artifacts/camera-hud/app` unless given |
 | `--layout`, `--detector` | The box panel and `yolox-nano` unless given. The strip is refused |

@@ -469,9 +469,9 @@ class FixedHudModeTests(unittest.TestCase):
 
     def test_the_bridge_names_no_openvr_call_outside_the_present_set(self):
         """Exactly these: the calls made before the mode, since item L42 the two for its shared pictures, for the Vulkan
-        pictures the three that say which extensions and which device, these in their own unit alone, and since item L50
-        the two for panels that stand in the room. Where the headset is, is asked at one place, and no unit that writes
-        lines or reports names it."""
+        pictures the three that say which extensions and which device, these in their own unit alone, since item L50
+        the two for panels that stand in the room, and since item L51 the two that give a box's own panel its shape and
+        its tint. Where the headset is, is asked at one place, and no unit that writes lines or reports names it."""
         calls = set()
         for name, text in self.units.items():
             calls |= {f"IVROverlay::{call}" for call in re.findall(r"\bapi->(\w+)\(", text)}
@@ -496,6 +496,7 @@ class FixedHudModeTests(unittest.TestCase):
             "IVROverlay::GetOverlayErrorNameFromEnum", "IVROverlay::CreateOverlay", "IVROverlay::SetOverlayInputMethod",
             "IVROverlay::SetOverlayTextureColorSpace",
             "IVROverlay::SetOverlayWidthInMeters", "IVROverlay::SetOverlayAlpha",
+            "IVROverlay::SetOverlayTexelAspect", "IVROverlay::SetOverlayColor",
             "IVROverlay::SetOverlayTransformTrackedDeviceRelative", "IVROverlay::SetOverlayTransformAbsolute",
             "IVRSystem::GetDeviceToAbsoluteTrackingPose", "IVROverlay::ShowOverlay",
             "IVROverlay::HideOverlay", "IVROverlay::SetOverlayRaw", "IVROverlay::SetOverlayTexture",
