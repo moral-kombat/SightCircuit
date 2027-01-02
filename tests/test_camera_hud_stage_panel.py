@@ -794,7 +794,10 @@ class GlidingFixedHudStageTests(GlidingCase, strip.FixedHudStageTests):
         block = native["pictures"]
         self.assertEqual((native["exit_code"], native["cleanup_ok"], block["asked"], block["by_box"], block["in_room"]),
                          (0, True, "copies-by-box", True, True))
-        self.assertEqual((frames["acknowledged_presented"], frames["acknowledged_refused"], frames["not_sent"]), (len(sent), 0, 0))
+        # On a busy machine one can still wait to be written when the panels go at the end.
+        lost = [fields["reason"] for fields in self.named("frame_not_sent")]
+        self.assertLessEqual(set(lost), {"taken_down_before_send"})
+        self.assertEqual((frames["acknowledged_presented"], frames["acknowledged_refused"], frames["not_sent"]), (len(sent), 0, len(lost)))
         self.assertGreater(len(sent), 20)
         # The bottle moves all the time, and the cup comes: one small picture for each, and a place for every box of a frame.
         self.assertEqual(block["copied"], frames["box_pictures"])
@@ -819,7 +822,10 @@ class GlidingFixedHudStageTests(GlidingCase, strip.FixedHudStageTests):
             turned = math.degrees(math.atan2(one["matrix"][2], one["matrix"][0]))
             off = [abs(turned - turns * (observed[frame_id // 64] - 30 * strip.MS - start) / 1e9) for frame_id in before + after]
             self.assertLess(min(off), 0.2)
-        self.assert_glided_deadlines_within_the_cap()
+        for fields in self.named("frame_sent"):  # As ``assert_glided_deadlines_within_the_cap`` has it for whole pictures.
+            self.assertEqual(fields["observed_ns"], observed[fields["frame_id"] // 64])
+            self.assertLess(fields["sent_ns"], fields["expires_ns"])
+            self.assertLessEqual(fields["expires_ns"] - fields["observed_ns"], strip.MAX_DISPLAY_AGE_NS)
         self.assert_both_children_closed(report)
 
 

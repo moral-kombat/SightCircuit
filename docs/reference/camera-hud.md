@@ -78,8 +78,8 @@ strip's, and the bridge gets no `--layout`.
 - **At most one frame waits.** A newer one replaces it. A frame whose deadline has passed when its turn comes is not
   written.
 - **Boxes never replace boxes that wait,** because those may have a picture that no later frame has. `submit_boxes` then
-  answers None, and the same is asked again a moment later. It also answers None after such a frame was not written,
-  until one has a picture for every box.
+  answers None, and the same is asked again a moment later. It also answers None after such a frame ran out before it was
+  written, until one has a picture for every box.
 - **Identities must rise.** A deadline may be at most one second after its observation.
 - **The keepalive is a show until the first take-down, and a hide while the picture is down.** A show would bring back a
   hidden picture that is still within its deadline. Without a keepalive the bridge

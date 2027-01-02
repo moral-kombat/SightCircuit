@@ -53,6 +53,7 @@
 //                            right. Unset, no place is valid. Each question is counted in the log (GetPoses) when
 //                            FAKE_VR_LOG_QUERIES is set, and leaves a number in errno, as any call may
 //   FAKE_VR_HEAD_STANDS      when set, it goes nowhere, and only turns
+//   FAKE_VR_HEAD_AHEAD       it goes ahead (to -z) by so many thousandths of a metre a second, however it has turned
 //   FAKE_VR_HEAD_LOST_MS     "from,to": no place is valid between these times after that start
 // For the presence watcher's tests (tools/presence_watcher.cpp), all relative to the first Init:
 //   FAKE_VR_EVENTS           comma-separated ms:eventType[:device[:button]] entries PollNextEvent hands out when due
@@ -546,6 +547,7 @@ struct System final : FakeSystemStubs {
         auto& m = poses[0].mDeviceToAbsoluteTracking.m;
         for (int row = 0; row < 3; ++row) for (int column = 0; column < 3; ++column) m[row][column] = float(turn[row][column]);
         m[0][3] = std::getenv("FAKE_VR_HEAD_STANDS") ? 0.0f : float(0.1 * since); m[1][3] = 1.6f;
+        m[2][3] = float(-double(nth("FAKE_VR_HEAD_AHEAD", 1)) / 1e3 * since);
         poses[0].bPoseIsValid = poses[0].bDeviceIsConnected = true;
         poses[0].eTrackingResult = vr::TrackingResult_Running_OK;
     }

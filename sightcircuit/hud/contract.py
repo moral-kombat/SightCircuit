@@ -144,8 +144,9 @@ OBSERVED_FRAME_PREFIX_FIELDS = (("frame_id", "Q"), ("observed_ns", "Q"), ("expir
 # parts of them. ``alpha`` is how much of it is there, and ``green`` how much of its green (``box_neon.bluer``). ``width`` and
 # ``height`` are its new picture's; both 0: it keeps the one it has. ``how`` is one of these:
 # PLACED: it is put there. RESTS: so does its thing, and it may stay where it stands in the room if that is right there, as
-# the bridge can tell, which knows where the headset was. STAYS: it is seen where it was seen, whatever the head has done since;
-# where its thing would be on this frame's panel nobody knows. ANOTHER: another box has the slot now, with its first picture.
+# the bridge can tell, which knows where the headset was. STAYS: it waits where it stands in the room, or in that direction
+# nearer or further away, whatever the head has done since; where its thing would be on this frame's panel nobody knows.
+# ANOTHER: another box has the slot now, with its first picture.
 BOX_PLACED, BOX_RESTS, BOX_STAYS, BOX_ANOTHER = range(4)
 OBSERVED_BOXES_PREFIX_FIELDS = (("frame_id", "Q"), ("observed_ns", "Q"), ("expires_ns", "Q"), ("count", "I"))
 BOX_PLACE_FIELDS = (("slot", "I"), ("left", "f"), ("top", "f"), ("right", "f"), ("bottom", "f"), ("alpha", "f"),

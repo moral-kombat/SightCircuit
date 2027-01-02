@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -117,9 +118,11 @@ void Overlay::arrange(const std::vector<BoxPlace>& boxes, std::uint64_t until_ns
         Placing belongs, stands;
         bool left = false;  // It is left where it stands.
         bool seen = true;   // It is known where it is seen: between these sides of the large panel.
+        bool out = false;   // It is taken out of view.
         float side[4]{}, far = 0;
     };
     std::vector<Spot> spots(boxes.size());
+    const auto waits = [&](std::size_t at) { return boxes[at].how == contract::kBoxStays; };
     // Whether two boxes cover a part of the same, as far as it is known where they are seen; and the corners of that part.
     const auto both_cover = [&](std::size_t one, std::size_t other, std::array<Ray,4>& part) {
         const auto &a = spots[one], &b = spots[other];
@@ -134,49 +137,80 @@ void Overlay::arrange(const std::vector<BoxPlace>& boxes, std::uint64_t until_ns
         const auto& stand = stands[box.slot];
         const auto& told = of_stand(box.slot,stand.on).told;
         auto& spot = spots[at];
-        const bool stays = box.how == contract::kBoxStays, rests = box.how == contract::kBoxRests;
         const bool stands_there = stand.shown && !stand.since_ns && told.at.room;  // In the room, with its newest picture.
         const auto there = seen_from(head,told.at);
         std::array<Ray,4> is{}, should{};
         const bool in_sight = known && stands_there && corners(there,is);
-        // What cannot be looked at is left alone: one whose thing is lost, and one whose thing rests, if nobody knows now
-        // where the headset was.
-        if (stays ? !in_sight : rests && stands_there && !known) { spot.left = true; spot.seen = false; continue; }
         spot.side[0] = box.left; spot.side[1] = box.top; spot.side[2] = box.right; spot.side[3] = box.bottom;
-        if (stays) {  // Where it is on this panel the frame cannot say: how far the head has turned the app does not know.
+        if (waits(at)) {  // Where it is on this panel the frame cannot say: how far the head has turned the app does not know.
+            spot.left = true; spot.seen = in_sight; spot.out = known && !in_sight; spot.stands = there;
+            if (!in_sight) continue;
+            const auto [low,high] = std::minmax({is[0].right,is[1].right,is[2].right,is[3].right});
+            const auto [under,over] = std::minmax({is[0].up,is[1].up,is[2].up,is[3].up});
             const auto origin = way(0,0);
-            spot.side[0] = ((is[0].right+is[2].right)/2-origin.right)/pixel; spot.side[1] = (origin.up-(is[2].up+is[3].up)/2)/pixel;
-            spot.side[2] = ((is[1].right+is[3].right)/2-origin.right)/pixel; spot.side[3] = (origin.up-(is[0].up+is[1].up)/2)/pixel;
+            spot.side[0] = (low-origin.right)/pixel; spot.side[1] = (origin.up-over)/pixel;
+            spot.side[2] = (high-origin.right)/pixel; spot.side[3] = (origin.up-under)/pixel;
+            continue;
         }
         // Nearer than each that lies behind it, where both are. By a public report (SteamVR-for-Linux, number 1039) a panel
         // hides what of another is further away. The middles may have another order: where a runtime draws by those
         // (openvr.h), a line runs over the other box and not under it, and nothing more.
         spot.far = config.distance*farther();
-        for (std::size_t behind = 0; behind < at; ++behind) if (both_cover(at,behind,part)) spot.far = std::min(spot.far,spots[behind].far*(1-kNearer));
-        const auto middle = way((spot.side[0]+spot.side[2])/2,(spot.side[1]+spot.side[3])/2);
+        for (std::size_t behind = 0; behind < at; ++behind) if (!waits(behind) && both_cover(at,behind,part))
+            spot.far = std::min(spot.far,spots[behind].far*(1-kNearer));
+        const auto middle = way((box.left+box.right)/2,(box.top+box.bottom)/2);
         auto& m = spot.belongs.matrix.m;
         m[0][0] = m[1][1] = m[2][2] = 1;
         m[0][3] = middle.right*spot.far; m[1][3] = middle.up*spot.far; m[2][3] = -spot.far;
-        spot.belongs.wide = (spot.side[2]-spot.side[0])*pixel*spot.far;
-        spot.belongs.high = (spot.side[3]-spot.side[1])*pixel*spot.far;
-        // One whose thing is lost is left where it stands; and one whose thing rests, if it is right there.
-        spot.left = stays || (rests && in_sight && corners(spot.belongs,should));
-        if (rests) for (unsigned side = 0; side < 4; ++side)
-            spot.left = spot.left && std::fabs(is[side].right-should[side].right) < kRestsPx*pixel &&
-                        std::fabs(is[side].up-should[side].up) < kRestsPx*pixel;
+        spot.belongs.wide = (box.right-box.left)*pixel*spot.far;
+        spot.belongs.high = (box.bottom-box.top)*pixel*spot.far;
+        // One whose thing rests is left where it stands if it is right there, or if nobody knows where the headset was.
+        if (box.how == contract::kBoxRests && stands_there) {
+            spot.left = !known || (in_sight && corners(spot.belongs,should));
+            for (unsigned side = 0; side < 4 && known; ++side)
+                spot.left = spot.left && std::fabs(is[side].right-should[side].right) < kRestsPx*pixel &&
+                            std::fabs(is[side].up-should[side].up) < kRestsPx*pixel;
+        }
         spot.stands = spot.left ? there : spot.belongs;
     }
-    // And if it is in front of those that it covers, or behind, as they are named. Else both have their places anew: one whose
-    // thing is lost in the direction in which it is seen.
+    // And if it is in front of those that it covers, or behind, as they are named. Else both have their places anew. Where
+    // the headset was unknown, one of the two goes with the head then, and so does the other.
     for (bool again = true; again;) {
         again = false;
         for (std::size_t at = 0; at < boxes.size(); ++at) for (std::size_t behind = 0; behind < at; ++behind) {
-            if ((!spots[at].left && !spots[behind].left) || !both_cover(at,behind,part)) continue;
-            if (std::all_of(part.begin(),part.end(),[&](const Ray& ray) {
-                    return ahead(spots[at].stands,ray) < ahead(spots[behind].stands,ray)*(1-kInFront); })) continue;
+            if (waits(at) || waits(behind) || (!spots[at].left && !spots[behind].left) || !both_cover(at,behind,part)) continue;
+            if (known ? std::all_of(part.begin(),part.end(),[&](const Ray& ray) {
+                            return ahead(spots[at].stands,ray) < ahead(spots[behind].stands,ray)*(1-kInFront); })
+                      : spots[at].left && spots[behind].left) continue;
             for (const auto one : {at,behind}) { spots[one].left = false; spots[one].stands = spots[one].belongs; }
             again = true;
         }
+    }
+    // One whose thing is lost is before those found again, or behind them, by going nearer or further away, smaller or larger
+    // by as much: to the last line it is seen as before. Where that is not enough it goes: one that is found is not hidden for
+    // it. From back to front: the next that waits goes by where this one is then.
+    for (std::size_t at = 0; at < boxes.size(); ++at) if (waits(at) && spots[at].seen) {
+        auto& spot = spots[at];
+        bool holds = true;
+        float least = 0, most = std::numeric_limits<float>::max();  // So many times as far away.
+        for (std::size_t other = 0; other < boxes.size(); ++other) {
+            if (other == at || (waits(other) && (other > at || spots[other].out)) || !both_cover(at,other,part)) continue;
+            for (const auto& ray : part) {
+                const float it = ahead(spot.stands,ray), that = ahead(spots[other].stands,ray);
+                if (!(it > 0) || !(that > 0)) continue;
+                if (other > at) { holds = holds && that < it*(1-kInFront); least = std::max(least,that/(1-kNearer)/it); }
+                else { holds = holds && it < that*(1-kInFront); most = std::min(most,that*(1-kNearer)/it); }
+            }
+        }
+        if (holds) continue;
+        const float by = least > most ? least : std::clamp(1.0F,least,most);
+        spot.out = !(by > 1/kAsFar && by < kAsFar);
+        if (spot.out) continue;
+        spot.left = false;
+        spot.belongs = spot.stands;
+        for (auto& row : spot.belongs.matrix.m) row[3] *= by;
+        spot.belongs.wide *= by; spot.belongs.high *= by;
+        spot.stands = spot.belongs;
     }
     for (std::size_t at = 0; at < boxes.size(); ++at) {
         const auto& box = boxes[at];
@@ -186,7 +220,7 @@ void Overlay::arrange(const std::vector<BoxPlace>& boxes, std::uint64_t until_ns
         stand.alpha = box.alpha*config.alpha;
         stand.green = box.green;
         // Counted whether it is left where it stands or not: that depends on how the head has moved, and no report says it.
-        if (box.how != contract::kBoxStays) ++(known ? picture_counts.in_room : picture_counts.with_head);
+        if (!waits(at)) ++(known ? picture_counts.in_room : picture_counts.with_head);
         if (!spots[at].left) {
             stand.at = spots[at].belongs;
             if ((stand.at.room = known)) stand.at.matrix = together(head,stand.at.matrix);
@@ -206,8 +240,10 @@ void Overlay::arrange(const std::vector<BoxPlace>& boxes, std::uint64_t until_ns
         }
         if (!stand.shown) continue;
         // One that is seen still, because the newest is not loaded, stays where it stands.
-        if (stand.since_ns) light(of_stand(box.slot,stand.on),stand);
-        else { stand.until_ns = until_ns; put(of_stand(box.slot,stand.on),stand); }
+        if (stand.since_ns) { light(of_stand(box.slot,stand.on),stand); continue; }
+        stand.until_ns = until_ns;
+        if (spots[at].out) away(of_stand(box.slot,stand.on));
+        else put(of_stand(box.slot,stand.on),stand);
     }
 }
 void Overlay::turn_boxes() {

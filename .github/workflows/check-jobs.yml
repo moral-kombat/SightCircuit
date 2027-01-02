@@ -237,10 +237,10 @@ jobs:
     # minutes, moved to the decoder job in T3): tests/time_budget.json allows the
     # budgeted run alone 1500 s. At 30 minutes the job was cancelled in that run on
     # x86_64 for main at 5346e9d and 1eec70b (2026-11-29), and took 29 min 44 s and
-    # 29 min 55 s on ARM64. It was left at 60 minutes. 75 from 2026-12-28, and 85 since 2027-01-01, above the
-    # 4530 s that tests/time_budget.json allows, so that a run over its budget is reported and not cancelled.
+    # 29 min 55 s on ARM64. It was left at 60 minutes. 75 from 2026-12-28, 85 from 2027-01-01, and 90 since 2027-01-02, above
+    # the 4790 s that tests/time_budget.json allows, so that a run over its budget is reported and not cancelled.
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 85
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

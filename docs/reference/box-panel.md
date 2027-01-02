@@ -572,10 +572,11 @@ counts as `invalid`. None of these counts says that a person saw a box.
 `--fixed-hud --layout head-fixed-box-panel-v1` makes the bridge show the panel; `--fixed-hud` alone is the strip. The
 layout is chosen at launch and never changes in a run.
 
-The bridge places the panel once, from the numbers compiled in. No packet can move it. It takes pictures of exactly
+The bridge places the panel once, from the numbers compiled in. No packet can move it, but where it [stands in the
+room](overlay.md#copies-in-room-2027-01-01) the bridge puts it there anew with every picture. It takes pictures of exactly
 512 × 512 and hands their bytes to SteamVR unchanged, [as copies unless asked
-otherwise](overlay.md#shared-pictures-work-order-item-l42-2026-12-25). Only where [each box has a panel of its
-own](overlay.md#copies-by-box-2027-01-02) are its packets others: they move the boxes, and carry a picture for each box
+otherwise](overlay.md#shared-pictures-work-order-item-l42-2026-12-25). Where [each box has a panel of its
+own](overlay.md#copies-by-box-2027-01-02) the packets are others: they move the boxes, and carry a picture for each box
 that needs one. The [overlay reference](overlay.md#the-two-layouts) has the rest, which is the same for both layouts:
 packets, expiry, refusals and report lines.
 
@@ -618,7 +619,7 @@ A difference in any of them is refused as `fixed_hud_layout_not_approved`, every
 
 One picture is 512 × 512 × 4 = 1,048,576 bytes (`update_bytes`): the largest there can be, and 6.4 times the strip's.
 With its header and prefix it is 1,048,620 bytes on the pipe, or 5.2 MB a second at five updates. (A packet for [a panel
-for each box](overlay.md#copies-by-box-2027-01-02) could carry five of them, 5,243,108 bytes; in the made-up room
+for each box](overlay.md#copies-by-box-2027-01-02) could carry five of them, 5,243,120 bytes; in the made-up room
 it carried 13,000 in the mean.)
 
 **On the headset**, one run with gliding boxes made 2,458 updates in 100 seconds, and none was refused. SteamVR's

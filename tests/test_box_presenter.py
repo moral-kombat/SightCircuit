@@ -447,7 +447,8 @@ class APanelEachTests(PresenterTests):
                 if ends:
                     stopped = threading.Thread(target=presenter.stop)
                     stopped.start()
-                    self.until(lambda: presenter.ended, "the stop")
+                    with presenter.wake:  # It is this that a stop notifies.
+                        self.assertTrue(presenter.wake.wait_for(lambda: presenter.ended, WAIT))
                 else:
                     presenter.clear()
                 go.set()

@@ -311,7 +311,7 @@ class ObservedFrameClient(OverlayClient):
     must not call back into the client.
     """
 
-    _boxes_missing = False  # A frame of boxes was dropped here unsent, and with it pictures that no later one may have.
+    _boxes_missing = False  # A frame of boxes ran out here unsent, and with it pictures that no later one may have.
 
     def __init__(self, binary=DEFAULT_BRIDGE, *, validation_only=True, env=None, keepalive_seconds=KEEPALIVE_SECONDS,
                  listener=None, scope=None, max_output_seconds=None, layout=None, copied_seconds=None):
@@ -633,9 +633,9 @@ class ObservedFrameClient(OverlayClient):
     def submit_boxes(self, frame_id, observed_ns, expires_ns, boxes, *, token=None):
         """As ``submit_observed`` where each box has a panel of its own (``by_box``): ``boxes`` are all that are up
         (``overlay.observed_boxes_packet``). None, and nothing is queued, while the frame before still waits to be written:
-        it may have a picture that no later one has, so it is never replaced. None too when such a frame was dropped because it
-        had expired, until one has a picture for every box: the bridge never heard of it, and would take the picture before it
-        for the newest."""
+        it may have a picture that no later one has, so it is never replaced. None too when such a frame ran out before it was
+        written, until one has a picture for every box: the bridge never heard of it, and would take the picture before it for
+        the newest."""
         if not hasattr(self._layout, "max_boxes"):
             raise ValueError("observed_boxes_need_a_layout_of_boxes")
         data = observed_boxes_packet(frame_id, observed_ns, expires_ns, boxes, self._layout)

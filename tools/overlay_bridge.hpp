@@ -71,6 +71,8 @@ constexpr unsigned kStands = sightcircuit_overlay::kMostBoxes;
 // much: so it looks as large. That is three centimetres, which move it by a tenth of a pixel for each eye. Of two of which
 // one stands there from before, a tenth of it is enough.
 constexpr float kNearer = 0.015f, kInFront = 0.0015f;
+// A box whose thing is lost goes as many times as far away, or as near, as that order asks for; but less than so many.
+constexpr float kAsFar = 2.0f;
 // A box whose thing rests is left where it stands while that is right within so many of the panel's pixels (a quarter of a
 // degree): put there anew with every look it would tremble by as much as the looks differ.
 constexpr float kRestsPx = 2.0f;

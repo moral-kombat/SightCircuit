@@ -1316,14 +1316,16 @@ class CameraHudStage:
             if len(self._queued) >= MAX_ACKNOWLEDGEMENTS:
                 del self._queued[next(iter(self._queued))]
             self._queued[frame_id] = (labels, observed_ns, expires_ns)
-            before, self._whole_id = self._whole_id, frame_id if all(box.image is not None for box in boxes) else self._whole_id
         queued = self.client.submit_boxes(frame_id, observed_ns, expires_ns, boxes, token=labels)
         if queued:
             self.steps["queue"].add((time.perf_counter() - started) * 1e3)
             with self._lock:
+                pictures = sum(box.image is not None for box in boxes)
+                if pictures == len(boxes):  # Said now and not before: a loss that is heard of meanwhile is made good twice, and
+                    self._whole_id = frame_id  # one that is not taken makes none good.
                 self.counts["frames_queued"] += 1
                 self.counts["frames_between"] += not first
-                self.counts["box_pictures"] += sum(box.image is not None for box in boxes)
+                self.counts["box_pictures"] += pictures
                 if first:
                     self._results_sent += 1
                     self._boxes_sent += len(boxes)
@@ -1331,7 +1333,6 @@ class CameraHudStage:
             return True
         with self._lock:
             self._queued.pop(frame_id, None)
-            self._whole_id = before
         if queued is None:
             return None  # The one before still waits to be written. These are made anew in a moment.
         if not (self._ended.is_set() or self.client.final):

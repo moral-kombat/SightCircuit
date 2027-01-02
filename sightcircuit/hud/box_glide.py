@@ -289,7 +289,9 @@ class Glide:
         shown = self.standing(now_ns)
         for thing in self.things:
             thing.boxed = thing in shown.things
-        return tuple(dict.fromkeys(box.label for box in shown.boxes))
+        # What waits is up too: on one panel until there is something to draw, and each on its own panel in any case.
+        waiting = self.waiting(now_ns) if self.apart or not shown.boxes else ()
+        return tuple(dict.fromkeys((*(box.label for box in shown.boxes), *(thing.name for thing, _light in waiting))))
 
     def taken_over(self, thing, lights):
         """The light of the box that ``thing`` takes over: one that waits, with its name (``BoxPanels.found_again``). Else None."""

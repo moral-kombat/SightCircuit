@@ -967,6 +967,11 @@ class RoomTests(unittest.TestCase):
                 run.see(shift=shift)
                 found += [of(run.glide, run.told + after * MS) for after in (0, 33, 66, 99)]
             return found
+        for apart in (False, True):  # Shown they are still. On one panel they go with the next picture; else each has its own.
+            run = self.run_in_room(apart=apart)
+            run.know(("cup", 0.9, CUP), ("tv", 0.9, TV))
+            self.assertEqual((run.see(), run.names()), (("cup", "tv"), []))
+            self.assertEqual(run.see(("tv", 0.9, TV), shift=(0, 0)), ("tv", "cup") if apart else ("tv",))
         waits = strengths(None, lambda glide, now: [light for _thing, light in glide.waiting(now)])
         missed = strengths((0, 0), lambda glide, now: list(glide.standing(now).lights))
         self.assertEqual(waits, missed)

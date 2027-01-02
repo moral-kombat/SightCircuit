@@ -230,7 +230,7 @@ when it passes.
 
 | In this mode | Rule |
 | --- | --- |
-| Placement | Compiled in and applied once, when the bridge connects. No packet can move, resize or fade the picture, except where [each box has a panel of its own](#copies-by-box-2027-01-02) |
+| Placement | Compiled in and applied once, when the bridge connects. No packet can move, resize or fade the picture. There are two exceptions: panels that [stand in the room](#copies-in-room-2027-01-01) are put in their places anew, and [boxes with a panel each](#copies-by-box-2027-01-02) too |
 | Settings (opcode 2) | The run ends: `fixed_hud_refuses_settings` |
 | Frames of opcodes 1 and 4 | The run ends: `fixed_hud_requires_observed_frame` |
 | Observed frames (opcode 6) | Taken at the layout's exact size only |
@@ -738,9 +738,10 @@ A box gets a new picture when:
   degree, at each of its corners, or while it is not known where the headset was. The app says that the thing rests and
   where its box belongs. The bridge alone knows where the headset was, so the bridge decides. Put in its place anew with
   every look, a box would tremble by as much as the looks differ.
-- **No report says whether the head has moved.** `placed_in_room` counts every box whose place was given while it was known
-  where the headset was, whether it was put there anew or left standing. Otherwise the number would differ with the
-  head's movement.
+- **No number in a report is worked out from where the headset was.** `placed_in_room` counts every box whose place was
+  given while it was known where the headset was, whether it was put there anew or left standing: which of the two depends
+  on the head's movement. How many pictures and places there were does differ with how much the camera's view changes, as in
+  every way of sending pictures.
 - **Where the camera's picture does not say how far the head has turned,** and nothing that was found again does, a box
   waits where it stands in the room until its thing is found again or given up. It fades as every other does that is
   missed. A new thing of the same name takes its box over and goes on with its strength.
@@ -748,11 +749,14 @@ A box gets a new picture when:
   distance, and looks as large. A public report says that SteamVR on the Frame lets the nearer panel hide the other
   ([SteamVR for Linux #1039](https://github.com/ValveSoftware/SteamVR-for-Linux/issues/1039)); on the headset nobody has
   looked. If one of the two stays where it stands, a tenth of that is enough; if it is not that much, both get their
-  places anew. A box that waits for its thing is then put anew in the direction in which it is seen.
+  places anew. A box that waits for its thing goes nearer or further away instead, and is as much smaller or larger: so it
+  is seen as before. If that would have to be twice as far or half as near, or if it is not wholly before the wearer any
+  more, it is taken out of view.
 - **OpenVR's header says that panels are drawn by distance,** and not how that is measured. Measured by their middles, two
   boxes could be the other way round. Then the larger one's line runs over the smaller box, and not under it.
-- **A name belongs to its box's picture.** Where it has no free place, the line or the name of a nearer box runs over it.
-  On one panel all names lie over all lines. In made-up rooms with two to five boxes that was so in 3 scenes of 100.
+- **A name belongs to its box's picture.** Where it has no free place, or stays where it stood, the line or the name of a
+  nearer box can run over it. On one panel all names lie over all lines. In made-up rooms that do not move that was so in
+  3 scenes of 100, and in the photographs in 8 results of 100, over a tenth of the name at most.
 - **A box that comes or goes** is less green while it is faint (`SetOverlayColor`), for the same reason as [its
   drawing](box-panel.md#the-apps-look).
 - **A word that does not get through is made good.** If a frame is refused or comes too late, the next one has a picture
