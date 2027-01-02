@@ -311,6 +311,8 @@ class ObservedFrameClient(OverlayClient):
     must not call back into the client.
     """
 
+    _boxes_missing = False  # A frame of boxes was dropped here unsent, and with it pictures that no later one may have.
+
     def __init__(self, binary=DEFAULT_BRIDGE, *, validation_only=True, env=None, keepalive_seconds=KEEPALIVE_SECONDS,
                  listener=None, scope=None, max_output_seconds=None, layout=None, copied_seconds=None):
         if type(validation_only) is not bool:
@@ -631,13 +633,17 @@ class ObservedFrameClient(OverlayClient):
     def submit_boxes(self, frame_id, observed_ns, expires_ns, boxes, *, token=None):
         """As ``submit_observed`` where each box has a panel of its own (``by_box``): ``boxes`` are all that are up
         (``overlay.observed_boxes_packet``). None, and nothing is queued, while the frame before still waits to be written:
-        it may have a picture that no later one has, so it is never replaced."""
+        it may have a picture that no later one has, so it is never replaced. None too when such a frame was dropped because it
+        had expired, until one has a picture for every box: the bridge never heard of it, and would take the picture before it
+        for the newest."""
         if not hasattr(self._layout, "max_boxes"):
             raise ValueError("observed_boxes_need_a_layout_of_boxes")
         data = observed_boxes_packet(frame_id, observed_ns, expires_ns, boxes, self._layout)
         with self.condition:
-            if self._pending_observed is not None and self._running() and not self.final:
+            missing = self._boxes_missing and any(box.image is None for box in boxes)
+            if (self._pending_observed is not None or missing) and self._running() and not self.final:
                 return None
+            self._boxes_missing = False
             return self._queue(data, frame_id, observed_ns, expires_ns, token)
 
     def _queue(self, data, frame_id, observed_ns, expires_ns, token):
@@ -715,6 +721,8 @@ class ObservedFrameClient(OverlayClient):
                     if bound:  # The client's own bound on real output: as ``end``, then the stop packet below.
                         self.output_bound_reached = self.final = self._want_hidden = True
                     frame, self._pending_observed = self._pending_observed, None
+                    late = frame is not None and time.monotonic_ns() >= frame[3]
+                    self._boxes_missing = self._boxes_missing or late
                     hide = self._want_hidden
                 if bound and frame is not None:
                     self._notify("frame_not_sent", frame_id=frame[1], reason="output_bound_reached", token=frame[4])
@@ -738,7 +746,7 @@ class ObservedFrameClient(OverlayClient):
                     break
                 if frame is not None:
                     data, frame_id, observed_ns, expires_ns, token = frame
-                    if time.monotonic_ns() >= expires_ns:  # Never sent: the bridge would refuse it on arrival.
+                    if late:  # Never sent: the bridge would refuse it on arrival.
                         self.frames_expired_before_send += 1
                         self._notify("frame_not_sent", frame_id=frame_id, reason="expired_before_send", token=token)
                     else:

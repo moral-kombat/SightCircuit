@@ -67,9 +67,9 @@ constexpr const char* kCopiesInRoom = "copies-in-room";
 // The same, and each box has two panels of its own (Overlay::stands).
 constexpr const char* kCopiesByBox = "copies-by-box";
 constexpr unsigned kStands = sightcircuit_overlay::kMostBoxes;
-// Of two boxes that cover a part of the same, the one in front stands nearer by at least this part of the distance, and is
-// smaller by as much: so it looks as large. It is three centimetres, more than the wearer's head moves from one picture to
-// the next; and in a panel that stands still from before, a tenth of it is enough.
+// Of two boxes that cover a part of the same, the one in front stands nearer by this part of the distance, and is smaller by as
+// much: so it looks as large. That is three centimetres, which move it by a tenth of a pixel for each eye. Of two of which
+// one stands there from before, a tenth of it is enough.
 constexpr float kNearer = 0.015f, kInFront = 0.0015f;
 // A box whose thing rests is left where it stands while that is right within so many of the panel's pixels (a quarter of a
 // degree): put there anew with every look it would tremble by as much as the looks differ.

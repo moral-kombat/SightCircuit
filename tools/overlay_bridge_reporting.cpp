@@ -44,7 +44,8 @@ std::string usage_text() {
                  "--fixed-hud may end with --connect-as overlay (default) or --connect-as background,\n"
                  "which keeps the Background client and never connects as Overlay (device check, opt-in).\n"
                  "--fixed-hud takes 320x128 observed frames (opcode 6), visibility requests and stop; it hides the tile\n"
-                 "itself at each frame's deadline and refuses settings and every other frame.\n"
+                 "itself at each frame's deadline and refuses settings and every other frame. With a panel for each box\n"
+                 "(SIGHTCIRCUIT_PICTURES=copies-by-box, box panel only) it takes observed boxes (opcode 7) in their place.\n"
                  "--fixed-hud and --validate-stdin may be followed by --layout ID, one of:";
     for (const auto& layout : sightcircuit_overlay::kFixedLayouts)
         usage << " " << layout.id << " (" << layout.width << "x" << layout.height << ")";
@@ -137,7 +138,7 @@ void describe_pictures(Json::Value& report, const Overlay& overlay) {
     block["placed_in_room"]=Json::UInt64(counts.in_room); block["placed_with_head"]=Json::UInt64(counts.with_head);
     // Of a panel for each box, the places are the boxes', of which only those with a new picture have a copy.
     block["by_box"]=overlay.by_box; block["boxes_placed"]=Json::UInt64(counts.boxes);
-    block["copied_pixels"]=Json::UInt64(counts.pixels);
+    block["copied_px"]=Json::UInt64(counts.pixels);
     block["loaded"]=Json::UInt64(counts.loaded); block["not_loaded_in_time"]=Json::UInt64(counts.not_loaded);
     block["load_mean_ms"]=loads(double(counts.load_ns)/double(std::max<std::uint64_t>(1,counts.loaded)));
     block["load_max_ms"]=loads(double(counts.load_max_ns));

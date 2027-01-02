@@ -276,13 +276,14 @@ def cut_corner(cut, run, fade, line, casing, light):
     return drawn >= HALF, laid(colour, flat(light.casing, reach, reach), bright, SEEN).astype(np.uint8)
 
 
-def neon_layout(boxes, config, stood=(), strengths=()):
+def neon_layout(boxes, config, stood=(), strengths=(), sizes=()):
     """``box_render.layout`` for this look: one ``BoxLayout`` per box, with the room these names need. The line and the
     letters are made for the program's own panel, and any other is refused. ``strengths`` has for each box how strong its
-    match is, in per cent, to be written after its name."""
+    match is, in per cent, to be written after its name. ``stood`` and ``sizes`` are the picture before's."""
     if config != BOX_PANEL_CONFIG:
         raise ValueError("box_panel_config_invalid")
-    return layout(boxes, config, lettering, closed=True, stood=stood, tails=tuple(f" {strength}%" for strength in strengths))
+    return layout(boxes, config, lettering, closed=True, stood=stood, sizes=sizes,
+                  tails=tuple(f" {strength}%" for strength in strengths))
 
 
 def bluer(colour, alpha):
@@ -327,12 +328,9 @@ def outline(image, box, config, light, alpha=255):
 
 
 def back_to_front(boxes):
-    """The places of ``boxes`` in the order their outlines are drawn: a larger one lies behind a smaller, and of two as
-    large the later one behind the earlier."""
-    def size(index):
-        x0, y0, x1, y1 = boxes[index].rect
-        return (x1 - x0) * (y1 - y0), index
-    return sorted(range(len(boxes)), key=size, reverse=True)
+    """The places of ``boxes`` in the order their outlines are drawn: a larger one lies behind a smaller, by what they count
+    as (``box_render.counts_as``; whatever has a ``size`` will do), and of two as large the later one behind the earlier."""
+    return sorted(range(len(boxes)), key=lambda index: (boxes[index].size, index), reverse=True)
 
 
 def draw_through(image, box, front, config, alpha):

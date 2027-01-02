@@ -195,9 +195,13 @@ def plate_places(rect, opened, label, config, lettering=None, tail=""):
     return tuple(sorted(found, key=lambda place: PLACEMENTS.index(place[0])))
 
 
+KEEPS_ITS_SIZE = 0.1  # A box that is larger or smaller by no more than this part counts as large as before.
+
+
 @dataclass(frozen=True)
 class BoxLayout:
-    """Where one box is drawn: its rectangle, open sides, outline strips, the name as drawn and its plate."""
+    """Where one box is drawn: its rectangle, open sides, outline strips, the name as drawn and its plate. And how large it
+    counts when it is said which of two boxes is in front (``counts_as``)."""
     rect: tuple
     opened: tuple
     casing: tuple
@@ -205,9 +209,18 @@ class BoxLayout:
     text: str
     placement: str
     plate: tuple
+    size: int
 
 
-def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=(), tails=()):
+def counts_as(rect, before):
+    """The area of ``rect``, or the one it counted as ``before`` (None: no picture before) while it is not a tenth larger or
+    smaller than that. A larger box lies behind a smaller one. So of two that are about as large the one in front would be
+    another with every shake of the detector's, and with it where their lines cross."""
+    size = (rect[2] - rect[0]) * (rect[3] - rect[1])
+    return before if before is not None and abs(size - before) <= KEEPS_ITS_SIZE * before else size
+
+
+def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=(), sizes=(), tails=()):
     """One ``BoxLayout`` per box, in the boxes' order. Pure integer geometry; nothing is drawn.
 
     ``boxes`` is at most ``config.max_boxes`` valid ``PanelBox`` values
@@ -218,7 +231,8 @@ def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=(), 
     ``stood`` says, box by box, in which of ``PLACEMENTS`` its name stood in
     the picture before (or None): it stays there while it can stand there
     whole and clear of the names before it, so that a name does not change
-    sides whenever another place becomes a little better. ``tails`` has for
+    sides whenever another place becomes a little better. ``sizes`` says how
+    large each counted in the picture before (or None). ``tails`` has for
     each box what is written after its name (``name_drawn``), if name and
     tail have a place together. If they have none, the name is placed as if
     it had no tail: it does not lose a letter for its own.
@@ -255,7 +269,8 @@ def layout(boxes, config, lettering=plain_lettering, *, closed=False, stood=(), 
                 break
         choice = choice or first_clear(places) or places[0]
         plates.append(choice[2])
-        placed.append(BoxLayout(rect, opened, casing, core, choice[1], choice[0], choice[2]))
+        placed.append(BoxLayout(rect, opened, casing, core, choice[1], choice[0], choice[2],
+                                counts_as(rect, sizes[index] if index < len(sizes) else None)))
     return tuple(placed)
 
 

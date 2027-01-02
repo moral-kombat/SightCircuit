@@ -61,7 +61,7 @@ class BoxPresenter:
     def by_box(self):
         """From now on each box has a panel of its own, in the room (``box_panels``): ``send`` is then called with what is to
         be handed to them (``[BoxOnPanel]``) in place of an image."""
-        self.glide.in_room()
+        self.glide.in_room(apart=True)
         self.panels = BoxPanels(self.config, self.names)
 
     def start(self):
@@ -157,8 +157,7 @@ class BoxPresenter:
     @staticmethod
     def _with_waiting(shown, up):
         """``shown`` and what else stays up: none of it is up for longer after it was last seen than a picture may be."""
-        return replace(shown, seen_ns=min(thing.seen_ns for thing in up),
-                       waiting=tuple(thing.name for thing in up if thing not in shown.things))
+        return replace(shown, seen_ns=min(thing.seen_ns for thing in up), waiting=tuple(thing for thing in up if thing not in shown.things))
 
     def _present(self, shown, turn, token, first):
         if shown is None:
@@ -173,11 +172,11 @@ class BoxPresenter:
             return
         started = time.perf_counter()
         placed = box_neon.neon_layout(self.names(shown.boxes), self.config, [thing.stood for thing in shown.things],
-                                      shown.strengths)
+                                      shown.strengths, [thing.size for thing in shown.things])
         image = box_neon.painted(placed, self.config, shown.lights)
         self.drawn((time.perf_counter() - started) * 1e3)
         for thing, box in zip(shown.things, placed):
-            thing.stood = box.placement
+            thing.stood, thing.size = box.placement, box.size
         with self.wake:  # Held while it is sent, so that no clearing falls between the question and the sending.
             if turn == self.turn and not self.ended:
                 self.up = True

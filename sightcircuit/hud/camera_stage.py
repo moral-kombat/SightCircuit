@@ -996,6 +996,7 @@ class CameraHudStage:
                                      "frames_written_past_deadline", "frames_presented", "frames_refused",
                                      "frames_between", "frames_repeated", "box_pictures"), 0)
         self._last_rgba = None  # The picture last submitted, to tell whether the next is another.
+        self._whole_id = None  # Where each box has a panel of its own: the last frame that had a picture for every box.
         self.first_frame_id = self.last_frame_id = self.last_result_index = None
         self.max_deadline_span_ns = 0
         self.output_age, self.display_age = TimingSample(), TimingSample()
@@ -1315,6 +1316,7 @@ class CameraHudStage:
             if len(self._queued) >= MAX_ACKNOWLEDGEMENTS:
                 del self._queued[next(iter(self._queued))]
             self._queued[frame_id] = (labels, observed_ns, expires_ns)
+            before, self._whole_id = self._whole_id, frame_id if all(box.image is not None for box in boxes) else self._whole_id
         queued = self.client.submit_boxes(frame_id, observed_ns, expires_ns, boxes, token=labels)
         if queued:
             self.steps["queue"].add((time.perf_counter() - started) * 1e3)
@@ -1329,6 +1331,7 @@ class CameraHudStage:
             return True
         with self._lock:
             self._queued.pop(frame_id, None)
+            self._whole_id = before
         if queued is None:
             return None  # The one before still waits to be written. These are made anew in a moment.
         if not (self._ended.is_set() or self.client.final):
@@ -1345,8 +1348,8 @@ class CameraHudStage:
         self._sequence = sequence
         if time.monotonic_ns() >= expires_ns:
             return False
-        labels = tuple(dict.fromkeys((*(box.label for box in shown.boxes), *shown.waiting)))
-        sure = sum(thing.sure is not None for thing in shown.things)
+        labels = tuple(dict.fromkeys((*(box.label for box in shown.boxes), *(thing.name for thing in shown.waiting))))
+        sure = sum(thing.sure is not None for thing in (*shown.things, *shown.waiting))
         frame_id = sequence * STEPS_PER_FRAME + self._step
         if self._presenter.panels is not None:  # ``image``: what is to be handed to the boxes' own panels.
             sent = self._send_boxes(frame_id, observed_ns, expires_ns, image, labels, first, sure)
@@ -1402,13 +1405,14 @@ class CameraHudStage:
                 if sent_ns >= expires_ns:
                     self.counts["frames_written_past_deadline"] += 1
             elif event == "frame_not_sent":
-                self._boxes_lost()
+                self._boxes_lost(fields["frame_id"])
                 self.counts["frames_not_sent"] += 1
                 self._queued.pop(fields["frame_id"], None)
 
-    def _boxes_lost(self):
-        """What was handed on did not get to the boxes' panels, or they are empty again."""
-        if self._presenter is not None:
+    def _boxes_lost(self, frame_id):
+        """What was handed on with this frame did not get to the boxes' panels, or they are empty again. A frame with a picture
+        for every box that was handed on since has made it good already, or will."""
+        if self._presenter is not None and (self._whole_id is None or frame_id is None or frame_id >= self._whole_id):
             self._presenter.lost = True
 
     def _on_line(self, line):
@@ -1425,11 +1429,11 @@ class CameraHudStage:
             else:  # Not this side's to book (not possible within MAX_ACKNOWLEDGEMENTS); nothing starts from a replace.
                 self.ledger.unqueued()
         elif event == "frame_refused":
-            self._boxes_lost()
+            self._boxes_lost(line["frame_id"])
             self.counts["frames_refused"] += 1
             self._queued.pop(line["frame_id"], None)
         elif event == "frame_expired":
-            self._boxes_lost()
+            self._boxes_lost(line.get("frame_id"))
             at = line.get("hide_returned_ns", line.get("observed_ns"))
             if type(at) is int:  # A tile replaced inside the next upload was never taken down (``replaced``).
                 (self.ledger.replaced if line.get("outcome") == "replaced" else self.ledger.expired)(at)

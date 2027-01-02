@@ -7,6 +7,7 @@ them by what ``openvr.h`` says. Whether SteamVR does the same on the headset is 
 import importlib.util
 import math
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -140,13 +141,13 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
         return seen
 
     def ahead(self, run, panel, taken_ns, *points):
-        """How many metres ahead of the headset the panel is at these points of the large one; and how far away its middle is."""
+        """How many metres ahead of the headset the panel is at these points of the large one."""
         matrix, pixel, found = self.seen_from(self.now(run)[panel]["place"], taken_ns), PANEL.panel_width_m / PANEL.distance_m / W, []
         normal, middle = [row[2] for row in matrix], [row[3] for row in matrix]
         for x, y in points:
             ray = ((x - W / 2) * pixel + PANEL.x_m / PANEL.distance_m, (H / 2 - y) * pixel + PANEL.y_m / PANEL.distance_m, -1)
             found.append(sum(a * b for a, b in zip(middle, normal)) / sum(a * b for a, b in zip(ray, normal)))
-        return found, math.hypot(*middle)
+        return found
 
     def right_there(self, run, panel, taken_ns):
         """Where a panel that stands from before is seen now, as the rectangle that fits it best: for that alone it could stay."""
@@ -157,12 +158,14 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
         return now
 
     def assert_in_front(self, run, front, back, here, there, taken_ns):
-        """That one panel is nearer than another at each corner of what both cover (``here`` and ``there``), and its middle is too."""
+        """That one panel is nearer than another at each corner of what both cover (``here`` and ``there``); by how much at the
+        least, as a part of the distance."""
         left, top, right, bottom = (pick(ends) for pick, ends in zip((max, max, min, min), zip(here, there)))
         self.assertTrue(left < right and top < bottom)
         points = [(x, y) for x in (left, right) for y in (top, bottom)]
-        (near, middle), (far, middle_far) = (self.ahead(run, which, taken_ns, *points) for which in (front, back))
-        self.assertTrue(all(a < b for a, b in zip(near, far)) and middle < middle_far, (near, far, middle, middle_far))
+        near, far = (self.ahead(run, which, taken_ns, *points) for which in (front, back))
+        self.assertTrue(all(a < b for a, b in zip(near, far)), (near, far))
+        return min(1 - a / b for a, b in zip(near, far))
 
     def assert_stands(self, run, panel, rect, taken_ns, ahead=FAR, delta=0.004):
         """That the panel looks, from that place of the headset, as its picture at ``rect`` on the large panel would, and stands
@@ -211,7 +214,7 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
         self.assert_stands(run, 14, rects[3], taken)
         block = self.finished(run)["pictures"]
         self.assertEqual((block["asked"], block["way"], block["by_box"], block["in_room"], block["in_turn"], block["copied"], block["boxes_placed"],
-                          block["loaded"], block["not_loaded_in_time"], block["placed_in_room"], block["placed_with_head"], block["copied_pixels"]),
+                          block["loaded"], block["not_loaded_in_time"], block["placed_in_room"], block["placed_with_head"], block["copied_px"]),
                          ("copies-by-box", "copied", True, True, True, 2, 2, 2, 0, 2, 0, 120 * 80 + 40 * 100))
         # Ten small pictures that are clear all over come first, and nothing is shown before them.
         clear = run.calls("SetOverlayRaw")[:CLEAR]
@@ -326,6 +329,25 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
         self.assert_stands(run, 7, (100, 0, 200, 80), taken)
         self.finished(run)
 
+    def test_a_box_that_goes_while_its_next_picture_loads_does_not_come_back_with_it(self):
+        run = self.run_bridge(loads="8,8,80")
+        self.at(150)
+        self.show(run, box(0, (0, 0, 100, 80), 1), box(1, (200, 0, 300, 80), 2))
+        self.assertEqual(self.seen(run), {8: 1, 10: 2})
+        self.show(run, box(0, (0, 0, 120, 80), 3), box(1, (200, 0, 300, 80)))
+        self.show(run, box(1, (200, 0, 300, 80)))
+        before = len([one for one in run.calls(*PLACES) if one.get("panel", FIRST) in (7, 8)])
+        self.assertEqual(self.seen(run, settle=0.15), {10: 2})
+        self.assertEqual(len([one for one in run.calls(*PLACES) if one.get("panel", FIRST) in (7, 8)]), before)
+        self.finished(run)
+
+    def test_new_pictures_at_the_very_place_of_the_old_ones_are_seen_each_time(self):
+        run = self.run_bridge(turn=None)  # With the head: the place is the same to the last bit.
+        for mark, panel in ((1, 8), (2, 7), (3, 8), (4, 7)):
+            self.show(run, box(0, (100, 100, 200, 180), mark))
+            self.assertEqual(self.seen(run), {panel: mark})
+        self.finished(run)
+
     def test_a_box_that_stays_stands_where_it_stood_whatever_the_head_does(self):
         run = self.run_bridge(turn=60.0)
         self.at(150)
@@ -348,22 +370,25 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
         self.assertEqual(self.seen(run), {8: 1})
         # The head turns, and where a thing of the room is seen on the panel moves; so much more each time it is said to be off.
         for off, left in (((0, 0), True), ((1.5, 1.5), True), ((0, 0), True), ((2.5, 0), False), ((0, 0), True), ((0, -2.5), False),
-                          ((-1.5, 0), True), ((-1.5, 0), True), ((0, 0), True)):
+                          ((-1.5, 0), True), ((-1.5, 0), True), ((0, 0), True),
+                          # And each side of it by itself: it has grown, or shrunk.
+                          ((-2.5, 0, 0, 0), False), ((0, -2.5, 0, 0), False), ((0, 0, 2.5, 0), False), ((0, 0, 0, 2.5), False),
+                          ((1.5, 1.5, -1.5, -1.5), True)):
             time.sleep(0.03)
             taken, before = (time.monotonic_ns() - self.start) // MS - 60, len(run.calls(*PLACES))
             (left_, top), _, _, (right, bottom) = self.looks_at(run, 8, self.start + taken * MS)
-            there = [side + off[at % 2] for at, side in enumerate((left_, top, right, bottom))]
+            there = [side + off[at % len(off)] for at, side in enumerate((left_, top, right, bottom))]
             self.show(run, box(0, there, how=BOX_RESTS), taken_ms=taken)
             self.assertEqual(len(run.calls(*PLACES)) - before, 0 if left else 1, off)
             for corner, wanted in zip(self.looks_at(run, 8, self.start + taken * MS)[::3], (there[:2], there[2:])):
                 for side, should in zip(corner, wanted):
                     self.assertAlmostEqual(side, should, delta=RESTS_PX if left else 0.25)
-        block = self.finished(run)["pictures"]
-        self.assertEqual((block["boxes_placed"], block["placed_in_room"], block["placed_with_head"]), (10, 3, 0))
+        block = self.finished(run)["pictures"]  # It counts whether the place was known, and not which of them were put anew.
+        self.assertEqual((block["boxes_placed"], block["placed_in_room"], block["placed_with_head"]), (15, 15, 0))
 
-    def test_a_box_that_rests_is_put_there_anew_when_it_grew_went_with_the_head_or_its_place_is_not_known(self):
+    def test_a_box_that_rests_is_put_there_anew_when_it_grew_went_with_the_head_or_the_room_has_another_origin(self):
         rect = (200, 200, 260, 250)
-        for what, turn, second, fake in (("grew", None, (198, 198, 262, 252), {}), ("went along", 30.0, rect, {}), ("not known", 1.0, rect, {"FAKE_VR_HEAD_LOST_MS": "230,2000"}),
+        for what, turn, second, fake in (("grew", None, (198, 198, 262, 252), {}), ("went along", 30.0, rect, {}),
                                          ("another origin", 1.0, rect, {"FAKE_VR_EVENTS": "260:801"})):
             with self.subTest(what):
                 run = self.run_bridge(turn=turn or 0.001, **fake)
@@ -377,41 +402,156 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
                     self.assertEqual([one["call"] for one in run.calls(*PLACES)[before:]], [WITH_HEAD])
                     before += 1
                 self.show(run, box(0, second, how=BOX_RESTS), taken_ms=340)
-                self.assertEqual([one["call"] for one in run.calls(*PLACES)[before:]], [WITH_HEAD if what == "not known" else IN_ROOM])
+                self.assertEqual([one["call"] for one in run.calls(*PLACES)[before:]], [IN_ROOM])
                 self.finished(run)
 
-    def test_of_boxes_that_cover_a_part_of_the_same_the_one_in_front_is_nearer_however_the_runtime_measures(self):
-        # By its plane, as a runtime does that compares each pixel's depth, and by its middle, as one that sorts them. From back to front.
+    def test_a_box_that_grew_about_its_middle_and_rests_at_its_former_size_has_that_again(self):
+        run, rect = self.run_bridge(turn=0, tilted=False), (200, 200, 300, 280)  # The head keeps still to the last bit, and so does the box's middle.
+        self.at(150)
+        self.show(run, box(0, rect, 1))
+        self.seen(run)
+        self.show(run, box(0, (192, 192, 308, 288)))
+        taken = self.show(run, box(0, rect, how=BOX_RESTS))
+        self.assert_stands(run, 8, rect, taken)
+        self.finished(run)
+
+    def test_while_nobody_knows_where_the_headset_was_a_box_that_rests_is_left_where_it_stands(self):
+        run = self.run_bridge(turn=0.2, tilted=False, FAKE_VR_HEAD_LOST_MS="230,500")
+        self.at(150)
+        rest, goes = (200, 200, 260, 250), (20, 200, 80, 250)
+        self.show(run, box(0, rest, 1), box(1, goes, 2), taken_ms=90)
+        self.assertEqual(self.seen(run), {8: 1, 10: 2})
+        for at, taken, calls in ((400, 340, [(10, WITH_HEAD)]), (440, 380, [(10, WITH_HEAD)]), (640, 580, [(10, IN_ROOM)])):
+            self.at(at)
+            before = len(run.calls(*PLACES))
+            goes = tuple(side + 5 for side in goes)
+            self.show(run, box(0, rest, how=BOX_RESTS), box(1, goes), taken_ms=taken)
+            self.assertEqual([(one.get("panel"), one["call"]) for one in run.calls(*PLACES)[before:]], calls)
+        # One that has no place in the room yet, or another picture, goes with the head until it is known again.
+        block = self.finished(run)["pictures"]
+        self.assertEqual((block["placed_in_room"], block["placed_with_head"]), (4, 4))
+
+    def test_of_boxes_that_cover_a_part_of_the_same_the_one_in_front_is_nearer(self):
+        # From back to front; the third lies over the first and the second.
         rects = [(0, 0, 500, 500), (380, 300, 505, 480), (430, 420, 510, 505), (20, 400, 60, 440), (-90, 40, 10, 120)]
         run = self.run_bridge()
         self.at(150)
         taken = self.show(run, *(box(slot, rect, slot + 1) for slot, rect in enumerate(rects)))
         self.assertEqual(self.seen(run), {8 + 2 * slot: slot + 1 for slot in range(5)})
-        found = []
-        for slot, rect in enumerate(rects):
-            (ahead,), middle = self.ahead(run, 8 + 2 * slot, taken, rect[:2])
-            self.assert_stands(run, 8 + 2 * slot, rect, taken, ahead=ahead)  # As large, however near.
-            found.append((ahead, middle))
-        self.assertAlmostEqual(found[0][0], FAR, places=2)
+        for slot, (rect, layers) in enumerate(zip(rects, (0, 1, 2, 1, 1))):  # So many lie behind it, one behind the other.
+            self.assert_stands(run, 8 + 2 * slot, rect, taken, ahead=FAR * (1 - NEARER) ** layers)  # As large, however near.
         for front, back in ((1, 0), (2, 0), (2, 1), (3, 0), (4, 0)):
-            for one, other in zip(found[front], found[back]):
-                self.assertLess(one, other * (1 - 0.99 * NEARER), (front, back))
-        self.assertGreater(min(ahead for ahead, _middle in found), 1.4)
+            self.assertGreater(self.assert_in_front(run, 8 + 2 * front, 8 + 2 * back, rects[front], rects[back], taken), 0.99 * NEARER)
         # The same ones in another order; and what touches nothing stands as far away as ever.
         taken = self.show(run, *(box(slot, rects[slot]) for slot in (3, 4, 0)), box(1, (600, 0, 640, 40)), box(2, (600, 41, 640, 80)))
-        self.assertEqual([round(self.ahead(run, 8 + 2 * slot, taken, (0, 0))[0][0], 2) for slot in (3, 4, 1, 2)], [FAR] * 4)
-        self.assertLess(self.ahead(run, 8, taken, (0, 0))[0][0], FAR * (1 - 0.99 * NEARER))
+        for slot, ahead in ((3, FAR), (4, FAR), (1, FAR), (2, FAR), (0, FAR * (1 - NEARER))):
+            self.assertAlmostEqual(self.ahead(run, 8 + 2 * slot, taken, (0, 0))[0], ahead, places=3)
+        self.finished(run)
+
+    def test_a_box_over_two_is_nearer_than_each_of_them_also_when_the_nearer_one_is_named_first(self):
+        rects = [(0, 0, 200, 200), (150, 150, 330, 330), (340, 150, 480, 370), (300, 200, 370, 300)]  # The third touches neither of the first two.
+        run = self.run_bridge()
+        self.at(150)
+        taken = self.show(run, *(box(slot, rect, slot + 1) for slot, rect in enumerate(rects)))
+        self.assertEqual(self.seen(run), {8 + 2 * slot: slot + 1 for slot in range(4)})
+        for front, back in ((1, 0), (3, 1), (3, 2)):
+            self.assertGreater(self.assert_in_front(run, 8 + 2 * front, 8 + 2 * back, rects[front], rects[back], taken), 0.99 * NEARER)
+        self.finished(run)
+
+    def test_boxes_that_touch_and_part_come_nearer_and_go_back_by_one_step(self):
+        run = self.run_bridge()
+        self.at(150)
+        self.show(run, box(0, (0, 0, 400, 200), 1), box(1, (300, 210, 460, 400), 2))
+        self.seen(run)
+        for top, layers in ((199, 1), (201, 0), (120, 1), (200, 0), (60, 1)):  # Wherever they cross, and however far from its middle.
+            taken = self.show(run, box(0, (0, 0, 400, 200)), box(1, (300, top, 460, 400)))
+            self.assert_stands(run, 10, (300, top, 460, 400), taken, ahead=FAR * (1 - NEARER) ** layers)
+            self.assert_stands(run, 8, (0, 0, 400, 200), taken)
+        self.finished(run)
+
+    def test_one_that_stays_has_its_order_with_those_that_it_covers_and_is_seen_where_it_was(self):
+        """The head has turned since it was put there, or not, and its plane is tilted. It is named as behind the others (a large one,
+        and smaller things are found first) or as before them (a cup, and the table is found first)."""
+        moved = []
+        for turn, after_ms, before_them in ((24.0, 500, False), (-24.0, 500, False), (0.001, 300, False), (24.0, 500, True), (-24.0, 500, True), (0.001, 300, True)):
+            with self.subTest(turn=turn, before_them=before_them):
+                run = self.run_bridge(turn=turn, tilted=False)
+                self.at(200)
+                self.show(run, box(0, (200, 150, 360, 330), 1), taken_ms=120)
+                self.assertEqual(self.seen(run), {8: 1})
+                then = 120 + after_ms
+                self.at(then + 50)
+                taken = self.start + then * MS
+                corners = self.looks_at(run, 8, taken)  # Top left, top right, bottom left, bottom right.
+                stands = [sum(corners[at][side] for at in pair) / 2 for pair, side in (((0, 2), 0), ((0, 1), 1), ((1, 3), 0), ((2, 3), 1))]
+                x, y = ((stands[at] + stands[at + 2]) / 2 for at in (0, 1))
+                over, over_both, beside = (x, y, x + 120, y + 120), (x + 60, y - 120, x + 200, y + 60), (stands[2] + 5, 20, stands[2] + 45, 60)
+                # What the frame says of its place is where it was for its picture, and is not looked at.
+                others = [box(1, over, 2), box(2, over_both, 3)]
+                waits, before = box(0, (0, 0, 160, 180), how=BOX_STAYS), len(run.calls(IN_ROOM))
+                self.show(run, *([*others, waits] if before_them else [waits, *others]), box(3, beside, 4), taken_ms=then)
+                self.assertEqual(self.seen(run), {8: 1, 10: 2, 12: 3, 14: 4})
+                order = [(10, over), (12, over_both)]
+                order.insert(2 if before_them else 0, (8, stands))
+                for at, (front, here) in enumerate(order):
+                    for back, there in order[:at]:
+                        self.assertGreater(self.assert_in_front(run, front, back, here, there, taken), 0.0015)
+                # It is left where it stands if the order holds so. Else it is put anew in the same direction, and as large.
+                moved.append(8 in [one.get("panel") for one in run.calls(IN_ROOM)[before:]])
+                for at, (panel, rect) in enumerate(order):
+                    if panel != 8 or moved[-1]:
+                        self.assert_stands(run, panel, rect, taken, ahead=FAR * (1 - NEARER) ** at)
+                if not moved[-1]:
+                    self.assertEqual(self.looks_at(run, 8, taken), corners)
+                self.assertAlmostEqual(self.ahead(run, 14, taken, beside[:2])[0], FAR, places=3)
+                block = self.finished(run)["pictures"]
+                self.assertEqual((block["boxes_placed"], block["placed_in_room"]), (5, 4))  # And no report says whether it was put anew.
+        self.assertEqual(moved, [True, False, False, False, True, True])
+
+    def test_one_that_stays_is_left_alone_while_its_order_holds(self):
+        run = self.run_bridge(turn=24.0, tilted=False)
+        self.at(200)
+        self.show(run, box(0, (134, 227, 324, 277), 1), box(1, (153, 140, 407, 255), 2), taken_ms=120)
+        self.assertEqual(self.seen(run), {8: 1, 10: 2})
+        before = len(run.calls(*PLACES))
+        for then in (400, 620):  # Both wait: the one is before the other as they were put there.
+            self.at(then + 50)
+            self.show(run, *(box(slot, (0, 0, 100, 50), how=BOX_STAYS) for slot in (0, 1)), taken_ms=then)
+        self.assertEqual(len(run.calls(*PLACES)), before)
+        self.finished(run)
+
+    def test_one_that_stays_while_its_next_picture_loads_comes_up_where_that_belongs(self):
+        run = self.run_bridge(loads="8,120", turn=24.0, tilted=False)
+        self.at(200)
+        self.show(run, box(0, (200, 150, 360, 330), 1), taken_ms=120)
+        self.assertEqual(self.seen(run), {8: 1})
+        taken = self.show(run, box(0, (100, 150, 260, 330), 2))
+        # Where the old one stands does not count: put anew for the order in that direction, the new one would come up there.
+        self.show(run, box(1, (90, 140, 400, 340), 3), box(0, (100, 150, 260, 330), how=BOX_STAYS))
+        self.assertEqual(self.seen(run, settle=0.2), {7: 2, 10: 3})
+        self.assert_stands(run, 7, (100, 150, 260, 330), taken)
+        self.finished(run)
+
+    def test_one_that_stays_and_is_out_of_sight_is_in_nobodys_way(self):
+        run = self.run_bridge(turn=150.0, tilted=False)
+        self.at(150)
+        self.show(run, box(0, (200, 150, 360, 330), 1), taken_ms=90)
+        self.assertEqual(self.seen(run), {8: 1})
+        self.at(750)  # It stands beside the head now, and the plane it stands in runs through there.
+        taken = self.show(run, box(0, (200, 150, 360, 330), how=BOX_STAYS), box(1, (200, 150, 360, 330), 2), taken_ms=690)
+        self.assertEqual(self.seen(run), {8: 1, 10: 2})
+        self.assert_stands(run, 10, (200, 150, 360, 330), taken, delta=0.01)
         self.finished(run)
 
     def test_a_box_that_rests_is_put_there_anew_with_the_other_one_when_their_order_would_not_hold(self):
-        """The head has turned by 8 or 12 degrees since the one that rests was put there, so its plane is tilted now. At each
-        corner of what both cover, and by their middles: the one may hold where the other does not."""
+        """The head has turned by 8 or 12 degrees since the one that rests was put there, so its plane is tilted now: nearer on one
+        side than it would stand if it were put there anew, and further away on the other."""
         scenes = (  # So many degrees; where the one that rests was put; whether it is the one behind; the other one; whether it may stay.
-            (12, (1, 274, 43, 334), True, (31, 201, 131, 395), True), (12, (467, 158, 511, 243), False, (508, 121, 750, 417), True),
-            (8, (451, 192, 512, 376), True, (250, 193, 544, 443), False),     # By the planes it would be in front, by the middles not.
-            (12, (16, 204, 68, 377), False, (-104, 295, 135, 589), False),    # By the planes it would be behind.
-            (12, (359, 196, 413, 283), True, (509, 137, 788, 312), False),    # By the middles alone it would be in front,
-            (8, (439, 271, 482, 353), False, (245, 168, 515, 360), False))    # and here behind.
+            (12, (59, 221, 216, 279), True, (-46, 268, 174, 523), True),    # Though the middle of the one in front is further away,
+            (8, (450, 227, 504, 377), False, (264, 189, 542, 320), True),   # and here too.
+            (12, (468, 229, 509, 364), True, (476, 66, 636, 343), False), (12, (8, 112, 56, 178), False, (7, 159, 122, 193), False),
+            (12, (134, 227, 324, 277), True, (153, 140, 407, 255), False),  # On the left side alone its order would hold,
+            (12, (134, 227, 324, 277), False, (153, 140, 407, 255), False))  # and here on the right side alone.
         run = self.run_bridge(turn=24.0, tilted=False)
         self.at(200)
         for mark, (degrees, rect, behind, other, stays) in enumerate(scenes, 1):
@@ -435,7 +575,7 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
         self.finished(run)
 
     def test_when_one_is_put_there_anew_for_the_order_those_it_covers_are_looked_at_again(self):
-        rects = (281, 250, 341, 326), (315, 192, 416, 300), (288, 11, 541, 237)
+        rects = (304, 282, 399, 327), (221, 184, 323, 291), (260, -7, 549, 258)
         run = self.run_bridge(turn=24.0, tilted=False)
         self.at(200)
         self.show(run, box(0, rects[0], 1), box(1, rects[1], 2), taken_ms=120)
@@ -456,7 +596,7 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
 
     def test_whatever_moves_or_rests_each_box_is_right_and_in_the_order_it_was_named_in(self):
         """Five things of a room, some at rest and some not, while the head turns by 30 degrees: where each box is seen, and which
-        of two that cover a part of the same is nearer, at the corners of that part and by their middles."""
+        of two that cover a part of the same is nearer, at the corners of that part."""
         run = self.run_bridge(turn=20.0)
         self.at(200)
         first = self.start + 120 * MS  # Seen from there a thing is a rectangle ``ahead`` metres away.
@@ -556,6 +696,58 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
         self.assertEqual(run.named("frame_expired")[-1:], [])
         self.finished(run)
 
+    def test_a_picture_that_is_loaded_when_its_frames_deadline_has_passed_is_not_seen_at_all(self):
+        # The five are loaded from six milliseconds before that deadline to fourteen after it, and the bridge looks at it every twenty.
+        run = self.run_bridge(loads=",".join(map(str, range(114, 139, 5))), FAKE_VR_LOG_QUERIES="1")
+        self.at(150)
+        taken = self.show(run, *(box(slot, (100 * slot, 0, 100 * slot + 60, 40), slot + 1) for slot in range(5)), life_ns=150 * MS)
+        deadline = taken + DELAY + 150 * MS
+        self.assertEqual(run.wait("frame_expired")["outcome"], "hidden")
+        late = [(one["start_ns"] - deadline) / MS for one in run.calls(IN_ROOM) if one["start_ns"] > deadline + 2 * MS]
+        self.assertEqual(late, [])
+        self.finished(run)
+
+    def test_a_frame_of_boxes_that_is_handed_over_too_late_is_taken_down_and_asks_for_every_picture_again(self):
+        run = self.run_bridge(FAKE_VR_SetOverlayRaw_DELAY_MS=",".join(["0"] * (CLEAR + 1) + ["300"]))
+        self.at(150)
+        self.show(run, box(0, (0, 0, 100, 80), 1))
+        self.assertEqual(self.seen(run), {8: 1})
+        run.send(frame(2, time.monotonic_ns(), box(0, (0, 0, 100, 80), 2), life_ns=200 * MS))  # Its copy takes 300 ms.
+        line = run.wait("frame_refused")
+        self.assertEqual((line["frame_id"], line["reason"]), (2, "expired_before_show"))
+        line = run.wait("frame_expired")
+        self.assertEqual((line["outcome"], line["hide_ok"], line["withdrawal_settled"]), ("expired_before_show", True, True))
+        self.assertEqual(len(self.own(run, "HideOverlay")), CLEAR)
+        run.send(frame(3, time.monotonic_ns(), box(0, (0, 0, 100, 80))))
+        self.assertEqual(run.wait("frame_refused", 2)["reason"], "box_without_picture")
+        run.send(frame(4, time.monotonic_ns(), box(0, (0, 0, 100, 80), 4)))
+        run.wait("frame_presented", 2)
+        self.assertEqual(list(self.seen(run).values()), [4])
+        self.assertEqual(self.finished(run)["frames_expired_in_upload"], 1)
+
+    def test_a_refused_frame_does_not_let_what_is_seen_stay_longer(self):
+        run = self.run_bridge()
+        self.at(150)
+        taken = self.show(run, box(0, (0, 0, 100, 80), 1), life_ns=300 * MS)
+        run.send(frame(2, time.monotonic_ns(), box(0, (0, 0, 100, 80)), box(1, (200, 0, 300, 80))))
+        self.assertEqual(run.wait("frame_refused")["reason"], "box_without_picture")
+        line = run.wait("frame_expired")
+        self.assertEqual((line["frame_id"], line["deadline_ns"]), (1, taken + DELAY + 300 * MS))
+        self.finished(run)
+
+    def test_no_panel_is_shown_over_a_hide_that_is_not_answered(self):
+        run = self.run_bridge(FAKE_VR_HIDE_LAG_MS="120")
+        self.at(150)
+        self.show(run, box(0, (0, 0, 100, 80), 1), life_ns=200 * MS)
+        end = time.monotonic() + 3
+        while len(self.own(run, "HideOverlay")) < CLEAR and time.monotonic() < end:
+            time.sleep(0.002)
+        run.send(frame(2, time.monotonic_ns(), box(0, (0, 0, 100, 80), 2)))  # Every box has its picture: it is taken.
+        run.wait("frame_presented", 2)
+        hidden, shown = self.own(run, "HideOverlay")[CLEAR - 1], self.own(run, "ShowOverlay")[CLEAR]
+        self.assertGreaterEqual(shown["start_ns"] - hidden["end_ns"], 119 * MS)
+        self.finished(run)
+
     # -- all of them -----------------------------------------------------------------------------------------------
 
     def test_all_ten_panels_are_shown_once_with_the_first_boxes_and_taken_down_at_a_deadline(self):
@@ -611,7 +803,7 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
         self.finished(run)
 
     def test_after_a_refused_frame_none_is_taken_until_one_has_a_picture_for_every_box(self):
-        run = self.run_bridge()
+        run = self.run_bridge(loads="8,8,60")
         self.at(150)
         taken = self.show(run, box(0, (0, 0, 100, 80), 1), box(1, (200, 0, 300, 80), 2))
         self.assertEqual(self.seen(run), {8: 1, 10: 2})
@@ -628,8 +820,24 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
             self.number += 1
             run.send(frame(self.number, time.monotonic_ns(), *boxes))
             run.wait("frame_presented", self.number - 3)
-        self.assertEqual(self.seen(run), {7: 5, 9: 6})
+        self.assertEqual(self.seen(run, settle=0.12), {7: 5, 9: 6})
+        # Nobody knows whose boxes the old ones were: what was refused may have said that a slot has another. So they go at once,
+        # and not when the new pictures are loaded.
+        first = next(one for one in run.calls("SetOverlayRaw") if one["first"] == 5)
+        gone = [one for one in run.calls(WITH_HEAD) if one.get("panel") in (8, 10) and not in_view(one)][-2:]
+        self.assertTrue(all(one["end_ns"] <= first["start_ns"] for one in gone), gone)
         self.assertEqual(self.finished(run)["boxes_without_a_picture"], 2)
+
+    def test_a_frame_that_expired_on_its_way_takes_its_picture_with_it(self):
+        run = self.run_bridge()
+        self.at(150)
+        self.show(run, box(0, (0, 0, 100, 80), 1))
+        self.assertEqual(self.seen(run), {8: 1})
+        run.send(frame(2, time.monotonic_ns() - 10 * MS, box(0, (0, 0, 100, 80), 2), life_ns=5 * MS))
+        self.assertEqual(run.wait("frame_refused")["reason"], "expired_on_arrival")
+        run.send(frame(3, time.monotonic_ns(), box(0, (0, 0, 100, 80))))  # Its sender takes the second picture for handed over.
+        self.assertEqual(run.wait("frame_refused", 2)["reason"], "box_without_picture")
+        self.finished(run)
 
     def test_a_frame_that_is_refused_for_want_of_a_picture_does_not_end_the_wait_for_a_hide(self):
         for lag, settled in ((150, True), (400, False)):  # Within the bound, and not: then the run ends, whatever came meanwhile.
@@ -768,18 +976,22 @@ class BoxPanelsRuntimeTests(unittest.TestCase):
             if isinstance(value, list):
                 return [one for index, inner in enumerate(value) for one in flat(inner, f"{name}[{index}]")]
             return [(name, value)]
-        said = []
-        for turn in (turns.TURNS, -37.0):  # Two heads that are never at one place.
-            run = self.run_bridge(turn=turn)
+        said, put = [], []
+        for turn in (turns.TURNS, -37.0, 0.001):  # Two heads that are never at one place, and one that keeps still.
+            run = self.run_bridge(turn=turn, tilted=False)
             self.at(150)
-            self.show(run, box(0, (0, 0, 100, 80), 1), box(1, (100, 0, 200, 80), 2))
+            self.show(run, box(0, (0, 0, 100, 80), 1), box(1, (300, 0, 400, 80), 2), box(2, (200, 200, 260, 240), 3))
             self.seen(run)
-            self.show(run, box(0, (9, 0, 109, 80)), box(1, (100, 0, 200, 80), how=BOX_STAYS))
+            before = len(run.calls(IN_ROOM))
+            self.show(run, box(0, (9, 0, 109, 80)), box(1, (300, 0, 400, 80), how=BOX_STAYS), box(2, (200, 200, 260, 240), how=BOX_RESTS))
+            put.append(len(run.calls(IN_ROOM)) - before)
             self.finished(run)
             said.append([flat(line) for line in run.lines])
-        self.assertEqual([[name for name, _ in line] for line in said[0]], [[name for name, _ in line] for line in said[1]])
-        differ = {name for one, other in zip(*said) for (name, a), (_, b) in zip(one, other) if a != b}
-        self.assertEqual({name for name in differ if not name.endswith(("_ns", "_ms"))}, set())
+        self.assertEqual(put, [2, 2, 1])  # The one that rests is put there anew where the head has turned, and no line says so.
+        for other in said[1:]:
+            self.assertEqual([[name for name, _ in line] for line in said[0]], [[name for name, _ in line] for line in other])
+            differ = {name for one, two in zip(said[0], other) for (name, a), (_, b) in zip(one, two) if a != b}
+            self.assertEqual({name for name in differ if not name.endswith(("_ns", "_ms"))}, set())
 
     def test_each_refused_packet_ends_the_run_with_all_taken_down(self):
         import struct
@@ -815,7 +1027,7 @@ class Thing:
     """As much of a ``box_glide.Thing`` as ``BoxPanels`` looks at."""
 
     def __init__(self, name, seen_ns):
-        self.name, self.seen_ns, self.stood, self.light = name, seen_ns, None, (1.0, 1.0)
+        self.name, self.seen_ns, self.stood, self.size, self.light = name, seen_ns, None, None, (1.0, 1.0)
 
 
 @unittest.skipUnless(NUMPY, "Needs NumPy")
@@ -854,15 +1066,16 @@ class BoxPanelsTests(unittest.TestCase):
             box = self.say(("cup", sides), light=light)["cup"]
             self.assertEqual((box.image, box.slot, box.alpha, box.how), (None, first.slot, light[1], BOX_PLACED))
             picture = self.panels.up[self.things["cup"]]
-            # The box within its picture is where the thing is.
-            self.assertLess(box_panels.furthest(box_panels.drawn_out(sides, picture)(picture.rect), sides), 1e-9)
+            # The box within its picture is where the thing is, within a pixel; to the last bit while it is as large.
+            off = box_panels.furthest(box_panels.drawn_out(sides, picture)(picture.rect), sides)
+            self.assertLess(off, 1e-9 if sides[2] - sides[0] == 80 else 1 + 1e-9)
             self.assertEqual(box.rect, box_panels.drawn_out(sides, picture)(picture.place))
         self.assertEqual(self.panels.pictures, 1)
 
     def test_each_thing_that_looks_different_gets_a_new_picture(self):
         for what, second in (("another name", dict(boxes=(("bowl", self.CUP),))), ("unsure", dict(light=(0.0, 1.0), ends=0.0)),
-                             ("half way to unsure", dict(light=(0.5, 1.0), ends=0.0)), ("larger", dict(boxes=(("cup", (100, 100, 189, 200)),))),
-                             ("higher", dict(boxes=(("cup", (100, 100, 180, 211)),))), ("its name below", dict(stood="below")),
+                             ("half way to unsure", dict(light=(0.5, 1.0), ends=0.0)), ("larger", dict(boxes=(("cup", (100, 100, 191, 200)),))),
+                             ("higher", dict(boxes=(("cup", (100, 100, 180, 213)),))), ("its name below", dict(stood="below")),
                              ("another reaches in", dict(boxes=(("cup", self.CUP), ("bowl", (150, 150, 210, 210)))))):
             with self.subTest(what):
                 self.setUp()
@@ -877,13 +1090,51 @@ class BoxPanelsTests(unittest.TestCase):
                 said = self.say(*second.get("boxes", (("cup", self.CUP),)), light=second.get("light", (1.0, 1.0)))
                 self.assertIsNotNone(next(iter(said.values())).image, what)
                 self.assertIn(self.panels.pictures, (2, 3) if "reaches" in what else (2,))
-        for what, second in (("a little wider", dict(boxes=(("cup", (100, 100, 187, 200)),))), ("a third of the way to unsure", dict(light=(0.7, 1.0), ends=0.0))):
+        for what, second in (("a little wider", dict(boxes=(("cup", (100, 100, 189, 200)),))), ("a third of the way to unsure", dict(light=(0.7, 1.0), ends=0.0))):
             with self.subTest(what):
                 self.setUp()
                 self.say(("cup", self.CUP))
                 self.things["cup"].light = (second.get("ends", 1.0), 1.0)
                 self.say(*second.get("boxes", (("cup", self.CUP),)), light=second.get("light", (1.0, 1.0)))
                 self.assertEqual(self.panels.pictures, 1)
+
+    def test_no_picture_is_outdated_as_soon_as_it_is_made(self):
+        """A box is never drawn narrower than twelve pixels. One of ten and a half is then drawn by a seventh wider than it is, and
+        measured against itself it got a new picture with every word: thirty a second."""
+        for size in np.arange(4, 15, 0.25):
+            for part in (0, 0.25, 0.5, 0.75):
+                for sides in ((100 + part, 100.0, 100 + part + size, 180.0), (100.0, 100 + part, 180.0, 100 + part + size)):
+                    self.setUp()
+                    for _ in range(3):
+                        self.say(("cup", sides))
+                    self.assertEqual(self.panels.pictures, 1, sides)
+
+    def test_the_name_of_a_narrow_box_that_trembles_stays_as_wide_and_where_it_is(self):
+        """"BOTTLE 87%" is seven times as wide as a box of 16 pixels. Drawn out with it its ends would go by seven pixels for one."""
+        narrow = (200.0, 150.0, 216.0, 240.0)
+        self.say(("bottle", narrow))
+        picture = self.panels.up[self.things["bottle"]]
+        self.assertGreater(picture.place[2] - picture.place[0], 100)
+        for left, right in ((0, 1), (-1, 0), (1, 0), (0, -1), (1, -1), (-1, 1), (1, 1), (0.25, -0.5)):
+            box = self.say(("bottle", (200 + left, 150, 216 + right, 240)))["bottle"]
+            self.assertAlmostEqual(box.rect[2] - box.rect[0], picture.place[2] - picture.place[0])
+            self.assertAlmostEqual(box.rect[0] - picture.place[0], (left + right) / 2)  # Its middle is the box's.
+        # What grows by more is drawn out by the rest, and nothing jumps on the way there.
+        self.setUp()
+        before = None
+        for wide in np.arange(100, 112, 0.25):
+            box = self.say(("tv", (200.0, 150.0, 200 + wide, 240.0)))["tv"]
+            picture = self.panels.up[self.things["tv"]]
+            left, _, right, _ = box_panels.drawn_out((200.0, 150.0, 200 + wide, 240.0), picture)(picture.rect)
+            off = min((wide - 100) / 2, 1)
+            self.assertAlmostEqual(left, 200 + off)
+            self.assertAlmostEqual(right, 200 + wide - off)
+            if before is not None:
+                self.assertLess(max(abs(a - b) for a, b in zip(box.rect, before)), 0.5)
+            before = box.rect
+        self.assertEqual(self.panels.pictures, 1)
+        self.say(("tv", (200, 150, 312.25, 240)))
+        self.assertEqual(self.panels.pictures, 2)
 
     def test_a_number_alone_waits_for_two_seconds(self):
         self.say(("cup", self.CUP), percent=87)
@@ -904,6 +1155,37 @@ class BoxPanelsTests(unittest.TestCase):
         self.say(("tv", self.TV), ("cup", (340, 90, 400, 130)))
         self.say(("tv", self.TV), ("cup", (360, 90, 420, 130)))
         self.assertEqual(self.panels.pictures, 2)
+
+    def test_boxes_that_go_along_together_get_no_new_picture_for_where_they_cross(self):
+        self.say(("tv", self.TV), ("cup", (280, 100, 340, 150)))
+        for by in (10, 20, 30, 40):
+            self.say(("tv", tuple(side + by * (at % 2 == 0) for at, side in enumerate(self.TV))), ("cup", (280 + by, 100, 340 + by, 150)))
+        self.assertEqual(self.panels.pictures, 2)
+
+    def test_of_two_that_are_about_as_large_the_one_in_front_stays_there_until_it_is_clearly_larger(self):
+        """A larger box lies behind a smaller one. The sizes of two that are about as large change places with every shake of the
+        detector's, and with each change both lines would be drawn anew where they cross."""
+        def order(*boxes):
+            self.now += 33 * MS
+            made, what = self.panels.boxes(self.shown(*boxes), [], self.now, True)
+            self.panels.handed_on(what)
+            return [next(thing.name for thing, picture in what[0].items() if picture.slot == one.slot) for one in made]
+        cup, bowl = (100, 100, 200, 200), (150, 150, 248, 250)  # 10,000 and 9,800 pixels large.
+        self.assertEqual(order(("cup", cup), ("bowl", bowl)), ["cup", "bowl"])
+        for by in (-4, 3, -3, 4, 0):  # The cup's width: from 9,600 to 10,400.
+            self.assertEqual(order(("cup", (100, 100, 200 + by, 200)), ("bowl", bowl)), ["cup", "bowl"], by)
+        self.assertEqual(self.panels.pictures, 2)
+        # More than a tenth smaller than it counted: now it is in front, and it stays there while it is not as much larger.
+        for by, first in ((-10, "cup"), (-11, "bowl"), (-3, "bowl"), (-12, "bowl"), (-3, "bowl"), (0, "cup"), (-9, "cup")):
+            self.assertEqual(order(("cup", (100, 100, 200 + by, 200)), ("bowl", bowl))[0], first, by)
+        self.assertEqual([self.things[name].size for name in ("cup", "bowl")], [10000, 9800])
+
+    def test_a_tiny_thing_has_its_box_as_large_as_it_is_drawn_and_keeps_its_picture(self):
+        for left in (100.0, 101.25, 103.5):
+            said = self.say(("cup", (left, 100.0, left + 6, 106.0)))["cup"]
+            picture = self.panels.up[self.things["cup"]]
+            self.assertEqual([round(said.rect[at + 2] - said.rect[at]) for at in (0, 1)], [picture.place[at + 2] - picture.place[at] for at in (0, 1)])
+        self.assertEqual(self.panels.pictures, 1)
 
     def test_the_pictures_of_all_boxes_together_are_the_picture_of_the_large_panel(self):
         boxes = (PanelBox("tv", 0.9, self.TV), PanelBox("cup", 0.9, (280, 100, 340, 150)), PanelBox("chair", 0.9, (20, 300, 200, 500)))
@@ -981,6 +1263,11 @@ class BoxPanelsTests(unittest.TestCase):
         said = self.say(("tv", self.TV), adrift=(("cup", (1.0, 0.6)),))
         self.assertEqual(said["cup"], before["cup"]._replace(image=None, how=BOX_STAYS, alpha=0.6, green=box_neon.greens(box_neon.SHADES, 0.6)))
         self.assertEqual(said["tv"].how, BOX_PLACED)
+        # It is named by its size, as all are: a cup before the table that is found again, and a table behind the cup.
+        for waits, found in (("cup", "tv"), ("tv", "cup")):
+            self.setUp()
+            self.say(("cup", self.CUP), ("tv", self.TV))
+            self.assertEqual(list(self.say((found, getattr(self, found.upper())), adrift=((waits, (1.0, 0.6)),))), ["tv", "cup"])
         # One that never had a picture cannot stay, and there is no room for a sixth.
         self.things["new"] = Thing("new", self.now)
         self.assertEqual(set(self.say(("tv", self.TV), adrift=(("new", (1.0, 1.0)), ("cup", (1.0, 0.6))))), {"tv", "cup"})
@@ -997,8 +1284,15 @@ class BoxPanelsTests(unittest.TestCase):
         self.panels.handed_on(what)
         self.assertEqual({box.slot: (box.how, box.image) for box in made}, {cup.slot: (BOX_PLACED, None), tv.slot: (BOX_PLACED, None)})
         self.assertEqual(set(self.panels.up), {self.things["cup"], self.things["tv"]})
+        # One of another name does not: it has a box of its own, and the one that waits stays.
+        new = self.things["bowl"] = Thing("bowl", self.now)
+        made, _what = self.panels.boxes(self.shown(("bowl", elsewhere), ("tv", self.TV)), [(self.things["cup"], (1.0, 0.7))], self.now, True)
+        self.assertEqual({box.slot: (box.how, box.image is None) for box in made},
+                         {cup.slot: (BOX_STAYS, True), tv.slot: (BOX_PLACED, True), _what[0][new].slot: (BOX_ANOTHER, False)})
+        self.assertEqual(len(made), 3)
         # Not when it has a box already: then there are two of that name, and the other one waits.
         other = Thing("cup", self.now)
+        other.size = self.things["tv"].size
         self.panels.up[other], self.panels.said[other] = self.panels.up[self.things["tv"]], self.panels.said[self.things["tv"]]
         made, _what = self.panels.boxes(self.shown(("cup", elsewhere)), [(other, (1.0, 0.7))], self.now, True)
         self.assertEqual([(box.slot, box.how) for box in made], [(tv.slot, BOX_STAYS), (cup.slot, BOX_PLACED)])
@@ -1048,9 +1342,11 @@ class SubmitBoxesTests(unittest.TestCase):
         running.start()
         self.addCleanup(running.stop)
 
-    def submit(self, number):
-        now = time.monotonic_ns()
-        return self.client.submit_boxes(number, now, now + LIFE, [box(0, (0, 0, 10, 10), number)], token="cup")
+    def submit(self, number, *marks, ago_ns=0):
+        """A frame of boxes observed so long ago: one with a picture, or one for each of ``marks`` (None: without)."""
+        observed = time.monotonic_ns() - ago_ns
+        boxes = [box(slot, (0, 0, 10, 10), mark) for slot, mark in enumerate(marks or (number,))]
+        return self.client.submit_boxes(number, observed, observed + LIFE, boxes, token="cup")
 
     def test_a_frame_of_boxes_waits_its_turn_and_a_whole_picture_takes_anothers_place(self):
         self.assertIs(self.submit(1), True)
@@ -1063,6 +1359,33 @@ class SubmitBoxesTests(unittest.TestCase):
         self.assertEqual(self.told, [("frame_not_sent", 1, "replaced_before_send")])
         self.client._pending_observed = None  # Written.
         self.assertIs(self.submit(4), True)
+
+    def test_after_one_that_expired_here_the_next_has_a_picture_for_every_box(self):
+        """The bridge never hears of it. Without the pictures that it had, the next would show older ones at the new places; and
+        between the writer's taking it and the word of the loss there is a moment in which the presenter's thread could hand one
+        over. (Here the listener does so, in just that moment.)"""
+        from tests.test_observed_frame_client import wait_for
+        answers, written = [], []
+
+        def told(event, **fields):
+            self.told.append((event, fields.get("frame_id"), fields.get("reason")))
+            if event == "frame_not_sent":
+                answers.extend(self.submit(number, *marks) for number, *marks in ((2, None, None), (3, 5, None), (4, 5, 6)))
+        self.client.listener, self.client.process = told, mock.Mock()
+        self.assertIs(self.submit(1, 1, 2, ago_ns=2 * LIFE), True)
+        with mock.patch.object(self.client, "_send", side_effect=written.append):
+            writer = threading.Thread(target=self.client._write)
+            writer.start()
+            try:
+                self.assertTrue(wait_for(lambda: ("frame_sent", 4, None) in self.told))
+                self.assertIs(self.submit(5, None, None), True)  # And from then on as ever.
+            finally:
+                with self.client.condition:
+                    self.client.stopping.set()
+                    self.client.condition.notify()
+                writer.join(5)
+        self.assertEqual((answers, self.told[0], self.client.frames_expired_before_send), ([None, None, True], ("frame_not_sent", 1, "expired_before_send"), 1))
+        self.assertEqual((self.client.error, writer.is_alive()), (None, False))
 
     def test_after_the_end_or_when_it_does_not_run_nothing_is_taken(self):
         self.client.final = True

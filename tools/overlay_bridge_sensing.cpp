@@ -233,8 +233,10 @@ void Overlay::events() {
         if (e.eventType == vr::VREvent_Quit) {
             system->AcknowledgeQuit_Exiting(); throw Stopped{};
         }
-        if (e.eventType == vr::VREvent_ChaperoneUniverseHasChanged || e.eventType == vr::VREvent_StandingZeroPoseReset)
+        if (e.eventType == vr::VREvent_ChaperoneUniverseHasChanged || e.eventType == vr::VREvent_StandingZeroPoseReset) {
             places.forget();
+            each([](Panel& one) { one.told.at.room = false; });  // Nor is it known where a box stands by the new one.
+        }
     }
     poll_overlay_events_quietly();  // What was read earlier is first in the list, then the queues'.
     std::vector<PanelEvent> queued;

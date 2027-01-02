@@ -229,6 +229,19 @@ class NeonLayoutTests(unittest.TestCase):
         wide = PanelBox("W" * 20, 0.9, (190, 5, 322, 500))  # A name that was cut stays cut only while it must.
         self.assertEqual(neon_layout((wide,), CONFIG, ("inside",))[0].placement, "inside")
 
+    def test_a_box_counts_as_large_as_before_while_it_is_not_a_tenth_larger_or_smaller(self):
+        from sightcircuit.hud.box_render import counts_as
+        rect = (10, 10, 110, 110)  # 10,000 pixels.
+        for before, counts in ((None, 10000), (10000, 10000), (9091, 9091), (9090, 10000), (11111, 11111), (11112, 10000), (400, 10000)):
+            self.assertEqual(counts_as(rect, before), counts, before)
+        cup, bowl = PanelBox("cup", 0.9, (100, 100, 200, 200)), PanelBox("bowl", 0.8, (150, 150, 248, 250))
+        for sizes, counted, order in (((), (10000, 9800), [0, 1]), ((None, None), (10000, 9800), [0, 1]), ((9500, 9800), (9500, 9800), [1, 0]),
+                                      ((9500,), (9500, 9800), [1, 0]), ((None, 10100), (10000, 10100), [1, 0]), ((8000, 9800), (10000, 9800), [0, 1])):
+            placed = neon_layout((cup, bowl), CONFIG, sizes=sizes)
+            self.assertEqual((tuple(box.size for box in placed), box_neon.back_to_front(placed)), (counted, order), sizes)
+            # And with the order goes whose line is magenta where the two cross.
+            self.assertEqual([box_neon.in_front(placed, index) for index in (0, 1)], [[1], []] if order == [0, 1] else [[], [0]])
+
     def test_letters_are_the_windows_and_every_character_a_label_can_hold_has_one(self):
         possible = {chr(code) for code in range(128) if row_label("x" + chr(code) + "x") == "x" + chr(code) + "x"}
         self.assertEqual({character.upper() for character in possible} - {" "} - set(box_neon.LETTERS), set())

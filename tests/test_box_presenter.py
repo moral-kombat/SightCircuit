@@ -208,6 +208,20 @@ class PresenterTests(unittest.TestCase):
                          sorted((place[0].placement for place in places), key=("above", "below").index))
         self.assertEqual((places[0][0].placement, places[-1][0].placement), ("above", "below"))
 
+    def test_of_two_boxes_about_as_large_the_same_one_is_in_front_from_picture_to_picture(self):
+        from sightcircuit.hud import box_neon
+        from sightcircuit.hud.box_glide import Shown, Thing
+        presenter, orders, real = self.presenter(start=False), [], box_neon.painted
+        cup, now = PanelBox("cup", 0.95, CUP), time.monotonic_ns()
+        things = Thing(cup, now), Thing(PanelBox("bowl", 0.95, CUP), now)
+        with mock.patch.object(box_neon, "painted", side_effect=lambda placed, *rest: orders.append(
+                [placed[index].text for index in box_neon.back_to_front(placed)]) or real(placed, *rest)):
+            # The bowl is a little smaller than the cup, then a little larger; and at last by more than a tenth.
+            for wide in (78, 83, 77, 84, 90):
+                bowl = PanelBox("bowl", 0.95, (140, 150, 140 + wide, 250))
+                presenter._present(Shown((cup, bowl), things, now, ((1.0, 1.0),) * 2, ()), presenter.turn, wide, True)
+        self.assertEqual(orders, [["cup", "bowl"]] * 4 + [["bowl", "cup"]])
+
     def test_when_nothing_is_left_to_show_the_panel_is_taken_down_once(self):
         presenter = self.presenter()
         self.assertEqual(self.see(presenter, 0), ())  # Nothing was up: nothing is taken down.
@@ -224,16 +238,16 @@ class PresenterTests(unittest.TestCase):
         self.know(presenter, "again", CUP)
         self.until(lambda: self.done[-1][2:4] == ("again", True), "the next picture")
 
-    def slowly(self):
+    def slowly(self, draws="painted"):
         """Drawing that waits to be let go: ``(drawing, go)`` events."""
         from sightcircuit.hud import box_neon
-        drawing, go, real = threading.Event(), threading.Event(), box_neon.painted
+        drawing, go, real = threading.Event(), threading.Event(), getattr(box_neon, draws)
 
         def painted(*arguments):
             drawing.set()
             self.assertTrue(go.wait(WAIT))
             return real(*arguments)
-        patched = mock.patch.object(box_neon, "painted", side_effect=painted)
+        patched = mock.patch.object(box_neon, draws, side_effect=painted)
         patched.start()
         self.addCleanup(patched.stop)
         self.addCleanup(go.set)
@@ -356,7 +370,7 @@ class APanelEachTests(PresenterTests):
 
     def test_a_box_gets_its_picture_once_and_every_result_gives_it_its_place(self):
         presenter = self.each()
-        self.assertTrue(presenter.glide.room)
+        self.assertEqual((presenter.glide.room, presenter.glide.apart), (True, True))
         for token in range(4):
             self.see(presenter, token, CUP)
             self.until(lambda: token == 0 or self.sent() and self.sent()[-1][0] == token, token)
@@ -374,11 +388,12 @@ class APanelEachTests(PresenterTests):
 
     def test_what_could_not_be_handed_on_yet_is_handed_on_a_moment_later_as_the_results_own(self):
         presenter = self.each(answers=(None, None, True))
-        self.know(presenter, "new", CUP)
-        self.until(lambda: len(self.sent()) == 3, "the third try")
+        with mock.patch.object(presenter.panels, "boxes", side_effect=presenter.panels.boxes) as made:
+            self.know(presenter, "new", CUP)
+            self.until(lambda: len(self.sent()) == 3, "the third try")
+            tries = [call.args[2] for call in made.call_args_list][-3:]
         self.assertEqual(self.boxes(), [("new", True, [True], None), ("new", True, [True], None), ("new", True, [True], True)])
-        at = [entry[0] for entry in self.done]
-        self.assertTrue(all(b - a >= 25_000_000 for a, b in zip(at, at[1:])), at)  # Not at once, again and again.
+        self.assertTrue(all(b - a >= presenter.period_ns for a, b in zip(tries, tries[1:])), tries)  # Not at once, again and again.
         self.see(presenter, "next", CUP)
         self.until(lambda: self.sent()[-1][0] == "next", "the next result")
         self.assertEqual(self.boxes()[-1], ("next", True, [False], True))
@@ -413,7 +428,48 @@ class APanelEachTests(PresenterTests):
         self.see(presenter, 2, (300, 300, 380, 400), name="bowl")  # Nobody says how far the head has turned.
         self.until(lambda: len(self.sent()) == 2, "the second")
         _token, _first, shown, (box,), _answer = self.sent()[-1]
-        self.assertEqual((box.how, box.image, shown.seen_ns, shown.boxes, shown.waiting), (BOX_STAYS, None, seen_ns, (), ("cup",)))
+        cup = presenter.glide.things[0]
+        self.assertEqual((box.how, box.image, shown.seen_ns, shown.boxes, shown.waiting), (BOX_STAYS, None, seen_ns, (), (cup,)))
+        # Also beside one that was seen since: nothing of it is up for longer than what was seen longest ago may be.
+        bowl = type(cup)(PanelBox("bowl", 0.95, (300, 300, 380, 400)), seen_ns + 300_000_000)
+        later = type(shown)((PanelBox("bowl", 0.95, (300, 300, 380, 400)),), (bowl,), bowl.seen_ns, ((1.0, 1.0),), ())
+        both = presenter._with_waiting(later, {cup: None, bowl: None})
+        self.assertEqual((both.seen_ns, both.waiting), (cup.seen_ns, (cup,)))
+
+    def test_what_was_being_drawn_when_everything_was_cleared_or_ended_is_never_sent(self):
+        for ends in (False, True):
+            with self.subTest(ends=ends):
+                self.done.clear()
+                drawing, go = self.slowly("painted_alone")
+                presenter = self.each()
+                self.know(presenter, "old", CUP)
+                self.assertTrue(drawing.wait(WAIT))
+                if ends:
+                    stopped = threading.Thread(target=presenter.stop)
+                    stopped.start()
+                    self.until(lambda: presenter.ended, "the stop")
+                else:
+                    presenter.clear()
+                go.set()
+                time.sleep(0.2)
+                self.assertEqual(self.done, [])
+                if ends:
+                    stopped.join(WAIT)
+                    self.assertFalse(stopped.is_alive() or presenter.thread.is_alive())
+                else:
+                    self.know(presenter, "new", CUP)
+                    self.until(self.sent, "the next result's")
+                    self.assertEqual([(entry[0], entry[2]) for entry in self.boxes()], [("new", [True])])
+
+    def test_what_was_overtaken_by_the_next_result_is_dropped_for_that_ones_and_its_picture_drawn_again(self):
+        drawing, go = self.slowly("painted_alone")
+        presenter = self.each()
+        self.know(presenter, "old", CUP)
+        self.assertTrue(drawing.wait(WAIT))
+        self.see(presenter, "new", CUP)
+        go.set()
+        self.until(self.sent, "what follows")
+        self.assertEqual(self.boxes()[0], ("new", True, [True], True))
 
 
 if __name__ == "__main__":

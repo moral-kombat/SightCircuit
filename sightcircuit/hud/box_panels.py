@@ -12,7 +12,7 @@ as the box and its name. Its picture is drawn again only when it would look diff
 * it has become sure or unsure (its colour);
 * its name stands elsewhere beside it;
 * another box reaches into it, or no longer does, or by more than ``CROSSED_PX`` elsewhere: its line is magenta there;
-* it is larger or smaller by more than ``STRETCHED`` than it was drawn: until then its picture is drawn out.
+* its picture would have to be drawn out by more than ``STRETCHED``. For ``STEADY_PX`` it is not drawn out at all.
 
 For everything else ``BoxPanels`` says where each box's picture is to be: a few numbers in place of a megabyte. Of a box
 whose thing rests it says so, too. The bridge knows where the headset was, and leaves the box where it stands in the room as
@@ -33,6 +33,10 @@ __all__ = ("BoxOnPanel", "BoxPanels")
 BoxOnPanel = namedtuple("BoxOnPanel", "slot rect alpha green how image")
 
 STRETCHED = 0.1  # By so much more or less than it was drawn for: a letter 13 pixels high is then one pixel higher.
+# A box that is wider than its picture by so little is put where the middles agree: each side is then off by half of it. Drawn
+# out it would take its name along, which is often several times as wide: with a box of 16 pixels that trembles by one pixel
+# the ends of "BOTTLE 87%" would go to and fro by seven.
+STEADY_PX = 2.0
 NUMBER_WAITS_NS = 2_000_000_000
 CROSSED_PX, SIGN_PX = 12.0, 12.0
 # A new place, or strength, is worth a word from so much on: a seventh of the width of a box's line, and two in a hundred.
@@ -44,10 +48,13 @@ Picture = namedtuple("Picture", "slot name text tail rect place placement corner
 
 
 def drawn_out(rect, picture):
-    """A function that says where a point of ``picture`` is now that its box is at ``rect``."""
-    (x0, y0, x1, y1), (a0, b0, a1, b1) = rect, picture.rect
-    wide, high = (x1 - x0) / (a1 - a0), (y1 - y0) / (b1 - b0)
-    return lambda box: (x0 + (box[0] - a0) * wide, y0 + (box[1] - b0) * high, x0 + (box[2] - a0) * wide, y0 + (box[3] - b0) * high)
+    """A function that says where a rectangle of ``picture`` is now that its box is at ``rect``, within ``STEADY_PX / 2``."""
+    ways = []  # Across and down: from where, to where, and how much larger.
+    for low, high, was, end in ((rect[at], rect[at + 2], picture.rect[at], picture.rect[at + 2]) for at in (0, 1)):
+        off = ((high - low) - (end - was)) / 2
+        off = min(max(off, -STEADY_PX / 2), STEADY_PX / 2)
+        ways.append((was, low + off, (high - low - 2 * off) / (end - was)))
+    return lambda box: tuple(to + (side - was) * larger for side, (was, to, larger) in zip(box, ways * 2))
 
 
 def furthest(one, other):
@@ -86,7 +93,8 @@ class BoxPanels:
         if picture.shade != shade and (shade == ends or abs(shade - picture.shade) >= MELTS):
             return True
         now = drawn_out(rect, picture)
-        if any(abs((rect[at + 2] - rect[at]) / (picture.rect[at + 2] - picture.rect[at]) - 1) > STRETCHED for at in (0, 1)):
+        size, drawn = ((box[2] - box[0], box[3] - box[1]) for box in (now(picture.rect), picture.rect))
+        if any(abs(is_ / was - 1) > STRETCHED for is_, was in zip(size, drawn)):
             return True
         plate = now(picture.plate)
         if furthest(plate[:2], box.plate[:2]) > SIGN_PX and furthest(plate[2:], box.plate[2:]) > SIGN_PX:
@@ -106,11 +114,12 @@ class BoxPanels:
         return up, said
 
     def boxes(self, shown, adrift, now_ns, fresh):
-        """What to hand on at ``now_ns``: ``[BoxOnPanel]`` for those ``adrift`` (``(thing, light)``; they stay where they
-        stand) and for ``shown`` (``box_glide.Shown``), from back to front, and what ``handed_on`` is to be given when it was.
+        """What to hand on at ``now_ns``: ``[BoxOnPanel]`` for ``shown`` (``box_glide.Shown``) and for those ``adrift``
+        (``(thing, light)``; they stay where they are), from back to front, and what ``handed_on`` is to be given when it was.
         None when nothing has changed as far as can be seen, and it is not a result's own (``fresh``)."""
         names = self.names(shown.boxes)
-        placed = box_neon.neon_layout(names, self.config, [thing.stood for thing in shown.things], shown.strengths)
+        placed = box_neon.neon_layout(names, self.config, [thing.stood for thing in shown.things], shown.strengths,
+                                      [thing.size for thing in shown.things])
         room = self.config.max_boxes - len(placed)
         up, before = self.found_again(shown.things, adrift)
         adrift = sorted((one for one in adrift if one[0] in up), key=lambda one: -one[0].seen_ns)[:max(0, room)]
@@ -119,15 +128,17 @@ class BoxPanels:
         taken = {picture.slot for picture in up.values()}
         free = [slot for slot in range(self.config.max_boxes) if slot not in taken]
         out, said, drawn = [], {}, 0
-        for thing, (_sure, there) in adrift:
-            picture, alpha = up[thing], min(max(there, 1 / 255), 1.0)
-            out.append(before[thing]._replace(alpha=alpha, green=box_neon.greens(picture.shade, alpha), how=BOX_STAYS))
-            said[thing] = out[-1]
-        for index in box_neon.back_to_front(placed):
+        for index in box_neon.back_to_front((*placed, *(thing for thing, _light in adrift))):  # By their sizes, all of them.
+            if index >= len(placed):
+                thing, (_sure, there) = adrift[index - len(placed)]
+                picture, alpha = up[thing], min(max(there, 1 / 255), 1.0)
+                out.append(before[thing]._replace(alpha=alpha, green=box_neon.greens(picture.shade, alpha), how=BOX_STAYS))
+                said[thing] = out[-1]
+                continue
             thing, named, box, sides, rests, (sure, there) = (
                 each[index] for each in (shown.things, names, placed, shown.sides, shown.rests, shown.lights))
-            # As drawn, a tiny box is larger than its thing.
-            rect = sides if furthest(sides, box.rect) < 1 else tuple(map(float, box.rect))
+            # As drawn, a tiny box is larger than its thing: then it is where it is drawn, and no picture is outdated as it is made.
+            rect = sides if box.rect == named.box_xyxy else tuple(map(float, box.rect))
             shade, ends = (round(box_neon.SHADES * min(max(part, 0.0), 1.0)) for part in (sure, thing.light[0]))
             name, tail = named.label, box.text[-1:] == "%"  # Not the thing's own: a result may just be giving it another.
             crossed, picture, image = self.crossing(shown.things, placed, index), up.get(thing), None
@@ -151,4 +162,4 @@ class BoxPanels:
         up, said, drawn, placed, things = what
         self.up, self.said, self.pictures = up, said, self.pictures + drawn
         for thing, box in zip(things, placed):
-            thing.stood = box.placement
+            thing.stood, thing.size = box.placement, box.size

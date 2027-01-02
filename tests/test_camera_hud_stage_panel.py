@@ -611,16 +611,56 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
                 stage._on_packet(event, **fields)
                 self.assertIs(stage._presenter.lost, lost)
 
+    def test_what_was_lost_before_every_box_got_a_picture_again_is_no_new_loss(self):
+        """The bridge tells of a deadline that has passed when the panels are hidden for certain. A frame with a picture for every
+        box can be up by then: if they were all drawn anew for that word, the boxes that have just come back would go again."""
+        from sightcircuit.hud.box_glide import Shown, Thing
+        from sightcircuit.hud.contract import PanelBox
+        stage = self.stage()
+        stage._presenter.by_box()
+        cup, now = PanelBox("cup", 0.9, (10, 10, 60, 60)), time.monotonic_ns()
+        shown = Shown((cup,), (Thing(cup, now),), now, ((1.0, 1.0),), ())
+
+        def hand_over(*pictures, answer=True):
+            from sightcircuit.hud.box_panels import BoxOnPanel
+            handed = [BoxOnPanel(slot, (10.0, 10.0, 60.0, 60.0), 1.0, 1.0, 0, "a picture" if one else None) for slot, one in enumerate(pictures)]
+            with mock.patch.object(stage.client, "submit_boxes", return_value=answer) as submit:
+                stage._send_glided(handed, shown, (3, now, now + 900 * strip.MS), False)
+            return submit.call_args.args[0]
+
+        def lost(event, frame_id, **more):
+            stage._presenter.lost = False
+            if event == "frame_not_sent":
+                stage._on_packet(event, frame_id=frame_id, reason="taken_down_before_send")
+            else:
+                stage._on_packet("bridge_line", line={"event": event, "frame_id": frame_id, **more})
+            return stage._presenter.lost
+        first, places, whole, half, after = (hand_over(*pictures) for pictures in ((True, True), (False, False), (True, True), (True, False), (False, False)))
+        self.assertEqual(sorted({first, places, whole, half, after}), [first, places, whole, half, after])
+        for frame_id, is_lost in ((first, False), (places, False), (whole, True), (half, True), (after, True), (None, True)):
+            with self.subTest(frame_id=frame_id):
+                self.assertIs(lost("frame_expired", frame_id, outcome="hidden", hide_returned_ns=2), is_lost)
+                if frame_id is not None:
+                    self.assertIs(lost("frame_refused", frame_id, reason="box_without_picture"), is_lost)
+                    self.assertIs(lost("frame_not_sent", frame_id), is_lost)
+        for answer in (None, False):  # One that was not taken makes nothing good.
+            if answer is False:
+                stage._ended.set()
+            hand_over(True, True, answer=answer)
+            self.assertIs(lost("frame_refused", after, reason="stale"), True)
+
     def test_boxes_that_wait_are_booked_too_and_a_frame_that_cannot_be_written_yet_is_no_end(self):
         from sightcircuit.hud.box_glide import Shown, Thing
         from sightcircuit.hud.box_panels import BoxOnPanel
         from sightcircuit.hud.contract import PanelBox
         stage = self.stage()
         stage._presenter.by_box()
-        cup = PanelBox("cup", 0.9, (10, 10, 60, 60))
+        cup, tv, other = (PanelBox(name, 0.9, (10, 10, 60, 60)) for name in ("cup", "tv", "cup"))
         now = time.monotonic_ns()
-        shown = Shown((cup,), (Thing(cup, now),), now, ((1.0, 1.0),), (), waiting=("tv", "cup"))
-        handed = [BoxOnPanel(0, (10.0, 10.0, 60.0, 60.0), 1.0, 1.0, 0, None)]
+        found, *waiting = (Thing(one, now) for one in (cup, tv, other))
+        waiting[0].sure = "tv"  # The others are not sure.
+        shown = Shown((cup,), (found,), now, ((1.0, 1.0),), (), waiting=tuple(waiting))
+        handed = [BoxOnPanel(slot, (10.0, 10.0, 60.0, 60.0), 1.0, 1.0, 0, None) for slot in range(3)]
         with mock.patch.object(stage.client, "submit_boxes", side_effect=(None, True, False)) as submit:
             answers = []
             for sequence in (3, 3, 4):
@@ -630,7 +670,7 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
                 answers.append(stage.counts["results_after_end"])
         self.assertEqual(answers, [None, 0, True, 0, False, 1])  # Only the last one came after the end.
         self.assertEqual([call.kwargs["token"] for call in submit.call_args_list], [("cup", "tv")] * 3)
-        self.assertEqual((stage.counts["frames_queued"], stage._results_sent, stage._boxes_sent), (1, 1, 1))
+        self.assertEqual((stage.counts["frames_queued"], stage._results_sent, stage._boxes_sent, stage._boxes_sent_sure), (1, 1, 3, 1))
 
 
 @unittest.skipUnless(strip.RUNNABLE and strip.fake_vrclient.available(), "Needs the bridge, its SDK checkout and g++")
@@ -759,7 +799,7 @@ class GlidingFixedHudStageTests(GlidingCase, strip.FixedHudStageTests):
         # The bottle moves all the time, and the cup comes: one small picture for each, and a place for every box of a frame.
         self.assertEqual(block["copied"], frames["box_pictures"])
         self.assertTrue(2 <= block["copied"] <= 4, block)
-        self.assertLess(block["copied_pixels"], 512 * 512)
+        self.assertLess(block["copied_px"], 512 * 512)
         self.assertGreater(block["boxes_placed"], len(sent))
         # The bottle is put where it has got to. So is the cup, when it goes along with the head; else it stays where it stands.
         placed = self.calls("SetOverlayTransformAbsolute")

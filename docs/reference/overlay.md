@@ -230,7 +230,7 @@ when it passes.
 
 | In this mode | Rule |
 | --- | --- |
-| Placement | Compiled in and applied once, when the bridge connects. No packet can move, resize or fade the picture |
+| Placement | Compiled in and applied once, when the bridge connects. No packet can move, resize or fade the picture, except where [each box has a panel of its own](#copies-by-box-2027-01-02) |
 | Settings (opcode 2) | The run ends: `fixed_hud_refuses_settings` |
 | Frames of opcodes 1 and 4 | The run ends: `fixed_hud_requires_observed_frame` |
 | Observed frames (opcode 6) | Taken at the layout's exact size only |
@@ -501,7 +501,9 @@ It also holds:
 
 - counters: `frames_received`, `frames_submitted`, `settings_received`, `expiring_frames_received`,
   `observed_frames_received`, `expired_frames`, `stale_frames_dropped`, `frames_retransmitted`,
-  `frames_expired_in_upload`, `visibility_requests_received`, `visibility_events_missing`
+  `frames_expired_in_upload`, `visibility_requests_received`, `visibility_events_missing`,
+  `boxes_without_a_picture` (frames refused as `box_without_picture`, [with a panel for each
+  box](#copies-by-box-2027-01-02) only)
 - each cleanup step: `overlay_retirement_attempted`, `hide_returned_ok`, `clear_texture_returned_ok`,
   `destroy_returned_ok`, `runtime_shutdown_returned`, `watchdog_armed_for_cleanup`
 - `retirement_times`: when each step was called and returned, `hide_confirmed_by` (`api_reading`, `hidden_event`,
@@ -728,25 +730,35 @@ A box gets a new picture when:
 - it has become sure or unsure;
 - its name moves to another side of it;
 - another box reaches into it at another place than before, because its line is magenta there;
-- it is a tenth larger or smaller than it was drawn. Until then the picture is drawn out, its letters too.
+- its picture would have to be drawn out by more than a tenth, its letters too. Two pixels more or less are not drawn out
+  at all: the picture is put where the middles agree. Otherwise a narrow box that trembles by one pixel would make its
+  name, which can be seven times as wide, go to and fro by seven.
 
 - **A box whose thing rests stays where it stands in the room** while that is right within two pixels, a quarter of a
-  degree, at each of its corners. The app says that the thing rests and where its box belongs. The bridge alone knows
-  where the headset was, so the bridge decides. Put in its place anew with every look, a box would tremble by as much as
-  the looks differ.
+  degree, at each of its corners, or while it is not known where the headset was. The app says that the thing rests and
+  where its box belongs. The bridge alone knows where the headset was, so the bridge decides. Put in its place anew with
+  every look, a box would tremble by as much as the looks differ.
+- **No report says whether the head has moved.** `placed_in_room` counts every box whose place was given while it was known
+  where the headset was, whether it was put there anew or left standing. Otherwise the number would differ with the
+  head's movement.
 - **Where the camera's picture does not say how far the head has turned,** and nothing that was found again does, a box
-  stays where it stands in the room until its thing is found again or given up. A new thing of the same name takes its
-  box over.
-- **Of two boxes that cover a part of the same, the one in front is nearer,** by 1.5 % of the distance or more, and looks
-  as large. It is nearer by its plane and by its middle: a public report says that SteamVR on the Frame lets the nearer
-  panel hide the other ([SteamVR for Linux #1039](https://github.com/ValveSoftware/SteamVR-for-Linux/issues/1039)), and
-  OpenVR's header that panels are drawn by distance. So the order should hold whichever way SteamVR goes; on the headset
-  nobody has looked. A smaller box far to the side of a large one comes as near as 1.5 m for that.
+  waits where it stands in the room until its thing is found again or given up. It fades as every other does that is
+  missed. A new thing of the same name takes its box over and goes on with its strength.
+- **Of two boxes that cover a part of the same, the one in front is nearer** at each corner of that part, by 1.5 % of the
+  distance, and looks as large. A public report says that SteamVR on the Frame lets the nearer panel hide the other
+  ([SteamVR for Linux #1039](https://github.com/ValveSoftware/SteamVR-for-Linux/issues/1039)); on the headset nobody has
+  looked. If one of the two stays where it stands, a tenth of that is enough; if it is not that much, both get their
+  places anew. A box that waits for its thing is then put anew in the direction in which it is seen.
+- **OpenVR's header says that panels are drawn by distance,** and not how that is measured. Measured by their middles, two
+  boxes could be the other way round. Then the larger one's line runs over the smaller box, and not under it.
+- **A name belongs to its box's picture.** Where it has no free place, the line or the name of a nearer box runs over it.
+  On one panel all names lie over all lines. In made-up rooms with two to five boxes that was so in 3 scenes of 100.
 - **A box that comes or goes** is less green while it is faint (`SetOverlayColor`), for the same reason as [its
   drawing](box-panel.md#the-apps-look).
 - **A word that does not get through is made good.** If a frame is refused or comes too late, the next one has a picture
   for every box again. Until that one comes the bridge refuses every frame with a box that has none
-  (`box_without_picture`), because a panel could show another name than the app believes.
+  (`box_without_picture`), because a panel could show another name than the app believes. With that frame the old boxes
+  go at once, and come again when their pictures are loaded. A box that only waited for its thing is dropped.
 - **SteamVR's own windows lie behind the boxes,** by the same public report, wherever they stand. That would be so for
   every way of sending pictures. Nobody has looked at it on this headset.
 
@@ -754,10 +766,10 @@ For Snappy, in the same made-up room, and in 24 public photographs of rooms in w
 
 | | One panel, with the head | One panel in the room | A panel for each box |
 | --- | --- | --- | --- |
-| Looking around: new pictures a second | 12.4 | 8.3 | 4.1 |
-| The same in megabytes | 12.4 | 8.3 | 0.26 |
+| Looking around: new pictures a second | 12.4 | 8.3 | 3.8 |
+| The same in megabytes | 12.4 | 8.3 | 0.24 |
 | At rest: pictures and megabytes a second | 4.2, 4.2 | 4.2, 4.2 | 1.6, 0.1 |
-| In the photographs, where many boxes are large | | 9.2, 9.2 | 3.3, 1.1 |
+| In the photographs, where many boxes are large | | 9.2, 9.2 | 3.1, 1.0 |
 
 Copies to one panel went to SteamVR 21 to 30 times a second in sessions 3 to 7. Whether the errors go with the number of
 copies, with their size or with something else is not known.
@@ -797,7 +809,7 @@ The final report has a `pictures` block:
 | `in_room`, `in_room_distance_m` | Whether the panels stood in the room, and how far from the headset. The `ready` line then has `pictures_in_room`. The size and distance in the `fixed_hud` block are then not what SteamVR was given |
 | `placed_in_room`, `placed_with_head` | How many pictures got their place there, and how many went with the head. Equal ones count too. With a panel for each box: how many places |
 | `by_box`, `boxes_placed` | Whether each box had a panel of its own, and how often one was given its place or its strength. The `ready` line then has `pictures_by_box` |
-| `copied_pixels` | How many pixels all copies had together |
+| `copied_px` | How many pixels all copies had together |
 | `loaded`, `not_loaded_in_time` | With two panels: the copies that SteamVR said it had loaded, also later than it was waited for; and the pictures that were shown before it had said so |
 | `load_mean_ms`, `load_max_ms` | How long it took until the bridge read that a copy was loaded |
 | `not_shared_reason` | Why copies were used, also when Vulkan pictures were asked for. `not_asked_for` in a normal run |
@@ -956,6 +968,7 @@ are in the evidence records named above.
 | `tests/test_fixed_hud_runtime.py` | `--fixed-hud` with the edge strip: expiry, hides, ends, refusals, keepalive |
 | `tests/test_box_panel_bridge.py` | The same suite on the box panel, and the panel's own cases |
 | `tests/test_pictures_in_turn.py` | Copies on two panels in turn, and every test of `test_fixed_hud_runtime.py` again with them |
+| `tests/test_box_panels.py` | A panel for each box: when one gets a new picture, its packet, and where its panels stand, in which order and for how long |
 | `tests/test_shared_pictures.py` | Copies as the standard, and shared pictures with a pretend graphics driver |
 | `tests/test_vulkan_pictures.py` | Vulkan pictures with a pretend Vulkan library |
 | `tests/test_vulkan_pictures_driver.py` | Vulkan pictures with a real driver that draws in software |

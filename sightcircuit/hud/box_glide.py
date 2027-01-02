@@ -157,7 +157,7 @@ def sure_scores_valid(scores):
 
 class Thing:
     """One thing followed from result to result."""
-    __slots__ = ("adrift", "boxed", "goes", "left", "light", "name", "names", "off", "rect", "scores", "seen_ns", "settles", "stood",
+    __slots__ = ("adrift", "boxed", "goes", "left", "light", "name", "names", "off", "rect", "scores", "seen_ns", "settles", "size", "stood",
                  "strength", "strength_ns", "strength_of", "sure", "sure_ns", "up_ns", "was_light")
 
     def __init__(self, box, seen_ns):
@@ -173,7 +173,8 @@ class Thing:
         self.up_ns = None  # Since which result its name is believed enough to be shown; None when it is not.
         self.boxed = False  # Whether it had one of the panel's boxes when the last result came.
         self.adrift = False  # Whether the head has turned by nobody knows how much since it was last found (``in_room``).
-        self.stood = None  # Where beside its box its name stood in the last picture: the presenter's note.
+        # Where beside its box its name stood in the last picture, and how large the box counted: the presenter's notes.
+        self.stood = self.size = None
         self.strength = self.strength_of = None  # The number it shows, and the name and the colour that is the number of.
         self.strength_ns = seen_ns  # Since which result's picture it shows that number.
 
@@ -196,7 +197,7 @@ class Shown:
     strengths: tuple
     sides: tuple = ()
     rests: tuple = ()
-    waiting: tuple = ()  # And, where a box has a panel of its own, the names of those that stay up though ``adrift``.
+    waiting: tuple = ()  # And, where a box has a panel of its own, the things whose boxes stay up though ``adrift``.
 
 
 class Glide:
@@ -207,18 +208,19 @@ class Glide:
 
     def __init__(self, config, threshold, sure_scores=None, soft=1.0, strength=False):
         self.config, self.threshold, self.sure_scores, self.soft = config, threshold, sure_scores, soft
-        self.strength, self.room = strength, False  # ``room``: the panel stands in the room (``in_room``).
+        self.strength, self.room, self.apart = strength, False, False  # ``in_room`` says what these two are.
         self.turned = 0  # How often a box that was up went from sure to unsure or back.
         self.clear()
 
-    def in_room(self):
+    def in_room(self, apart=False):
         """From now on the panel stands in the room, where the headset was when the picture of the last result was taken
         (item L50). The head's turns are then the runtime's affair: no box goes on with the picture, and a picture that is
         up is still right after one, as far as the camera's picture says how far everything has moved. When that cannot be
         read, the things that were found again say it. When there is none, the others are ``adrift``: where they are on the
         new panel nobody knows. So they have no box until they are found again; and what is up stays, for it stands where it
-        belongs, until something new is to be shown or the last of them is given up."""
-        self.room = True
+        belongs, until something new is to be shown or the last of them is given up. ``apart``: each box has a panel of its own.
+        Then those that are ``adrift`` stay up beside what is new, and fade as every other (``waiting``)."""
+        self.room, self.apart = True, apart
 
     def clear(self):
         """Forget everything: nothing is shown until something is found again."""
@@ -243,6 +245,8 @@ class Glide:
         # Where everything is drawn at this moment is where it glides on from, and as fast as it goes now.
         (going, heading), after = self.carried(now_ns), self.after(now_ns)
         lights = {thing: self.lit(thing, now_ns) for thing in self.standing(now_ns).things}
+        if self.apart:
+            lights.update(self.waiting(now_ns))
         speed = (moved[0] / since, moved[1] / since) if since else (0.0, 0.0)
         self.speed = speed if math.hypot(*speed) >= SWAY else (0.0, 0.0)
         self.taken_ns, self.told_ns, self.left, self.goes = taken_ns, now_ns, (0.0, 0.0), (0.0, 0.0)
@@ -279,13 +283,17 @@ class Glide:
             self.judge(thing, thing in lights)
             self.weigh(thing)
             thing.light = self.light(thing)
-            thing.was_light = lights.get(thing, (thing.light[0], COMES_ON))
+            thing.was_light = lights.get(thing) or self.taken_over(thing, lights) or (thing.light[0], COMES_ON)
         if self.drawn is not None and now_ns - self.drawn_seen_ns >= RENEWS_NS:
             self.drawn = None  # This result is drawn whatever it changes: it renews how long the picture may stand.
         shown = self.standing(now_ns)
         for thing in self.things:
             thing.boxed = thing in shown.things
         return tuple(dict.fromkeys(box.label for box in shown.boxes))
+
+    def taken_over(self, thing, lights):
+        """The light of the box that ``thing`` takes over: one that waits, with its name (``BoxPanels.found_again``). Else None."""
+        return next((light for other, light in lights.items() if other.adrift and other.name == thing.name), None)
 
     def agree(self, boxes, shift):
         """Whether the boxes found lie on the things as well when all have moved by ``shift`` as when none has."""
