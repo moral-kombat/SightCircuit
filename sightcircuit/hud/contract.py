@@ -137,6 +137,19 @@ EXPIRING_FRAME_PREFIX_FIELDS = (("expires_ns", "Q"), ("width", "I"), ("height", 
 # ``observed_ns + MAX_DISPLAY_AGE_NS``, so a deadline is renewed only by a newer observation.
 OBSERVED_FRAME_PREFIX_FIELDS = (("frame_id", "Q"), ("observed_ns", "Q"), ("expires_ns", "Q"), ("width", "I"),
                                 ("height", "I"))
+# The boxes of one observed frame, each on a panel of its own (work-order item L51). In place of a size comes how many
+# boxes there are; then, for each, the fields below; and last the pixels of those that have a new picture, in the same
+# order. The list is complete: a box that is not in it is gone; and it goes from back to front. ``slot`` is the box's number,
+# under ``max_boxes``, for as long as it is up. ``left`` to ``bottom`` say where its picture is on the panel, in its pixels and
+# parts of them. ``alpha`` is how much of it is there, and ``green`` how much of its green (``box_neon.bluer``). ``width`` and
+# ``height`` are its new picture's; both 0: it keeps the one it has. ``how`` is one of these:
+# PLACED: it is put there. RESTS: so does its thing, and it may stay where it stands in the room if that is right there, as
+# the bridge can tell, which knows where the headset was. STAYS: it stands where it stood, whatever the head has done since;
+# where its thing would be on this frame's panel nobody knows. ANOTHER: another box has the slot now, with its first picture.
+BOX_PLACED, BOX_RESTS, BOX_STAYS, BOX_ANOTHER = range(4)
+OBSERVED_BOXES_PREFIX_FIELDS = (("frame_id", "Q"), ("observed_ns", "Q"), ("expires_ns", "Q"), ("count", "I"))
+BOX_PLACE_FIELDS = (("slot", "I"), ("left", "f"), ("top", "f"), ("right", "f"), ("bottom", "f"), ("alpha", "f"),
+                    ("green", "f"), ("how", "I"), ("width", "I"), ("height", "I"))
 # A show or hide request of one fallback cycle (docs/reference/hud-fallback.md#bridge-events, F1): the bridge
 # answers with timestamped lines that carry the cycle number, so the Python side can correlate them.
 VISIBILITY_FIELDS = (("cycle", "I"), ("visible", "I"))
@@ -146,6 +159,7 @@ OPCODE_STOP = 3
 OPCODE_EXPIRING_FRAME = 4  # Validation bridge only.
 OPCODE_VISIBILITY = 5
 OPCODE_OBSERVED_FRAME = 6  # The fixed-HUD bridge mode's only frame; the validation bridge takes it too.
+OPCODE_OBSERVED_BOXES = 7  # In its place where each box has a panel of its own.
 # How far ahead of the bridge's own clock reading an observation time may lie. Both read the same host clock,
 # so an observation is never truly in the future; the tolerance only absorbs a capture timestamp converted
 # from another timebase. A cloud choice, unmeasured on the Frame.
@@ -162,6 +176,8 @@ SETTINGS_FORMAT = layout_format(SETTINGS_FIELDS)
 FRAME_PREFIX_FORMAT = layout_format(FRAME_PREFIX_FIELDS)
 EXPIRING_FRAME_PREFIX_FORMAT = layout_format(EXPIRING_FRAME_PREFIX_FIELDS)
 OBSERVED_FRAME_PREFIX_FORMAT = layout_format(OBSERVED_FRAME_PREFIX_FIELDS)
+OBSERVED_BOXES_PREFIX_FORMAT = layout_format(OBSERVED_BOXES_PREFIX_FIELDS)
+BOX_PLACE_FORMAT = layout_format(BOX_PLACE_FIELDS)
 VISIBILITY_FORMAT = layout_format(VISIBILITY_FIELDS)
 
 # The bridge's lines for one visibility request, in its CLOCK_MONOTONIC nanoseconds (the clock of

@@ -5,11 +5,11 @@ PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 case "${1:-}" in
     camera-probe) sightcircuit_tool_sources=(camera_probe.cpp); sightcircuit_name=sightcircuit-camera-probe ;;
     overlay-bridge)
-        # The bridge's translation units: the entry point and its six units
+        # The bridge's translation units: the entry point and its seven units
         # (docs/reference/overlay.md#source-layout); the checkpoint manifest pins
         # the same list (sightcircuit/runtime/manifest.py NATIVE_SOURCES).
-        sightcircuit_tool_sources=(overlay_bridge.cpp overlay_bridge_lifecycle.cpp overlay_bridge_pictures.cpp
-                                   overlay_bridge_rendering.cpp overlay_bridge_reporting.cpp
+        sightcircuit_tool_sources=(overlay_bridge.cpp overlay_bridge_boxes.cpp overlay_bridge_lifecycle.cpp
+                                   overlay_bridge_pictures.cpp overlay_bridge_rendering.cpp overlay_bridge_reporting.cpp
                                    overlay_bridge_sensing.cpp overlay_bridge_vulkan.cpp)
         sightcircuit_name=sightcircuit-overlay-bridge
         sightcircuit_needs_vulkan_headers=1 ;;

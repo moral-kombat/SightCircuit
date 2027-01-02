@@ -46,11 +46,13 @@
 // Every setting of a panel's shows, hides, events and loads can be given for one panel alone: FAKE_VR_HIDE_LAG_MS_P8 is for
 // the second panel (the first is 7).
 //   FAKE_VR_HIDES_ITSELF_MS  the runtime takes the overlay down by itself so long after the first show, and says nothing
+//   FAKE_VR_CLOSES_MS        so long after the first show it says that the overlay was closed (VREvent_OverlayClosed), once
 //   FAKE_VR_HEAD             "start_ns,rate,pitch,roll": the headset's place by the runtime's tracking, in the standing place alone.
 //                            It turns to the left by so many thousandths of a degree a second since that time of
 //                            CLOCK_MONOTONIC, tilted up and to the left by so many, at 1.6 m and going 0.1 m a second to the
 //                            right. Unset, no place is valid. Each question is counted in the log (GetPoses) when
 //                            FAKE_VR_LOG_QUERIES is set, and leaves a number in errno, as any call may
+//   FAKE_VR_HEAD_STANDS      when set, it goes nowhere, and only turns
 //   FAKE_VR_HEAD_LOST_MS     "from,to": no place is valid between these times after that start
 // For the presence watcher's tests (tools/presence_watcher.cpp), all relative to the first Init:
 //   FAKE_VR_EVENTS           comma-separated ms:eventType[:device[:button]] entries PollNextEvent hands out when due
@@ -257,9 +259,15 @@ struct Panel {
         }
     }
     std::uint64_t first_show_ns = 0;
+    bool closed = false;
     std::deque<std::uint64_t> loads;  // FAKE_VR_LOADS_MS: when each copy will have been loaded.
     void apply_due() {
         while (!loads.empty() && now_ns() >= loads.front()) { loads.pop_front(); push_event(vr::VREvent_ImageLoaded); }
+        if (const long ms = nth("FAKE_VR_CLOSES_MS", 1); ms > 0 && first_show_ns && !closed &&
+                now_ns() >= first_show_ns + std::uint64_t(ms) * 1000000ULL) {
+            closed = true;
+            push_event(vr::VREvent_OverlayClosed);
+        }
         if (const long ms = nth("FAKE_VR_HIDES_ITSELF_MS", 1); ms > 0 && first_show_ns && first_show_ns != UINT64_MAX &&
                 now_ns() >= first_show_ns + std::uint64_t(ms) * 1000000ULL) {
             first_show_ns = UINT64_MAX;
@@ -325,6 +333,14 @@ struct Overlay final : FakeOverlayStubs {
     vr::EVROverlayError SetOverlayAlpha(vr::VROverlayHandle_t handle, float alpha) override {
         Call call("SetOverlayAlpha");
         return done(call, handle, ",\"value\":" + std::to_string(alpha));
+    }
+    vr::EVROverlayError SetOverlayTexelAspect(vr::VROverlayHandle_t handle, float aspect) override {
+        Call call("SetOverlayTexelAspect");
+        return done(call, handle, ",\"value\":" + std::to_string(aspect));
+    }
+    vr::EVROverlayError SetOverlayColor(vr::VROverlayHandle_t handle, float red, float green, float blue) override {
+        Call call("SetOverlayColor");
+        return done(call, handle, ",\"value\":[" + std::to_string(red) + "," + std::to_string(green) + "," + std::to_string(blue) + "]");
     }
     vr::EVROverlayError SetOverlayTransformTrackedDeviceRelative(vr::VROverlayHandle_t handle, vr::TrackedDeviceIndex_t,
                                                                 const vr::HmdMatrix34_t* m) override {
@@ -529,7 +545,7 @@ struct System final : FakeSystemStubs {
         const double turn[3][3] = {{a * e + b * d * f, b * d * e - a * f, b * c}, {c * f, c * e, -d}, {a * d * f - b * e, b * f + a * d * e, a * c}};
         auto& m = poses[0].mDeviceToAbsoluteTracking.m;
         for (int row = 0; row < 3; ++row) for (int column = 0; column < 3; ++column) m[row][column] = float(turn[row][column]);
-        m[0][3] = float(0.1 * since); m[1][3] = 1.6f;
+        m[0][3] = std::getenv("FAKE_VR_HEAD_STANDS") ? 0.0f : float(0.1 * since); m[1][3] = 1.6f;
         poses[0].bPoseIsValid = poses[0].bDeviceIsConnected = true;
         poses[0].eTrackingResult = vr::TrackingResult_Running_OK;
     }

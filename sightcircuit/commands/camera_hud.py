@@ -1946,7 +1946,7 @@ def run_app_window(parser, args, raw, flow, prepared, hold):
 
 APP_RUNS = "artifacts/camera-hud/app"  # Where the app keeps its runs' records and reports, unless ``--runs`` says.
 # How the bridge is asked to hand its pictures over (``SIGHTCIRCUIT_PICTURES``), and how long a run may then be.
-APP_PICTURES = {**dict.fromkeys(("copies", "copies-in-turn", "copies-in-room"), int(COPIED_PICTURES_SECONDS)),
+APP_PICTURES = {**dict.fromkeys(("copies", "copies-in-turn", "copies-in-room", "copies-by-box"), int(COPIED_PICTURES_SECONDS)),
                 **dict.fromkeys(("shared", "shared-shown", "vulkan"), step_seconds(LIVE_STEP))}
 # What ``--app`` takes. Everything else of a run is the launch screen's to ask or the app's to set.
 APP_ARGUMENTS = ("app", "manifest", "region", "rotation", "alignment", "layout", "runs", "pictures", "longest", "detector")

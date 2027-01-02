@@ -59,6 +59,7 @@ The command adds `command`, `scope_record`, `marks`, `timebase` and `target`:
 | `submitted` | Handed to the client |
 | `between` | Of those, drawn between two results: only [with gliding boxes](#a-run-with-gliding-boxes) |
 | `repeated` | Of those, byte for byte the same as the one before. With copies they cost as much as any other |
+| `box_pictures` | With [a panel for each box](overlay.md#copies-by-box-2027-01-02): how many boxes got a new picture. Otherwise 0. `submitted` then counts how often all boxes were given their places |
 | `sent` | Written to the pipe |
 | `not_sent` | Replaced, withdrawn or expired before the write |
 | `written_past_deadline` | The write ended at or after the frame's deadline, by this side's clock |

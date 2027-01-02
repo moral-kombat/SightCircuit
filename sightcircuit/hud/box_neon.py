@@ -52,7 +52,7 @@ from .app_look import GAP, OPEN, TUBES
 from .box_render import Lettering, layout, within
 from .contract import BOX_PANEL_CONFIG
 
-__all__ = ("draw_neon_boxes", "neon_layout", "painted", "prepare")
+__all__ = ("draw_neon_boxes", "in_front", "neon_layout", "painted", "painted_alone", "prepare")
 
 # An outline's colours, as R, G, B: the line, the window's own two; the pale thread in a cut corner; the dark casing.
 Light = namedtuple("Light", "line hot casing")
@@ -389,6 +389,38 @@ def painted(boxes, config, lights=None):
         put(image, sign(box.text, free_corners(box), STANDS[box.placement], look), *box.plate[:2], alpha)
     image.flags.writeable = False
     return image
+
+
+def in_front(boxes, index):
+    """The places of those of ``boxes`` that stand in front of the one at ``index``: its line is magenta where it runs
+    through one of them."""
+    order = back_to_front(boxes)
+    return order[order.index(index) + 1:]
+
+
+def painted_alone(boxes, index, config, shade):
+    """One of ``boxes`` (``neon_layout``) as ``painted`` draws it, solid and ``shade`` steps of ``SHADES`` on the way to a
+    sure one, and nothing of the others: ``(image, (left, top, right, bottom))``, as large as the box and its name with a
+    clear pixel around them, and where that is on the panel, or beside it. (Without that pixel the outermost line would end
+    with the picture, and not go over into the room as it does inside a larger one.) Where a picture as wide or as high as
+    the panel leaves no room for it there is none. For a box with a panel of its own (``box_panels``)."""
+    import numpy as np
+
+    box, look = boxes[index], mixed(shade)
+    image = np.zeros((config.height_px, config.width_px, 4), dtype=np.uint8)
+    outline(image, box, config, look.light)
+    draw_through(image, box, [boxes[other] for other in in_front(boxes, index)], config, 255)
+    put(image, sign(box.text, free_corners(box), STANDS[box.placement], look), *box.plate[:2], 255)
+    left, top, right, bottom = (pick(ends) for pick, ends in zip((min, min, max, max), zip(box.rect, box.plate)))
+    beside, above = int(right - left + 2 <= config.width_px), int(bottom - top + 2 <= config.height_px)
+    return (np.pad(image[top:bottom, left:right], ((above, above), (beside, beside), (0, 0))),
+            (left - beside, top - above, right + beside, bottom + above))
+
+
+def greens(shade, alpha):
+    """How much of its green a box that is ``alpha`` there keeps, as a part: as much as ``bluer`` leaves its line."""
+    line = mixed(shade).light.line
+    return float(bluer(line, max(1, round(255 * alpha)))[1]) / line[1]
 
 
 def prepare():

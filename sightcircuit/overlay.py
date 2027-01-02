@@ -11,8 +11,9 @@ import threading
 import time
 
 from .gates import LIVE_HUD_OUTPUT
-from .hud.contract import (BRIDGE_READY_WAIT_SECONDS, EXPIRING_FRAME_PREFIX_FORMAT, FRAME_PREFIX_FORMAT, HUD_CONFIG,
-                           MAX_DISPLAY_AGE_NS, MAX_SIDE, OBSERVED_FRAME_PREFIX_FORMAT, OPCODE_EXPIRING_FRAME, OPCODE_FRAME,
+from .hud.contract import (BOX_ANOTHER, BOX_PLACED, BOX_PLACE_FORMAT, BRIDGE_READY_WAIT_SECONDS, EXPIRING_FRAME_PREFIX_FORMAT,
+                           FRAME_PREFIX_FORMAT, HUD_CONFIG, MAX_DISPLAY_AGE_NS, MAX_SIDE, OBSERVED_BOXES_PREFIX_FORMAT,
+                           OBSERVED_FRAME_PREFIX_FORMAT, OPCODE_EXPIRING_FRAME, OPCODE_FRAME, OPCODE_OBSERVED_BOXES,
                            OPCODE_OBSERVED_FRAME, OPCODE_SETTINGS, OPCODE_STOP,
                            OPCODE_VISIBILITY, PACKET_HEADER_FORMAT, PACKET_MAGIC, RGBA_BYTES, SETTINGS_FORMAT,
                            VISIBILITY_EVENT_BOUND_NS, VISIBILITY_FORMAT, VISIBILITY_HIDE_LINES, VISIBILITY_LINES,
@@ -98,6 +99,40 @@ def observed_frame_packet(frame_id, observed_ns, expires_ns, width, height, rgba
         raise ValueError("Invalid RGBA overlay frame")
     return packet(OPCODE_OBSERVED_FRAME,
                   struct.pack(OBSERVED_FRAME_PREFIX_FORMAT, frame_id, observed_ns, expires_ns, width, height) + bytes(rgba))
+
+
+def observed_boxes_packet(frame_id, observed_ns, expires_ns, boxes, layout):
+    """The bytes of one observed frame whose boxes have a panel each (``OPCODE_OBSERVED_BOXES``, item L51); encoding only.
+
+    The three numbers are ``observed_frame_packet``'s. ``layout`` is the fixed layout of the large panel, on which the boxes
+    have their places. ``boxes`` has for each box that is up, and for no other, from back to front, its
+    ``hud.box_panels.BoxOnPanel``: its slot, where its picture is on the panel, how much of it is there and of its green,
+    how it comes to stand there (``BOX_PLACED`` and the next three), and its new picture (an RGBA array), or None when it
+    keeps the one it has. The bridge holds the same bounds.
+    """
+    for value in (frame_id, observed_ns, expires_ns):
+        if type(value) is not int or not 0 <= value < 2 ** 64:
+            raise ValueError("observed_frame_number_out_of_range")
+    if not observed_ns < expires_ns <= observed_ns + MAX_DISPLAY_AGE_NS:
+        raise ValueError("invalid_frame_expiry")
+    wide, high, slots = layout.width_px, layout.height_px, [box.slot for box in boxes]
+    if not 0 < len(slots) == len(set(slots)) or not all(type(slot) is int and 0 <= slot < layout.max_boxes for slot in slots):
+        raise ValueError("observed_boxes_slots_invalid")
+    places, pixels = [], []
+    for box in boxes:
+        (left, top, right, bottom), (rows, columns) = box.rect, (0, 0) if box.image is None else box.image.shape[:2]
+        if not (-wide <= left <= right - 1 and right <= 2 * wide and -high <= top <= bottom - 1 and bottom <= 2 * high
+                and 0 < box.alpha <= 1 and 0 < box.green <= 1 and type(box.how) is int and BOX_PLACED <= box.how <= BOX_ANOTHER
+                and box.how in ((BOX_PLACED, BOX_ANOTHER) if box.image is not None else range(BOX_ANOTHER))):
+            raise ValueError("observed_boxes_place_invalid")
+        if box.image is not None:
+            if box.image.shape != (rows, columns, RGBA_BYTES) or box.image.dtype != "uint8" or not 0 < columns <= wide or not 0 < rows <= high:
+                raise ValueError("observed_boxes_picture_invalid")
+            pixels.append(box.image.tobytes())
+        places.append(struct.pack(BOX_PLACE_FORMAT, box.slot, left, top, right, bottom, box.alpha, box.green, box.how,
+                                  columns, rows))
+    return packet(OPCODE_OBSERVED_BOXES, struct.pack(OBSERVED_BOXES_PREFIX_FORMAT, frame_id, observed_ns, expires_ns, len(places))
+                  + b"".join(places) + b"".join(pixels))
 
 
 def _zero(value):

@@ -466,7 +466,8 @@ thing can be up to 70 ms later than before.
   a [better recognizer](detection.md#recognizers-compared-in-rooms-cloud-2026-12-24) helps, and since #212 the app has
   one.
 - In a head turn a box still trails, by what the head did since the picture was taken. Against that there is a
-  [panel that stands in the room](overlay.md#copies-in-room-2027-01-01), which has not run on the headset yet.
+  [panel that stands in the room](overlay.md#copies-in-room-2027-01-01), which has not run on the headset yet, and
+  [one for each box](overlay.md#copies-by-box-2027-01-02), which has not either.
 - A small thing that moves by itself about three quarters of its own width or more from one result to the next has no
   box while it does.
 

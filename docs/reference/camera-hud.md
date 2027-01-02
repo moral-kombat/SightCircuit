@@ -131,7 +131,9 @@ name, else `observed_frame_client_not_running`.
 
 The bridge judges every packet once more. A wrong packet ends the run. A late, old or repeated frame is only refused, and
 the run goes on: `stale`, `expired_on_arrival`, `retransmission` or `expired_before_show`. See
-[the observed frame](overlay.md#the-observed-frame-opcode-6).
+[the observed frame](overlay.md#the-observed-frame-opcode-6). Where [each box has a panel of its
+own](overlay.md#copies-by-box-2027-01-02), `submit_boxes` sends where the boxes are to be, and there is one reason more,
+`box_without_picture`.
 
 ## The stage
 

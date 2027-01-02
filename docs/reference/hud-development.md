@@ -166,7 +166,7 @@ Move the old one aside and write the new one. **Never write one to silence a dif
 | `packages` | The versions of NumPy (`numpy`) and OpenCV (`opencv-python-headless`) |
 | `runtime_packages` | The version of ONNX Runtime (`onnxruntime`), or null. Its absence is no problem; a later change is a difference |
 | `bridge` | The built overlay bridge |
-| `native_sources` | The bridge's seven units and four headers |
+| `native_sources` | The bridge's eight units and four headers |
 | `modules` | Every Python file under `sightcircuit/` except the agent's |
 | `agent` | The on-device agent: its package, two scripts and its settings file |
 | `scripts` | Seven scripts that build the bridge, write the manifest, and run the marker and fallback tools |

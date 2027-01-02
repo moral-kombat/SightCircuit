@@ -86,9 +86,14 @@ void Overlay::init(bool background_only, Json::Value& report) {
         check(api->SetOverlayTextureColorSpace(one.handle, vr::ColorSpace_Gamma), "SetOverlayTextureColorSpace");
     };
     create(panel, key);
-    in_room = wanted && !std::strcmp(wanted, kCopiesInRoom);
+    by_box = sightcircuit_overlay::a_panel_each;
+    in_room = by_box || (wanted && !std::strcmp(wanted, kCopiesInRoom));
     turns_asked = in_room || (wanted && !std::strcmp(wanted, kCopiesInTurn));
     if (turns_asked) create(spare, key+".2");
+    if (by_box) {
+        others.resize(2*kStands-2);
+        for (unsigned at = 0; at < others.size(); ++at) create(others[at], key+"."+std::to_string(at+3));
+    }
     // Before anything is shown: the pictures' buffers or images, of the size this run is pinned to, if they are asked for. Without
     // them the pictures go as copies (SetOverlayRaw), and the report says so and why.
     if (picture_width && picture_height) {
@@ -187,6 +192,7 @@ bool Overlay::close() noexcept {
         // may still be up, and the wearer must be asked (the report says retirement_hide_confirmed false).
         ok = retirement.ok() && times.confirmed();
         panel.handle = spare.handle = vr::k_ulOverlayHandleInvalid;
+        others.clear();
         step_alarm();
         times.settled_after_destroy_ns =
             settle_until(times.destroy_returned_ns + kRetireSettleAfterDestroyMs * 1000000ULL);

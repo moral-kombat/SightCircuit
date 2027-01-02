@@ -866,6 +866,15 @@ class RoomTests(unittest.TestCase):
         run.glide.in_room()
         return run
 
+    def test_a_box_rests_when_it_has_arrived(self):
+        run = self.run_in_room()
+        run.know(("cup", 0.9, CUP))
+        run.see(("cup", 0.9, moved(CUP, 30)), shift=(0.0, 0.0))  # The cup was moved.
+        rests = [run.glide.standing(run.told + after * MS).rests for after in (0, 50, 100, 1000)]
+        self.assertEqual(rests, [(False,), (False,), (False,), (True,)])
+        shown = run.glide.standing(run.told + 1000 * MS)
+        self.assertEqual(shown.boxes[0].box_xyxy, tuple(round(side) for side in shown.sides[0]))
+
     def turning(self, run, by, looks=40, every=125):
         """The head turns steadily, the picture by ``by`` pixels a result: when a picture was drawn, in looks."""
         drawn = []

@@ -600,6 +600,39 @@ class GlidingStageTests(GlidingCase, strip.StageCase):
         self.assertFalse(self.stage().box_strength)
 
 
+    def test_what_did_not_get_to_the_boxes_own_panels_is_told_to_the_one_that_draws_them(self):
+        stage = self.stage()
+        for event, fields, lost in (("bridge_line", {"line": {"event": "frame_presented", "frame_id": 64, "presented_ns": 1, "visible": True}}, False),
+                                    ("bridge_line", {"line": {"event": "frame_refused", "frame_id": 64, "reason": "stale"}}, True),
+                                    ("bridge_line", {"line": {"event": "frame_expired", "outcome": "hidden", "hide_returned_ns": 2}}, True),
+                                    ("frame_not_sent", {"frame_id": 64, "reason": "taken_down_before_send"}, True)):
+            with self.subTest(event=event, fields=fields):
+                stage._presenter.lost = False
+                stage._on_packet(event, **fields)
+                self.assertIs(stage._presenter.lost, lost)
+
+    def test_boxes_that_wait_are_booked_too_and_a_frame_that_cannot_be_written_yet_is_no_end(self):
+        from sightcircuit.hud.box_glide import Shown, Thing
+        from sightcircuit.hud.box_panels import BoxOnPanel
+        from sightcircuit.hud.contract import PanelBox
+        stage = self.stage()
+        stage._presenter.by_box()
+        cup = PanelBox("cup", 0.9, (10, 10, 60, 60))
+        now = time.monotonic_ns()
+        shown = Shown((cup,), (Thing(cup, now),), now, ((1.0, 1.0),), (), waiting=("tv", "cup"))
+        handed = [BoxOnPanel(0, (10.0, 10.0, 60.0, 60.0), 1.0, 1.0, 0, None)]
+        with mock.patch.object(stage.client, "submit_boxes", side_effect=(None, True, False)) as submit:
+            answers = []
+            for sequence in (3, 3, 4):
+                if sequence == 4:
+                    stage._ended.set()
+                answers.append(stage._send_glided(handed, shown, (sequence, now, now + 900 * strip.MS), True))
+                answers.append(stage.counts["results_after_end"])
+        self.assertEqual(answers, [None, 0, True, 0, False, 1])  # Only the last one came after the end.
+        self.assertEqual([call.kwargs["token"] for call in submit.call_args_list], [("cup", "tv")] * 3)
+        self.assertEqual((stage.counts["frames_queued"], stage._results_sent, stage._boxes_sent), (1, 1, 1))
+
+
 @unittest.skipUnless(strip.RUNNABLE and strip.fake_vrclient.available(), "Needs the bridge, its SDK checkout and g++")
 class BoxPanelFixedHudStageTests(PanelCase, strip.FixedHudStageTests):
     pass
@@ -699,6 +732,53 @@ class GlidingFixedHudStageTests(GlidingCase, strip.FixedHudStageTests):
         for frame_id, one in zip(sent, placed):  # The cameras took it 30 ms before it was observed (``kCameraDelayMs``).
             turned = math.degrees(math.atan2(one["matrix"][2], one["matrix"][0]))
             self.assertAlmostEqual(turned, turns * (observed[frame_id // 64] - 30 * strip.MS - start) / 1e9, delta=0.2)
+        self.assert_glided_deadlines_within_the_cap()
+        self.assert_both_children_closed(report)
+
+    def test_with_a_panel_for_each_box_a_box_that_moves_gets_places_and_not_pictures(self):
+        # The head turns by 20 degrees a second, and both things go along with it; or it rests, and so does the cup.
+        for turns, still in ((20, {}), (0, {"FAKE_VR_HEAD_STANDS": "1"})):
+            with self.subTest(turns=turns):
+                self.a_panel_for_each_box(turns, still)
+
+    def a_panel_for_each_box(self, turns, still):
+        from sightcircuit.hud.box_glide import PictureShift
+        seen = mock.patch.object(PictureShift, "since_last", return_value=(0.0, 0.0))
+        seen.start()
+        self.addCleanup(seen.stop)
+        start = time.monotonic_ns()
+        report = self.stage(Moving(cup_in=range(3, 99)), client=self.client(
+            SIGHTCIRCUIT_PICTURES="copies-by-box", FAKE_VR_LOADS_MS="1", FAKE_VR_HEAD=f"{start},{1000 * turns}", **still)).run()
+        self.assertEqual((report["status"], report["reason"]), ("completed", "max_frames"))
+        native, frames, sent = report["bridge"]["final_report"], report["frames"], [item["frame_id"] for item in self.named("frame_sent")]
+        block = native["pictures"]
+        self.assertEqual((native["exit_code"], native["cleanup_ok"], block["asked"], block["by_box"], block["in_room"]),
+                         (0, True, "copies-by-box", True, True))
+        self.assertEqual((frames["acknowledged_presented"], frames["acknowledged_refused"], frames["not_sent"]), (len(sent), 0, 0))
+        self.assertGreater(len(sent), 20)
+        # The bottle moves all the time, and the cup comes: one small picture for each, and a place for every box of a frame.
+        self.assertEqual(block["copied"], frames["box_pictures"])
+        self.assertTrue(2 <= block["copied"] <= 4, block)
+        self.assertLess(block["copied_pixels"], 512 * 512)
+        self.assertGreater(block["boxes_placed"], len(sent))
+        # The bottle is put where it has got to. So is the cup, when it goes along with the head; else it stays where it stands.
+        placed = self.calls("SetOverlayTransformAbsolute")
+        bottle, cup = ([one for one in placed if one.get("panel", 7) in panels] for panels in ((7, 8), (9, 10)))
+        self.assertGreater(len(bottle), 20)
+        said = [line for line in self.bridge_lines if line["event"] == "frame_presented"]
+        before, after = ({line["frame_id"] // 64 for line in said if (line["presented_ns"] > cup[0]["start_ns"]) == later} for later in (False, True))
+        results = len(after - {max(before)})
+        self.assertGreater(results, 1)
+        self.assertEqual(len(cup), 1 + results if turns else 1)  # With every result's camera frame, or once.
+        self.assertEqual(block["placed_with_head"], 0)
+        observed = {frame.sequence: frame.observed_ns for frame in self.frames}
+        for one in placed:  # By its camera frame, 30 ms before that was observed (``kCameraDelayMs``): of the line that follows, or,
+            # with a new picture, which is put there when it is loaded, of the one before.
+            before = [line["frame_id"] for line in said if line["presented_ns"] < one["start_ns"]][-1:]
+            after = [line["frame_id"] for line in said if line["presented_ns"] >= one["end_ns"]][:1]
+            turned = math.degrees(math.atan2(one["matrix"][2], one["matrix"][0]))
+            off = [abs(turned - turns * (observed[frame_id // 64] - 30 * strip.MS - start) / 1e9) for frame_id in before + after]
+            self.assertLess(min(off), 0.2)
         self.assert_glided_deadlines_within_the_cap()
         self.assert_both_children_closed(report)
 

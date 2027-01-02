@@ -79,13 +79,12 @@ vr::HmdMatrix34_t before_the_eyes(const Settings& s, float farther) {
     matrix.m[0][3] = s.x*farther; matrix.m[1][3] = s.y*farther; matrix.m[2][3] = -s.distance*farther;
     return matrix;
 }
-// Where the panel stands that waits for its picture: as far behind the head.
+} // namespace
 vr::HmdMatrix34_t behind_the_head(const Settings& s, float farther) {
     auto matrix = before_the_eyes(s,farther);
     matrix.m[2][3] = -matrix.m[2][3];
     return matrix;
 }
-} // namespace
 void Overlay::with_head(Panel& one, const vr::HmdMatrix34_t& matrix) {
     check(api->SetOverlayTransformTrackedDeviceRelative(one.handle,vr::k_unTrackedDeviceIndex_Hmd,&matrix),
           "SetOverlayTransformTrackedDeviceRelative");
@@ -106,20 +105,24 @@ void Overlay::configure(const Settings& s) {
     config = s;
     each([&](Panel& one) {
         check(api->SetOverlayWidthInMeters(one.handle,s.width*farther()), "SetOverlayWidthInMeters");
+        const bool seen = &one == &panel && !by_box;
+        one.told = {};
         check(api->SetOverlayAlpha(one.handle,s.alpha), "SetOverlayAlpha");
-        with_head(one,&one == &spare ? behind_the_head(s,farther()) : before_the_eyes(s,farther()));
+        with_head(one,seen ? before_the_eyes(s,farther()) : behind_the_head(s,farther()));
     });
     visibility();
 }
 void Overlay::visibility() {
     if (retirement_attempted) throw std::runtime_error("show_or_hide_after_retirement");  // Nothing after it began.
     if (config.visible && has_image) {
+        if (by_box) put_away();  // What is not seen must not come into view with the others.
         // A late upload's return must not initiate a new ShowOverlay.
         // A call that never returns still requires external containment.
         if (calibration_show_deadline_ns && monotonic_ns()>=calibration_show_deadline_ns)
             throw std::runtime_error("calibration_deadline_before_show");
         const auto seq = next_call_seq++;
         each([&](Panel& one) { check(api->ShowOverlay(one.handle), "ShowOverlay"); one.note_show(seq); });
+        asked_up_ns = monotonic_ns();
     }
     else {
         note_hide_call();
@@ -156,6 +159,7 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
         const auto to = in_turn() ? spare.handle : panel.handle;
         check(api->SetOverlayRaw(to,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
         ++picture_counts.copied;
+        picture_counts.pixels += std::uint64_t(w)*h;
         if (in_turn()) {
             fresh_on_spare = true;
             last_picture.assign(bytes,bytes+size);
@@ -173,9 +177,10 @@ void Overlay::expect_loaded(Panel& one, bool clear) {
     one.loading.push_back({now,clear});
 }
 void Overlay::clear_both() {
-    std::vector<std::uint8_t> clear(std::size_t(picture_width)*picture_height*contract::kRgbaBytes, 0);
+    const auto w = by_box ? 16U : picture_width, h = by_box ? 16U : picture_height;  // Ten panels get a small one each.
+    std::vector<std::uint8_t> clear(std::size_t(w)*h*contract::kRgbaBytes, 0);
     each([&](Panel& one) {
-        check(api->SetOverlayRaw(one.handle,clear.data(),picture_width,picture_height,4), "SetOverlayRaw");
+        check(api->SetOverlayRaw(one.handle,clear.data(),w,h,4), "SetOverlayRaw");
         expect_loaded(one,true);
     });
     for (const auto until = monotonic_ns()+kPictureTrialMs*1000000ULL; monotonic_ns() < until && !stopping;) {
@@ -188,7 +193,7 @@ void Overlay::clear_both() {
 void Overlay::await_loaded() {
     auto& counts = picture_counts;
     const auto began = monotonic_ns();
-    std::uint64_t bound = began + (silent >= kLoadsAsked ? kLoadPauseMs : says_loaded ? kLoadBoundMs : kLoadAskedMs)*1000000ULL;
+    std::uint64_t bound = began + load_bound();
     if (up_until_ns) bound = std::min(bound,std::max(began,up_until_ns));  // What is up is not up for longer than it may be.
     for (vr::VREvent_t e{};;) {
         if (in_room) places.look(system);
@@ -260,7 +265,12 @@ void Overlay::present() {
     // Over a picture that is up, answered and read to be up just now, a shared picture needs no show: naming the texture
     // was all. (A show for each would be a call and an event for each, up to thirty times a second.) Nor does a copy on
     // the spare panel, which is up as well.
-    if (given_once() && config.visible && known_up() && read_all_visible() && known_up()) return;
+    // Ten panels are not asked to come up with every frame until the runtime has said that they are, which may take long.
+    if (by_box && config.visible && asked_up_ns && monotonic_ns() < asked_up_ns+contract::kVisibilityEventBoundNs) return;
+    if (given_once() && config.visible && known_up()) {
+        if (by_box && monotonic_ns() < seen_up_ns+kQuietPollMs*1000000ULL) return;  // Read a moment ago.
+        if (read_all_visible() && known_up()) { seen_up_ns = monotonic_ns(); return; }
+    }
     visibility();
 }
 void Overlay::frame(std::uint32_t w, std::uint32_t h, const void* rgba) {
@@ -289,6 +299,7 @@ Withdrawal Overlay::withdraw() noexcept {
     // here (L23 review: no texture call microseconds after a hide during a run): nothing is shown without a
     // fresh upload (has_image), and the retirement clears it, paced.
     result.visible_after = read_visible();
+    if (by_box) forget_boxes();  // What they show is over.
     if (result.hide_ok && latest_hide_is(result.hide_seq)) result.api_hidden_ns = latest_hide(&Panel::latest_hide_api_ns);
     result.texture_cleared = false;
     return result;

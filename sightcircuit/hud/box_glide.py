@@ -98,6 +98,7 @@ SETTLES, SETTLES_SHAKE, SOFT = 0.05 * SECOND, 0.11 * SECOND, (0.25, 4.0)
 # third of that speed is left after ``COASTS``. A slow sway of the head is not followed so, or the boxes would sway with
 # every error in it.
 COASTS, SWAY = 0.17 * SECOND, 25 / SECOND
+RESTED_PX = 0.5  # With less than this of its way left a box is as good as there.
 UNASKED_PX = 10.0  # A movement of the picture by less than this is taken without asking the boxes.
 # A picture is worth drawing again when a side of a box is further than this from where it was drawn, or its light this much
 # stronger or weaker; and, whatever has changed, with the first result that comes so long after the camera picture in which
@@ -185,13 +186,17 @@ class Thing:
 @dataclass(frozen=True)
 class Shown:
     """What one picture shows: the boxes, the ``Thing`` behind each, when the one seen longest ago was seen, each box's
-    light (its colour, from 0 for an unsure box to 1 for a sure one, and how much of it is there, 0 to 1), and how strong
-    each match is, in per cent (none where that is not asked for)."""
+    light (its colour, from 0 for an unsure box to 1 for a sure one, and how much of it is there, 0 to 1), how strong
+    each match is, in per cent (none where that is not asked for), where each box is exactly, cut to the panel, and whether
+    it is there for good, and not on its way."""
     boxes: tuple
     things: tuple
     seen_ns: int
     lights: tuple
     strengths: tuple
+    sides: tuple = ()
+    rests: tuple = ()
+    waiting: tuple = ()  # And, where a box has a panel of its own, the names of those that stay up though ``adrift``.
 
 
 class Glide:
@@ -427,21 +432,29 @@ class Glide:
         """Everything shown at ``now_ns``: whole boxes on the panel, the one that is up longest first."""
         width, height, least = self.config.width_px, self.config.height_px, self.config.min_box_px
         up = sorted((thing for thing in self.things if thing.up_ns is not None and not thing.adrift), key=lambda thing: thing.up_ns)
-        kept = {}
+        kept, exact = {}, {}
         for thing in sorted(up, key=self.turn):
             x0, y0, x1, y1 = self.sides(thing, now_ns)
             if (min(x1, width) - max(x0, 0) < min(least, x1 - x0) or
                     min(y1, height) - max(y0, 0) < min(least, y1 - y0)):
                 continue  # Next to nothing of it is left on the panel.
+            exact[thing] = max(x0, 0.0), max(y0, 0.0), min(x1, float(width)), min(y1, float(height))
             (x0, x1), (y0, y1) = whole(x0, x1, width), whole(y0, y1, height)
             if len(kept) < self.config.max_boxes and all(
                     overlap((x0, y0, x1, y1), rect) <= (TWINS if thing.boxed and other.boxed else NEW_TWINS)
                     for other, rect in kept.items()):
                 kept[thing] = x0, y0, x1, y1
-        up = tuple(thing for thing in up if thing in kept)
+        up, after = tuple(thing for thing in up if thing in kept), self.after(now_ns)
+        rests = tuple(all(abs(sprung(left, goes, after, thing.settles * self.soft)[0]) < RESTED_PX for left, goes in zip(thing.left, thing.goes))
+                      for thing in up)
         return Shown(tuple(PanelBox(thing.name, thing.belief / MOST, kept[thing]) for thing in up), up,
                      min((thing.seen_ns for thing in up), default=now_ns), tuple(self.lit(thing, now_ns) for thing in up),
-                     tuple(thing.strength for thing in up) if self.strength else ())
+                     tuple(thing.strength for thing in up) if self.strength else (), tuple(exact[thing] for thing in up), rests)
+
+    def waiting(self, now_ns):
+        """The things that were up and are ``adrift``, each with its light at ``now_ns``: where a box has a panel of its own
+        (``box_panels``), it stays there until its thing is found again or given up."""
+        return [(thing, self.lit(thing, now_ns)) for thing in self.things if thing.adrift and thing.up_ns is not None]
 
     def picture(self, now_ns):
         """What to draw at ``now_ns``, or None when it is what was last drawn as far as can be seen."""

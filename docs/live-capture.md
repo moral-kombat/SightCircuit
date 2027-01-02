@@ -115,6 +115,12 @@ which way it points, which the owner has
 [allowed](poc-scope.md#the-heads-position-and-direction). They come after a good run with two panels
 in turn.
 
+**A panel for each box** (item L51) needs fewer still, and small ones: SteamVR moves a box, makes it
+larger or fainter without a new picture
+([how](reference/overlay.md#copies-by-box-2027-01-02)). In photographs of rooms that is 3 small
+pictures a second in place of 9 as large as the view. It is built and tested in the cloud, and used
+only when asked for. It stands in the room as well, so it comes after a good run with that.
+
 Before the session:
 
 1. The coordinator writes one page for the session and rehearses its commands in the cloud. The
@@ -302,6 +308,7 @@ the Frame manager presses Ctrl-C. The guide has the
 | Copies on two panels in turn (L49) | A first run of 100 seconds on the headset, with the bridge built anew: whether the names still flicker. If it is good, it becomes the standard | Coordinator, then owner and Frame manager | The coordinator's page, and the owner's click for the session |
 | Old boxes with shared and Vulkan pictures | Whether SteamVR shows old pictures of the boxes, or the camera's pictures stand still. The records lean to SteamVR and do not decide it ([E124](evidence/e124.md)) | Coordinator, Frame manager | The Frame manager's closer look at the records. A test run after that needs the owner's click |
 | Boxes that stay on their things in a turn of the head (L50) | A first run of 100 seconds on the headset, with the bridge built anew: whether a box stays on its thing while the head turns, and with the head still sits as well as before; and how many pictures were sent | Coordinator, then owner and Frame manager | A good run with two panels in turn (L49); then the coordinator's page and the owner's click for the session |
+| A panel for each box (L51) | A first run of 100 seconds on the headset, with the bridge built anew: whether the boxes look and sit as well as before, and glide as softly or better; how many pictures were handed over, and whether the display errors become rare | Coordinator, then owner and Frame manager | A good run with panels that stand in the room (L50); then the coordinator's page and the owner's click for the session |
 | A long run (open since RP6) | A run of 10 minutes or more that the wearer ends | Owner, Frame manager | Box pictures without old boxes and with few display errors, or the owner's word on longer runs with copies |
 | Box check (L38) | Why the mirror gave one picture in 60 seconds. Then one check of 30 to 60 seconds during a run of the app. An alignment it names is tried only in a later run, and the wearer says whether it is better | Coordinator, then owner and Frame manager | The reason, then the owner's click |
 | Kills of the tracking service (L31) | Why it happens; whether it is a pattern that two of them came about 80 seconds after a run of ours had ended; whether our own code should watch for it. Sessions 2, 3 and 5 to 7 had none; before session 4 the service crashed twice with nothing of ours running | Coordinator | Nothing. Rule 4 covers it meanwhile |

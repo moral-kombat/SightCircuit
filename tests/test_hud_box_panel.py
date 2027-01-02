@@ -52,8 +52,9 @@ STRIP_FIELDS = {"layout_id": "fixed-edge-hud-v1", "width_px": 320, "height_px": 
                 "distance_m": 1.25, "x_m": 0.55, "y_m": -0.35, "opacity": 1.0, "inference_max_side": 960}
 STRIP_CONFIG_DIGEST = "82f3f630a37c07eda5094ccc38e99b2e022ba732003fb1a76ee4cc9e60d5f392"
 # Moved once, deliberately, by item B3, which put the box panel into the generated header in the change that made
-# the bridge use it: before it this was 70663bdcb8b2fecb0f653666852142b2eaf2ff342e24874b53e11c66b04f6c98.
-HEADER_CONTRACT_DIGEST = "8192f6451d50b1966cca48e0f3a1b580fc2db6c0610661170a742b13b5860531"
+# the bridge use it: before it this was 70663bdcb8b2fecb0f653666852142b2eaf2ff342e24874b53e11c66b04f6c98. And by item
+# L51, which added the packet of opcode 7: 8192f6451d50b1966cca48e0f3a1b580fc2db6c0610661170a742b13b5860531 before.
+HEADER_CONTRACT_DIGEST = "acc258468761e33f800071cc1d5aae5bcae4308b16b0e3625dc70d67d7f9d5fa"
 STRIP_TILES = {
     "empty": ((), "fb77fdb76eb6451cee6fed944e8f380ded14ef2c5ae114e153c5668ceb425f53"),
     "arrows": ((HudRow("chair", .93, (1, 1)), HudRow("person", .81, (-1, 0)), HudRow("tv", .7, (0, 0))),
@@ -292,6 +293,7 @@ class BoxPanelContractTests(unittest.TestCase):
                        "sightcircuit/hud/box_neon.py",  # Since item L35: the same boxes in the app's look.
                        # Since item L36: how those glide from one result to the next, and the thread that draws them.
                        "sightcircuit/hud/box_glide.py", "sightcircuit/hud/box_presenter.py",
+                       "sightcircuit/hud/box_panels.py",  # Since item L51: which box stands on which panel of its own.
                        "sightcircuit/hud/camera_stage.py",  # Since B5's second part: the stage draws the panel,
                        # and the synthetic step's driver draws its orientation scene (no camera, a record that
                        # names the panel like any other run).
