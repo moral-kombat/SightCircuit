@@ -19,26 +19,32 @@ from tests.test_fixed_hud_runtime import MS, Run, tile
 
 FIRST, SECOND = None, 8  # The fake's log names every panel but the first.
 LIFE = 950 * MS
-CALLS = ("CreateOverlay", "SetOverlayRaw", "SetOverlayAlpha", "ShowOverlay", "HideOverlay", "ClearOverlayTexture", "DestroyOverlay")
+WITH_HEAD, IN_ROOM = PLACES = ("SetOverlayTransformTrackedDeviceRelative", "SetOverlayTransformAbsolute")
+CALLS = ("CreateOverlay", "SetOverlayRaw", *PLACES, "ShowOverlay", "HideOverlay", "ClearOverlayTexture", "DestroyOverlay")
 CLEAR = 2  # Copies that are clear all over, one for each panel, before anything is shown.
+
+
+def in_view(call):
+    """Where a call puts its panel: in the room or before the eyes, or behind the head."""
+    return call["call"] == IN_ROOM or call["z"] < 0
 
 
 def seen(calls, loads_ns):
     """How long, from the first moment a picture is there to the last, none was and two were, in nanoseconds. A panel's
-    picture is there while it is shown, not clear, and loaded: so long after the copy's call returned."""
+    picture is there while it is shown, in view, and loaded: so long after the copy's call returned."""
     panels, changes = {}, []
     for call in calls:
-        panels.setdefault(call.get("panel"), {"up": False, "alpha": 1.0})
+        panels.setdefault(call.get("panel"), {"up": False, "view": False})
         if call["call"] == "SetOverlayRaw":
             changes += [(call["start_ns"], call.get("panel"), "loaded", False), (call["end_ns"] + loads_ns, call.get("panel"), "loaded", True)]
         elif call["call"] in ("ShowOverlay", "HideOverlay"):
             changes.append((call["end_ns"], call.get("panel"), "up", call["call"] == "ShowOverlay"))
-        elif call["call"] == "SetOverlayAlpha":
-            changes.append((call["end_ns"], call.get("panel"), "alpha", call["value"]))
+        elif call["call"] in PLACES:
+            changes.append((call["end_ns"], call.get("panel"), "view", in_view(call)))
     spells, state = [], {name: dict(one, loaded=False) for name, one in panels.items()}
     for at, panel, what, value in sorted(changes, key=lambda change: change[0]):
         state[panel][what] = value
-        spells.append((at, sum(one["up"] and one["loaded"] and one["alpha"] > 0.5 for one in state.values())))
+        spells.append((at, sum(one["up"] and one["loaded"] and one["view"] for one in state.values())))
     there = [index for index, (_, many) in enumerate(spells) if many]
     spells = spells[there[0]:there[-1] + 2]
     return tuple(sum(after - at for (at, many), (after, _) in zip(spells, spells[1:]) if many == wanted) for wanted in (0, 2))
@@ -78,7 +84,25 @@ class TwoPanelCase(unittest.TestCase):
         self.assertEqual((code, report["exit_code"], report["cleanup_ok"], report["hide_returned_ok"], report["retirement_hide_confirmed"],
                           report["clear_texture_returned_ok"], report["destroy_returned_ok"]), (0, 0, True, True, True, True, True), report)
         self.assert_taken_away(run)
+        self.assert_one_in_view(run)
         return report
+
+    def assert_one_in_view(self, run):
+        """One panel stands in view, and two only between the two calls of a change of places. What is copied to a panel in the
+        run is copied behind the head. So it does not matter which of two panels the runtime draws over the other, or whether the
+        nearer one hides the other also where it is clear: by a public report they hide each other so on this headset."""
+        view, copies, change = {}, 0, None
+        for call in run.calls(*CALLS):
+            panel = call.get("panel")
+            self.assertFalse(change is not None and (call["call"] not in PLACES or in_view(call) or panel == change), call)
+            if call["call"] in PLACES:
+                view[panel] = in_view(call)
+                change = panel if len(view) == 2 and all(view.values()) else None
+                self.assertTrue(len(view) == 1 or any(view.values()), call)
+            elif call["call"] == "SetOverlayRaw":
+                copies += 1
+                self.assertFalse(copies > CLEAR and view[panel], call)
+        self.assertEqual(({one["value"] for one in run.calls("SetOverlayAlpha")}, len(run.calls("SetOverlayAlpha"))), ({HUD_CONFIG.opacity}, 2))
 
     def assert_taken_away(self, run):
         last = run.calls(*CALLS)[-6:]
@@ -95,7 +119,7 @@ class TwoPanelCase(unittest.TestCase):
 
 
 class InTurnTests(TwoPanelCase):
-    def test_each_picture_goes_to_the_panel_that_is_not_seen_and_then_they_change_places(self):
+    def test_each_picture_goes_to_the_panel_behind_the_head_and_then_they_change_places(self):
         run = self.run_bridge()
         ready = run.wait("ready")
         self.assertEqual((ready["pictures"], ready["pictures_in_turn"], "pictures_copied_reason" in ready), ("copied", True, False))
@@ -109,26 +133,26 @@ class InTurnTests(TwoPanelCase):
         for number, at in enumerate(copies):
             new, old = (SECOND, FIRST) if number % 2 == 0 else (FIRST, SECOND)
             (up, down), after = calls[at + 1:at + 3], [one["call"] for one in calls[at + 3:at + 5]]
-            self.assertEqual([(one["call"], one.get("panel"), one["value"] > 0.5) for one in (up, down)],
-                             [("SetOverlayAlpha", new, True), ("SetOverlayAlpha", old, False)])  # The new one first.
-            self.assertLess(down["value"], 0.01)
+            self.assertEqual([(one["call"], one.get("panel"), in_view(one)) for one in (up, down)],
+                             [(WITH_HEAD, new, True), (WITH_HEAD, old, False)])  # The new one first.
             self.assertGreaterEqual(up["start_ns"] - calls[at]["end_ns"], 8 * MS)  # Not before it is loaded,
             self.assertLess(up["start_ns"] - calls[at]["end_ns"], 40 * MS)  # and then soon.
             # Both are shown with the first picture, and no call follows the others'.
             self.assertEqual(after, ["ShowOverlay", "ShowOverlay"] if number == 0 else
-                             ["SetOverlayRaw", "SetOverlayAlpha"] if number < 3 else ["HideOverlay", "HideOverlay"])
+                             ["SetOverlayRaw", WITH_HEAD] if number < 3 else ["HideOverlay", "HideOverlay"])
         block = report["pictures"]
-        self.assertEqual((block["asked"], block["way"], block["in_turn"], block["copied"], block["loaded"], block["not_loaded_in_time"]),
-                         ("copies-in-turn", "copied", True, 4, 4, 0))
+        self.assertEqual((block["asked"], block["way"], block["in_turn"], block["copied"], block["loaded"], block["not_loaded_in_time"],
+                          block["placed_in_room"], block["placed_with_head"]), ("copies-in-turn", "copied", True, 4, 4, 0, 0, 0))
         self.assertTrue(8 <= block["load_mean_ms"] <= block["load_max_ms"] < 40, block)
 
-    def test_both_panels_are_made_alike_and_stand_in_the_same_place(self):
+    def test_both_panels_are_made_alike_and_one_stands_as_far_behind_the_head_as_the_other_before_it(self):
         run = self.run_bridge(FAKE_VR_LOG_QUERIES="1")
         self.finished(run)
         for name, keys in (("SetOverlayInputMethod", ()), ("SetOverlayTextureColorSpace", ()), ("SetOverlayWidthInMeters", ("value",)),
-                           ("SetOverlayTransformTrackedDeviceRelative", ("x", "y", "z"))):
+                           ("SetOverlayAlpha", ("value",)), (WITH_HEAD, ("x", "y"))):
             first, second = run.calls(name)
             self.assertEqual(([first[key] for key in keys], first.get("panel"), second["panel"]), ([second[key] for key in keys], FIRST, SECOND))
+        self.assertEqual((first["z"], second["z"]), (-HUD_CONFIG.distance_m, HUD_CONFIG.distance_m))
         # Neither shows a picture of a run before it has one: what they are given first is clear.
         self.assertEqual(self.own(run, "SetOverlayRaw", "ShowOverlay"), [])
 
@@ -170,8 +194,8 @@ class InTurnTests(TwoPanelCase):
         run.wait("frame_presented", 9)
         block = self.finished(run)["pictures"]
         self.assertEqual((block["copied"], block["unchanged_not_sent"], block["not_loaded_in_time"]), (3, 6, 0))
-        third = self.own(run, "SetOverlayRaw", "SetOverlayAlpha")[6:8]
-        self.assertEqual([one["call"] for one in third], ["SetOverlayRaw", "SetOverlayAlpha"])
+        third = self.own(run, "SetOverlayRaw", WITH_HEAD)[6:8]
+        self.assertEqual([one["call"] for one in third], ["SetOverlayRaw", WITH_HEAD])
         self.assertGreaterEqual(third[1]["start_ns"] - third[0]["end_ns"], 200 * MS)
 
     def test_a_picture_that_runs_out_takes_both_panels_down_and_the_next_one_brings_both_back(self):
@@ -197,8 +221,7 @@ class InTurnTests(TwoPanelCase):
             time.sleep(0.1)
         expired = run.wait("frame_expired")
         self.assertEqual((expired["frame_id"], expired["deadline_ns"]), (3, at + 300 * MS))
-        self.assertEqual([len(self.own(run, name)) for name in ("SetOverlayRaw", "SetOverlayAlpha")], [1, 2])
-        self.assertEqual(len(run.calls("SetOverlayTransformTrackedDeviceRelative", "SetOverlayTransformAbsolute")), 2)  # At connect.
+        self.assertEqual([len(self.own(run, name)) for name in ("SetOverlayRaw", WITH_HEAD, IN_ROOM)], [1, 2, 0])
         for number, mark in ((4, 5), (5, 6), (6, 5)):  # Taken down since, then another, then the first again: each is copied.
             run.send(tile(number, time.monotonic_ns(), LIFE, mark=mark))
             run.wait("frame_presented", number)
@@ -213,7 +236,7 @@ class InTurnTests(TwoPanelCase):
         block = self.finished(run)["pictures"]
         self.assertEqual((block["copied"], block["loaded"], block["not_loaded_in_time"], block["load_mean_ms"], block["load_max_ms"],
                           block["unchanged_not_sent"]), (9, 0, 9, None, None, 0))
-        calls = self.own(run, "SetOverlayRaw", "SetOverlayAlpha")
+        calls = self.own(run, "SetOverlayRaw", WITH_HEAD)
         waits = [(after["start_ns"] - one["end_ns"]) / MS for one, after in zip(calls, calls[1:]) if one["call"] == "SetOverlayRaw"]
         self.assertTrue(all(60 <= wait < 90 for wait in waits[:5]) and all(25 <= wait < 55 for wait in waits[5:]), waits)
 
@@ -224,7 +247,7 @@ class InTurnTests(TwoPanelCase):
         self.send(run, 2, first=2)  # The third goes to the first one's panel, which has said by now that the first is loaded.
         block = self.finished(run)["pictures"]
         self.assertEqual((block["loaded"], block["not_loaded_in_time"]), (3, 1))
-        calls = self.own(run, "SetOverlayRaw", "SetOverlayAlpha")
+        calls = self.own(run, "SetOverlayRaw", WITH_HEAD)
         waits = [(after["start_ns"] - one["end_ns"]) / MS for one, after in zip(calls, calls[1:]) if one["call"] == "SetOverlayRaw"]
         self.assertTrue(250 <= waits[0] < 290 and 8 <= waits[1] < 35 and 40 <= waits[2] < 70, waits)
 
@@ -233,7 +256,7 @@ class InTurnTests(TwoPanelCase):
         self.send(run, 9, pause=0.03)
         block = self.finished(run)["pictures"]
         self.assertEqual((block["copied"], block["loaded"], block["not_loaded_in_time"]), (9, 8, 1))
-        calls = self.own(run, "SetOverlayRaw", "SetOverlayAlpha")
+        calls = self.own(run, "SetOverlayRaw", WITH_HEAD)
         waits = [(after["start_ns"] - one["end_ns"]) / MS for one, after in zip(calls, calls[1:]) if one["call"] == "SetOverlayRaw"]
         self.assertTrue(250 <= waits[2] < 290 and all(8 <= wait < 35 for wait in waits[:2] + waits[3:]), waits)
 
@@ -243,7 +266,7 @@ class InTurnTests(TwoPanelCase):
         self.send(run, 7)
         self.send(run, 9, first=8, pause=0.03)
         block = self.finished(run)["pictures"]
-        calls = self.own(run, "SetOverlayRaw", "SetOverlayAlpha")
+        calls = self.own(run, "SetOverlayRaw", WITH_HEAD)
         waits = [(after["start_ns"] - one["end_ns"]) / MS for one, after in zip(calls, calls[1:]) if one["call"] == "SetOverlayRaw"]
         self.assertTrue(all(250 <= wait < 290 for wait in waits[:5]) and all(25 <= wait < 55 for wait in waits[5:7]), waits)
         # The first words are taken for the copies before: a wait or two more, and then each picture has its own.
@@ -279,7 +302,7 @@ class InTurnTests(TwoPanelCase):
         run.send(tile(2, time.monotonic_ns(), LIFE, mark=2))
         run.wait("frame_presented", 2)
         self.finished(run)
-        gone = [one for one in self.own(run, "SetOverlayAlpha") if one["value"] < 0.01][-1]
+        gone = [one for one in self.own(run, WITH_HEAD) if not in_view(one)][-1]
         self.assertEqual(gone["panel"], SECOND)
         self.assertLess(gone["start_ns"], start + 300 * MS + 30 * MS)  # By its deadline, and not by the 250 ms of the wait.
         self.assertEqual([line["outcome"] for line in run.named("frame_expired")], ["replaced"])
@@ -300,7 +323,7 @@ class InTurnTests(TwoPanelCase):
                 report = self.finished(run, stop=False)
                 self.assertEqual((report["status"], len(run.named("frame_presented"))), ("stopped", int(up)))
                 later = [one for one in run.calls(*CALLS) if one["start_ns"] > sent]
-                self.assertEqual([one["call"] for one in later if one["call"] in ("ShowOverlay", "SetOverlayAlpha", "SetOverlayRaw")], [])
+                self.assertEqual([one["call"] for one in later if one["call"] in ("ShowOverlay", *PLACES, "SetOverlayRaw")], [])
                 self.assertLess(later[0]["start_ns"] - sent, 60 * MS)  # And the wait ends at once.
 
     def test_a_panel_that_does_not_go_ends_the_run_and_the_other_is_taken_down_all_the_same(self):
@@ -341,7 +364,7 @@ class InTurnTests(TwoPanelCase):
 
     def test_a_refused_call_on_either_panel_ends_the_run_with_both_taken_down(self):
         cases = (("FAKE_VR_ShowOverlay_FAIL", "1", "ShowOverlay"), ("FAKE_VR_ShowOverlay_FAIL", "2", "ShowOverlay"),
-                 ("FAKE_VR_SetOverlayAlpha_FAIL", "3", "SetOverlayAlpha"), ("FAKE_VR_SetOverlayAlpha_FAIL", "4", "SetOverlayAlpha"),
+                 (f"FAKE_VR_{WITH_HEAD}_FAIL", "3", WITH_HEAD), (f"FAKE_VR_{WITH_HEAD}_FAIL", "4", WITH_HEAD),
                  ("FAKE_VR_SetOverlayRaw_FAIL", "3", "SetOverlayRaw"))
         for name, number, call in cases:
             with self.subTest(name=name, number=number):
@@ -423,7 +446,7 @@ class InTurnTests(TwoPanelCase):
         run.send(tile(2, time.monotonic_ns(), LIFE, mark=2))
         code, report = self.waited_out(run)
         self.assertEqual((code, report["error"], report["cleanup_ok"]), (1, "overlay_image_failed", True))
-        self.assertEqual([one["call"] for one in self.own(run, "SetOverlayRaw", "SetOverlayAlpha")], ["SetOverlayRaw", "SetOverlayAlpha", "SetOverlayAlpha", "SetOverlayRaw"])
+        self.assertEqual([one["call"] for one in self.own(run, "SetOverlayRaw", WITH_HEAD)], ["SetOverlayRaw", WITH_HEAD, WITH_HEAD, "SetOverlayRaw"])
 
     def test_a_runtime_that_makes_no_second_panel_ends_the_run_before_it_is_ready(self):
         run = object.__new__(Run)
@@ -518,9 +541,13 @@ class InRoomTests(TwoPanelCase):
         self.assertEqual([(one.get("panel"), one["origin"]) for one in placed], [(SECOND, 1), (FIRST, 1), (SECOND, 1), (FIRST, 1)])
         for one, at in zip(placed, observed):
             self.assert_stands(one, at - DELAY)
-        # A panel is put in its new place before it is given its picture, and while it is not seen.
-        calls = [one["call"] for one in run.calls("SetOverlayTransformAbsolute", "SetOverlayRaw", "SetOverlayAlpha")][2 + CLEAR:]
-        self.assertEqual(calls, ["SetOverlayTransformAbsolute", "SetOverlayRaw", "SetOverlayAlpha", "SetOverlayAlpha"] * 4)
+        # A panel gets its picture behind the head. Then it is put in its place in the room, and the other one goes behind the head.
+        calls = [(one["call"], one.get("panel")) for one in self.own(run, *PLACES, "SetOverlayRaw")]
+        self.assertEqual(calls, [("SetOverlayRaw", SECOND), (IN_ROOM, SECOND), (WITH_HEAD, FIRST),
+                                 ("SetOverlayRaw", FIRST), (IN_ROOM, FIRST), (WITH_HEAD, SECOND)] * 2)
+        for one in run.calls(WITH_HEAD):
+            self.assertAlmostEqual(abs(one["z"]), STANDS, places=5)
+        self.assertEqual(seen(run.calls(*CALLS), 8 * MS)[0], 0)  # And there is always one to be seen.
         self.assertEqual((block["asked"], block["way"], block["in_turn"], block["in_room"], block["in_room_distance_m"],
                           block["placed_in_room"], block["placed_with_head"]), ("copies-in-room", "copied", True, True, STANDS, 4, 0))
         widths = run.calls("SetOverlayWidthInMeters")
@@ -533,10 +560,10 @@ class InRoomTests(TwoPanelCase):
         self.send(run, 2)
         block = self.finished(run)["pictures"]
         self.assertEqual((self.placed(run), block["placed_in_room"], block["placed_with_head"]), ([], 0, 2))
-        with_head = run.calls("SetOverlayTransformTrackedDeviceRelative")
-        self.assertEqual(len(with_head), 4)  # Both at the start, and one for each picture.
-        for one in with_head:  # As far away too: it is as large.
-            for axis, value in (("x", HUD_CONFIG.x_m), ("y", HUD_CONFIG.y_m), ("z", -HUD_CONFIG.distance_m)):
+        with_head = run.calls(WITH_HEAD)
+        self.assertEqual([in_view(one) for one in with_head], [True, False] * 3)  # At the start, and for each picture.
+        for one in with_head:  # As far away too: it is as large. And the one that waits is as far behind.
+            for axis, value in (("x", HUD_CONFIG.x_m), ("y", HUD_CONFIG.y_m), ("z", (1, -1)[in_view(one)] * HUD_CONFIG.distance_m)):
                 self.assertAlmostEqual(one[axis], STANDS / HUD_CONFIG.distance_m * value, places=5)
 
     def test_a_place_that_was_not_known_for_long_is_not_made_up(self):
@@ -693,14 +720,15 @@ def suite_on_two_panels():
 
     What the suite says of the n-th hide, clearing or destruction is said of both panels' n-th, and where the bridge calls
     for the one and then the other, the suite reads one call, from the first's start to the second's end. The copies that
-    are clear all over are left out. A copy is loaded a millisecond after it was handed over.
+    are clear all over are left out, and the changes of place, which are ``InTurnTests``'. A copy is loaded a millisecond
+    after it was handed over.
     """
     spec = importlib.util.spec_from_file_location("tests._fixed_hud_runtime_in_turn", strip.__file__)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     plain_run, plain_tile = module.Run, module.tile
     pairs = ("ShowOverlay", "HideOverlay", "ClearOverlayTexture", "DestroyOverlay", "CreateOverlay", "SetOverlayWidthInMeters",
-             "SetOverlayTransformTrackedDeviceRelative", "IsOverlayVisible")
+             "SetOverlayAlpha", WITH_HEAD, "IsOverlayVisible")
 
     class PairRun(plain_run):
         def __init__(self, case, **fake):
@@ -716,14 +744,13 @@ def suite_on_two_panels():
             super().__init__(case, **told)
 
     def calls(log):
-        merged, waiting, clear = [], {}, CLEAR
+        merged, waiting, clear, placed = [], {}, CLEAR, 0
         for call in fake_vrclient.calls(log):
             name = call["call"]
             if name == "SetOverlayRaw" and clear:
                 clear -= 1
-            elif name == "SetOverlayAlpha":
-                if call["value"] > 0.5 and not any(one["call"] == name for one in merged):
-                    merged.append(call)  # The one that is set at connect; the changes of place are ``InTurnTests``'.
+            elif name == WITH_HEAD and placed == 2:
+                continue  # Each was given its place at connect.
             elif name not in pairs:
                 merged.append(call)
             elif name in waiting:
@@ -734,6 +761,7 @@ def suite_on_two_panels():
             else:
                 waiting[name] = call
                 merged.append(call)
+            placed += name == WITH_HEAD
         return merged
 
     def own_tile(frame_id, *arguments, **options):

@@ -609,12 +609,13 @@ says that a panel given copies disappears between them ([openvr
 #772](https://github.com/ValveSoftware/openvr/issues/772)). Our reading of it: the panel is empty until SteamVR has loaded
 the next one. **It has not run on the headset yet.**
 
-1. The bridge makes two panels in the same place. Before anything is shown, both get a picture that is clear all over.
-2. Both are shown at the same time. One has the picture; the other, the spare one, is set to 0.4 % of its strength.
+1. The bridge makes two panels. Before anything is shown, both get a picture that is clear all over.
+2. Both are shown at the same time. One is before the eyes and has the picture. The other, the spare one, stands as far
+   behind the wearer's head and goes along with it.
 3. Each new picture goes to the spare panel with `SetOverlayRaw`.
 4. The bridge waits until SteamVR says that this picture is loaded (`VREvent_ImageLoaded`).
-5. Then the panels change places: the new one is set to full strength, and right after it the old one to 0.4 %. For a
-   moment both can be seen.
+5. Then the panels change places: the new one comes before the eyes, and right after it the old one goes behind the head.
+   For a moment both are in view.
 
 - **The wait is bounded.** After 250 ms, or when the picture that is up reaches its deadline, the panels change places all
   the same. What is seen then, until the picture is loaded, is whatever SteamVR has in that panel. If SteamVR has never
@@ -628,9 +629,13 @@ the next one. **It has not run on the headset yet.**
 - **A picture costs one copy,** as with one panel. But one that is equal to the picture that is up, and is known to be
   loaded, is not copied again: it only gets its new deadline (`unchanged_not_sent`). With a new picture `ShowOverlay` is
   called only when a panel is not up.
-- **Why 0.4 % and not 0.** So that SteamVR keeps the spare panel's picture ready and calls the panel visible, should it
-  leave out one that is quite clear. Whether it does is not known. What stands there at 0.4 % is the picture before.
-  Whether it can be seen in the dark, the wearer has to say.
+- **Why behind the head.** In the first version (#223, #224) the spare panel stood in the same place as the other one, at
+  0.4 % of its strength. A public report says that SteamVR on the Frame lets panels hide each other by how near they are,
+  whatever order they are given ([SteamVR for Linux
+  #1039](https://github.com/ValveSoftware/SteamVR-for-Linux/issues/1039)). Then a panel that is not to be seen could hide
+  the one that is. Out of the view it cannot, whichever SteamVR draws first. None of it has been seen on this headset.
+- **Whether SteamVR loads a picture as quickly for a panel out of the view** is not known. The report's counts show it
+  (`loaded`, `load_mean_ms`, `not_loaded_in_time`).
 
 <a id="copies-in-room-2027-01-01"></a>
 
@@ -645,8 +650,9 @@ It is copies in turn with one step more:
 
 1. The bridge asks SteamVR about every 5 ms where the headset is (`GetDeviceToAbsoluteTrackingPose`).
 2. When a picture comes, it looks up where the headset was when that camera frame was taken.
-3. It puts the spare panel in front of that place (`SetOverlayTransformAbsolute`) and gives it the picture. Then the
-   panels change places. A picture that is equal to the one that is up is not copied; the panel that shows it is moved.
+3. The spare panel gets the picture behind the head, as above. When it is loaded, the bridge puts that panel in front of
+   the place where the headset was (`SetOverlayTransformAbsolute`), and the old one goes behind the head. A picture that
+   is equal to the one that is up is not copied; the panel that shows it is moved.
 4. That panel stays where it stands until the next picture. The head turns, and the box does not.
 
 - **Nobody is told where the headset was.** The bridge keeps a little over a second of it in memory. It is in no line, no
