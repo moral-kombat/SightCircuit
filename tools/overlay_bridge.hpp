@@ -322,7 +322,7 @@ public:
     std::uint64_t next_call_seq = 1;  // Of the next show or hide, the same for both panels.
     std::uint64_t up_until_ns = 0;  // The deadline of the picture that is up while the next one is handed over; 0: none.
     // Panels that stand in the room: each is put where the headset was when its picture's camera frame was taken, and stays
-    // there until it gets another picture. So a box stays on its thing when the head turns. Where the headset was is not
+    // there until the next picture is seen. So a box stays on its thing when the head turns. Where the headset was is not
     // always known; such a picture goes with the head, as every picture does otherwise.
     bool in_room = false;
     HeadPlaces places;

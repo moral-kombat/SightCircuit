@@ -633,9 +633,17 @@ the next one. **It has not run on the headset yet.**
   0.4 % of its strength. A public report says that SteamVR on the Frame lets panels hide each other by how near they are,
   whatever order they are given ([SteamVR for Linux
   #1039](https://github.com/ValveSoftware/SteamVR-for-Linux/issues/1039)). Then a panel that is not to be seen could hide
-  the one that is. Out of the view it cannot, whichever SteamVR draws first. None of it has been seen on this headset.
-- **Whether SteamVR loads a picture as quickly for a panel out of the view** is not known. The report's counts show it
-  (`loaded`, `load_mean_ms`, `not_loaded_in_time`).
+  the one that is. Out of the view it cannot, whichever SteamVR draws first. Only for the moment of a change could a part
+  of a box be missing. None of it has been seen on this headset.
+- **Whether SteamVR loads a picture as quickly for a panel out of the view** is not known. The report's counts show when
+  SteamVR said that it had (`loaded`, `load_mean_ms`, `not_loaded_in_time`). Whether the picture is there when the panel
+  comes into the view, the wearer has to say.
+- **Whether SteamVR calls a panel out of the view visible** is not known either. OpenVR's header says "visible to someone".
+  If it does not, it never answers the show of the panel behind the head, nor the hide after it. Then a run can end with
+  `overlay_visible_after_hide`, or its report can say `retirement_hide_unconfirmed`, although nothing is up. It is told by
+  `api_visible_after_hide: false` beside `withdrawal_settled: false` in the `frame_expired` line. Copies to one panel do
+  not have this: on the headset their hides were answered about 10 ms after the call ([E110](../evidence/e110.md),
+  [E112](../evidence/e112.md)).
 
 <a id="copies-in-room-2027-01-01"></a>
 
@@ -649,17 +657,18 @@ owner has [allowed](../poc-scope.md#the-heads-position-and-direction).
 It is copies in turn with one step more:
 
 1. The bridge asks SteamVR about every 5 ms where the headset is (`GetDeviceToAbsoluteTrackingPose`).
-2. When a picture comes, it looks up where the headset was when that camera frame was taken.
-3. The spare panel gets the picture behind the head, as above. When it is loaded, the bridge puts that panel in front of
-   the place where the headset was (`SetOverlayTransformAbsolute`), and the old one goes behind the head. A picture that
-   is equal to the one that is up is not copied; the panel that shows it is moved.
+2. When a picture comes, the spare panel gets it behind the head, as above.
+3. When it is loaded, the bridge looks up where the headset was when that camera frame was taken. It puts the panel in
+   front of that place (`SetOverlayTransformAbsolute`), and the old one goes behind the head. A picture that is equal to the
+   one that is up is not copied; the panel that shows it is moved.
 4. That panel stays where it stands until the next picture. The head turns, and the box does not.
 
 - **Nobody is told where the headset was.** The bridge keeps a little over a second of it in memory. It is in no line, no
   report and no file, and the Python side never has it. The report counts the pictures that were placed so
   (`placed_in_room`) and the others (`placed_with_head`).
 - **If the place is not known, the picture goes with the head,** as in the other ways. That is so when there was no valid
-  answer for a tenth of a second or longer around that moment, and for a moment after SteamVR set its origin anew.
+  answer for a tenth of a second or longer around that moment, and for a moment after SteamVR set its origin anew. (A
+  picture that is loading just then is placed by the old origin; the next one is not.)
 - **The panel stands 2 m away, not 0.75 m,** and is larger by as much, so it looks the same size. That suits the things of
   a room: with one at 3 m both eyes see the box 0.6 degrees apart, and not 3.6, and a step to the side moves box and
   thing nearly alike. For things nearer than about 1.1 m it is worse than before: at 0.6 m it is 4.2 degrees, and not

@@ -41,6 +41,8 @@
 //                            call the runtime says that its picture is loaded (VREvent_ImageLoaded). Unset or 0, it never does
 //   FAKE_VR_NEEDS_PICTURE    when set, a panel that is shown before it has a picture is not up, and there is no event, until
 //                            it is given one
+//   FAKE_VR_VISIBLE_IN_VIEW  when set, a panel that was put behind the head is not visible, shown or not: readings and events
+//                            say so (the header's "visible to someone", taken at its word)
 // Every setting of a panel's shows, hides, events and loads can be given for one panel alone: FAKE_VR_HIDE_LAG_MS_P8 is for
 // the second panel (the first is 7).
 //   FAKE_VR_HIDES_ITSELF_MS  the runtime takes the overlay down by itself so long after the first show, and says nothing
@@ -211,7 +213,12 @@ struct Compositor final : FakeCompositorStubs {
 };
 // One overlay of the runtime's: what it shows, what is still due and what it has to say.
 struct Panel {
-    bool created = false, visible = false, textured = false;
+    bool created = false, visible = false, textured = false, behind = false;
+    static bool by_view() { return std::getenv("FAKE_VR_VISIBLE_IN_VIEW") != nullptr; }
+    void stands(bool is_behind) {
+        if (by_view() && is_behind != behind && logical) push_event(is_behind ? vr::VREvent_OverlayHidden : vr::VREvent_OverlayShown);
+        behind = is_behind;
+    }
     // Hides and shows still due (FAKE_VR_HIDE_LAG_MS, FAKE_VR_ORDERED_LAG_MS): when, and whether a show.
     std::deque<std::pair<std::uint64_t, bool>> due;
     std::uint64_t reading_false_ns = 0;  // Event-only: when IsOverlayVisible starts answering false; 0 when not due.
@@ -232,7 +239,7 @@ struct Panel {
         // FAKE_VR_EVENTS_ON_CHANGE_ONLY). A show's reading may lag its event (FAKE_VR_SHOW_READING_LAG_MS).
         // FAKE_VR_HIDDEN_ON_CHANGE_ONLY: a runtime that sends a hidden event only on a change, a shown one per call.
         const bool quiet_hide = !wanted && setting("FAKE_VR_HIDDEN_ON_CHANGE_ONLY");
-        if (wanted != logical || (per_call() && !quiet_hide)) push_event(wanted ? vr::VREvent_OverlayShown : vr::VREvent_OverlayHidden);
+        if (!(by_view() && behind) && (wanted != logical || (per_call() && !quiet_hide))) push_event(wanted ? vr::VREvent_OverlayShown : vr::VREvent_OverlayHidden);
         logical = wanted;
         const long show_lag = nth("FAKE_VR_SHOW_READING_LAG_MS", 1);
         if (wanted && show_lag > 0) { reading_true_ns = now_ns() + std::uint64_t(show_lag) * 1000000ULL; }
@@ -322,12 +329,14 @@ struct Overlay final : FakeOverlayStubs {
     vr::EVROverlayError SetOverlayTransformTrackedDeviceRelative(vr::VROverlayHandle_t handle, vr::TrackedDeviceIndex_t,
                                                                 const vr::HmdMatrix34_t* m) override {
         Call call("SetOverlayTransformTrackedDeviceRelative");
+        if (!call.fail) at(handle).stands(m->m[2][3] > 0);
         return done(call, handle, ",\"x\":" + std::to_string(m->m[0][3]) + ",\"y\":" + std::to_string(m->m[1][3]) +
                      ",\"z\":" + std::to_string(m->m[2][3]));
     }
     vr::EVROverlayError SetOverlayTransformAbsolute(vr::VROverlayHandle_t handle, vr::ETrackingUniverseOrigin origin,
                                                     const vr::HmdMatrix34_t* m) override {
         Call call("SetOverlayTransformAbsolute");
+        if (!call.fail) at(handle).stands(false);
         std::string text = ",\"origin\":" + std::to_string(origin) + ",\"matrix\":[";
         for (int at = 0; at < 12; ++at) text += (at ? "," : "") + std::to_string(m->m[at / 4][at % 4]);
         return done(call, handle, text + "]");
@@ -363,7 +372,7 @@ struct Overlay final : FakeOverlayStubs {
     bool IsOverlayVisible(vr::VROverlayHandle_t handle) override {
         at(handle).apply_due();
         query("IsOverlayVisible", handle);
-        return at(handle).visible;
+        return at(handle).visible && !(Panel::by_view() && at(handle).behind);
     }
     bool IsDashboardVisible() override { return false; }
     vr::EVROverlayError SetOverlayRaw(vr::VROverlayHandle_t handle, void* buffer, uint32_t width, uint32_t height,

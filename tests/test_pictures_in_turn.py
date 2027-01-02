@@ -89,8 +89,9 @@ class TwoPanelCase(unittest.TestCase):
 
     def assert_one_in_view(self, run):
         """One panel stands in view, and two only between the two calls of a change of places. What is copied to a panel in the
-        run is copied behind the head. So it does not matter which of two panels the runtime draws over the other, or whether the
-        nearer one hides the other also where it is clear: by a public report they hide each other so on this headset."""
+        run is copied behind the head. So, but for the moment of the change, it does not matter which of two panels the runtime
+        draws over the other, or whether the nearer one hides the other also where it is clear: by a public report they hide
+        each other so on this headset."""
         view, copies, change = {}, 0, None
         for call in run.calls(*CALLS):
             panel = call.get("panel")
@@ -397,6 +398,19 @@ class InTurnTests(TwoPanelCase):
                 report = self.finished(run)
                 self.assertEqual((report["status"], report["frames_received"]), ("closed", 6))
                 self.assertTrue(all(line["hide_ok"] for line in run.named("frame_expired")))
+
+    def test_a_runtime_that_calls_a_panel_out_of_the_view_not_visible_ends_the_run_by_name_with_nothing_up(self):
+        """It never answers the show of the panel behind the head, nor the hide after it. Whether SteamVR is such a one is not
+        known ("visible to someone", ``openvr.h``). This is how it would look; with copies to one panel nothing is amiss."""
+        for way in ("copies-in-turn", "copies-in-room", "copies"):
+            with self.subTest(way):
+                run = self.run_bridge(SIGHTCIRCUIT_PICTURES=way, FAKE_VR_VISIBLE_IN_VIEW="1")
+                run.send(tile(1, time.monotonic_ns(), 200 * MS, mark=1))
+                line = run.wait("frame_expired")
+                self.assertEqual((line["hide_ok"], line["api_visible_after_hide"], line["withdrawal_settled"]), (True, False, way == "copies"), line)
+                code, report = run.finish(stop=way == "copies")
+                self.assertEqual((code, report.get("error"), report["hide_returned_ok"], report["destroy_returned_ok"]),
+                                 (0, None, True, True) if way == "copies" else (1, "overlay_visible_after_hide", True, True))
 
     def test_no_show_is_called_over_either_panels_unanswered_hide(self):
         for slow in ("7", "8"):
