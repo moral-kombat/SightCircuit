@@ -79,28 +79,35 @@ vr::HmdMatrix34_t before_the_eyes(const Settings& s, float farther) {
     matrix.m[0][3] = s.x*farther; matrix.m[1][3] = s.y*farther; matrix.m[2][3] = -s.distance*farther;
     return matrix;
 }
+// Where the panel stands that waits for its picture: as far behind the head.
+vr::HmdMatrix34_t behind_the_head(const Settings& s, float farther) {
+    auto matrix = before_the_eyes(s,farther);
+    matrix.m[2][3] = -matrix.m[2][3];
+    return matrix;
+}
 } // namespace
+void Overlay::with_head(Panel& one, const vr::HmdMatrix34_t& matrix) {
+    check(api->SetOverlayTransformTrackedDeviceRelative(one.handle,vr::k_unTrackedDeviceIndex_Hmd,&matrix),
+          "SetOverlayTransformTrackedDeviceRelative");
+}
 void Overlay::place(Panel& one) {
     vr::HmdMatrix34_t head{};
-    auto matrix = before_the_eyes(config,farther());
-    if (taken_ns > kCameraDelayMs*1000000ULL && places.at(taken_ns-kCameraDelayMs*1000000ULL,head)) {
-        matrix = together(head,matrix);
+    const auto before = before_the_eyes(config,farther());
+    if (in_room && taken_ns > kCameraDelayMs*1000000ULL && places.at(taken_ns-kCameraDelayMs*1000000ULL,head)) {
+        const auto matrix = together(head,before);
         check(api->SetOverlayTransformAbsolute(one.handle,vr::TrackingUniverseStanding,&matrix), "SetOverlayTransformAbsolute");
         ++picture_counts.in_room;
     } else {
-        check(api->SetOverlayTransformTrackedDeviceRelative(one.handle,vr::k_unTrackedDeviceIndex_Hmd,&matrix),
-              "SetOverlayTransformTrackedDeviceRelative");
-        ++picture_counts.with_head;
+        with_head(one,before);
+        picture_counts.with_head += in_room;
     }
 }
 void Overlay::configure(const Settings& s) {
     config = s;
-    const auto matrix = before_the_eyes(s,farther());
     each([&](Panel& one) {
         check(api->SetOverlayWidthInMeters(one.handle,s.width*farther()), "SetOverlayWidthInMeters");
-        check(api->SetOverlayAlpha(one.handle,&one == &spare ? kSpareAlpha : s.alpha), "SetOverlayAlpha");
-        check(api->SetOverlayTransformTrackedDeviceRelative(one.handle,vr::k_unTrackedDeviceIndex_Hmd,&matrix),
-              "SetOverlayTransformTrackedDeviceRelative");
+        check(api->SetOverlayAlpha(one.handle,s.alpha), "SetOverlayAlpha");
+        with_head(one,&one == &spare ? behind_the_head(s,farther()) : before_the_eyes(s,farther()));
     });
     visibility();
 }
@@ -147,7 +154,6 @@ void Overlay::upload(std::uint32_t w, std::uint32_t h, const void* rgba) {
     }
     if (!given) {
         const auto to = in_turn() ? spare.handle : panel.handle;
-        if (in_room) place(spare);  // It is not seen there until the panels change places.
         check(api->SetOverlayRaw(to,const_cast<void*>(rgba),w,h,4), "SetOverlayRaw");
         ++picture_counts.copied;
         if (in_turn()) {
@@ -243,10 +249,10 @@ void Overlay::try_pictures() {
 }
 void Overlay::present() {
     if (fresh_on_spare) {
-        // The new picture first, then the old one's going: for a moment both may be seen, and, once the new one is loaded, never
+        // The new picture first, then the old one's going: for a moment both are in view, and, once the new one is loaded, never
         // neither.
-        check(api->SetOverlayAlpha(spare.handle,config.alpha), "SetOverlayAlpha");
-        check(api->SetOverlayAlpha(panel.handle,kSpareAlpha), "SetOverlayAlpha");
+        place(spare);
+        with_head(panel,behind_the_head(config,farther()));
         std::swap(panel,spare);
         fresh_on_spare = false;
     }

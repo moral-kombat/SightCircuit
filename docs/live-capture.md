@@ -100,7 +100,9 @@ that a picture is loaded before it is seen
 ([how](reference/overlay.md#copies-in-turn-2027-01-01)). It is built and tested in the cloud, and
 used only when asked for. It needs the overlay bridge built anew on the headset and the icon set to
 it. Session 8 tries it if the coordinator's page for it names it; otherwise the session after it
-does. If the wearer finds it worse, the icon goes back to plain copies.
+does. If the wearer finds it worse, the icon goes back to plain copies. By a public report SteamVR on
+the Frame lets panels hide each other by how near they are. So the panel that waits for its picture
+stands behind the wearer's head, and no longer in the same place as the other one.
 
 **The display errors seem to go with the number of pictures sent:** about one error in 4,150
 copies. That is an inference, not a proof. So fewer pictures would make errors rarer, not

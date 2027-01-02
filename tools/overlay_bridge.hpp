@@ -59,9 +59,6 @@ constexpr std::uint64_t kPictureTrialMs = 100;
 // missing for every later copy of that panel.
 constexpr std::uint64_t kLoadBoundMs = 250, kLoadAskedMs = 60, kLoadPauseMs = 25;
 constexpr unsigned kLoadsAsked = 5;
-// The spare panel's strength: not nothing, so that a runtime that leaves a clear panel out keeps its picture ready too, and
-// calls it up. What it shows at a 250th is the picture before.
-constexpr float kSpareAlpha = 0.004f;
 constexpr const char* kCopiesInTurn = "copies-in-turn";  // What asks for it in SIGHTCIRCUIT_PICTURES.
 // The same, and each panel stands in the room where the headset was when its picture's camera frame was taken.
 constexpr const char* kCopiesInRoom = "copies-in-room";
@@ -315,10 +312,12 @@ public:
     // Copies on two panels in turn (work-order item L49), when SIGHTCIRCUIT_PICTURES is "copies-in-turn". The
     // wearer saw the boxes flicker with copies and with no other way (E121, E123, E124), and by public reports a panel that
     // is given copies (SetOverlayRaw) is gone between them: it seems to be empty until the next one is loaded. So there are
-    // two panels, in the same place
-    // and up at the same time. The spare one is as good as clear (kSpareAlpha): it is given the next picture, and when
-    // that is loaded the two change places. For the stream they are one panel: a show or a hide is of both, and a hide
-    // is answered when both have answered it the same way, by a reading or by an event.
+    // two panels, alike and up at the same time. The spare one stands behind the wearer's head and goes along with it: it is
+    // given the next picture, and when that is loaded the two change places. For the stream they are one panel: a show or a
+    // hide is of both, and a hide is answered when both have answered it the same way, by a reading or by an event.
+    // It is not in the same place and nearly clear, as it was at first: by a public report (ValveSoftware/SteamVR-for-Linux,
+    // number 1039) SteamVR on the Frame lets panels hide each other by how near they are, whatever order it is asked for.
+    // Then one that is not to be seen can hide the one that is. Out of the view it cannot, however the runtime draws.
     Panel spare;
     std::uint64_t next_call_seq = 1;  // Of the next show or hide, the same for both panels.
     std::uint64_t up_until_ns = 0;  // The deadline of the picture that is up while the next one is handed over; 0: none.
@@ -328,7 +327,8 @@ public:
     bool in_room = false;
     HeadPlaces places;
     std::uint64_t taken_ns = 0;  // When the camera frame of the picture that is handed over was observed; 0: it has none.
-    void place(Panel& one);
+    void place(Panel& one);  // Into the view: in the room, or before the eyes.
+    void with_head(Panel& one, const vr::HmdMatrix34_t& matrix);  // There as seen from the headset, and it goes along with it.
     float farther() const noexcept { return in_room ? std::max(1.0f,kRoomDistanceM/config.distance) : 1.0f; }
     bool fresh_on_spare = false;  // The spare panel has been given a picture that has not been shown.
     bool turns_asked = false, says_loaded = false;  // Copies in turn were asked for; and the runtime has said of one that it is loaded.
